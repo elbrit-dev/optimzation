@@ -59,14 +59,14 @@ describe('SurveyHome — a circle per survey, home first', () => {
     expect(await screen.findByText('Leave this form?')).toBeTruthy();
   });
 
-  it('"Leave this form?" → Save for later keeps the answers on the device and goes home', async () => {
+  it('"Leave this form?" → Save and leave keeps the answers on the device and goes home', async () => {
     window.localStorage.clear();
     const user = userEvent.setup();
     setup();
     await user.click(await screen.findByRole('link', { name: /^Rx audit/ }));
     await user.click(await screen.findByRole('radio', { name: 'Ticagrelor' }));
     await user.click(screen.getByRole('button', { name: 'Back to home' }));
-    await user.click(await screen.findByRole('button', { name: 'Save for later' }));
+    await user.click(await screen.findByRole('button', { name: 'Save and leave' }));
     expect(await screen.findByText('Home page content')).toBeTruthy();
     await user.click(screen.getByRole('link', { name: /^Rx audit/ }));
     expect(await screen.findByRole('radio', { name: 'Ticagrelor', checked: true })).toBeTruthy();

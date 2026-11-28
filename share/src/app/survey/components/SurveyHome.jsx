@@ -190,12 +190,20 @@ export function SurveyHome({
     if (row && answersRef.current) setDraft(row.response, answersRef.current);
     guard.confirm();
   };
+  /* 28 Nov 2026 · Discard puts back what the form had when it was opened (the answers are kept as they go) */
+  const openedRef = useRef({ key: null, val: null });
+  useEffect(() => {
+    if (row) openedRef.current = { key: row.response, val: drafts[row.response] ?? null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row?.response]);
+  const discard = () => {
+    if (row && openedRef.current.key === row.response) setDraft(row.response, openedRef.current.val);
+    answersRef.current = null;
+    guard.confirm();
+  };
   /* moving to another doctor / tab with unsent answers: they are kept on this device */
   const keepUnsent = () => {
-    if (row && dirty && answersRef.current) {
-      setDraft(row.response, answersRef.current);
-      say('Your unsent answers were saved for later on this device.');
-    }
+    if (row && dirty && answersRef.current) setDraft(row.response, answersRef.current);
     setDirty(false);
   };
 
@@ -322,7 +330,7 @@ export function SurveyHome({
         </>
       )}
 
-      <DiscardChangesSheet open={guard.confirmOpen} onCancel={guard.cancel} onConfirm={guard.confirm} onSave={saveForLater} />
+      <DiscardChangesSheet open={guard.confirmOpen} onCancel={guard.cancel} onConfirm={discard} onSave={saveForLater} />
     </section>
   );
 }

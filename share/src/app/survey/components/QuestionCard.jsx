@@ -1419,7 +1419,7 @@ export function QuestionCard(props) {
   return <AnswerCard {...props} />;
 }
 
-function AnswerCard({ q, index, value, onChange, onUpload, api, response, answers, error, readOnly = false, disabled = false, flat = false, hideTitle = false }) {
+function AnswerCard({ q, index, value, onChange, onUpload, api, response, answers, error, readOnly = false, disabled = false, flat = false, hideTitle = false, highlight = false }) {
   const answered = isAnswered(q, value);
   /* 27 Nov 2026 · Survey Studio (the artifact's phone): a short text / number's help sits under its box; a map's
      help that only repeats where the map starts is left out (the map's own tile says it, right for this doctor) */
@@ -1437,7 +1437,7 @@ function AnswerCard({ q, index, value, onChange, onUpload, api, response, answer
     );
   }
   return (
-    <Card variant="hairline" className={cx('flex scroll-mt-20 flex-col gap-3 rounded-xl p-3 sm:p-4', shownError && 'border-danger-border')} data-question={q.id}>
+    <Card variant="hairline" className={cx('flex scroll-mt-20 flex-col gap-3 rounded-xl p-3 transition-shadow sm:p-4', shownError && 'border-danger-border', highlight && 'outline outline-2 outline-offset-2 outline-warning')} data-question={q.id}>
       {/* 28 Nov 2026 · one line: the number, the question and its * (the "Q1 · FILE / REPEATED" line and the word
           "Required" next to the * only repeated it); a tick once it is answered, "Optional" when it may be skipped */}
       <div className="flex flex-col gap-1">

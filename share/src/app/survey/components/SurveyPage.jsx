@@ -237,11 +237,14 @@ function OneSurveyPage({
 
   /* The open form's answers as they are now — kept as a draft when moving on with them unsent. */
   const answersRef = useRef(null);
+  /* 28 Nov 2026 · what the open form had when it was opened: "Discard" puts it back (the answers are kept as they go) */
+  const openedRef = useRef({ key: null, val: null });
+  useEffect(() => {
+    if (row) openedRef.current = { key: row.response, val: drafts[row.response] ?? null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row?.response]);
   const keepUnsent = () => {
-    if (row && dirty && answersRef.current) {
-      setDraft(row.response, answersRef.current);
-      say('Your unsent answers were saved for later on this device.');
-    }
+    if (row && dirty && answersRef.current) setDraft(row.response, answersRef.current);
     setDirty(false);
   };
   const toTop = () => {
@@ -322,6 +325,10 @@ function OneSurveyPage({
   /* the sheet's answer, for a link as for Back */
   const followOrLeave = (save) => {
     if (save && row && answersRef.current) setDraft(row.response, answersRef.current);
+    if (!save && row && openedRef.current.key === row.response) {
+      setDraft(row.response, openedRef.current.val);
+      answersRef.current = null;
+    }
     const a = pendingLink.current;
     pendingLink.current = null;
     if (!a) return leaveNow();

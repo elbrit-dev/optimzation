@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Icon } from '@/design-system';
+import { Button, Card, Icon, cx } from '@/design-system';
 import { aiWaiting, formProblems, isAnswered, shortDate, shortName, toPayload } from '../data/shape';
 import { filledQuestions } from '../data/view';
 import { SubjectCard } from './SubjectCard';
@@ -83,7 +83,6 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   const [uploading, setUploading] = useState(0);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
   const [sent, setSent] = useState(false);
 
   const onDirtyRef = useRef(onDirtyChange);
@@ -156,12 +155,51 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       .finally(() => setUploading((n) => n - 1));
   };
 
-  const saveDraft = () => {
-    onDraft(answers);
-    setBaseline(JSON.stringify(answers));
-    setNotice('Saved on this device — tap Submit when you’re ready to send.');
-    setTimeout(() => setNotice(null), 2500);
+  /* 28 Nov 2026 · no Save for later: the answers are kept on this phone as the rep goes (half a second after a change).
+     Leaving before Submit asks Save and leave · Discard · Cancel (the page's sheet); Discard puts back what there was
+     when the form was opened. */
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  const savedRef = useRef(JSON.stringify(start));
+  useEffect(() => {
+    if (!editable || sent || busy === 'submit') return undefined;
+    const now = JSON.stringify(answers);
+    if (now === savedRef.current) return undefined;
+    const t = setTimeout(() => {
+      savedRef.current = now;
+      onDraftRef.current?.(answers);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [answers, editable, sent, busy]);
+
+  /* 28 Nov 2026 · TAKE ACTION: every question that still needs the rep (not answered, in red, an AI flag without its
+     why …), in the form's order. Each tap goes to the next one below the last, then wraps to the top. Submit stays
+     grey until there are none and no file is being checked. */
+  const issueIds = questions.filter((q) => problems[q.id] && !/^Wait for the AI check/.test(problems[q.id])).map((q) => q.id);
+  const nIssues = issueIds.length;
+  const lastAt = useRef(-1);
+  const [focusQ, setFocusQ] = useState(null);
+  const takeAction = () => {
+    if (!nIssues) return;
+    setTried(true);
+    const order = questions.map((q) => q.id);
+    const next = issueIds.find((id) => order.indexOf(id) > lastAt.current) ?? issueIds[0];
+    lastAt.current = order.indexOf(next);
+    setFocusQ(next);
+    rootRef.current?.querySelector(`[data-question="${next}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => setFocusQ((f) => (f === next ? null : f)), 2200);
   };
+  /* while the rep is up in the form, a small "2 left · Next ↓" follows them (once they have used Take action) */
+  const barRef = useRef(null);
+  const [barSeen, setBarSeen] = useState(true);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([e]) => setBarSeen(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [editable]);
+  const pillGap = useBottomNavGap('var(--space-3)');
 
   const submit = async () => {
     setTried(true);
@@ -174,6 +212,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     setBusy('submit');
     try {
       await api.submitResponse(row.response, toPayload(questions, answers));
+      savedRef.current = JSON.stringify(answers);
       onDraft(null);
       setBaseline(JSON.stringify(answers));
       /* 26 Nov 2026: the page opens the next one still to do (returns true) — no "Submitted" page in between */
@@ -261,6 +300,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           hideTitle={inList && answerable.length === 1 && String(q.label || '').trim().toLowerCase() === String(survey.title || '').trim().toLowerCase()}
           disabled={Boolean(busy)}
           error={tried ? problems[q.id] : null}
+          highlight={focusQ === q.id}
           onUpload={upload}
           api={api}
           response={row.response}
@@ -270,9 +310,10 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         </div>
       ))}
 
-      {/* 28 Nov 2026 · Save for later / Submit at the end of the form (it was pinned over every screen of questions) */}
+      {/* 28 Nov 2026 · the end of the form: Submit alone and centred when nothing is left; Take action (n) beside it
+          while something needs the rep. Submit is grey until then. */}
       {editable ? (
-        <div className="pt-1">
+        <div className="pt-1" ref={barRef}>
             <Card className="flex flex-col gap-2" role="region" aria-label="Send this survey">
               {error ? (
                 <p role="alert" className="flex items-start gap-2 rounded-lg bg-danger-wash px-3 py-2 text-11 text-danger-text">
@@ -280,31 +321,41 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   <span>{error}</span>
                 </p>
               ) : null}
-              {notice ? (
-                <p role="status" className="flex items-center gap-2 text-11 font-medium text-success">
-                  <Icon name="check-circle" size="sm" />
-                  {notice}
-                </p>
-              ) : null}
-              <div className="grid grid-cols-2 gap-2">
-                <Button type="default" size="lg" block disabled={Boolean(busy) || !dirty} onClick={saveDraft}>
-                  Save for later
-                </Button>
-                <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0} onClick={submit}>
+              <div className={cx('grid gap-2', nIssues ? 'grid-cols-2' : 'grid-cols-1')}>
+                {nIssues ? (
+                  <button
+                    type="button"
+                    onClick={takeAction}
+                    className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-warning bg-warning-wash text-15 font-semibold text-warning-text transition-colors hover:brightness-95"
+                  >
+                    <Icon name="arrow-down" size="var(--fs-14)" />
+                    Take action ({nIssues})
+                  </button>
+                ) : null}
+                <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nIssues > 0} onClick={submit}>
                   {uploading ? 'Uploading…' : aiBusy ? 'Checking the file…' : 'Submit'}
                 </Button>
               </div>
-              <p className="text-10 text-ds-muted">
+              <p className="text-center text-11 text-ds-muted">
                 {aiBusy
-                  ? 'The AI is checking the file. Submit opens when it is done — you can Save for later now.'
-                  : tried && Object.keys(problems).length
-                  ? `${Object.keys(problems).length} question${Object.keys(problems).length === 1 ? ' needs' : 's need'} an answer — see the red notes above.`
-                  : requiredLeft
-                    ? `${requiredLeft} required question${requiredLeft === 1 ? '' : 's'} left.`
+                  ? 'The AI is checking the file. Submit opens when it is done.'
+                  : nIssues
+                    ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} to do before Submit · Take action goes to each one`
                     : 'Ready to send. You can’t change it after.'}
               </p>
             </Card>
         </div>
+      ) : null}
+      {editable && nIssues && tried && !barSeen ? (
+        <button
+          type="button"
+          onClick={takeAction}
+          style={{ bottom: pillGap }}
+          className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-heading px-4 py-2 text-13 font-semibold text-on-brand shadow-pop"
+        >
+          {nIssues} left · Next
+          <Icon name="arrow-down" size="var(--fs-12)" />
+        </button>
       ) : null}
     </div>
   );

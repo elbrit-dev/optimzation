@@ -89,7 +89,7 @@ describe('Submit waits for the AI check', () => {
     const { aiWaiting } = await import('../data/shape');
     const reading = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, reading: Date.now() }];
     expect(aiWaiting([file], { q5: reading })).toBe(1);
-    expect(answerProblem(file, reading)).toBe('Wait for the AI check on the file — or Save for later.');
+    expect(answerProblem(file, reading)).toBe('Wait for the AI check on the file.');
     const stale = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, reading: Date.now() - 10 * 60 * 1000 }];
     expect(aiWaiting([file], { q5: stale })).toBe(0);
     expect(answerProblem(file, stale)).toMatch(/The AI check didn’t finish for the file/);

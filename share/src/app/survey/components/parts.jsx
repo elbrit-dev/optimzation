@@ -77,9 +77,9 @@ export function writeDrafts(user, drafts) {
   }
 }
 
-/* "Leave this form?" — asked before leaving a form with unsaved answers.
-   Save for later keeps them on this device (as the form's Save for later
-   does) and leaves; Discard leaves without them; Keep editing stays. */
+/* "Leave this form?" — asked before leaving a form changed since it was opened (not sent).
+   28 Nov 2026: Save and leave keeps the answers (they are kept as the rep goes); Discard puts back what there was
+   when the form was opened; Cancel stays. */
 export function DiscardChangesSheet({ open, onCancel, onConfirm, onSave }) {
   return (
     <Sheet.Root open={open} onOpenChange={(o) => !o && onCancel()} desktop="dialog">
@@ -94,13 +94,13 @@ export function DiscardChangesSheet({ open, onCancel, onConfirm, onSave }) {
         <Sheet.Footer>
           <div className="flex flex-col gap-2">
             <Button type="primary" size="app" block onClick={onSave}>
-              Save for later
+              Save and leave
             </Button>
             <Button type="default" size="app" block danger onClick={onConfirm}>
               Discard
             </Button>
             <Button type="default" size="app" block onClick={onCancel}>
-              Keep editing
+              Cancel
             </Button>
           </div>
         </Sheet.Footer>

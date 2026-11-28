@@ -251,7 +251,7 @@ export function answerProblem(q, v, answers) {
   /* 26 Nov 2026 · Survey Studio "Redo": a file the AI found not Clear must be uploaded again */
   if (q.type === 'file_upload' && v.some((f) => f?.ai?.redo)) return 'A file is not clear — remove it and upload it again.';
   /* 28 Nov 2026 · Submit waits for the AI check; a check that didn't finish needs a reason (or a new file) */
-  if (q.type === 'file_upload' && q.ai?.schema && v.some(aiReading)) return 'Wait for the AI check on the file — or Save for later.';
+  if (q.type === 'file_upload' && q.ai?.schema && v.some(aiReading)) return 'Wait for the AI check on the file.';
   if (q.type === 'file_upload' && v.some((f) => aiUnchecked(q, f) && !String(f?.ai?.reason ?? '').trim())) return 'The AI check didn’t finish for the file: say what it shows in “Why?”, or replace it.';
   /* 28 Nov 2026 · the AI check flagged something on a file: say why */
   if (q.type === 'file_upload' && v.some((f) => aiFlags(f).length && !String(f?.ai?.reason ?? '').trim())) return 'Write why for the flags on the file.';

@@ -115,19 +115,19 @@ describe('SurveyPage — one page per survey', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('Back with unsaved answers asks first — Keep editing stays; Save for later keeps them and leaves', async () => {
+  it('Back with changed answers asks first — Cancel stays; Save and leave keeps them and leaves', async () => {
     const user = userEvent.setup();
     const prabhu = await responseOf('Dr. Joseph Prabhu');
     const { onBack } = setup();
     await user.click(await screen.findByRole('radio', { name: 'Ticagrelor' }));
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Leave this form?')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByText('Leave this form?')).toBeNull());
     expect(screen.getByRole('radio', { name: 'Ticagrelor', checked: true })).toBeTruthy();
     expect(onBack).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(await screen.findByRole('button', { name: 'Save for later' }));
+    await user.click(await screen.findByRole('button', { name: 'Save and leave' }));
     await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
     const saved = Object.keys(window.localStorage).map((k) => JSON.parse(window.localStorage.getItem(k) || '{}'));
     expect(saved.some((d) => d && d[prabhu])).toBe(true);
@@ -138,10 +138,33 @@ describe('SurveyPage — one page per survey', () => {
     setup();
     await user.click(await screen.findByRole('radio', { name: 'Ticagrelor' }));
     await user.click(within(doctorTags()).getByRole('tab', { name: /Meenakshi/ }));
-    expect(await screen.findByText('Your unsent answers were saved for later on this device.')).toBeTruthy();
     expect(screen.queryByText('Leave this form?')).toBeNull();
     await user.click(within(doctorTags()).getByRole('tab', { name: /Joseph/ }));
     expect(await screen.findByRole('radio', { name: 'Ticagrelor', checked: true })).toBeTruthy();
+  });
+
+  it('Discard puts back what there was when the form was opened', async () => {
+    const user = userEvent.setup();
+    const prabhu = await responseOf('Dr. Joseph Prabhu');
+    const { onBack } = setup();
+    await user.click(await screen.findByRole('radio', { name: 'Ticagrelor' }));
+    await new Promise((r) => setTimeout(r, 650)); /* kept as it goes */
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+    const saved = Object.keys(window.localStorage).map((k) => JSON.parse(window.localStorage.getItem(k) || '{}'));
+    expect(saved.some((d) => d && d[prabhu])).toBe(false);
+  });
+
+  it('Submit is grey with Take action (n) beside it until everything needed is answered', async () => {
+    const user = userEvent.setup();
+    setup();
+    await waitFor(() => expect(pickedTag()).toBe('Dr. Joseph Prabhu'));
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    expect(submit.disabled).toBe(true);
+    const act = screen.getByRole('button', { name: /^Take action \(\d+\)$/ });
+    await user.click(act);
+    expect(screen.getAllByText(/Please (answer|choose)/).length).toBeGreaterThan(0);
   });
 
   it('Submit sends and shows the next one still to do', async () => {
@@ -153,6 +176,7 @@ describe('SurveyPage — one page per survey', () => {
     await user.type(screen.getByRole('textbox', { name: 'New patients started on a statin, per week' }), '4');
     await user.click(screen.getByRole('radio', { name: '4 stars' }));
     fireEvent.change(screen.getByLabelText('Date of the visit'), { target: { value: '2026-11-11' } });
+    expect(screen.queryByRole('button', { name: /^Take action/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Submit' }));
     expect(await screen.findByText('Sent for Dr. Joseph Prabhu. Next: Dr. Meenakshi Sundar.')).toBeTruthy();
     await waitFor(() => expect(pickedTag()).toBe('Dr. Meenakshi Sundar'));
