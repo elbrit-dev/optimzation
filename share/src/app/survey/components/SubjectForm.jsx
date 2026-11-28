@@ -79,7 +79,19 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   const [answers, setAnswers] = useState(start);
   /* What is kept: the opening answers, then the last ones saved for later. */
   const [baseline, setBaseline] = useState(() => JSON.stringify(start));
-  const dirty = editable && JSON.stringify(answers) !== baseline;
+  /* 29 Nov 2026 · only the rep's own taps and typing change the form: what the form adjusts by itself when it opens
+     (an older draft reshaped, a 24-hour day emptied) becomes the starting point — no "Leave this form?", nothing saved */
+  const touchedRef = useRef(false);
+  const touch = () => {
+    touchedRef.current = true;
+  };
+  useEffect(() => {
+    if (touchedRef.current || !editable) return;
+    const now = JSON.stringify(answers);
+    if (now !== baseline) setBaseline(now);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers]);
+  const dirty = editable && touchedRef.current && JSON.stringify(answers) !== baseline;
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [busy, setBusy] = useState(null);
@@ -163,7 +175,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   onDraftRef.current = onDraft;
   const savedRef = useRef(JSON.stringify(start));
   useEffect(() => {
-    if (!editable || sent || busy === 'submit') return undefined;
+    if (!editable || sent || busy === 'submit' || !touchedRef.current) return undefined;
     const now = JSON.stringify(answers);
     if (now === savedRef.current) return undefined;
     const t = setTimeout(() => {
@@ -279,7 +291,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   }
 
   return (
-    <div ref={rootRef} className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3" onPointerDownCapture={touch} onKeyDownCapture={touch} onChangeCapture={touch}>
       {/* 26 Nov 2026: the doctors / records strip and the progress are the survey's (SurveyScreen), above this form. */}
       {/* 28 Nov 2026 · opened from History's list (`inList`): its row already names the record, the date and the state */}
       {inList ? null : <SubjectCard subject={row.subject} me={me} state={row.state === 'todo' ? (row.returned ? 'returned' : draft ? 'draft' : 'new') : row.state} fields={(survey.studio?.card ?? []).map((f) => ({ k: f.k, l: f.l, v: row.values?.[f.k] ?? '' }))} added={Boolean(row.added)} />}
