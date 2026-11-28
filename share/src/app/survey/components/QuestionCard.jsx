@@ -684,20 +684,24 @@ function AiCheck({ f, disabled, onPatch }) {
               {el ? `Elbrit lines · ${idx.length} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
             </span>
             {idx.length ? (
-              <div className="overflow-x-auto rounded-md border border-line bg-surface">
+              <div className="max-h-[60dvh] overflow-auto overscroll-contain rounded-md border border-line bg-surface">
                 <table className="w-full text-11">
                   <thead>
                     <tr>
-                      {el ? <th className="sticky left-0 z-10 whitespace-nowrap bg-surface px-2 py-1 text-left font-medium text-ds-muted">Elbrit product</th> : null}
-                      {cols.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-medium text-ds-muted">{readWord(c)}</th>)}
+                      {el ? <th className="sticky left-0 top-0 z-30 whitespace-nowrap border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">Elbrit product</th> : null}
+                      {cols.map((c, ci) => (
+                        <th key={c} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted', !el && ci === 0 ? 'left-0 z-30 border-r' : 'z-20')}>
+                          {readWord(c)}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {shown.map((i) => (
                       <tr key={i} className="border-t border-line">
-                        {el ? <td className="sticky left-0 z-10 whitespace-nowrap bg-surface px-2 py-1 font-semibold text-heading">{all[i].elbrit_product}</td> : null}
-                        {cols.map((c) => (
-                          <td key={c} className="px-1 py-0.5">
+                        {el ? <td className="sticky left-0 z-10 whitespace-nowrap border-r border-line bg-surface px-2 py-1 font-semibold text-heading">{all[i].elbrit_product}</td> : null}
+                        {cols.map((c, ci) => (
+                          <td key={c} className={cx('px-1 py-0.5', !el && ci === 0 && 'sticky left-0 z-10 border-r border-line bg-surface')}>
                             {disabled ? (
                               <span className="px-1 text-heading">{all[i][c] == null ? '' : String(all[i][c])}</span>
                             ) : (
