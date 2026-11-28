@@ -186,7 +186,15 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     const next = issueIds.find((id) => order.indexOf(id) > lastAt.current) ?? issueIds[0];
     lastAt.current = order.indexOf(next);
     setFocusQ(next);
-    rootRef.current?.querySelector(`[data-question="${next}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    /* to the spot inside the question that needs the rep (an empty "Why?", a red box, a red note), not just its top;
+       after this render, when the red notes are shown */
+    setTimeout(() => {
+      const card = rootRef.current?.querySelector(`[data-question="${next}"]`);
+      if (!card) return;
+      const spot = card.querySelector('textarea.border-danger-border, input.border-danger-border, .border-danger-border, [role="alert"]') || card;
+      spot.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      if (spot.tagName === 'TEXTAREA') spot.focus?.({ preventScroll: true });
+    }, 60);
     setTimeout(() => setFocusQ((f) => (f === next ? null : f)), 2200);
   };
   /* while the rep is up in the form, a small "2 left · Next ↓" follows them (once they have used Take action) */
@@ -199,7 +207,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     io.observe(el);
     return () => io.disconnect();
   }, [editable]);
-  const pillGap = useBottomNavGap('var(--space-3)');
+  const pillGap = useBottomNavGap('12px');
 
   const submit = async () => {
     setTried(true);
