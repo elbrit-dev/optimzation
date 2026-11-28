@@ -156,15 +156,12 @@ describe('SurveyPage — one page per survey', () => {
     expect(saved.some((d) => d && d[prabhu])).toBe(false);
   });
 
-  it('Submit is grey with Take action (n) beside it until everything needed is answered', async () => {
-    const user = userEvent.setup();
+  it('Submit is grey until everything needed is answered; no Take action outside the AI results', async () => {
     setup();
     await waitFor(() => expect(pickedTag()).toBe('Dr. Joseph Prabhu'));
-    const submit = screen.getByRole('button', { name: 'Submit' });
-    expect(submit.disabled).toBe(true);
-    const act = screen.getByRole('button', { name: /^Take action \(\d+\)$/ });
-    await user.click(act);
-    expect(screen.getAllByText(/Please (answer|choose)/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Take action/ })).toBeNull();
+    expect(screen.getByText(/required questions? left$/)).toBeTruthy();
   });
 
   it('Submit sends and shows the next one still to do', async () => {

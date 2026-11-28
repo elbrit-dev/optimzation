@@ -187,12 +187,13 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       const ids = v.flatMap((f) => aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).map((i) => `${f.url}|${i.id}`));
       if (ids.length) {
         ids.forEach((id) => targets.push({ q: q.id, issue: id }));
-        return;
       }
     }
-    targets.push({ q: q.id });
   });
+  /* 29 Nov 2026 · Take action is for the AI results only (each red row or field on a checked file); anything else
+     left to answer just keeps Submit grey, with a line saying what is left */
   const nIssues = targets.length;
+  const nLeft = Object.entries(problems).filter(([, pr]) => !/^Wait for the AI check/.test(pr)).length;
   const lastPos = useRef(-1);
   const [focusQ, setFocusQ] = useState(null);
   const spotOf = (t) => {
@@ -355,7 +356,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                     Take action ({nIssues})
                   </Button>
                 ) : null}
-                <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nIssues > 0} onClick={submit}>
+                <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nLeft > 0} onClick={submit}>
                   {uploading ? 'Uploading…' : aiBusy ? 'Checking the file…' : 'Submit'}
                 </Button>
               </div>
@@ -363,7 +364,11 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                 {aiBusy
                   ? 'The AI is checking the file. Submit opens when it is done.'
                   : nIssues
-                    ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} to do before Submit · Take action goes to each one`
+                    ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} to fix in the AI check · Take action goes to each one`
+                    : nLeft
+                      ? requiredLeft
+                        ? `${requiredLeft} required question${requiredLeft === 1 ? '' : 's'} left`
+                        : `${nLeft} question${nLeft === 1 ? '' : 's'} to complete`
                     : 'Ready to send. You can’t change it after.'}
               </p>
             </Card>
