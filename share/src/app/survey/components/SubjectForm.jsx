@@ -199,7 +199,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     const card = rootRef.current?.querySelector(`[data-question="${t.q}"]`);
     if (!card) return null;
     if (t.issue) return card.querySelector(`[data-issue="${t.issue.replace(/"/g, '\\"')}"]`) || card;
-    return card.querySelector('.border-danger-border') || card.querySelector('p[role="alert"]') || card;
+    return card.querySelector('[data-need]') || card.querySelector('.border-danger-border') || card.querySelector('[role="alert"]') || card;
   };
   const takeAction = () => {
     if (!nIssues) return;

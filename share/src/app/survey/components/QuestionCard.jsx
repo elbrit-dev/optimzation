@@ -892,7 +892,8 @@ function ServingPicker({ value, onChange, disabled, api, response }) {
   const pick = (x) => onChange({ ...value, serving: x });
   if (disabled) return sv ? <p className="text-12 text-heading">Serving distributor: <b>{sv.none ? 'Not sure / another one' : sv.label || sv.customer}</b></p> : null;
   return (
-    <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Which distributor serves it?">
+    /* 29 Nov 2026 · data-need: Take action stops here while no distributor is chosen */
+    <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Which distributor serves it?" data-need={value?.serving ? undefined : '1'}>
       <span className="text-13 font-semibold text-heading">
         Which distributor serves it? <span className="text-danger-text">*</span>
       </span>
@@ -1311,7 +1312,7 @@ function RepeatInput({ q, value: raw, onChange, disabled, onUpload, api, respons
                   </span>
                 ) : null}
                 <Input q={kidQ(k)} value={r[k.id]} onChange={(v) => setOne(i, k.id, v)} disabled={disabled} onUpload={onUpload} api={api} response={response} answers={r} slot={k.type === 'map_location' ? slot : null} showErrors={showErrors} />
-                {p ? <span className="text-11 font-medium text-danger-text">{p}</span> : null}
+                {p ? <span role="alert" data-need="1" className="text-11 font-medium text-danger-text">{p}</span> : null}
               </div>
             );
           })}
