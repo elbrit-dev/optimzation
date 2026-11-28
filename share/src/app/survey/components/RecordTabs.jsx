@@ -156,8 +156,8 @@ export function RecordTabs({ rows, value, onChange, ariaLabel = 'Records', noun 
                         ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
                         : r.view === 'done'
                           ? 'border border-success bg-success-wash text-success'
-                          : r.view === 'draft'
-                          ? 'border border-warning bg-warning-wash text-warning-text'
+                          /* 29 Nov 2026 · no tint for a draft: answering (e.g. a tap on the map) doesn't change the circle;
+                             only sent (green, tick) and sent back (red) do */
                           : r.returned
                             ? 'border border-danger-border bg-danger-wash text-danger-text'
                             : 'border border-line-strong bg-surface text-heading group-hover:bg-sunken',
