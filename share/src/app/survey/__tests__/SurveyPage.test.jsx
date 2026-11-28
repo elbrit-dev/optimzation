@@ -51,7 +51,7 @@ describe('SurveyPage — one page per survey', () => {
     expect(history().getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByText(/of 4 done/)).toBeTruthy();
     expect(screen.queryByText(/to do · next/)).toBeNull(); // 28 Nov 2026: the count and the tags say it
-    expect(tagTitles()).toEqual(['Dr. Joseph Prabhu', 'Dr. Meenakshi Sundar', 'Dr. Arul Selvan']);
+    expect(tagTitles()).toEqual(['Dr. Joseph Prabhu', 'Dr. Meenakshi Sundar', 'Dr. Arul Selvan', 'Dr. Anitha Rajan']); // 29 Nov 2026: the sent one last
     /* 28 Nov 2026 · the doctors are circles with the questions left on top; "All" first opens them as a list */
     expect(screen.getByRole('tab', { name: /^Dr\. Joseph Prabhu, \d+ questions? left$/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^All doctors as a list, 3 to do$/ })).toBeTruthy();
@@ -88,8 +88,8 @@ describe('SurveyPage — one page per survey', () => {
     expect(screen.queryByText(/these are the answers you sent/)).toBeNull();
     await user.click(anitha);
     expect(anitha.getAttribute('aria-expanded')).toBe('false');
-    await user.click(screen.getByRole('button', { name: /^To do · 3$/ }));
-    expect(tagTitles()).toEqual(['Dr. Joseph Prabhu', 'Dr. Meenakshi Sundar', 'Dr. Arul Selvan']);
+    await user.click(screen.getByRole('button', { name: /^To do, 3 left$/ }));
+    expect(tagTitles()).toEqual(['Dr. Joseph Prabhu', 'Dr. Meenakshi Sundar', 'Dr. Arul Selvan', 'Dr. Anitha Rajan']); // 29 Nov 2026: the sent one last
   });
 
   it('All lists the doctors to do; a card opens that doctor’s questions to answer right there', async () => {
@@ -99,7 +99,7 @@ describe('SurveyPage — one page per survey', () => {
     await user.click(screen.getByRole('button', { name: /^All doctors as a list/ }));
     const list = await screen.findByRole('list', { name: /to do/ });
     const cards = within(list).getAllByRole('button', { expanded: false }).concat(within(list).queryAllByRole('button', { expanded: true }));
-    expect(cards.length).toBe(3);
+    expect(cards.length).toBe(4); // the 3 to do, then the sent one
     const meen = within(list).getByRole('button', { name: /Dr\. Meenakshi Sundar/ });
     await user.click(meen);
     await waitFor(() => expect(meen.getAttribute('aria-expanded')).toBe('true'));
@@ -179,7 +179,7 @@ describe('SurveyPage — one page per survey', () => {
     await waitFor(() => expect(pickedTag()).toBe('Dr. Meenakshi Sundar'));
     expect(header()).toBe('Rx audit — vascular rangeDr. Meenakshi Sundar');
     await waitFor(() => expect(history().textContent).toBe('History · 2'));
-    expect(tagTitles()).toEqual(['Dr. Meenakshi Sundar', 'Dr. Arul Selvan']);
+    expect(tagTitles()).toEqual(['Dr. Meenakshi Sundar', 'Dr. Arul Selvan', 'Dr. Anitha Rajan', 'Dr. Joseph Prabhu']);
   });
 
   it('a link with ?r= opens that doctor — a submitted one in History', async () => {

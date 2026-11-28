@@ -64,6 +64,19 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
   const rows = useMemo(() => survey.rows.map((r) => ({ ...r, view: rowState(r, drafts) })), [survey.rows, drafts]);
   const done = rows.filter((r) => r.view === 'done').length;
   const tabRows = useMemo(() => rowsOfTab(rows, tab), [rows, tab]);
+  /* 29 Nov 2026 · To do's circles and All list: the ones still to do first, then the sent ones at the end (a tick); a
+     sent one opens in History */
+  const stripRows = useMemo(() => (tab === 'todo' ? rowsOfTab(rows, 'all') : tabRows), [rows, tab, tabRows]);
+  const openAny = (r) => {
+    const hit = rows.find((x) => x.response === r);
+    if (hit && hit.view === 'done' && tab !== 'done') {
+      setAllMode(false);
+      onTab?.('done');
+      onOpenRow?.(r);
+      return true;
+    }
+    return false;
+  };
   /* 28 Nov 2026 · each one's questions still to answer (its draft on this phone, or what was sent back), for the circles */
   const counts = useMemo(() => {
     const qs = (survey.questions ?? []).filter((q) => q.type !== 'erp_info');
@@ -113,9 +126,14 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
   const pct = rows.length ? Math.round((done / rows.length) * 100) : 0;
   const chip = 'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-13 font-medium transition-colors';
   const leading = multi && history ? (
-    <button type="button" onClick={() => onTab?.('todo')} className={cx(chip, history ? 'border-line-strong bg-surface text-heading hover:bg-sunken' : TAB_TONE.todo[0])}>
-      <Icon name="arrow-left" size="var(--fs-10)" />
-      To do · {left}
+    <button type="button" onClick={() => onTab?.('todo')} aria-label={`To do, ${left} left`} className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5">
+      <span className="relative">
+        <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-surface text-heading group-hover:bg-sunken">
+          <Icon name="arrow-left" size="var(--fs-16)" />
+        </span>
+        <CircleBadge n={left} />
+      </span>
+      <span className="w-full truncate text-center text-11 leading-4 text-ds-secondary">To do</span>
     </button>
   ) : null;
   const allCircle =
@@ -233,7 +251,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
       {/* 28 Nov 2026 · History is a list (below), not tags */}
       {(multi || canAdd) && !(history && multi) ? (
         <RecordTabs
-          rows={tabRows}
+          rows={stripRows}
           ariaLabel={history ? `${t.Many}: submitted` : `${t.Many}: to do`}
           showBar={false}
           minRows={1}
@@ -243,6 +261,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
           counts={counts}
           value={allMode ? null : openResponse}
           onChange={(r) => {
+            if (openAny(r)) return;
             setAllMode(false);
             setShut(false);
             if (r !== openResponse) onOpenRow?.(r);
@@ -255,12 +274,12 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
           <p className="text-13 font-medium text-ds-muted">
             {tabRows.length} to do · tap one to answer it here
           </p>
-          {tabRows.length ? (
+          {stripRows.length ? (
             <ul aria-label={`${t.Many}: to do`} className="flex flex-col gap-3">
-              {tabRows.map((r) => {
+              {stripRows.map((r) => {
                 const on = r.response === openResponse && !shut;
                 const n = counts[r.response];
-                const state = r.view === 'missed' ? ['neutral', 'Missed'] : r.returned ? ['danger', 'Sent back'] : r.view === 'draft' ? ['warning', 'Saved'] : ['neutral', 'Not started'];
+                const state = r.view === 'done' ? ['success', 'Submitted'] : r.view === 'missed' ? ['neutral', 'Missed'] : r.returned ? ['danger', 'Sent back'] : r.view === 'draft' ? ['warning', 'Saved'] : ['neutral', 'Not started'];
                 return (
                   <li key={r.response} data-row={r.response} className={cx('flex scroll-mt-2 flex-col overflow-hidden rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
                     <button
@@ -268,6 +287,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                       aria-expanded={on}
                       disabled={r.view === 'missed'}
                       onClick={() => {
+                        if (openAny(r.response)) return;
                         if (r.response === openResponse) setShut((x) => !x);
                         else {
                           setShut(false);
@@ -277,11 +297,14 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                       className={cx('flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken disabled:opacity-50', on && 'bg-sunken')}
                     >
                       {/* 28 Nov 2026 · the count is on the circles at the top only; here it is the line under the name */}
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface text-13 font-semibold text-heading">{initialsOf(r.subject?.label)}</span>
+                      <span className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-full border text-13 font-semibold', r.view === 'done' ? 'border-success bg-success-wash text-success' : 'border-line-strong bg-surface text-heading')}>
+                        {initialsOf(r.subject?.label)}
+                        {r.view === 'done' ? <CircleBadge done /> : null}
+                      </span>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-14 font-semibold text-heading">{r.subject?.label || 'Your answers'}</span>
                         <span className="truncate text-12 tabular-nums text-ds-muted">
-                          {[r.subject?.code, n == null ? '' : n ? `${n} question${n === 1 ? '' : 's'} left` : 'Ready to submit'].filter(Boolean).join(' · ')}
+                          {[r.subject?.code, r.view === 'done' ? (r.submitted_on ? `Sent ${shortDate(r.submitted_on)}` : 'Sent') : n == null ? '' : n ? `${n} question${n === 1 ? '' : 's'} left` : 'All answered · Submit to send'].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                       <StatusPill status={state[0]} className="shrink-0">

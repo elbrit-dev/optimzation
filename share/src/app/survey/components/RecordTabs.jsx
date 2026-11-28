@@ -101,9 +101,10 @@ export const initialsOf = (label) => {
   if (!w.length) return '·';
   return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[w.length - 1][0]).toUpperCase();
 };
-export function CircleBadge({ n }) {
-  if (n == null) return null;
-  return n > 0 ? (
+/* 29 Nov 2026 · the badge: the questions left (a number); a green tick only on one already sent; nothing otherwise */
+export function CircleBadge({ n, done = false }) {
+  if (!done && !(n > 0)) return null;
+  return !done ? (
     <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-brand px-1 text-10 font-bold tabular-nums leading-none text-on-brand">
       {n > 99 ? '99+' : n}
     </span>
@@ -141,7 +142,7 @@ export function RecordTabs({ rows, value, onChange, ariaLabel = 'Records', noun 
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-label={`${label}${n != null ? (n ? `, ${n} question${n === 1 ? '' : 's'} left` : ', all answered') : ''}`}
+                aria-label={`${label}${r.view === 'done' ? ', submitted' : n ? `, ${n} question${n === 1 ? '' : 's'} left` : ''}`}
                 title={label}
                 disabled={r.view === 'missed'}
                 onClick={() => onChange?.(r.response)}
@@ -153,7 +154,9 @@ export function RecordTabs({ rows, value, onChange, ariaLabel = 'Records', noun 
                       'flex size-12 items-center justify-center rounded-full text-14 font-semibold transition-colors',
                       active
                         ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
-                        : r.view === 'draft'
+                        : r.view === 'done'
+                          ? 'border border-success bg-success-wash text-success'
+                          : r.view === 'draft'
                           ? 'border border-warning bg-warning-wash text-warning-text'
                           : r.returned
                             ? 'border border-danger-border bg-danger-wash text-danger-text'
@@ -162,7 +165,7 @@ export function RecordTabs({ rows, value, onChange, ariaLabel = 'Records', noun 
                   >
                     {initialsOf(label)}
                   </span>
-                  <CircleBadge n={n} />
+                  <CircleBadge n={n} done={r.view === 'done'} />
                 </span>
                 <span className={cx('w-full truncate text-center text-11 leading-4', active ? 'font-semibold text-heading' : 'text-ds-secondary')}>{names[i]}</span>
               </button>
