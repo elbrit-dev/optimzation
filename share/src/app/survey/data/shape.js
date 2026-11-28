@@ -252,9 +252,11 @@ export function answerProblem(q, v, answers) {
   if (q.type === 'file_upload' && v.some((f) => f?.ai?.redo)) return 'A file is not clear — remove it and upload it again.';
   /* 28 Nov 2026 · Submit waits for the AI check; a check that didn't finish needs a reason (or a new file) */
   if (q.type === 'file_upload' && q.ai?.schema && v.some(aiReading)) return 'Wait for the AI check on the file.';
-  if (q.type === 'file_upload' && v.some((f) => aiUnchecked(q, f) && !String(f?.ai?.reason ?? '').trim())) return 'The AI check didn’t finish for the file: say what it shows in “Why?”, or replace it.';
+  /* 29 Nov 2026 · the AI check's issues, each solved on its spot */
+  const open = q.type === 'file_upload' ? v.reduce((n, f) => n + aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).length, 0) : 0;
+  if (open) return `${open} ${open === 1 ? 'thing' : 'things'} to fix on the file (in red).`;
   /* 28 Nov 2026 · the AI check flagged something on a file: say why */
-  if (q.type === 'file_upload' && v.some((f) => aiFlags(f).length && !String(f?.ai?.reason ?? '').trim())) return 'Write why for the flags on the file.';
+
   /* 28 Nov 2026 · pharmacy mapping: which distributor serves the pharmacy */
   if (q.type === 'map_location' && q.serving && q.places === 'pharmacy' && (Array.isArray(v) ? v : [v]).some((x) => mapIsPoint(x) && !x.serving)) return 'Choose which distributor serves the pharmacy.';
   return null;
@@ -284,6 +286,60 @@ export function aiWaiting(questions, answers) {
   }
   return n;
 }
+/* 29 Nov 2026 · THE AI CHECK'S ISSUES, each on its spot (no single "Why?" at the end): a value the AI didn't find (on
+   that field), a line that isn't Elbrit (on that row), a rule not met (on the field it is about: the name, the date …, or
+   the whole file), no Elbrit line at all or a check that didn't finish (the whole file). `ai.res[id]` = the rep's answer
+   for it; a value typed in, a product picked, or a corrected field solves its issue too. */
+const ROW_NAME = (r) => (r && typeof r === 'object' ? r.elbrit_product || Object.entries(r).find(([c, x]) => c !== 'elbrit_product' && typeof x === 'string' && /[A-Za-z]/.test(x))?.[1] || '' : '');
+export function aiIssues(f) {
+  const ai = f?.ai;
+  const out = [];
+  if (!ai) return out;
+  const res = ai.res && typeof ai.res === 'object' ? ai.res : {};
+  const legacy = !ai.res && String(ai.reason ?? '').trim(); /* a "Why?" written before 29 Nov answers them all */
+  const add = (id, at, text, fixed = false, name = '') => {
+    const r = String(res[id] ?? '').trim() || (legacy ? String(ai.reason).trim() : '');
+    out.push({ id, at, text, name, res: r, fixed, solved: fixed || Boolean(r) });
+  };
+  if (ai.failed) {
+    add('file:failed', { file: 1 }, "The AI check didn't finish for this file");
+    return out;
+  }
+  const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
+  const orig = ai.orig && typeof ai.orig === 'object' ? ai.orig : fields;
+  const blank = (x) => x == null || String(x).trim() === '';
+  const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
+  if (el && el.lines && !el.elbrit) add('file:noelbrit', { file: 1 }, `No Elbrit medicine found (${el.lines} ${el.lines === 1 ? 'line' : 'lines'} read)`);
+  /* the rules not met, each on the field it is about */
+  const keys = Object.keys(fields).filter((k) => !AI_HIDDEN(k) && !Array.isArray(fields[k]));
+  if (ai.state === 'clerk' && String(ai.why || '').trim()) {
+    const why = String(ai.why).trim();
+    const m = why.match(/Not met:\s*(.+)$/i);
+    const rules = m ? m[1].split(/,\s*/).filter(Boolean) : [why.replace(/^[^:]+:\s*/, '')];
+    rules.forEach((rule, i) => {
+      const k = /name/i.test(rule) ? keys.find((x) => /name/i.test(x) && !/file/i.test(x)) : /date|dated/i.test(rule) ? keys.find((x) => /date/i.test(x)) : null;
+      const fixed = Boolean(k) && String(fields[k] ?? '') !== String(orig[k] ?? '');
+      add(`rule:${i}`, k ? { field: k } : { file: 1 }, m ? `Not met: ${rule}` : rule, fixed);
+    });
+  }
+  /* values the AI didn't find */
+  keys.forEach((k) => {
+    if (blank(orig[k])) add(`f:${k}`, { field: k }, `${aiWord(k).replace(/^./, (c) => c.toUpperCase())} not found on the file`, !blank(fields[k]));
+  });
+  /* lines that aren't Elbrit */
+  if (el && el.elbrit && el.others) {
+    for (const [k, rows] of Object.entries(fields)) {
+      if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
+      const was = Array.isArray(orig[k]) ? orig[k] : rows;
+      rows.forEach((r, i) => {
+        if (!r || typeof r !== 'object' || (was[i] && was[i].elbrit_product)) return;
+        add(`r:${k}:${i}`, { list: k, row: i }, 'Not an Elbrit product', Boolean(r.elbrit_product), ROW_NAME(r));
+      });
+    }
+  }
+  return out;
+}
+export const aiOpen = (f) => aiIssues(f).filter((i) => !i.solved);
 export function aiFlags(f) {
   const ai = f?.ai;
   if (ai?.failed) return ["The AI check didn't finish for this file"];
@@ -341,12 +397,14 @@ export function aiEdits(f) {
 }
 export function aiCheck(f) {
   if (!f?.ai) return null;
-  const flags = aiFlags(f);
-  const reason = String(f.ai.reason ?? '').trim();
+  const iss = aiIssues(f);
   const edits = aiEdits(f);
   const out = {};
-  if (flags.length) out.flags = flags;
-  if (reason) out.reason = reason;
+  if (iss.length) {
+    out.flags = iss.map((i) => (i.name ? `${i.text}: ${i.name}` : i.text));
+    out.issues = iss.map((i) => ({ t: i.text, at: i.at.file ? 'file' : i.at.field ? `field:${i.at.field}` : `row:${i.at.list}:${i.at.row}`, ...(i.name ? { name: i.name } : {}), res: i.res || (i.fixed ? 'Edited' : '') }));
+    out.reason = iss.map((i) => `${i.name || i.text}: ${i.res || (i.fixed ? 'edited' : '—')}`).join('; ').slice(0, 1500);
+  }
   if (edits) out.edits = edits;
   return Object.keys(out).length ? out : null;
 }

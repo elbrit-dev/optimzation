@@ -18,41 +18,50 @@ const read = () => ({
 });
 const upload = (extra = {}) => [{ url: '/private/files/s.pdf', name: 's.pdf', size: 9, ai: { state: 'clear', why: '', redo: 0, fields: read(), orig: read(), ...extra } }];
 
-describe('AI check on an upload', () => {
-  it('flags lines that are not Elbrit and a field not found; Submit waits for the reason', () => {
+describe('AI check on an upload: each issue on its spot', () => {
+  it('a field not found and a line that is not Elbrit are two issues, each solved on its own', async () => {
+    const { aiIssues } = await import('../data/shape');
     const v = upload();
-    expect(aiFlags(v[0])).toEqual(["1 line isn't Elbrit: Telma 40 Tab", 'Not found: statement month']);
-    expect(answerProblem(file, v)).toBe('Write why for the flags on the file.');
-    const ok = upload({ reason: 'Telma is another company; the month is on page 2 (Oct 2026).' });
-    expect(answerProblem(file, ok)).toBeNull();
+    expect(aiIssues(v[0]).map((i) => [i.id, i.text, i.solved])).toEqual([
+      ['f:statement_month', 'Statement month not found on the file', false],
+      ['r:rows:2', 'Not an Elbrit product', false],
+    ]);
+    expect(answerProblem(file, v)).toBe('2 things to fix on the file (in red).');
+    v[0].ai.fields.statement_month = 'Oct 2026';
+    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    v[0].ai.res = { 'r:rows:2': 'Other company' };
+    expect(answerProblem(file, v)).toBeNull();
   });
 
-  it('a correction needs no reason, and it is sent as old → new with the flags and the reason', () => {
-    const v = upload({ reason: 'Telma is another company.' });
+  it('sent with every issue, where it was and what the rep did; corrections as old → new', () => {
+    const v = upload({ res: { 'r:rows:2': 'Other company' } });
     v[0].ai.fields.statement_month = 'Oct 2026';
     v[0].ai.fields.rows[1].sales_qty = '15';
-    expect(aiFlags(v[0])).toEqual(["1 line isn't Elbrit: Telma 40 Tab"]);
     expect(aiCheck(v[0])).toEqual({
-      flags: ["1 line isn't Elbrit: Telma 40 Tab"],
-      reason: 'Telma is another company.',
+      flags: ['Statement month not found on the file', 'Not an Elbrit product: Telma 40 Tab'],
+      issues: [
+        { t: 'Statement month not found on the file', at: 'field:statement_month', res: 'Edited' },
+        { t: 'Not an Elbrit product', at: 'row:rows:2', name: 'Telma 40 Tab', res: 'Other company' },
+      ],
+      reason: 'Statement month not found on the file: edited; Telma 40 Tab: Other company',
       edits: { fields: { statement_month: ['', 'Oct 2026'] }, rows: [[1, 'CALBRIT XT', 'sales_qty', '13', '15']] },
     });
-    expect(toPayload([file], { q5: v }).q5[0]).toMatchObject({ url: '/private/files/s.pdf', check: { reason: 'Telma is another company.' } });
+    expect(toPayload([file], { q5: v }).q5[0]).toMatchObject({ url: '/private/files/s.pdf', check: { reason: expect.stringContaining('Other company') } });
     const clean = [{ url: '/private/files/c.jpg', name: 'c.jpg', size: 1, ai: { state: 'clear', fields: { distributor_name: 'X' }, orig: { distributor_name: 'X' } } }];
     expect(aiFlags(clean[0])).toEqual([]);
     expect(toPayload([file], { q5: clean })).toEqual({ q5: [{ url: '/private/files/c.jpg', name: 'c.jpg', size: 1 }] });
   });
 
-  it('on the phone: Elbrit lines can be edited, the flags are listed with a required "Why?"', () => {
+  it('on the phone: the line that is not Elbrit is red on its row with "Other company"; no "Why?" box', () => {
     let got = null;
     render(<QuestionCard q={file} index={0} value={upload()} onChange={(v) => { got = v; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Elbrit lines · 2 of 3')).toBeTruthy();
-    expect(screen.queryByDisplayValue('Telma 40 Tab')).toBeNull();
-    expect(screen.getByText(/1 line isn't Elbrit: Telma 40 Tab/)).toBeTruthy();
+    expect(screen.getByText('Not Elbrit')).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Say why/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Sales qty, line 2'), { target: { value: '15' } });
     expect(got[0].ai.fields.rows[1].sales_qty).toBe('15');
-    fireEvent.change(screen.getByPlaceholderText(/Say why/), { target: { value: 'Telma is another company.' } });
-    expect(got[0].ai.reason).toBe('Telma is another company.');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Other company' })[0]);
+    expect(got[0].ai.res['r:rows:2']).toBe('Other company');
   });
 });
 
@@ -92,10 +101,14 @@ describe('Submit waits for the AI check', () => {
     expect(answerProblem(file, reading)).toBe('Wait for the AI check on the file.');
     const stale = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, reading: Date.now() - 10 * 60 * 1000 }];
     expect(aiWaiting([file], { q5: stale })).toBe(0);
-    expect(answerProblem(file, stale)).toMatch(/The AI check didn’t finish for the file/);
+    expect(answerProblem(file, stale)).toBe('1 thing to fix on the file (in red).');
     const failed = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, ai: { failed: 1 } }];
-    expect(answerProblem(file, failed)).toMatch(/The AI check didn’t finish/);
-    expect(aiCheck({ ...failed[0], ai: { failed: 1, reason: 'Statement for October, totals at the end' } })).toEqual({ flags: ["The AI check didn't finish for this file"], reason: 'Statement for October, totals at the end' });
+    expect(answerProblem(file, failed)).toBe('1 thing to fix on the file (in red).');
+    expect(aiCheck({ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October, totals at the end' } } })).toEqual({
+      flags: ["The AI check didn't finish for this file"],
+      issues: [{ t: "The AI check didn't finish for this file", at: 'file', res: 'Statement for October, totals at the end' }],
+      reason: "The AI check didn't finish for this file: Statement for October, totals at the end",
+    });
     expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, reason: 'Statement for October' } }])).toBeNull();
     expect(answerProblem(file, [{ url: '/x.jpg', name: 'x.jpg', size: 1, ai: { skipped: 1 } }])).toBeNull();
   });
@@ -129,6 +142,6 @@ describe('A file saved while it was being read', () => {
     render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     await waitFor(() => expect(got).not.toBeNull());
     expect(got[0].ai).toEqual({ failed: 1 });
-    expect(answerProblem(file, got)).toMatch(/didn’t finish/);
+    expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
   });
 });

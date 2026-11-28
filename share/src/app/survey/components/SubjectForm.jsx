@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, cx } from '@/design-system';
-import { aiWaiting, formProblems, isAnswered, shortDate, shortName, toPayload } from '../data/shape';
+import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, shortDate, shortName, toPayload } from '../data/shape';
 import { filledQuestions } from '../data/view';
+import { scroller } from './parts';
 import { SubjectCard } from './SubjectCard';
 import { QuestionCard } from './QuestionCard';
 import { SurveyView } from './SurveyView';
@@ -175,32 +176,46 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   /* 28 Nov 2026 · TAKE ACTION: every question that still needs the rep (not answered, in red, an AI flag without its
      why …), in the form's order. Each tap goes to the next one below the last, then wraps to the top. Submit stays
      grey until there are none and no file is being checked. */
-  const issueIds = questions.filter((q) => problems[q.id] && !/^Wait for the AI check/.test(problems[q.id])).map((q) => q.id);
-  const nIssues = issueIds.length;
-  const lastAt = useRef(-1);
+  /* 29 Nov 2026 · each thing to do is its own stop: every AI issue still red on a file (its row or field), and every
+     other question that needs the rep; Take action goes to the next one further down the page, then wraps to the top */
+  const targets = [];
+  questions.forEach((q) => {
+    const pr = problems[q.id];
+    if (!pr || /^Wait for the AI check/.test(pr)) return;
+    const v = answers[q.id];
+    if (q.type === 'file_upload' && Array.isArray(v)) {
+      const ids = v.flatMap((f) => aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).map((i) => `${f.url}|${i.id}`));
+      if (ids.length) {
+        ids.forEach((id) => targets.push({ q: q.id, issue: id }));
+        return;
+      }
+    }
+    targets.push({ q: q.id });
+  });
+  const nIssues = targets.length;
+  const lastPos = useRef(-1);
   const [focusQ, setFocusQ] = useState(null);
+  const spotOf = (t) => {
+    const card = rootRef.current?.querySelector(`[data-question="${t.q}"]`);
+    if (!card) return null;
+    if (t.issue) return card.querySelector(`[data-issue="${t.issue.replace(/"/g, '\\"')}"]`) || card;
+    return card.querySelector('.border-danger-border') || card.querySelector('p[role="alert"]') || card;
+  };
   const takeAction = () => {
     if (!nIssues) return;
     setTried(true);
-    const order = questions.map((q) => q.id);
-    const next = issueIds.find((id) => order.indexOf(id) > lastAt.current) ?? issueIds[0];
-    lastAt.current = order.indexOf(next);
-    setFocusQ(next);
-    /* to the spot inside the question that needs the rep (an empty "Why?", a red box, a red note), not just its top;
-       after this render, when the red notes are shown */
     setTimeout(() => {
-      const card = rootRef.current?.querySelector(`[data-question="${next}"]`);
-      if (!card) return;
-      const spot =
-        card.querySelector('textarea.border-danger-border') ||
-        card.querySelector('input.border-danger-border') ||
-        card.querySelector('.border-danger-border') ||
-        card.querySelector('p[role="alert"]') ||
-        card;
-      spot.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-      if (spot.tagName === 'TEXTAREA') spot.focus?.({ preventScroll: true });
+      const sc = scroller(rootRef.current);
+      const base = sc ? sc.scrollTop - sc.getBoundingClientRect().top : 0;
+      const spots = targets.map((t) => ({ t, el: spotOf(t) })).filter((x) => x.el).map((x) => ({ ...x, pos: x.el.getBoundingClientRect().top + base }));
+      spots.sort((x, y) => x.pos - y.pos);
+      const next = spots.find((x) => x.pos > lastPos.current + 2) || spots[0];
+      if (!next) return;
+      lastPos.current = next.pos;
+      setFocusQ(next.t.q);
+      next.el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => setFocusQ((f) => (f === next.t.q ? null : f)), 2200);
     }, 60);
-    setTimeout(() => setFocusQ((f) => (f === next ? null : f)), 2200);
   };
   /* while the rep is up in the form, a small "2 left · Next ↓" follows them (once they have used Take action) */
   const barRef = useRef(null);
@@ -336,14 +351,9 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
               ) : null}
               <div className={cx('grid gap-2', nIssues ? 'grid-cols-2' : 'grid-cols-1')}>
                 {nIssues ? (
-                  <button
-                    type="button"
-                    onClick={takeAction}
-                    className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-warning bg-warning-wash text-15 font-semibold text-warning-text transition-colors hover:brightness-95"
-                  >
-                    <Icon name="arrow-down" size="var(--fs-14)" />
+                  <Button type="primary" danger size="lg" block onClick={takeAction}>
                     Take action ({nIssues})
-                  </button>
+                  </Button>
                 ) : null}
                 <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nIssues > 0} onClick={submit}>
                   {uploading ? 'Uploading…' : aiBusy ? 'Checking the file…' : 'Submit'}
@@ -364,7 +374,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           type="button"
           onClick={takeAction}
           style={{ bottom: pillGap }}
-          className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-heading px-4 py-2 text-13 font-semibold text-on-brand shadow-pop"
+          className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-danger px-4 py-2 text-13 font-semibold text-on-brand shadow-pop"
         >
           {nIssues} left · Next
           <Icon name="arrow-down" size="var(--fs-12)" />

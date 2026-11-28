@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
-import { LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
+import { LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
@@ -641,13 +641,80 @@ const hideReadKey = (k) => k.startsWith('_') || k === 'elbrit_summary' || k === 
 const readWord = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const showVal = (v) => (v === true ? 'Yes' : v === false ? 'No' : v == null ? '' : String(v));
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+/* 29 Nov 2026 · THE AI CHECK ON A FILE. What was read, to correct; every issue on its own spot in red — a value not
+   found on its field, a line that isn't Elbrit on its row, a rule not met on the field it is about, the rest on the
+   file — each with quick answers. A solved issue turns back to normal (green tick, or "edited" with the old value);
+   Take action goes to each one still red (data-issue). No single "Why?" box any more. */
+const QUICK = {
+  row: ['Other company'],
+  name: ['Billed via this distributor', 'Wrong file — I’ll replace it'],
+  date: ['Older bill, still valid', 'Wrong file — I’ll replace it'],
+  missing: ['Not on the file'],
+  noelbrit: ['Not an Elbrit prescription', 'Wrong file — I’ll replace it'],
+  failed: ['Photo not clear — I’ll replace it'],
+  rule: ['Checked, it is fine', 'Wrong file — I’ll replace it'],
+};
+const quickFor = (i) =>
+  i.at.list != null ? QUICK.row : i.id === 'file:noelbrit' ? QUICK.noelbrit : i.id === 'file:failed' ? QUICK.failed : i.id.startsWith('f:') ? QUICK.missing : /name/i.test(i.text) ? QUICK.name : /date/i.test(i.text) ? QUICK.date : QUICK.rule;
+
+function IssueAnswer({ issue, disabled, onRes, compact = false }) {
+  const [other, setOther] = useState(false);
+  const chips = quickFor(issue);
+  if (issue.solved) {
+    return (
+      <p className="flex items-center gap-1 text-11 font-medium text-success">
+        <Icon name="check" size="var(--fs-10)" />
+        {issue.res ? issue.res : 'Edited'}
+        {issue.res && !disabled ? (
+          <button type="button" onClick={() => onRes('')} className="ml-1 text-ds-muted underline">
+            change
+          </button>
+        ) : null}
+      </p>
+    );
+  }
+  return (
+    <div className={cx('flex flex-col gap-1', compact ? '' : 'pt-0.5')}>
+      <p className="flex items-start gap-1 text-11 font-semibold text-danger-text">
+        <Icon name="exclamation-circle" size="var(--fs-12)" className="mt-px shrink-0" />
+        <span>{issue.text}</span>
+      </p>
+      {disabled ? null : (
+        <div className="flex flex-wrap gap-1">
+          {chips.map((c) => (
+            <button key={c} type="button" onClick={() => onRes(c)} className="rounded-full border border-line-strong bg-surface px-2.5 py-1 text-11 font-medium text-heading hover:border-brand">
+              {c}
+            </button>
+          ))}
+          <button type="button" onClick={() => setOther((x) => !x)} className="rounded-full border border-dashed border-line-strong bg-surface px-2.5 py-1 text-11 font-medium text-ds-secondary">
+            Other…
+          </button>
+        </div>
+      )}
+      {other && !disabled ? (
+        <input
+          type="text"
+          placeholder="Say what it is"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.currentTarget.value.trim()) onRes(e.currentTarget.value.trim());
+          }}
+          onBlur={(e) => e.currentTarget.value.trim() && onRes(e.currentTarget.value.trim())}
+          className="h-8 w-full rounded-md border border-danger-border bg-surface px-2 text-12 text-heading"
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function AiCheck({ f, disabled, onPatch }) {
-  /* 28 Nov 2026 · on a phone a 69-line statement was 4-5 screens of table: the lines open folded (the first 5) */
   const [openLists, setOpenLists] = useState({});
   const ai = f.ai || {};
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
-  const flags = aiFlags(f);
-  if (!Object.keys(fields).length && !flags.length) return null;
+  const issues = aiIssues(f);
+  if (!Object.keys(fields).length && !issues.length) return null;
+  const byId = Object.fromEntries(issues.map((i) => [i.id, i]));
+  const onField = (k) => issues.filter((i) => i.at.field === k);
+  const fileIssues = issues.filter((i) => i.at.file);
   const el = fields?.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
   const values = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && !/^check_/.test(k) && !Array.isArray(v) && (v == null || typeof v !== 'object'));
   const lists = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && Array.isArray(v) && v.length && v.every((x) => x && typeof x === 'object'));
@@ -655,111 +722,151 @@ function AiCheck({ f, disabled, onPatch }) {
   const changed = (k, i, c) => !!ai.orig && String(was(k, i, c) ?? '') !== String((i == null ? fields[k] : fields[k]?.[i]?.[c]) ?? '');
   const setField = (k, val) => onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: val } }));
   const setCell = (k, i, c, val) => onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, [c]: val } : r)) } }));
+  const setRes = (id, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), [id]: val } }));
+  const setResMany = (ids, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), ...Object.fromEntries(ids.map((id) => [id, val])) } }));
+  const key = (i) => `${f.url}|${i.id}`;
   const FOLD = 5;
+  const open = issues.filter((i) => !i.solved).length;
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
+      <span className="flex items-center justify-between gap-2 text-10 font-semibold uppercase tracking-wide text-ds-muted">
+        <span>{disabled ? 'Checked by the AI' : 'Checked by the AI · correct anything wrong'}</span>
+        {issues.length ? (
+          <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? `${open} to fix` : 'All fixed'}</span>
+        ) : null}
+      </span>
+
+      {fileIssues.map((i) => (
+        <div key={i.id} data-issue={i.solved ? undefined : key(i)} className={cx('flex flex-col gap-1 rounded-md border px-2.5 py-2', i.solved ? 'border-line bg-surface' : 'border-danger-border bg-danger-wash')}>
+          <IssueAnswer issue={i} disabled={disabled} onRes={(v) => setRes(i.id, v)} />
+        </div>
+      ))}
+
       {values.length ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">{disabled ? 'We read' : 'We read · correct anything wrong'}</span>
-          {values.slice(0, 20).map(([k, v]) => (
-            <label key={k} className="flex flex-col gap-0.5 text-12">
-              <span className="text-ds-muted">{readWord(k)}</span>
-              {disabled ? (
-                <span className="min-w-0 break-words font-semibold text-heading">{showVal(v) || '—'}</span>
-              ) : (
-                <input type="text" aria-label={readWord(k)} value={showVal(v)} onChange={(e) => setField(k, e.target.value)} className={cx('h-9 w-full min-w-0 rounded-md border bg-surface px-2 text-13 text-heading', changed(k) ? 'border-brand' : 'border-line-strong')} />
-              )}
-            </label>
-          ))}
+          {values.slice(0, 20).map(([k, v]) => {
+            const iss = onField(k);
+            const bad = iss.some((i) => !i.solved);
+            const ed = changed(k);
+            return (
+              <div key={k} data-issue={bad ? key(iss.find((i) => !i.solved)) : undefined} className={cx('flex flex-col gap-0.5 rounded-md text-12', bad && '-mx-1 bg-danger-wash px-1 py-1')}>
+                <span className="flex items-center gap-1.5 text-ds-muted">
+                  {readWord(k)}
+                  {ed ? <span className="rounded-full bg-brand-tint-weak px-1.5 text-10 font-semibold text-brand-text">edited</span> : null}
+                </span>
+                {disabled ? (
+                  <span className="min-w-0 break-words font-semibold text-heading">{showVal(v) || '—'}</span>
+                ) : (
+                  <input
+                    type="text"
+                    aria-label={readWord(k)}
+                    value={showVal(v)}
+                    onChange={(e) => setField(k, e.target.value)}
+                    className={cx('h-9 w-full min-w-0 rounded-md border bg-surface px-2 text-13 text-heading', bad ? 'border-danger-border' : ed ? 'border-brand' : 'border-line-strong')}
+                  />
+                )}
+                {ed ? <span className="text-10 text-ds-muted">was: {showVal(was(k)) || 'not read'}</span> : null}
+                {iss.map((i) => (
+                  <IssueAnswer key={i.id} issue={i} disabled={disabled} compact onRes={(val) => setRes(i.id, val)} />
+                ))}
+              </div>
+            );
+          })}
         </div>
       ) : null}
+
       {lists.map(([k, all]) => {
-        const idx = all.map((r, i) => i).filter((i) => !el || all[i].elbrit_product);
-        const cols = [...new Set(idx.flatMap((i) => Object.keys(all[i])))].filter((c) => c !== 'elbrit_product').slice(0, 7);
-        const open = Boolean(openLists[k]) || idx.length <= FOLD + 1;
-        const shown = open ? idx.slice(0, 80) : idx.slice(0, FOLD);
+        const cols = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((c) => c !== 'elbrit_product').slice(0, 7);
+        const rowIssue = (i) => byId[`r:${k}:${i}`];
+        const openRows = all.map((_, i) => i).filter((i) => rowIssue(i) && !rowIssue(i).solved);
+        const unfolded = Boolean(openLists[k]) || all.length <= FOLD + 1;
+        /* folded: the first lines, and every line still in red (so Take action can reach it) */
+        const shown = unfolded ? all.map((_, i) => i).slice(0, 120) : [...new Set([...all.map((_, i) => i).slice(0, FOLD), ...openRows])].sort((a, b) => a - b);
+        const elCount = el ? all.filter((r) => r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
-              {el ? `Elbrit lines · ${idx.length} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
+              {el ? `Elbrit lines · ${elCount} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
             </span>
-            {idx.length ? (
-              <div className="max-h-[60dvh] overflow-auto overscroll-contain rounded-md border border-line bg-surface">
-                <table className="w-full text-11">
-                  <thead>
-                    <tr>
-                      {el ? <th className="sticky left-0 top-0 z-30 whitespace-nowrap border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">Elbrit product</th> : null}
-                      {cols.map((c, ci) => (
-                        <th key={c} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted', !el && ci === 0 ? 'left-0 z-30 border-r' : 'z-20')}>
-                          {readWord(c)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((i) => (
-                      <tr key={i} className="border-t border-line">
-                        {el ? <td className="sticky left-0 z-10 whitespace-nowrap border-r border-line bg-surface px-2 py-1 font-semibold text-heading">{all[i].elbrit_product}</td> : null}
-                        {cols.map((c, ci) => (
-                          <td key={c} className={cx('px-1 py-0.5', !el && ci === 0 && 'sticky left-0 z-10 border-r border-line bg-surface')}>
-                            {disabled ? (
-                              <span className="px-1 text-heading">{all[i][c] == null ? '' : String(all[i][c])}</span>
-                            ) : (
-                              <input
-                                aria-label={`${readWord(c)}, line ${i + 1}`}
-                                value={all[i][c] == null ? '' : String(all[i][c])}
-                                onChange={(e) => setCell(k, i, c, e.target.value)}
-                                className={cx('h-7 w-full min-w-[56px] rounded border bg-surface px-1 text-11 text-heading', changed(k, i, c) ? 'border-brand' : 'border-line')}
-                              />
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-            {idx.length > FOLD + 1 ? (
+            {openRows.length > 1 && !disabled ? (
               <button
                 type="button"
-                aria-expanded={open}
-                onClick={() => setOpenLists((m) => ({ ...m, [k]: !open }))}
+                onClick={() => setResMany(openRows.map((i) => `r:${k}:${i}`), 'Other company')}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-md border border-danger-border bg-surface text-12 font-semibold text-danger-text"
+              >
+                Mark all {openRows.length} red lines as “Other company”
+              </button>
+            ) : null}
+            <div className="max-h-[60dvh] overflow-auto overscroll-contain rounded-md border border-line bg-surface">
+              <table className="w-full text-11">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 top-0 z-30 whitespace-nowrap border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">{el ? 'Elbrit product' : '#'}</th>
+                    {cols.map((c) => (
+                      <th key={c} className="sticky top-0 z-20 whitespace-nowrap border-b border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">
+                        {readWord(c)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((i) => {
+                    const ri = rowIssue(i);
+                    const bad = ri && !ri.solved;
+                    const done = ri && ri.solved;
+                    return (
+                      <Fragment key={i}>
+                        <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
+                          <td className={cx('sticky left-0 z-10 whitespace-nowrap border-r border-line px-2 py-1 font-semibold', bad ? 'bg-danger-wash text-danger-text' : 'bg-surface text-heading')}>
+                            {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
+                          </td>
+                          {cols.map((c) => (
+                            <td key={c} className="px-1 py-0.5">
+                              {disabled ? (
+                                <span className={cx('px-1', changed(k, i, c) ? 'font-semibold text-brand-text' : 'text-heading')} title={changed(k, i, c) ? `was: ${was(k, i, c) ?? ''}` : undefined}>
+                                  {all[i][c] == null ? '' : String(all[i][c])}
+                                </span>
+                              ) : (
+                                <input
+                                  aria-label={`${readWord(c)}, line ${i + 1}`}
+                                  value={all[i][c] == null ? '' : String(all[i][c])}
+                                  title={changed(k, i, c) ? `was: ${was(k, i, c) ?? ''}` : undefined}
+                                  onChange={(e) => setCell(k, i, c, e.target.value)}
+                                  className={cx('h-7 w-full min-w-[56px] rounded border bg-surface px-1 text-11 text-heading', changed(k, i, c) ? 'border-brand bg-brand-tint-weak' : 'border-line')}
+                                />
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                        {bad ? (
+                          <tr className="bg-danger-wash">
+                            <td colSpan={cols.length + 1} className="px-2 pb-2">
+                              <div className="sticky left-2 max-w-[300px]">
+                                <IssueAnswer issue={ri} disabled={disabled} compact onRes={(v) => setRes(ri.id, v)} />
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {all.length > FOLD + 1 ? (
+              <button
+                type="button"
+                aria-expanded={unfolded}
+                onClick={() => setOpenLists((m) => ({ ...m, [k]: !unfolded }))}
                 className="flex h-9 items-center justify-center gap-1.5 rounded-md border border-line bg-surface text-12 font-semibold text-brand-text hover:bg-brand-tint-weak"
               >
-                <Icon name={open ? 'chevron-up' : 'chevron-down'} size="var(--fs-12)" />
-                {open ? 'Show fewer lines' : `Show all ${idx.length} lines`}
+                <Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size="var(--fs-12)" />
+                {unfolded ? 'Show fewer lines' : `Show all ${all.length} lines`}
               </button>
             ) : null}
           </div>
         );
       })}
-      {flags.length ? (
-        <div className="flex flex-col gap-1.5">
-          <div role="alert" className="flex flex-col gap-0.5 rounded-md border border-warning bg-warning-wash px-2.5 py-1.5">
-            <span className="text-10 font-semibold uppercase tracking-wide text-warning-text">Flagged by the AI check</span>
-            {flags.map((x) => (
-              <span key={x} className="text-12 text-heading">✕ {x}</span>
-            ))}
-          </div>
-          <label className="flex flex-col gap-1 text-12">
-            <span className="font-semibold text-heading">
-              Why? <span className="text-danger-text">*</span>
-            </span>
-            {disabled ? (
-              <span className="text-heading">{ai.reason || '—'}</span>
-            ) : (
-              <textarea
-                value={ai.reason ?? ''}
-                rows={3}
-                onChange={(e) => onPatch((a) => ({ ...a, reason: e.target.value }))}
-                placeholder="Say why, e.g. other companies' lines on the same statement"
-                className={cx('min-h-[64px] w-full rounded-md border bg-surface px-2 py-1.5 text-12 text-heading', String(ai.reason ?? '').trim() ? 'border-line-strong' : 'border-danger-border')}
-              />
-            )}
-          </label>
-        </div>
-      ) : null}
     </div>
   );
 }

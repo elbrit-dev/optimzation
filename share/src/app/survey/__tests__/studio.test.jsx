@@ -39,9 +39,9 @@ describe('Photo and the AI', () => {
     expect(formProblems([photo], { p1: bad })).toEqual({ p1: 'A file is not clear — remove it and upload it again.' });
     render(<QuestionCard q={photo} index={0} value={bad} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
     expect(screen.getAllByRole('alert')[0].textContent).toMatch(/Not clear — Not met: board\. Remove it and upload it again\./);
-    expect(screen.getByText('We read · correct anything wrong')).toBeTruthy();
+    expect(screen.getByText('Checked by the AI · correct anything wrong')).toBeTruthy();
     expect(screen.getByDisplayValue('No')).toBeTruthy();
-    expect(screen.getByText(/AI check: Not met: board/)).toBeTruthy();
+    expect(screen.getAllByText(/Not met: board/).length).toBeGreaterThan(0);
     const ok = [{ url: '/private/files/b.jpg', name: 'b.jpg', size: 10, ai: { state: 'clear', why: '', redo: 0 } }];
     expect(formProblems([photo], { p1: ok })).toEqual({});
     expect(toPayload([photo], { p1: ok })).toEqual({ p1: [{ url: '/private/files/b.jpg', name: 'b.jpg', size: 10 }] });
