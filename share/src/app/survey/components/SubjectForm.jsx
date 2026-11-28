@@ -191,7 +191,12 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     setTimeout(() => {
       const card = rootRef.current?.querySelector(`[data-question="${next}"]`);
       if (!card) return;
-      const spot = card.querySelector('textarea.border-danger-border, input.border-danger-border, .border-danger-border, [role="alert"]') || card;
+      const spot =
+        card.querySelector('textarea.border-danger-border') ||
+        card.querySelector('input.border-danger-border') ||
+        card.querySelector('.border-danger-border') ||
+        card.querySelector('p[role="alert"]') ||
+        card;
       spot.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       if (spot.tagName === 'TEXTAREA') spot.focus?.({ preventScroll: true });
     }, 60);
