@@ -60,7 +60,7 @@ const SAME = 50; /* a place this close to the saved point is the same location *
 const KIND_ICON = { Hospital: 'building', Clinic: 'heart', 'Dental clinic': 'face-smile', Physiotherapy: 'user', Pharmacy: 'shopping-bag' };
 const LABEL_CSS =
   '.sv-mq-lbl{padding:0 2px;text-shadow:0 0 2px #FFF,0 0 2px #FFF,0 0 3px #FFF,0 0 4px #FFF;white-space:nowrap}' +
-  '.sv-mq-lbl.sv-mq-on{padding:1px 6px;border-radius:6px;background:#E6F4EA;text-shadow:none;box-shadow:0 1px 3px rgba(15,23,42,.25)}';
+  '.sv-mq-lbl.sv-mq-on{padding:1px 6px;border-radius:6px;background:#E7EFFD;text-shadow:none;box-shadow:0 1px 3px rgba(15,23,42,.25)}';
 
 const norm = (x) => ` ${String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 const shortName = (t, n) => ((t || '').length > n ? `${t.slice(0, n - 1)}…` : t || '');
@@ -506,8 +506,9 @@ export function MapLocation({ q, value, onChange, disabled, api, response, searc
       if (!pins[c.place_id]) pins[c.place_id] = new gm.Marker({ map, zIndex: 20, clickable: false, title: 'Chosen' });
       const pin = pins[c.place_id];
       pin.setPosition({ lat: +c.lat, lng: +c.lng });
-      pin.setIcon({ url: 'https://maps.google.com/mapfiles/ms/icons/green-dot.png', scaledSize: new gm.Size(44, 44), labelOrigin: new gm.Point(22, 54) });
-      pin.setLabel({ text: `✓ ${shortName(c.name || 'Chosen', 30)}`, className: 'sv-mq-lbl sv-mq-on', color: '#137333', fontSize: '12px', fontWeight: '700' });
+      /* 29 Nov 2026 · the chosen place is marked in blue with its name (green with a tick means sent, on the circles) */
+      pin.setIcon({ url: 'https://maps.google.com/mapfiles/ms/icons/blue-dot.png', scaledSize: new gm.Size(44, 44), labelOrigin: new gm.Point(22, 54) });
+      pin.setLabel({ text: shortName(c.name || 'Chosen', 30), className: 'sv-mq-lbl sv-mq-on', color: '#0958D9', fontSize: '12px', fontWeight: '700' });
     });
     Object.keys(pins).forEach((id) => {
       if (!keepPin[id]) {
@@ -612,7 +613,7 @@ export function MapLocation({ q, value, onChange, disabled, api, response, searc
             choose(p.id);
             if (!fromWhich) setTerm('');
           }}
-          className={cx('flex min-h-[52px] w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-brand-tint-weak', on && 'bg-success-wash')}
+          className={cx('flex min-h-[52px] w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-brand-tint-weak', on && 'bg-brand-tint-weak')}
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-tint-weak text-brand-text">
             <Icon name={KIND_ICON[p.kind] || 'plus'} size="sm" />
@@ -623,7 +624,7 @@ export function MapLocation({ q, value, onChange, disabled, api, response, searc
               {[p.kind, d != null ? `${mapDist(d)}${start ? ' from the saved location' : ' away'}` : '', p.address].filter(Boolean).join(' · ')}
             </span>
           </span>
-          <Icon name={on ? 'check-circle' : multi && picks.length && adding ? 'plus-circle' : 'angle-right'} size="sm" className={cx('shrink-0', on ? 'text-success' : 'text-ds-muted')} />
+          <Icon name={on ? 'map-marker' : multi && picks.length && adding ? 'plus-circle' : 'angle-right'} size="sm" className={cx('shrink-0', on ? 'text-brand-text' : 'text-ds-muted')} />
         </button>
       </li>
     );
@@ -652,8 +653,8 @@ export function MapLocation({ q, value, onChange, disabled, api, response, searc
   const placeLine = (v, onRemove) => {
     const d = start ? mapMeters(start, v) : null;
     return (
-      <div key={v.place_id || 'cur'} className="flex items-center gap-2 rounded-lg border border-success bg-success-wash px-3 py-2">
-        <Icon name="check-circle" size="sm" className="shrink-0 text-success" />
+      <div key={v.place_id || 'cur'} className="flex items-center gap-2 rounded-lg border border-brand bg-brand-tint-weak px-3 py-2">
+        <Icon name="map-marker" size="sm" className="shrink-0 text-brand-text" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="line-clamp-2 text-13 font-semibold text-heading [overflow-wrap:anywhere]" title={v.name || 'Place'}>{v.name || 'Place'}</span>
           <span className="truncate text-12 text-ds-muted">
@@ -798,7 +799,7 @@ export function MapLocation({ q, value, onChange, disabled, api, response, searc
                   <button
                     type="button"
                     onClick={() => choose(x.id)}
-                    className={cx('flex min-h-11 max-w-[220px] flex-col items-start justify-center rounded-lg border px-3 py-1 text-left', on ? 'border-success bg-success-wash' : 'border-line bg-surface hover:border-line-strong')}
+                    className={cx('flex min-h-11 max-w-[220px] flex-col items-start justify-center rounded-lg border px-3 py-1 text-left', on ? 'border-brand bg-brand-tint-weak' : 'border-line bg-surface hover:border-line-strong')}
                   >
                     <span className="w-full truncate text-12 font-semibold text-heading">{x.title}</span>
                     {d != null ? <span className="text-11 text-ds-muted">{mapDist(d)}</span> : null}
