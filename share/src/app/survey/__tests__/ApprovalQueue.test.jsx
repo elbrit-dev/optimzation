@@ -90,4 +90,17 @@ describe('The AI check on the approval card', () => {
     expect(screen.getByText('PARACIP')).toBeTruthy();
     expect(calls).toContain('reads');
   });
+
+  it('a file inside a Repeated group’s entry gets its AI check too, named by its entry', async () => {
+    const { ApprovalQueue } = await import('../components/ApprovalQueue');
+    const file = { url: '/private/files/p2.jpg', name: 'p2.jpg', size: 9, check: { edits: { fields: {}, rows: [[0, 'CILNITAB 10', 'qty', '', '30']] } } };
+    const read = { state: 'clear', why: '', fields: { doctor_name: 'Dr A K Rai', elbrit_summary: { lines: 1, elbrit: 1 }, medicines: [{ elbrit_product: 'CILNITAB 10', medicine: 'Cilnitab 10', qty: null }] } };
+    const it0 = { response: 'SR-2', campaign: 'C1', title: 'Prescriptions', rep: 'A K Singh', rep_id: 'E1', subject: { label: 'Dr A K Rai' }, submitted_on: '2026-11-29 10:00', status: 'Pending', ai: {},
+      answers: [{ id: 'g1', label: 'Prescriptions', type: 'repeat', fields: [{ id: 'rx', label: 'Prescription photo', type: 'file_upload' }], answer: [{ rx: [] }, { rx: [file] }] }] };
+    const api = { approval: (a) => Promise.resolve(a.action === 'reads' ? { reads: { 'g1.rx': { [file.url]: read } } } : { items: [] }) };
+    render(<ApprovalQueue api={api} approvals={{ loaded: true, items: [it0], done: [], all: 0, err: '', reload: () => {} }} />);
+    const cell = await screen.findByTitle(/Edited by the rep · was:/);
+    expect(cell.textContent).toBe('30');
+    expect(screen.getByText('Entry 2 · Prescription photo')).toBeTruthy();
+  });
 });

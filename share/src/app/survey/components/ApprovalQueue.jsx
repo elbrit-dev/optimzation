@@ -81,7 +81,23 @@ const fillLabel = (t, sub) => String(t || '').replace(/\{#\s*(\w+)\s*\}/g, (m, k
 const readsOf = new Map();
 function AiReview({ api, it }) {
   const [reads, setReads] = useState(() => readsOf.get(it.response) || null);
-  const files = (it.answers || []).flatMap((a) => (Array.isArray(a.answer) ? a.answer.filter((x) => x && typeof x === 'object' && x.url).map((x) => [a, x]) : []));
+  /* [the read's key, the file, where it is]: a file question (its id), or a file inside a Repeated group's entry
+     (`group.field`, as the ERP keeps its reads) — named "Entry 2 · Statement" */
+  const isFile = (x) => x && typeof x === 'object' && x.url;
+  const files = (it.answers || []).flatMap((a) => {
+    if (a.type === 'repeat' && Array.isArray(a.answer)) {
+      const kids = Array.isArray(a.fields) ? a.fields : [];
+      return a.answer.flatMap((rw, n) =>
+        rw && typeof rw === 'object'
+          ? Object.entries(rw).flatMap(([kid, v]) => {
+              const k = kids.find((x) => x && x.id === kid);
+              return Array.isArray(v) ? v.filter(isFile).map((x) => [`${a.id}.${kid}`, x, `${a.answer.length > 1 ? `Entry ${n + 1} · ` : ''}${k?.label || ''}`.replace(/ · $/, '')]) : [];
+            })
+          : [],
+      );
+    }
+    return Array.isArray(a.answer) ? a.answer.filter(isFile).map((x) => [a.id, x, '']) : [];
+  });
   const want = files.length > 0;
   useEffect(() => {
     if (!want || reads || typeof api?.approval !== 'function') return undefined;
@@ -105,12 +121,13 @@ function AiReview({ api, it }) {
         Loading the AI check…
       </p>
     );
-  const shown = files.map(([a, x]) => [a, reviewFile(x, reads[a.id]?.[x.url])]).filter(([, f]) => f);
+  const shown = files.map(([key, x, where]) => [key, where, reviewFile(x, reads[key]?.[x.url])]).filter(([, , f]) => f);
   if (!shown.length) return null;
   return (
     <div className="flex flex-col gap-3">
-      {shown.map(([a, f]) => (
-        <div key={`${a.id}|${f.url}`} className="flex min-w-0 flex-col gap-1.5">
+      {shown.map(([key, where, f]) => (
+        <div key={`${key}|${f.url}`} className="flex min-w-0 flex-col gap-1.5">
+          {where ? <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">{where}</span> : null}
           <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
             <Icon name={/\.pdf$/i.test(f.name || f.url) ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />
             <a href={f.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate hover:underline">
