@@ -40,7 +40,8 @@ describe('AI check on an upload: each issue on its spot', () => {
     expect(screen.getByText('Elbrit lines · 2 of 3')).toBeTruthy();
     expect(screen.queryByText('Not Elbrit')).toBeNull();
     expect(screen.queryByText('Other company')).toBeNull();
-    expect(screen.getByText(/Removed · not Elbrit:/).parentElement.textContent).toMatch(/Telma 40 Tab/);
+    expect(screen.getByText('Not Elbrit · removed')).toBeTruthy();
+    expect(screen.getByText('Telma 40 Tab').className).toMatch(/line-through/);
     fireEvent.change(screen.getByLabelText('Sales qty, line 2'), { target: { value: '15' } });
     expect(got[0].ai.fields.rows[1].sales_qty).toBe('15');
   });
@@ -140,20 +141,19 @@ describe('The AI check on our server', () => {
       aiJobRun: (job) => { ran.push(job); return new Promise(() => {}); },
       aiJobStatus: () => {
         n += 1;
-        return Promise.resolve(n === 1 ? { status: 'Queued', parts_total: 4, parts_done: 0 } : n === 2 ? { status: 'Reading', parts_total: 4, parts_done: 2, elapsed: 20, beat_age: 3 } : { status: 'Done', result: { readable: true, state: 'clear', why: '', redo: 0, fields: { distributor_name: 'FOCUS' } } });
+        return Promise.resolve(n === 1 ? { status: 'Queued', parts_total: 4, parts_done: 0 } : n === 2 ? { status: 'Reading', stage: 'read', parts_total: 4, parts_done: 2, elapsed: 20, beat_age: 3, found: { head: { distributor_name: 'FOCUS MEDISALES' }, lines: 12 } } : { status: 'Done', result: { readable: true, state: 'clear', why: '', redo: 0, fields: { distributor_name: 'FOCUS' } } });
       },
     };
     const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-1', reading: Date.now() }];
     const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     expect(answerProblem(file, v)).toBe('Wait for the AI check on the file.');
-    await waitFor(() => expect(screen.getByText('Checking with AI')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Starting the AI check')).toBeTruthy());
     expect(ran).toEqual(['JOB-1']);
-    expect(screen.queryByText(/parts/)).toBeNull();
     rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
-    /* the bar moves on steadily (no jump) */
-    const at = () => Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));
-    const first = at();
-    await waitFor(() => expect(at()).toBeGreaterThan(first), { timeout: 3000 });
+    /* the server's own step and what it found so far */
+    await waitFor(() => expect(screen.getByText('Reading with AI · part 3 of 4')).toBeTruthy(), { timeout: 4000 });
+    expect(screen.getByText(/FOCUS MEDISALES · 12 lines/)).toBeTruthy();
+    expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(48);
     await waitFor(() => expect(got).not.toBeNull(), { timeout: 9000 });
     expect(got[0].reading).toBeUndefined();
     expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS' });
@@ -168,20 +168,16 @@ describe('The AI check on our server', () => {
     expect(got[0].ai).toEqual({ failed: 1 });
   });
 
-  it('the progress only moves forward and the time left only goes down', async () => {
-    const { aiProgress } = await import('../components/QuestionCard');
-    const t0 = 1_000_000;
-    let lastP = 0;
-    const seen = [];
-    for (let s = 0; s <= 60; s += 1) {
-      const st = s < 5 ? { status: 'Queued' } : { status: 'Reading', parts_total: 2, parts_done: s < 30 ? 0 : 1, elapsed: s - 5 };
-      const { p, left } = aiProgress({ since: t0, now: t0 + s * 1000, st });
-      lastP = Math.max(lastP, p);
-      seen.push(left);
-      expect(p).toBeLessThan(1);
-    }
-    expect(lastP).toBeGreaterThan(0.5);
-    expect(seen[1]).toBeGreaterThan(0);
+  it('the bar stands on the step the server is on (never ahead of it)', async () => {
+    const { aiStage } = await import('../components/QuestionCard');
+    expect(aiStage(null)).toMatchObject({ key: 'queued', label: 'Starting the AI check' });
+    expect(aiStage({ status: 'Reading', stage: 'prepare' })).toMatchObject({ key: 'prepare', from: 10, to: 16 });
+    const r = aiStage({ status: 'Reading', stage: 'read', parts_total: 3, parts_done: 1 });
+    expect(r.label).toBe('Reading with AI · part 2 of 3');
+    expect(r.from).toBe(38);
+    expect(r.to).toBeLessThan(58);
+    expect(aiStage({ status: 'Reading', stage: 'read', parts_total: 1, parts_done: 0 }).label).toBe('Reading with AI');
+    expect(aiStage({ status: 'Reading', stage: 'erp' })).toMatchObject({ label: 'Checking with the ERP', from: 90 });
   });
 
   it('the file sent on Submit names the temporary copy it was checked as', () => {
