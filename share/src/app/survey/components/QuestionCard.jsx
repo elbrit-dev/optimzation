@@ -801,22 +801,15 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
         const blankRows = all.map((_, i) => i).filter((i) => cols.some((c) => cellIssue(i, c) && !cellIssue(i, c).solved));
         /* 29 Nov 2026 · every line is shown, always (no folding: a line fixed never jumps out of view); Take action
            scrolls the table to the line */
-        const shown = all.map((_, i) => i).slice(0, 300);
+        /* 29 Nov 2026 · a line that isn't an Elbrit product is removed (named under the table) */
+        const shown = all.map((_, i) => i).filter((i) => !el || all[i]?.elbrit_product).slice(0, 300);
+        const removed = el ? all.filter((r) => r && !r.elbrit_product) : [];
         const elCount = el ? all.filter((r) => r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
               {el ? `Elbrit lines · ${elCount} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
             </span>
-            {openRows.length > 1 && !disabled ? (
-              <button
-                type="button"
-                onClick={() => setResMany(openRows.map((i) => `r:${k}:${i}`), 'Other company')}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-md border border-danger-border bg-surface text-12 font-semibold text-danger-text"
-              >
-                Mark all {openRows.length} red lines as “Other company”
-              </button>
-            ) : null}
             <div className="max-h-[60dvh] overflow-auto overscroll-contain rounded-md border border-line bg-surface">
               <table className="w-full text-11">
                 <thead>
@@ -884,6 +877,14 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                 </tbody>
               </table>
             </div>
+            {removed.length ? (
+              <p className="flex items-start gap-1.5 text-11 text-ds-muted">
+                <Icon name="minus-circle" size="var(--fs-10)" className="mt-0.5 shrink-0" />
+                <span>
+                  <span className="font-semibold text-ds-secondary">Removed · not Elbrit:</span> {removed.map((r) => String(Object.entries(r).find(([c, x]) => c !== 'elbrit_product' && typeof x === 'string' && /[A-Za-z]/.test(x))?.[1] || 'a line')).join(', ')}
+                </span>
+              </p>
+            ) : null}
           </div>
         );
       })}

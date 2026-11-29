@@ -352,17 +352,7 @@ export function aiIssues(f) {
   keys.forEach((k) => {
     if (blank(orig[k]) && erp[k]) add(`f:${k}`, { field: k }, 'Not on the file', false, '', { replace: true });
   });
-  /* lines that aren't Elbrit */
-  if (el && el.elbrit && el.others) {
-    for (const [k, rows] of Object.entries(fields)) {
-      if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
-      const was = Array.isArray(orig[k]) ? orig[k] : rows;
-      rows.forEach((r, i) => {
-        if (!r || typeof r !== 'object' || (was[i] && was[i].elbrit_product)) return;
-        add(`r:${k}:${i}`, { list: k, row: i }, 'Not an Elbrit product', Boolean(r.elbrit_product), ROW_NAME(r));
-      });
-    }
-  }
+  /* 29 Nov 2026 · lines that aren't Elbrit are removed (aiRemoved lists them for the rep and the approver) — not an issue */
   /* 29 Nov 2026 · a value the AI left blank on a line (an Elbrit line, when the lines are matched to Elbrit's products):
      red on its cell until the rep types it in — the rate is left out, it is worked out from value ÷ qty */
   for (const [k, rows] of Object.entries(fields)) {
@@ -381,6 +371,21 @@ export function aiIssues(f) {
 }
 /* what is still to fix — one stop per table line: a line with several blank cells counts once (Take action goes to
    its first blank cell; every blank cell stays red) */
+/* the lines taken out because they aren't Elbrit products (only when the lines are matched to Elbrit's products) */
+export function aiRemoved(f) {
+  const fields = f?.ai?.fields;
+  if (!fields || typeof fields !== 'object') return [];
+  const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
+  if (!el) return [];
+  const out = [];
+  for (const [k, rows] of Object.entries(fields)) {
+    if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
+    rows.forEach((r) => {
+      if (r && typeof r === 'object' && !r.elbrit_product) out.push(String(ROW_NAME(r) || 'A line').trim());
+    });
+  }
+  return out;
+}
 export function aiOpen(f) {
   const seen = new Set();
   return aiIssues(f).filter((i) => {
@@ -571,6 +576,8 @@ export function aiCheck(f) {
     out.reason = iss.map((i) => `${i.name || i.text}: ${i.res || (i.fixed ? 'edited' : '—')}`).join('; ').slice(0, 1500);
   }
   if (edits) out.edits = edits;
+  const removed = aiRemoved(f);
+  if (removed.length) out.removed = removed.slice(0, 100);
   return Object.keys(out).length ? out : null;
 }
 const fileOut = (f) => {

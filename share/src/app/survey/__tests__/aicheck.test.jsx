@@ -19,40 +19,30 @@ const read = () => ({
 const upload = (extra = {}) => [{ url: '/private/files/s.pdf', name: 's.pdf', size: 9, ai: { state: 'clear', why: '', redo: 0, fields: read(), orig: read(), ...extra } }];
 
 describe('AI check on an upload: each issue on its spot', () => {
-  it('a heading value not on the file just shows so; a line that is not Elbrit is the one issue, solved on its row', async () => {
-    const { aiIssues } = await import('../data/shape');
+  /* 29 Nov 2026 · a line that isn't an Elbrit product is removed — not an issue; the rep and the approver see what */
+  it('a line that is not Elbrit is removed, not an issue; the check sent names it', async () => {
+    const { aiIssues, aiRemoved } = await import('../data/shape');
     const v = upload();
-    expect(aiIssues(v[0]).map((i) => [i.id, i.text, i.solved])).toEqual([['r:rows:2', 'Not an Elbrit product', false]]);
-    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
-    v[0].ai.res = { 'r:rows:2': 'Other company' };
+    expect(aiIssues(v[0])).toEqual([]);
+    expect(aiRemoved(v[0])).toEqual(['Telma 40 Tab']);
     expect(answerProblem(file, v)).toBeNull();
-  });
-
-  it('sent with every issue, where it was and what the rep did; table corrections as old → new', () => {
-    const v = upload({ res: { 'r:rows:2': 'Other company' } });
     v[0].ai.fields.rows[1].sales_qty = '15';
-    expect(aiCheck(v[0])).toEqual({
-      flags: ['Not an Elbrit product: Telma 40 Tab'],
-      issues: [{ t: 'Not an Elbrit product', at: 'row:rows:2', name: 'Telma 40 Tab', res: 'Other company' }],
-      reason: 'Telma 40 Tab: Other company',
-      edits: { fields: {}, rows: [[1, 'CALBRIT XT', 'sales_qty', '13', '15']] },
-    });
-    expect(toPayload([file], { q5: v }).q5[0]).toMatchObject({ url: '/private/files/s.pdf', check: { reason: expect.stringContaining('Other company') } });
+    expect(aiCheck(v[0])).toEqual({ edits: { fields: {}, rows: [[1, 'CALBRIT XT', 'sales_qty', '13', '15']] }, removed: ['Telma 40 Tab'] });
+    expect(toPayload([file], { q5: v }).q5[0]).toMatchObject({ url: '/private/files/s.pdf', check: { removed: ['Telma 40 Tab'] } });
     const clean = [{ url: '/private/files/c.jpg', name: 'c.jpg', size: 1, ai: { state: 'clear', fields: { distributor_name: 'X' }, orig: { distributor_name: 'X' } } }];
     expect(aiFlags(clean[0])).toEqual([]);
     expect(toPayload([file], { q5: clean })).toEqual({ q5: [{ url: '/private/files/c.jpg', name: 'c.jpg', size: 1 }] });
   });
 
-  it('on the phone: the line that is not Elbrit is red on its row with "Other company"; no "Why?" box', () => {
+  it('on the phone: only Elbrit lines in the table, and one line saying what was removed', () => {
     let got = null;
     render(<QuestionCard q={file} index={0} value={upload()} onChange={(v) => { got = v; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Elbrit lines · 2 of 3')).toBeTruthy();
-    expect(screen.getByText('Not Elbrit')).toBeTruthy();
-    expect(screen.queryByPlaceholderText(/Say why/)).toBeNull();
+    expect(screen.queryByText('Not Elbrit')).toBeNull();
+    expect(screen.queryByText('Other company')).toBeNull();
+    expect(screen.getByText(/Removed · not Elbrit:/).parentElement.textContent).toMatch(/Telma 40 Tab/);
     fireEvent.change(screen.getByLabelText('Sales qty, line 2'), { target: { value: '15' } });
     expect(got[0].ai.fields.rows[1].sales_qty).toBe('15');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Other company' })[0]);
-    expect(got[0].ai.res['r:rows:2']).toBe('Other company');
   });
 });
 
