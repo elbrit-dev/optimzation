@@ -38,10 +38,10 @@ describe('Photo and the AI', () => {
     const bad = [{ url: '/private/files/a.jpg', name: 'a.jpg', size: 10, ai: { state: 'clerk', why: 'Not met: board', redo: 1, fields: { board: false } } }];
     expect(formProblems([photo], { p1: bad })).toEqual({ p1: 'A file is not clear — remove it and upload it again.' });
     render(<QuestionCard q={photo} index={0} value={bad} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getAllByRole('alert')[0].textContent).toMatch(/Not clear — Not met: board\. Remove it and upload it again\./);
+    /* 29 Nov 2026 · said once, in the AI check: "File not clear", and Replace file is the only way out */
+    expect(screen.getByText('File not clear')).toBeTruthy();
+    expect(screen.getByText('Replace file')).toBeTruthy();
     expect(screen.getByText('Checked by the AI')).toBeTruthy();
-    expect(screen.getByText('No')).toBeTruthy();
-    expect(screen.getAllByText(/Not met: board/).length).toBeGreaterThan(0);
     const ok = [{ url: '/private/files/b.jpg', name: 'b.jpg', size: 10, ai: { state: 'clear', why: '', redo: 0 } }];
     expect(formProblems([photo], { p1: ok })).toEqual({});
     expect(toPayload([photo], { p1: ok })).toEqual({ p1: [{ url: '/private/files/b.jpg', name: 'b.jpg', size: 10 }] });

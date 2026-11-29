@@ -309,6 +309,10 @@ export function aiIssues(f) {
     add('file:failed', { file: 1 }, 'Couldn’t check this file', false, '', { replace: true });
     return out;
   }
+  if (ai.redo) {
+    add('file:redo', { file: 1 }, 'File not clear', false, '', { replace: true, detail: String(ai.why || '').trim() || 'File not clear' });
+    return out;
+  }
   if (ai.unreadable) {
     add('file:unreadable', { file: 1 }, 'Couldn’t read this file', false, '', { replace: true, detail: String(ai.why || '').trim() || 'Couldn’t read this file' });
     return out;

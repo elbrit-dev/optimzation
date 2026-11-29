@@ -744,6 +744,11 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
           </button>
         ) : issues.length ? (
           <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? 'Fix what’s in red' : 'All fixed'}</span>
+        ) : ai.state === 'clear' ? (
+          <span className="flex items-center gap-1 normal-case tracking-normal text-success">
+            <Icon name="check-circle" size="var(--fs-10)" />
+            Looks right
+          </span>
         ) : null}
       </span>
 
@@ -940,6 +945,8 @@ function ServingPicker({ value, onChange, disabled, api, response }) {
 
 /* 28 Nov 2026 · what the phone keeps of a file's AI read (right after the read, or the saved one fetched later) */
 function aiOfRead(read) {
+  /* a file the AI couldn't read is that first (its state is "clerk" too) */
+  if (read && read.readable === false) return { state: read.state || '', why: read.reason || read.why || '', redo: 0, unreadable: 1 };
   if (read && (read.state || read.fields))
     return {
       state: read.state || '',
@@ -1270,7 +1277,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
       ))}
 
       {files.map((f) => (
-        <div key={f.url} className={cx('flex flex-col gap-1 rounded-lg border px-3 py-2 text-12', unread[f.url] ? 'border-warning bg-warning-wash' : 'border-line bg-surface')}>
+        <div key={f.url} className={cx('flex flex-col gap-1 rounded-lg border px-3 py-2 text-12', unread[f.url] && !f.ai ? 'border-warning bg-warning-wash' : 'border-line bg-surface')}>
           <div className="flex items-center gap-2">
             <Icon name={/\.pdf$/i.test(f.name) ? 'file-pdf' : 'image'} size="sm" className="text-brand-text" />
             <span className="min-w-0 flex-1 truncate font-semibold text-heading">{f.name}</span>
@@ -1296,18 +1303,8 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               <span>AI check · reading the file…</span>
             </p>
           ) : null}
-          {f.ai?.redo ? (
-            <p role="alert" className="flex items-start gap-1.5 text-11 font-medium text-danger-text">
-              <Icon name="exclamation-circle" size="sm" className="mt-px shrink-0" />
-              <span>Not clear{f.ai.why ? ` — ${f.ai.why}` : ''}. Remove it and upload it again.</span>
-            </p>
-          ) : f.ai?.state === 'clear' && !aiFlags(f).length ? (
-            <p role="status" className="flex items-center gap-1.5 text-11 font-medium text-success">
-              <Icon name="check-circle" size="sm" className="shrink-0" />
-              Checked — it looks right.
-            </p>
-          ) : null}
-          {(f.ai?.fields && Object.keys(f.ai.fields).length) || f.ai?.unreadable || (!reading[f.url] && aiUnchecked(q, f)) ? (
+          {/* 29 Nov 2026 · "not clear", "couldn't read", "looks right": all said once, in the AI check below */}
+          {(f.ai?.fields && Object.keys(f.ai.fields).length) || f.ai?.unreadable || f.ai?.redo || (!reading[f.url] && aiUnchecked(q, f)) ? (
             <AiCheck
               f={f.ai ? f : { ...f, ai: { failed: 1 } }}
               disabled={disabled}
@@ -1318,7 +1315,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               }}
             />
           ) : null}
-          {unread[f.url] && !f.ai?.unreadable ? (
+          {unread[f.url] && !f.ai ? (
             <p role="status" className="flex items-start gap-1.5 text-11 font-medium text-warning-text">
               <Icon name="exclamation-triangle" size="sm" className="mt-px shrink-0" />
               <span>{unread[f.url]} Couldn’t read it — please remove it and upload a clearer one.</span>
