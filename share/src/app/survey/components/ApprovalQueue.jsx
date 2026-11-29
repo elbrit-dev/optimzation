@@ -237,7 +237,7 @@ export function ApprovalQueue({ api, approvals }) {
     const by = new Map();
     const add = (x, waiting) => {
       const k = x.rep_id || x.rep;
-      if (!by.has(k)) by.set(k, { key: k, name: x.rep, items: [], approved: 0 });
+      if (!by.has(k)) by.set(k, { key: k, name: String(x.rep || x.rep_id || 'Someone'), items: [], approved: 0 });
       const t = by.get(k);
       if (waiting) t.items.push(x);
       else if (x.status === 'Approved') t.approved += 1;
@@ -364,7 +364,7 @@ export function ApprovalQueue({ api, approvals }) {
 
           {view === 'rep' && cur ? (
             <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full text-13 font-semibold text-white" style={{ backgroundColor: AV[cur.name.length % 3] }}>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full text-13 font-semibold text-white" style={{ backgroundColor: AV[String(cur.name || '').length % 3] }}>
                 {initials(cur.name)}
               </span>
               <div className="flex min-w-0 flex-1 flex-col">

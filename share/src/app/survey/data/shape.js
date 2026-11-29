@@ -284,7 +284,7 @@ export const AI_WAIT_MS = 150000;
 /* 29 Nov 2026 · a file checked as a job on our server (f.job) is being checked until its result comes, at most JOB_WAIT_MS */
 export const JOB_WAIT_MS = 20 * 60000;
 export const aiReading = (f) => Boolean(f?.reading && !f?.ai && Date.now() - Number(f.reading) < (f.job ? JOB_WAIT_MS : AI_WAIT_MS));
-export const aiUnchecked = (q, f) => Boolean(q?.ai?.schema && f && !aiReading(f) && (!f.ai || f.ai.failed));
+export const aiUnchecked = (q, f) => Boolean(q?.ai?.schema && f && !aiReading(f) && (f.ai ? f.ai.failed : !f.check));
 /* files still being read anywhere in the form (Repeated groups included) */
 export function aiWaiting(questions, answers) {
   let n = 0;
@@ -347,7 +347,7 @@ export function aiIssues(f) {
   if (ai.state === 'clerk' && String(ai.why || '').trim()) {
     const why = String(ai.why).trim();
     const m = why.match(/Not met:\s*(.+)$/i);
-    const rules = (m ? m[1].split(/,\s*/).filter(Boolean) : [why.replace(/^[^:]+:\s*/, '')]).filter((rule) => !erpLabels.has(rule.trim()));
+    const rules = (m ? m[1].split(/,\s*/).filter(Boolean) : []).filter((rule) => !erpLabels.has(rule.trim()));
     rules.forEach((rule, i) => {
       const k = /name/i.test(rule) ? keys.find((x) => /name/i.test(x) && !/file/i.test(x)) : /date|dated/i.test(rule) ? keys.find((x) => /date/i.test(x)) : null;
       const fixed = Boolean(k) && String(fields[k] ?? '') !== String(orig[k] ?? '');
@@ -414,22 +414,55 @@ export function aiOpen(f) {
    ERP (ai.match: the record's name or code, the month before / of the due date) are compared on the phone with the
    record as the ERP has it now (the list's subject) — so a file read before the mapping, or before the ERP changed,
    shows the same as a new one. The ERP makes the same comparison when it keeps the read. */
-const NAME_SKIP = new Set(['m', 's', 'ms', 'pvt', 'private', 'ltd', 'limited', 'llp', 'and', 'the', 'co', 'company', 'inc', 'corp', 'corporation', 'dr', 'doctor', 'mbbs', 'md', 'mch', 'dm', 'dnb', 'bams', 'bhms', 'bds', 'mds', 'frcs', 'mrcp', 'dch', 'dgo', 'mr', 'mrs', 'smt', 'shri', 'sri', 'prof']);
+/* 29 Nov 2026 · ONE NAME RULE (the ERP's AI check uses the same): brackets (a branch: "(Ayodhya)"), "M/s", Pvt / Ltd and
+   titles don't count; generic trade words (medical, pharma, agencies …) are weak and never prove a match; every real
+   word on each side must pair with one on the other — the same word, or its initial — except initials missing on one
+   side (a middle name not written); and at least one full real word must be the same. "A K Rai" = "Ashok Kumar Rai";
+   "Sai Medicals" ≠ "Sri Sai Ram Medicals"; "S Medicals" ≠ "Sai Medicals"; "S Rai" ≠ "A K Rai". */
+const NAME_SKIP = new Set(['ms', 'pvt', 'private', 'ltd', 'limited', 'llp', 'and', 'the', 'co', 'company', 'inc', 'corp', 'corporation', 'dr', 'doctor', 'mbbs', 'md', 'mch', 'dm', 'dnb', 'bams', 'bhms', 'bds', 'mds', 'frcs', 'mrcp', 'dch', 'dgo', 'mr', 'mrs', 'smt', 'shri', 'sri', 'prof']);
+const NAME_WEAK = new Set(['medical', 'medicals', 'medico', 'medicos', 'pharma', 'pharmaceutical', 'pharmaceuticals', 'pharmacy', 'agency', 'agencies', 'distributor', 'distributors', 'enterprise', 'enterprises', 'trader', 'traders', 'trading', 'store', 'stores', 'chemist', 'chemists', 'drug', 'drugs', 'healthcare', 'health', 'care', 'surgical', 'surgicals', 'sales', 'marketing', 'india', 'associates', 'group', 'house', 'centre', 'center']);
 const nameWords = (t) =>
   String(t ?? '')
     .split(',')[0]
+    .replace(/\([^)]*\)/g, ' ')
     .replace(/^\s*m\s*\/\s*s\.?/i, '')
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter((w) => w && !NAME_SKIP.has(w));
+function namePair(x, y) {
+  const ux = [...x];
+  const uy = [...y];
+  for (let i = ux.length - 1; i >= 0; i -= 1) {
+    const j = uy.indexOf(ux[i]);
+    if (j >= 0) {
+      ux.splice(i, 1);
+      uy.splice(j, 1);
+    }
+  }
+  for (let i = ux.length - 1; i >= 0; i -= 1) {
+    const w = ux[i];
+    const j = uy.findIndex((v) => (w.length === 1 && v.startsWith(w)) || (v.length === 1 && w.startsWith(v)));
+    if (j >= 0) {
+      ux.splice(i, 1);
+      uy.splice(j, 1);
+    }
+  }
+  return [ux, uy];
+}
 export function erpNameMatch(a, b) {
   const wa = nameWords(a);
   const wb = nameWords(b);
   if (!wa.length || !wb.length) return null;
   if (wa.join('') === wb.join('')) return true;
-  const hit = (w, v) => w === v || (w.length === 1 && v.startsWith(w)) || (v.length === 1 && w.startsWith(v));
-  const within = (x, y) => x.every((w) => y.some((v) => hit(w, v)));
-  return within(wa, wb) || within(wb, wa);
+  const sa = wa.filter((w) => !NAME_WEAK.has(w));
+  const sb = wb.filter((w) => !NAME_WEAK.has(w));
+  if (!sa.length || !sb.length) return false;
+  const ka = wa.filter((w) => NAME_WEAK.has(w)).map((w) => w.slice(0, 4));
+  const kb = wb.filter((w) => NAME_WEAK.has(w)).map((w) => w.slice(0, 4));
+  if (ka.length && kb.length && !ka.some((k) => kb.includes(k))) return false;
+  if (!sa.some((w) => w.length > 1 && sb.includes(w))) return false;
+  const [lx, ly] = namePair(sa, sb);
+  return (!lx.length || !ly.length) && [...lx, ...ly].every((w) => w.length === 1);
 }
 const MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 function monthOf(parts) {
@@ -593,7 +626,7 @@ export function aiCheck(f) {
   return Object.keys(out).length ? out : null;
 }
 const fileOut = (f) => {
-  const c = aiCheck(f);
+  const c = aiCheck(f) || (f.check && typeof f.check === 'object' ? f.check : null);
   return { url: f.url, name: f.name, size: f.size || 0, ...(f.read_of ? { read_of: f.read_of } : {}), ...(c ? { check: c } : {}) };
 };
 

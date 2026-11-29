@@ -57,7 +57,13 @@ export default async function handler(req, res) {
       const user = await whoIs(origin, userErp);
       const svc = await serviceFor(origin);
       if (!svc.auth) return res.status(503).json({ error: "The AI check isn't set up for this ERP." });
-      const job = await getJob(origin, svc.auth, String(req.query.job || "")).catch(() => null);
+      let job = null;
+      try {
+        job = await getJob(origin, svc.auth, String(req.query.job || ""));
+      } catch (e) {
+        if (e && e.status === 404) return res.status(404).json({ error: "No such check." });
+        return res.status(503).json({ error: "The ERP didn't answer. Try again." });
+      }
       if (!job || job.user !== user) return res.status(404).json({ error: "No such check." });
       return res.status(200).json(statusOf(job));
     }
@@ -98,7 +104,7 @@ export default async function handler(req, res) {
       if (!response || !question || !/^\/private\/files\//.test(fileUrl)) return res.status(400).json({ error: "Missing response, question or file." });
       const text = typeof form.get("text") === "string" ? form.get("text") : "";
       const pages = form.getAll("page").filter((p) => p && typeof p.arrayBuffer === "function");
-      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), user, text, pages, userAuth: tokenHeader(userErp) }));
+      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), fileDoc: String(form.get("file_doc") || ""), user, text, pages, userAuth: tokenHeader(userErp) }));
     }
     if (action === "run") {
       const job = await getJob(origin, svc.auth, String(body.job || "")).catch(() => null);

@@ -90,7 +90,7 @@ describe('the ERP survey source (SURVEYS_CONTEXT.md §4, §5)', () => {
     const progress = [];
     const file = new File(['x'.repeat(100)], 'a.pdf', { type: 'application/pdf' });
     const res = await api(fakeFetch(), { XHR: FakeXHR }).uploadFile(file, (p) => progress.push(p));
-    expect(res).toEqual({ file_url: '/private/files/a.pdf', file_name: 'a.pdf', file_size: 100 });
+    expect(res).toEqual({ file_url: '/private/files/a.pdf', file_name: 'a.pdf', file_size: 100, file_doc: '' });
     expect(sent).toMatchObject({ method: 'POST', url: 'https://erp-uat.example.org/api/method/upload_file', isPrivate: '1', file: 'a.pdf' });
     expect(sent.headers.Authorization).toBe('token k:s');
     expect(progress).toEqual([0.5, 1]);

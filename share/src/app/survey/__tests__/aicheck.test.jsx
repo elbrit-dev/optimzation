@@ -144,7 +144,7 @@ describe('The AI check on our server', () => {
         return Promise.resolve(n === 1 ? { status: 'Queued', parts_total: 4, parts_done: 0 } : n === 2 ? { status: 'Reading', stage: 'read', parts_total: 4, parts_done: 2, elapsed: 20, beat_age: 3, found: { head: { distributor_name: 'FOCUS MEDISALES' }, lines: 12 } } : { status: 'Done', result: { readable: true, state: 'clear', why: '', redo: 0, fields: { distributor_name: 'FOCUS' } } });
       },
     };
-    const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-1', reading: Date.now() }];
+    const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-1', reading: Date.now() - 10000 }];
     const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     expect(answerProblem(file, v)).toBe('Wait for the AI check on the file.');
     await waitFor(() => expect(screen.getByText('Starting the AI check')).toBeTruthy());
@@ -241,6 +241,7 @@ describe('The mapping is live', () => {
     expect(aiIssues(f).map((i) => [i.text, i.detail])).toEqual([['Date not matching', 'File: “01/10/2026 to 31/10/2026” · ERP: “Nov 2026”']]);
     const renamed = withErp([q], { q5: old }, { name: 'Sri Buddha Pharma', due: '2026-12-11' });
     expect(renamed.q5[0].ai.erp.distributor_name).toMatchObject({ ok: false, erp: 'Sri Buddha Pharma' });
+    expect((await import('../data/shape')).erpNameMatch('Buddha Medicals', 'Buddha Medical Agencies')).toBe(true);
     expect(erpNameMatch('Dr. A.K. Gupta MBBS', 'Ajay Kumar Gupta')).toBe(true);
     expect(erpMonthMatch('November-2026', '2026-12-11', 'month_prev')).toEqual({ erp: 'Nov 2026', ok: true });
     expect(erpMonthMatch('Jan 2027', '2027-01-05', 'month_prev')).toEqual({ erp: 'Dec 2026', ok: false });
@@ -325,7 +326,8 @@ describe('Moving on while a file is checked', () => {
     };
     const survey = { name: 'S-1', title: 'Statement', questions: [{ ...file, ai: { schema: { type: 'object', properties: {} } } }] };
     const row = { response: 'SR-9', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
-    const { unmount, container } = render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={(a) => drafts.push(a)} />);
+    let saved = null;
+    const { unmount, container } = render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={(a) => { saved = typeof a === 'function' ? a(saved) : a; drafts.push(saved); }} />);
     const input = container.querySelector('input[type=file]');
     fireEvent.change(input, { target: { files: [new File(['x'], 'late.pdf', { type: 'image/jpeg' })] } });
     unmount(); /* the rep taps another doctor before the upload is done */
@@ -353,5 +355,45 @@ describe('Moving on while a file is checked', () => {
     render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={() => {}} />); /* … and back */
     release();
     await waitFor(() => expect(screen.getByText('back.pdf')).toBeTruthy());
+  });
+});
+
+/* 29 Nov 2026 · the logic fixes from the review */
+describe('Review fixes', () => {
+  it('a rule the AI could not decide is not the rep’s to fix; only a rule not met is', async () => {
+    const { aiIssues } = await import('../data/shape');
+    const f = (why) => ({ url: '/f.pdf', name: 'f.pdf', size: 1, ai: { state: 'clerk', why, fields: { distributor_code: '' }, orig: { distributor_code: '' } } });
+    expect(aiIssues(f("Distributor code matches the record's code in the ERP: Couldn't decide from the file"))).toEqual([]);
+    expect(aiIssues(f('Not met: Readable')).map((i) => i.text)).toEqual(['Couldn’t read this file']);
+  });
+
+  it('a returned answer’s file (sent with its check, no AI read) is not "couldn’t check"; its check is sent again', async () => {
+    const { aiUnchecked } = await import('../data/shape');
+    const sent = { url: '/private/files/s.pdf', name: 's.pdf', size: 1, check: { edits: { fields: {}, rows: [[0, 'VEINEX', 'sales_qty', '', '0']] } } };
+    expect(aiUnchecked(file, sent)).toBe(false);
+    expect(answerProblem(file, [sent])).toBeNull();
+    expect(toPayload([file], { q5: [sent] }).q5[0].check).toEqual(sent.check);
+  });
+
+  it('a file the AI does not read (skipped) needs nothing more', () => {
+    expect(answerProblem(file, [{ url: '/x.docx', name: 'x.docx', size: 1, ai: { skipped: 1 } }])).toBeNull();
+  });
+
+  it('an empty line doesn’t hide the table, and columns past the seventh are shown', () => {
+    const row = { product: 'VEINEX TAB', a1: '1', a2: '2', a3: '3', a4: '4', a5: '5', a6: '6', closing_value: null, elbrit_product: 'VEINEX' };
+    const v = [{ url: '/w.pdf', name: 'w.pdf', size: 1, ai: { state: 'clear', fields: { rows: [null, row], elbrit_summary: { lines: 1, elbrit: 1 } }, orig: { rows: [null, row] } } }];
+    render(<QuestionCard q={file} index={0} value={v} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('VEINEX')).toBeTruthy();
+    expect(screen.getByLabelText('Closing value, line 2')).toBeTruthy();
+  });
+
+  it('one name rule: initials and full names, firms and branches', async () => {
+    const { erpNameMatch: m } = await import('../data/shape');
+    expect(m('Dr. Ashok Kumar Rai, MBBS MD', 'Dr A K Rai')).toBe(true);
+    expect(m('Dr Ashok Rai', 'Dr A K Rai')).toBe(true);
+    expect(m('Dr S Rai', 'Dr A K Rai')).toBe(false);
+    expect(m('Sai Medicals', 'Sri Sai Ram Medicals')).toBe(false);
+    expect(m('S Medicals', 'Sai Medicals')).toBe(false);
+    expect(m('M/s. BUDDHA MEDICAL AGENCIES PVT LTD', 'Buddha Medical Agencies (Ayodhya)')).toBe(true);
   });
 });

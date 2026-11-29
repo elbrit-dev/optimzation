@@ -210,7 +210,8 @@ function OneSurveyPage({
   const setDraft = (key, answers) =>
     setDrafts((prev) => {
       const next = { ...prev };
-      if (answers) next[key] = answers;
+      const val = typeof answers === 'function' ? answers(prev[key]) : answers; /* 29 Nov 2026: a change to the saved draft */
+      if (val) next[key] = val;
       else delete next[key];
       writeDrafts(list?.me?.user, next);
       return next;

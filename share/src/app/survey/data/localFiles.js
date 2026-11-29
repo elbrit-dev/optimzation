@@ -42,6 +42,10 @@ async function run(mode, fn) {
   });
 }
 
+/* 29 Nov 2026 · the key: the record, the question and the temporary copy's address (the ERP gives the same address to
+   the same content, so the address alone is shared between two questions holding one file) */
+export const fileKey = (response, question, url) => `${response || ''}|${question || ''}|${url || ''}`;
+
 /* keep a file (its name and type with it) */
 export async function keepFile(key, file) {
   const rec = { blob: file, name: file?.name || 'file', type: file?.type || '', at: Date.now() };

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, cx } from '@/design-system';
 import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload, withErp } from '../data/shape';
-import { dropFile, keepFile, keptFile, tidyFiles } from '../data/localFiles';
+import { dropFile, fileKey, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
 import { scroller } from './parts';
 import { SubjectCard } from './SubjectCard';
@@ -168,15 +168,15 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       .then(async (res) => {
         if (q?.ai?.schema && typeof api.aiJobStart === 'function') {
           try {
-            const st = await api.aiJobStart({ response: row.response, question: q.id, file_url: res.file_url, file_name: res.file_name, file });
+            const st = await api.aiJobStart({ response: row.response, question: q.id, file_url: res.file_url, file_name: res.file_name, file_doc: res.file_doc, file });
             if (st?.job) {
               /* 29 Nov 2026 · the check is set going at once, from here (not from the file's card): moving on to
                  another doctor or distributor doesn't stop it; the ERP's every-minute tick is the backup */
               Promise.resolve(api.aiJobRun?.(st.job)).catch(() => {});
-              await keepFile(res.file_url, file);
+              await keepFile(fileKey(row.response, q.id, res.file_url), file);
               return { ...res, job: st.job };
             }
-            if (st?.skipped) return res;
+            if (st?.skipped) return { ...res, aiSkipped: 1 };
           } catch {
             /* the job couldn't start: the file is read the earlier way below */
           }
@@ -212,9 +212,8 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       setAnswers((prev) => ({ ...prev, [id]: v }));
       return;
     }
-    const next = { ...answersRef.current, [id]: v };
-    answersRef.current = next;
-    onDraftRef.current?.(next);
+    answersRef.current = { ...answersRef.current, [id]: v };
+    onDraftRef.current?.((cur) => ({ ...(cur && typeof cur === 'object' ? cur : {}), [id]: v }));
     /* the same record opened again meanwhile: its form takes the answer too (it was opened before it arrived) */
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('elbrit-survey-late-answer', { detail: { response: row.response, id, value: v } }));
   };
@@ -308,22 +307,23 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
      twice. */
   const sendKept = async (ans) => {
     const sent = [];
-    const one = async (f) => {
+    const one = (qid) => async (f) => {
       if (!f || !f.job || !f.url) return f;
-      const file = await keptFile(f.url);
+      const key = fileKey(row.response, qid, f.url);
+      const file = (await keptFile(key)) || (await keptFile(f.url));
       if (!file) throw new Error(`Pick “${f.name}” again — this phone no longer has it. Remove it and attach it again.`);
       const up = await api.uploadFile(file);
-      sent.push(f.url);
+      sent.push(key);
       const out = { ...f, url: up.file_url, name: up.file_name || f.name, size: up.file_size ?? f.size, read_of: f.url };
       delete out.job;
       delete out.reading;
       return out;
     };
-    const files = async (v) => (Array.isArray(v) ? Promise.all(v.map(one)) : v);
+    const files = async (v, qid) => (Array.isArray(v) ? Promise.all(v.map(one(qid))) : v);
     const next = { ...ans };
     for (const q of questions) {
       const v = ans[q.id];
-      if (q.type === 'file_upload') next[q.id] = await files(v);
+      if (q.type === 'file_upload') next[q.id] = await files(v, q.id);
       else if (q.type === 'repeat' && (q.fields ?? []).some((k) => k.type === 'file_upload')) {
         const lv = repeatList(q, v);
         if (!Array.isArray(lv)) continue;
@@ -334,7 +334,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
             continue;
           }
           const nr = { ...r };
-          for (const k of q.fields ?? []) if (k.type === 'file_upload') nr[k.id] = await files(r[k.id]);
+          for (const k of q.fields ?? []) if (k.type === 'file_upload') nr[k.id] = await files(r[k.id], `${q.id}.${k.id}`);
           rows.push(nr);
         }
         next[q.id] = rows;

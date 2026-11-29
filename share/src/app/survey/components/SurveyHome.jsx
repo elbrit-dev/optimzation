@@ -153,7 +153,8 @@ export function SurveyHome({
   const setDraft = (response, answers) =>
     setDrafts((prev) => {
       const next = { ...prev };
-      if (answers) next[response] = answers;
+      const val = typeof answers === 'function' ? answers(prev[response]) : answers; /* 29 Nov 2026: a change to the saved draft */
+      if (val) next[response] = val;
       else delete next[response];
       writeDrafts(list?.me?.user, next);
       return next;

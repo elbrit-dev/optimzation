@@ -136,7 +136,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
           }
           onProgress?.(1);
           const m = json.message;
-          resolve({ file_url: m.file_url, file_name: m.file_name, file_size: m.file_size ?? file.size });
+          resolve({ file_url: m.file_url, file_name: m.file_name, file_size: m.file_size ?? file.size, file_doc: m.name || '' });
         };
         const form = new FormData();
         form.append('file', file, file.name);
@@ -247,7 +247,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
        temporary copy; start hands it over (a PDF with its text, or its page pictures) → { job } | { skipped };
        run keeps the check going while this call is open (the ERP's every-minute tick takes over when the rep leaves);
        status → { status: Queued | Reading | Done | Failed, parts_done, parts_total, elapsed, beat_age, result? } */
-    async aiJobStart({ response, question, file_url, file_name, file }) {
+    async aiJobStart({ response, question, file_url, file_name, file_doc, file }) {
       needAuth();
       const base = await origin();
       const form = new FormData();
@@ -256,6 +256,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       form.append('question', question);
       form.append('file_url', file_url);
       form.append('file_name', file_name || file?.name || '');
+      if (file_doc) form.append('file_doc', file_doc);
       if (file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) {
         const { pdfForReading } = await import('@calendar/lib/field-expenses/bill-reader');
         const pdf = await pdfForReading(file, { maxPages: 30 });

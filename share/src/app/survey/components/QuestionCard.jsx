@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
 import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
-import { dropFile } from '../data/localFiles';
+import { dropFile, fileKey } from '../data/localFiles';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
  * read-only for a sent or missed response.
@@ -719,7 +719,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
   const fileIssues = issues.filter((i) => i.at.file);
   const el = fields?.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
   const values = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && !/^check_/.test(k) && !Array.isArray(v) && (v == null || typeof v !== 'object'));
-  const lists = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && Array.isArray(v) && v.length && v.every((x) => x && typeof x === 'object'));
+  const lists = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && Array.isArray(v) && v.some((x) => x && typeof x === 'object'));
   const was = (k, i, c) => (i == null ? ai.orig?.[k] : ai.orig?.[k]?.[i]?.[c]);
   const changed = (k, i, c) => !!ai.orig && String(was(k, i, c) ?? '') !== String((i == null ? fields[k] : fields[k]?.[i]?.[c]) ?? '');
   const setCell = (k, i, c, val) => onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, [c]: val } : r)) } }));
@@ -793,7 +793,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
       ) : null}
 
       {lists.map(([k, all]) => {
-        const cols = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why').slice(0, 7);
+        const cols = [...new Set(all.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why').slice(0, 20);
         const rowIssue = (i) => byId[`r:${k}:${i}`];
         const openRows = all.map((_, i) => i).filter((i) => rowIssue(i) && !rowIssue(i).solved);
         /* 29 Nov 2026 · a blank cell is its own issue (red until typed in; then yellow = edited by the rep) */
@@ -802,13 +802,13 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
         /* 29 Nov 2026 · every line is shown, always (no folding: a line fixed never jumps out of view); Take action
            scrolls the table to the line */
         /* 29 Nov 2026 · a line that isn't an Elbrit product is removed (named under the table) */
-        const shown = all.map((_, i) => i).filter((i) => !el || all[i]?.elbrit_product).slice(0, 300);
+        const shown = all.map((_, i) => i).filter((i) => all[i] && typeof all[i] === 'object' && (!el || all[i].elbrit_product)).slice(0, 300);
         const removed = el ? all.filter((r) => r && !r.elbrit_product) : [];
-        const elCount = el ? all.filter((r) => r.elbrit_product).length : 0;
+        const elCount = el ? all.filter((r) => r && r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
-              {el ? `Elbrit lines · ${elCount} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
+              {el ? `Elbrit lines · ${elCount} of ${all.filter(Boolean).length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.filter(Boolean).length} ${all.filter(Boolean).length === 1 ? 'line' : 'lines'} read`}
             </span>
             <div className="overflow-x-auto rounded-md border border-line bg-surface">
               <table className="w-full text-11">
@@ -1142,20 +1142,25 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
     const look = () => {
       const now = valueRef.current.filter((f) => f?.job && !f.ai);
       if (!now.length) return;
-      Promise.all(now.map((f) => Promise.resolve(api.aiJobStatus(f.job)).catch(() => null).then((st) => [f, st]))).then((got) => {
+      Promise.all(now.map((f) => Promise.resolve(api.aiJobStatus(f.job)).catch(() => null).then((st) => [f, st]))).then(async (got) => {
         if (gone) return;
         const done = {};
         const p = {};
         for (const [f, st] of got) {
           if (st && (st.status === 'Done' || st.status === 'Failed')) done[f.url] = st.status === 'Done' && st.result ? st.result : { failed: 1 };
-          else if (st && st.status === 'Missing') done[f.url] = { failed: 1 };
+          else if (st && st.status === 'Missing') done[f.url] = { missing: 1 };
           else if (Date.now() - Number(f.reading || 0) > JOB_WAIT_MS) done[f.url] = { failed: 1 };
           else {
             if (st) p[f.url] = st;
-            if (st && (st.status === 'Queued' || (st.status === 'Reading' && Number(st.beat_age) > 90))) fire(f.job);
+            if (st && ((st.status === 'Queued' && Date.now() - Number(f.reading || 0) > 8000) || (st.status === 'Reading' && Number(st.beat_age) > 90))) fire(f.job);
           }
         }
         if (Object.keys(p).length) setProg((m) => ({ ...m, ...p }));
+        for (const [u, r] of Object.entries(done)) {
+          if (!r.missing) continue;
+          const kept = typeof api?.savedRead === 'function' && response ? await api.savedRead({ response, question: q.id, file_url: u }).catch(() => null) : null;
+          done[u] = kept && !kept.pending && !kept.failed ? kept : { failed: 1 };
+        }
         const urls = Object.keys(done);
         if (urls.length) {
           urls.forEach((u) => done[u].readable === false && setUnread((m) => ({ ...m, [u]: done[u].reason || 'The file could not be read.' })));
@@ -1193,11 +1198,11 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
           setUps((u) => u.filter((x) => x.id !== id));
           if (res.read && res.read.readable === false) setUnread((m) => ({ ...m, [res.file_url]: res.read.reason || 'The file could not be read.' }));
           /* 28 Nov 2026 · while the AI reads it, the file says so (Submit waits; Save for later doesn't) */
-          const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.job ? { job: res.job, reading: Date.now() } : res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
+          const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.job ? { job: res.job, reading: Date.now() } : res.aiSkipped ? { ai: { skipped: 1 } } : res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
           /* 29 Nov 2026 · "Replace file" on one file (its heading didn't match): that file out, the new one in */
           if (typeof replace === 'string') {
             const gone = valueRef.current.find((x) => x.url === replace);
-            if (gone?.job) dropFile(gone.url).catch(() => {});
+            if (gone?.job) dropFile(fileKey(response, q.id, gone.url)).catch(() => {});
             onChange([...valueRef.current.filter((x) => x.url !== replace), added]);
           } else onChange(replace ? [added] : [...valueRef.current, added]);
           if (res.reading && typeof res.reading.then === 'function') {
@@ -1230,7 +1235,10 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
         <button
           type="button"
           disabled={disabled}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => {
+            replaceRef.current = false;
+            inputRef.current?.click();
+          }}
           className="flex w-full items-center gap-3 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-3 text-left transition-colors hover:border-brand disabled:cursor-not-allowed"
         >
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-tint-weak text-brand-text" aria-hidden="true">
@@ -1304,7 +1312,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               aria-label={`Remove ${f.name}`}
               disabled={disabled || busy}
               onClick={() => {
-                if (f.job) dropFile(f.url).catch(() => {});
+                if (f.job) dropFile(fileKey(response, q.id, f.url)).catch(() => {});
                 onChange(files.filter((x) => x.url !== f.url));
               }}
               className="flex size-7 items-center justify-center rounded-md text-ds-muted transition-colors hover:bg-sunken hover:text-danger-text"
