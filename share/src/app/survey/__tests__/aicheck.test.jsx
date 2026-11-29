@@ -19,32 +19,23 @@ const read = () => ({
 const upload = (extra = {}) => [{ url: '/private/files/s.pdf', name: 's.pdf', size: 9, ai: { state: 'clear', why: '', redo: 0, fields: read(), orig: read(), ...extra } }];
 
 describe('AI check on an upload: each issue on its spot', () => {
-  it('a field not found and a line that is not Elbrit are two issues, each solved on its own', async () => {
+  it('a heading value not on the file just shows so; a line that is not Elbrit is the one issue, solved on its row', async () => {
     const { aiIssues } = await import('../data/shape');
     const v = upload();
-    expect(aiIssues(v[0]).map((i) => [i.id, i.text, i.solved])).toEqual([
-      ['f:statement_month', 'Statement month not found on the file', false],
-      ['r:rows:2', 'Not an Elbrit product', false],
-    ]);
-    expect(answerProblem(file, v)).toBe('2 things to fix on the file (in red).');
-    v[0].ai.fields.statement_month = 'Oct 2026';
+    expect(aiIssues(v[0]).map((i) => [i.id, i.text, i.solved])).toEqual([['r:rows:2', 'Not an Elbrit product', false]]);
     expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
     v[0].ai.res = { 'r:rows:2': 'Other company' };
     expect(answerProblem(file, v)).toBeNull();
   });
 
-  it('sent with every issue, where it was and what the rep did; corrections as old → new', () => {
+  it('sent with every issue, where it was and what the rep did; table corrections as old → new', () => {
     const v = upload({ res: { 'r:rows:2': 'Other company' } });
-    v[0].ai.fields.statement_month = 'Oct 2026';
     v[0].ai.fields.rows[1].sales_qty = '15';
     expect(aiCheck(v[0])).toEqual({
-      flags: ['Statement month not found on the file', 'Not an Elbrit product: Telma 40 Tab'],
-      issues: [
-        { t: 'Statement month not found on the file', at: 'field:statement_month', res: 'Edited' },
-        { t: 'Not an Elbrit product', at: 'row:rows:2', name: 'Telma 40 Tab', res: 'Other company' },
-      ],
-      reason: 'Statement month not found on the file: edited; Telma 40 Tab: Other company',
-      edits: { fields: { statement_month: ['', 'Oct 2026'] }, rows: [[1, 'CALBRIT XT', 'sales_qty', '13', '15']] },
+      flags: ['Not an Elbrit product: Telma 40 Tab'],
+      issues: [{ t: 'Not an Elbrit product', at: 'row:rows:2', name: 'Telma 40 Tab', res: 'Other company' }],
+      reason: 'Telma 40 Tab: Other company',
+      edits: { fields: {}, rows: [[1, 'CALBRIT XT', 'sales_qty', '13', '15']] },
     });
     expect(toPayload([file], { q5: v }).q5[0]).toMatchObject({ url: '/private/files/s.pdf', check: { reason: expect.stringContaining('Other company') } });
     const clean = [{ url: '/private/files/c.jpg', name: 'c.jpg', size: 1, ai: { state: 'clear', fields: { distributor_name: 'X' }, orig: { distributor_name: 'X' } } }];
@@ -220,25 +211,28 @@ describe('Fields mapped to the ERP', () => {
     },
   }];
 
-  it('a locked field is shown, not typed into; a field the rep may correct is still a box', () => {
+  it('the heading is shown, never typed into, with no extra words when it matches', () => {
     render(<QuestionCard q={file} index={0} value={mapped(true)} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
     expect(screen.queryByRole('textbox', { name: 'Distributor name' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Invoice no' })).toBeNull();
     expect(screen.getByText('BUDDHA MEDICAL AGENCIES')).toBeTruthy();
-    expect(screen.getAllByText('Matches the ERP').length).toBe(2);
-    expect(screen.getByRole('textbox', { name: 'Invoice no' })).toBeTruthy();
+    expect(screen.queryByText(/ERP/)).toBeNull();
+    expect(screen.queryByText('Replace file')).toBeNull();
     expect(answerProblem(file, mapped(true))).toBeNull();
   });
 
-  it('a name that does not match the ERP is one issue on that field, solved only by an answer', async () => {
+  it('a name that does not match says "Not matching"; the only way out is Replace file', async () => {
     const { aiIssues } = await import('../data/shape');
     const v = mapped(false);
-    expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'File: “Sri Sai Pharma” · ERP: “Buddha Medical Agencies”']]);
+    expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
     expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
-    let got = null;
-    render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    fireEvent.click(screen.getByText('Same, spelled differently'));
-    expect(got[0].ai.res).toEqual({ 'erp:distributor_name': 'Same, spelled differently' });
-    expect(answerProblem(file, got)).toBeNull();
+    v[0].ai.res = { 'erp:distributor_name': 'Same, spelled differently' };
+    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    render(<QuestionCard q={file} index={0} value={v} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('Not matching')).toBeTruthy();
+    expect(screen.getByText('Replace file')).toBeTruthy();
+    expect(screen.queryByText('Same, spelled differently')).toBeNull();
+    expect(screen.queryByText('Other…')).toBeNull();
   });
 });
 
@@ -253,7 +247,7 @@ describe('The mapping is live', () => {
     const f = live.q5[0];
     expect(f.ai.lock).toEqual(['distributor_name', 'period']);
     expect(f.ai.erp.distributor_name.ok).toBe(true);
-    expect(aiIssues(f).map((i) => i.text)).toEqual(['File: “01/10/2026 to 31/10/2026” · ERP: “Nov 2026”']);
+    expect(aiIssues(f).map((i) => [i.text, i.detail])).toEqual([['Date not matching', 'File: “01/10/2026 to 31/10/2026” · ERP: “Nov 2026”']]);
     const renamed = withErp([q], { q5: old }, { name: 'Sri Buddha Pharma', due: '2026-12-11' });
     expect(renamed.q5[0].ai.erp.distributor_name).toMatchObject({ ok: false, erp: 'Sri Buddha Pharma' });
     expect(erpNameMatch('Dr. A.K. Gupta MBBS', 'Ajay Kumar Gupta')).toBe(true);

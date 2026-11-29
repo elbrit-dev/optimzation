@@ -301,7 +301,8 @@ export function aiIssues(f) {
   const legacy = !ai.res && String(ai.reason ?? '').trim(); /* a "Why?" written before 29 Nov answers them all */
   const add = (id, at, text, fixed = false, name = '', more = {}) => {
     const r = String(res[id] ?? '').trim() || (legacy ? String(ai.reason).trim() : '');
-    out.push({ id, at, text, name, res: r, fixed, solved: fixed || Boolean(r), ...more });
+    /* 29 Nov 2026 · an issue on the file's heading (its name, its date …) is solved only by a new file */
+    out.push({ id, at, text, name, res: more.replace ? '' : r, fixed, solved: more.replace ? false : fixed || Boolean(r), ...more });
   };
   if (ai.failed) {
     add('file:failed', { file: 1 }, "The AI check didn't finish for this file");
@@ -319,7 +320,7 @@ export function aiIssues(f) {
   Object.entries(erp).forEach(([k, e]) => {
     if (!e || typeof e !== 'object') return;
     if (e.label) erpLabels.add(String(e.label).trim());
-    if (e.ok === false) add(`erp:${k}`, { field: k }, `File: “${String(fields[k] ?? '').trim()}” · ERP: “${e.erp || '—'}”`, false, '', { src: e.src, erpLabel: e.label || '' });
+    if (e.ok === false) add(`erp:${k}`, { field: k }, /month/.test(e.src || '') ? 'Date not matching' : e.src === 'code' ? 'Code not matching' : 'Not matching', false, '', { src: e.src, replace: true, detail: `File: “${String(fields[k] ?? '').trim()}” · ERP: “${e.erp || '—'}”` });
   });
   /* the rules not met, each on the field it is about */
   const keys = Object.keys(fields).filter((k) => !AI_HIDDEN(k) && !Array.isArray(fields[k]));
@@ -330,12 +331,15 @@ export function aiIssues(f) {
     rules.forEach((rule, i) => {
       const k = /name/i.test(rule) ? keys.find((x) => /name/i.test(x) && !/file/i.test(x)) : /date|dated/i.test(rule) ? keys.find((x) => /date/i.test(x)) : null;
       const fixed = Boolean(k) && String(fields[k] ?? '') !== String(orig[k] ?? '');
-      add(`rule:${i}`, k ? { field: k } : { file: 1 }, m ? `Not met: ${rule}` : rule, fixed);
+      /* on a heading field: the file is wrong (only a new file solves it); otherwise the rep answers it */
+      if (k) add(`rule:${i}`, { field: k }, /date|dated|month|period/i.test(rule) ? 'Date not matching' : 'Not matching', false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
+      else add(`rule:${i}`, { file: 1 }, m ? `Not met: ${rule}` : rule, fixed);
     });
   }
-  /* values the AI didn't find */
+  /* a value the survey checks against the ERP that the AI didn't find: the file is wrong (others just show "Not on
+     the file") */
   keys.forEach((k) => {
-    if (blank(orig[k])) add(`f:${k}`, { field: k }, `${aiWord(k).replace(/^./, (c) => c.toUpperCase())} not found on the file`, !blank(fields[k]));
+    if (blank(orig[k]) && erp[k]) add(`f:${k}`, { field: k }, 'Not on the file', false, '', { replace: true });
   });
   /* lines that aren't Elbrit */
   if (el && el.elbrit && el.others) {
@@ -526,7 +530,7 @@ export function aiCheck(f) {
   const out = {};
   if (iss.length) {
     out.flags = iss.map((i) => (i.name ? `${i.text}: ${i.name}` : i.text));
-    out.issues = iss.map((i) => ({ t: i.text, at: i.at.file ? 'file' : i.at.field ? `field:${i.at.field}` : `row:${i.at.list}:${i.at.row}`, ...(i.name ? { name: i.name } : {}), res: i.res || (i.fixed ? 'Edited' : '') }));
+    out.issues = iss.map((i) => ({ t: i.detail || i.text, at: i.at.file ? 'file' : i.at.field ? `field:${i.at.field}` : `row:${i.at.list}:${i.at.row}`, ...(i.name ? { name: i.name } : {}), res: i.res || (i.fixed ? 'Edited' : '') }));
     out.reason = iss.map((i) => `${i.name || i.text}: ${i.res || (i.fixed ? 'edited' : '—')}`).join('; ').slice(0, 1500);
   }
   if (edits) out.edits = edits;

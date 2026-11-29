@@ -39,8 +39,8 @@ describe('Photo and the AI', () => {
     expect(formProblems([photo], { p1: bad })).toEqual({ p1: 'A file is not clear — remove it and upload it again.' });
     render(<QuestionCard q={photo} index={0} value={bad} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
     expect(screen.getAllByRole('alert')[0].textContent).toMatch(/Not clear — Not met: board\. Remove it and upload it again\./);
-    expect(screen.getByText('Checked by the AI · correct anything wrong')).toBeTruthy();
-    expect(screen.getByDisplayValue('No')).toBeTruthy();
+    expect(screen.getByText('Checked by the AI')).toBeTruthy();
+    expect(screen.getByText('No')).toBeTruthy();
     expect(screen.getAllByText(/Not met: board/).length).toBeGreaterThan(0);
     const ok = [{ url: '/private/files/b.jpg', name: 'b.jpg', size: 10, ai: { state: 'clear', why: '', redo: 0 } }];
     expect(formProblems([photo], { p1: ok })).toEqual({});
@@ -54,7 +54,8 @@ describe('Lines the AI read', () => {
     const rx = [{ url: '/private/files/rx.jpg', name: 'rx.jpg', size: 10, ai: { state: 'clerk', why: 'Not met: readable', redo: 1,
       fields: { doctor_name: 'Dr A K Jaiswal', rows: [{ medicine: 'Cardio 10', dose: '1-0-1' }, { medicine: 'Derma Soft', dose: '0-0-1' }] } } }];
     render(<QuestionCard q={photo} index={0} value={rx} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByDisplayValue('Dr A K Jaiswal')).toBeTruthy();
+    expect(screen.getByText('Dr A K Jaiswal')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Dr A K Jaiswal')).toBeNull();
     expect(screen.getByText('2 lines read')).toBeTruthy();
     expect(screen.getByDisplayValue('Cardio 10')).toBeTruthy();
     expect(screen.getByDisplayValue('0-0-1')).toBeTruthy();

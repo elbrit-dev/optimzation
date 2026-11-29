@@ -709,7 +709,7 @@ function IssueAnswer({ issue, disabled, onRes, compact = false }) {
   );
 }
 
-function AiCheck({ f, disabled, onPatch }) {
+function AiCheck({ f, disabled, onPatch, onReplace }) {
   const [openLists, setOpenLists] = useState({});
   const ai = f.ai || {};
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
@@ -723,20 +723,18 @@ function AiCheck({ f, disabled, onPatch }) {
   const lists = Object.entries(fields).filter(([k, v]) => !hideReadKey(k) && Array.isArray(v) && v.length && v.every((x) => x && typeof x === 'object'));
   const was = (k, i, c) => (i == null ? ai.orig?.[k] : ai.orig?.[k]?.[i]?.[c]);
   const changed = (k, i, c) => !!ai.orig && String(was(k, i, c) ?? '') !== String((i == null ? fields[k] : fields[k]?.[i]?.[c]) ?? '');
-  const setField = (k, val) => onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: val } }));
   const setCell = (k, i, c, val) => onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, [c]: val } : r)) } }));
   const setRes = (id, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), [id]: val } }));
   const setResMany = (ids, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), ...Object.fromEntries(ids.map((id) => [id, val])) } }));
   const key = (i) => `${f.url}|${i.id}`;
-  /* 29 Nov 2026 · locked by the survey (kept as read, or checked against the ERP): shown, never typed into */
-  const locked = new Set(Array.isArray(ai.lock) ? ai.lock : []);
-  const erpOf = (k) => (ai.erp && typeof ai.erp === 'object' && ai.erp[k] && typeof ai.erp[k] === 'object' ? ai.erp[k] : null);
+  /* 29 Nov 2026 · the file's heading (name, date …) is shown, never typed into; one that is wrong needs a new file */
+  const headBad = values.some(([k]) => onField(k).some((i) => !i.solved));
   const FOLD = 5;
   const open = issues.filter((i) => !i.solved).length;
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
       <span className="flex items-center justify-between gap-2 text-10 font-semibold uppercase tracking-wide text-ds-muted">
-        <span>{disabled ? 'Checked by the AI' : 'Checked by the AI · correct anything wrong'}</span>
+        <span>Checked by the AI</span>
         {issues.length ? (
           <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? `${open} to fix` : 'All fixed'}</span>
         ) : null}
@@ -750,51 +748,37 @@ function AiCheck({ f, disabled, onPatch }) {
 
       {values.length ? (
         <div className="flex flex-col gap-1.5">
-          {values.slice(0, 20).map(([k, v]) => {
-            const iss = onField(k);
-            const bad = iss.some((i) => !i.solved);
-            const ed = changed(k);
-            return (
-              <div key={k} data-issue={bad ? key(iss.find((i) => !i.solved)) : undefined} className={cx('flex flex-col gap-0.5 rounded-md text-12', bad && '-mx-1 bg-danger-wash px-1 py-1')}>
-                <span className="flex items-center gap-1.5 text-ds-muted">
-                  {readWord(k)}
-                  {ed ? <span className="rounded-full bg-brand-tint-weak px-1.5 text-10 font-semibold text-brand-text">edited</span> : null}
-                  {locked.has(k) ? (
-                    <span className="ml-auto flex items-center gap-1 text-10 font-semibold uppercase tracking-wide">
-                      <Icon name="lock" size="var(--fs-10)" />
-                      {erpOf(k) ? 'Checked with ERP' : 'From the file'}
-                    </span>
-                  ) : null}
-                </span>
-                {locked.has(k) ? (
-                  <div className={cx('flex flex-col gap-0.5 rounded-md border px-2 py-1.5', bad ? 'border-danger-border bg-surface' : 'border-line bg-surface')}>
-                    <span className="min-w-0 break-words text-13 font-semibold text-heading">{showVal(v) || 'Not on the file'}</span>
-                    {/* a match says so; a mismatch is the red issue below (file vs ERP); not told: what the ERP has */}
-                    {erpOf(k) && erpOf(k).ok !== false ? (
-                      <span className={cx('flex items-center gap-1 text-11', erpOf(k).ok ? 'font-medium text-success' : 'text-ds-muted')}>
-                        <Icon name={erpOf(k).ok ? 'check-circle' : 'info-circle'} size="var(--fs-10)" className="shrink-0" />
-                        <span className="min-w-0 break-words">{erpOf(k).ok ? 'Matches the ERP' : `ERP: ${erpOf(k).erp || '—'}`}</span>
+          <dl className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line bg-surface">
+            {values.slice(0, 20).map(([k, v]) => {
+              const iss = onField(k).filter((x) => !x.solved);
+              const bad = iss.length > 0;
+              const none = v == null || String(v).trim() === '';
+              return (
+                <div key={k} data-issue={bad ? key(iss[0]) : undefined} className={cx('flex items-start justify-between gap-3 px-2.5 py-1.5 text-12', bad && 'bg-danger-wash')}>
+                  <dt className="shrink-0 text-ds-muted">{readWord(k)}</dt>
+                  <dd className="flex min-w-0 flex-col items-end gap-0.5 text-right">
+                    <span className={cx('break-words', none ? 'text-ds-muted' : 'font-semibold text-heading')}>{none ? 'Not on the file' : showVal(v)}</span>
+                    {bad && !(none && iss[0].text === 'Not on the file') ? (
+                      <span className="flex items-center gap-1 text-11 font-semibold text-danger-text">
+                        <Icon name="times-circle" size="var(--fs-10)" className="shrink-0" />
+                        {iss[0].text}
                       </span>
                     ) : null}
-                  </div>
-                ) : disabled ? (
-                  <span className="min-w-0 break-words font-semibold text-heading">{showVal(v) || '—'}</span>
-                ) : (
-                  <input
-                    type="text"
-                    aria-label={readWord(k)}
-                    value={showVal(v)}
-                    onChange={(e) => setField(k, e.target.value)}
-                    className={cx('h-9 w-full min-w-0 rounded-md border bg-surface px-2 text-13 text-heading', bad ? 'border-danger-border' : ed ? 'border-brand' : 'border-line-strong')}
-                  />
-                )}
-                {ed ? <span className="text-10 text-ds-muted">was: {showVal(was(k)) || 'not read'}</span> : null}
-                {iss.map((i) => (
-                  <IssueAnswer key={i.id} issue={i} disabled={disabled} compact onRes={(val) => setRes(i.id, val)} />
-                ))}
-              </div>
-            );
-          })}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          {headBad && !disabled && onReplace ? (
+            <button
+              type="button"
+              onClick={onReplace}
+              className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-danger-border bg-surface px-3 text-12 font-semibold text-danger-text hover:bg-danger-wash"
+            >
+              <Icon name="refresh" size="sm" />
+              Replace file
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1181,7 +1165,12 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
           if (res.read && res.read.readable === false) setUnread((m) => ({ ...m, [res.file_url]: res.read.reason || 'The file could not be read.' }));
           /* 28 Nov 2026 · while the AI reads it, the file says so (Submit waits; Save for later doesn't) */
           const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.job ? { job: res.job, reading: Date.now() } : res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
-          onChange(replace ? [added] : [...valueRef.current, added]);
+          /* 29 Nov 2026 · "Replace file" on one file (its heading didn't match): that file out, the new one in */
+          if (typeof replace === 'string') {
+            const gone = valueRef.current.find((x) => x.url === replace);
+            if (gone?.job) dropFile(gone.url).catch(() => {});
+            onChange([...valueRef.current.filter((x) => x.url !== replace), added]);
+          } else onChange(replace ? [added] : [...valueRef.current, added]);
           if (res.reading && typeof res.reading.then === 'function') {
             setReading((m) => ({ ...m, [res.file_url]: true }));
             res.reading.then((read) => {
@@ -1311,7 +1300,15 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </p>
           ) : null}
           {(f.ai?.fields && Object.keys(f.ai.fields).length) || (!reading[f.url] && aiUnchecked(q, f)) ? (
-            <AiCheck f={f.ai ? f : { ...f, ai: { failed: 1 } }} disabled={disabled} onPatch={(fn) => onChange(valueRef.current.map((x) => (x.url === f.url ? { ...x, ai: fn(x.ai || { failed: 1 }) } : x)))} />
+            <AiCheck
+              f={f.ai ? f : { ...f, ai: { failed: 1 } }}
+              disabled={disabled}
+              onPatch={(fn) => onChange(valueRef.current.map((x) => (x.url === f.url ? { ...x, ai: fn(x.ai || { failed: 1 }) } : x)))}
+              onReplace={() => {
+                replaceRef.current = f.url;
+                inputRef.current?.click();
+              }}
+            />
           ) : null}
           {unread[f.url] ? (
             <p role="status" className="flex items-start gap-1.5 text-11 font-medium text-warning-text">
