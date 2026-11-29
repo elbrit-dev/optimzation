@@ -971,56 +971,80 @@ function aiOfRead(read) {
 const SAVED_WAIT_MS = 300000;
 
 /* 29 Nov 2026 · THE AI CHECK'S PROGRESS, AS IT REALLY IS. The server says which step the check is on (preparing the
-   file, reading it with the AI part by part, matching Elbrit's products, checking with the ERP); the bar stands on that
-   step and moves within it only a little while the step runs — never back, never ahead of the server. What the parts
-   read so far found is shown under it. No made-up seconds. */
+   file, reading it with the AI part by part — four parts at a time —, matching Elbrit's products, checking with the
+   ERP) and what it is reading (a PDF's text or a sheet: ~80 s a round; a photo: ~20 s). The bar stands on the real step
+   and, while a step runs, moves at that pace — so it neither races ahead nor sits still; a part the server finishes
+   moves it on at once. Under it: which part, the real time taken, and what the parts read so far found. */
 const AI_STEPS = {
-  queued: { label: 'Starting the AI check', at: 3, to: 9 },
-  prepare: { label: 'Preparing the file', at: 10, to: 16 },
-  read: { label: 'Reading with AI', at: 18, to: 78 },
-  match: { label: 'Matching Elbrit products', at: 80, to: 88 },
-  erp: { label: 'Checking with the ERP', at: 90, to: 97 },
+  queued: { label: 'Starting the AI check', at: 2, to: 8, s: 6 },
+  prepare: { label: 'Preparing the file', at: 9, to: 15, s: 8 },
+  read: { label: 'Reading with AI', at: 16, to: 80 },
+  match: { label: 'Matching Elbrit products', at: 82, to: 89, s: 4 },
+  erp: { label: 'Checking with the ERP', at: 90, to: 97, s: 5 },
 };
+const AI_ROUND_S = { text: 80, image: 20 };
 export function aiStage(st) {
   const key = st?.stage && AI_STEPS[st.stage] ? st.stage : !st || st.status === 'Queued' ? 'queued' : 'read';
   const step = AI_STEPS[key];
   const total = Math.max(1, Number(st?.parts_total) || 1);
   const done = Math.min(total, Math.max(0, Number(st?.parts_done) || 0));
-  if (key !== 'read') return { key, label: step.label, from: step.at, to: step.to };
-  /* reading: each part's share of the reading step; the part being read can fill most of its share */
+  if (key !== 'read') return { key, label: step.label, from: step.at, to: step.to, secs: step.s, total, done };
+  /* reading: each part's share of the step; the parts being read now (up to four at a time) are the next stretch */
   const share = (step.to - step.at) / total;
   const from = step.at + share * done;
-  return { key, label: total > 1 ? `Reading with AI · part ${Math.min(done + 1, total)} of ${total}` : step.label, from, to: Math.min(step.to, from + share * 0.9) };
+  const next = Math.min(total, done + 4);
+  return { key, label: step.label, from, to: step.at + share * next, secs: AI_ROUND_S[st?.kind] || AI_ROUND_S.text, total, done };
 }
-function JobProgress({ st }) {
+/* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
+export const aiWithin = (dt, secs) => (dt < secs ? 0.9 * (dt / secs) : 0.9 + 0.08 * (1 - Math.exp(-(dt - secs) / secs)));
+function JobProgress({ st, since }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 400);
+    const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, []);
   const stage = aiStage(st);
   const mark = useRef({ key: '', since: 0, p: 0 });
-  const sig = `${stage.key}|${Math.round(stage.from)}`;
+  const sig = `${stage.key}|${stage.done}`;
   if (mark.current.key !== sig) mark.current = { ...mark.current, key: sig, since: now };
-  /* within a step: eases from its start towards its end while it runs (half-way in ~12 s), never past it */
   const dt = (now - mark.current.since) / 1000;
-  const target = stage.from + (stage.to - stage.from) * (1 - Math.exp(-dt / 17));
+  const target = stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
   const pct = Math.round(mark.current.p);
+  const took = Math.max(0, Math.round((now - (Number(since) || now)) / 1000));
+  const reading = stage.key === 'read';
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
   const found = [...head.slice(0, 2), lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : ''].filter(Boolean).join(' · ');
   return (
-    <div className="flex flex-col gap-1.5 pt-0.5">
+    <div className="flex flex-col gap-1.5 rounded-md bg-sunken px-2.5 py-2">
       <div className="flex items-center gap-2">
         <Icon name="spinner pi-spin" size="sm" className="shrink-0 text-brand-text" />
         <span className="min-w-0 flex-1 truncate text-12 font-semibold text-heading" aria-live="polite">
           {stage.label}
         </span>
-        <span className="shrink-0 text-12 font-semibold tabular-nums text-brand-text">{pct}%</span>
+        <span className="shrink-0 text-13 font-bold tabular-nums text-brand-text">{pct}%</span>
       </div>
-      <div role="progressbar" aria-label="AI check" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%, ${stage.label}`} className="h-1.5 w-full overflow-hidden rounded-full bg-sunken">
+      <div role="progressbar" aria-label="AI check" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%, ${stage.label}`} className="h-2 w-full overflow-hidden rounded-full bg-surface">
         <div className="h-full w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${mark.current.p / 100})` }} />
+      </div>
+      <div className="flex items-center gap-2 text-11 text-ds-muted">
+        {/* the parts: read ones filled, the ones being read now pulsing */}
+        <span className="flex items-center gap-1" aria-hidden="true">
+          {Array.from({ length: Math.min(stage.total, 12) }, (_, n) => (
+            <span
+              key={n}
+              className={cx(
+                'h-1.5 w-3.5 rounded-full',
+                n < stage.done || !['queued', 'prepare', 'read'].includes(stage.key) ? 'bg-brand' : reading && n < stage.done + 4 ? 'animate-pulse bg-brand/40' : 'bg-line-strong',
+              )}
+            />
+          ))}
+        </span>
+        <span className="tabular-nums">
+          Part {Math.min(stage.done + (reading || ['queued', 'prepare'].includes(stage.key) ? 1 : 0), stage.total) || 1} of {stage.total}
+        </span>
+        <span className="ml-auto tabular-nums">{took} s</span>
       </div>
       {found ? (
         <p className="min-w-0 truncate text-11 text-ds-muted">
@@ -1291,7 +1315,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </button>
           </div>
           {f.job && !f.ai ? (
-            <JobProgress st={prog[f.url]} />
+            <JobProgress st={prog[f.url]} since={f.reading} />
           ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />

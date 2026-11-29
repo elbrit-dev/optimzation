@@ -151,7 +151,8 @@ describe('The AI check on our server', () => {
     expect(ran).toEqual(['JOB-1']);
     rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     /* the server's own step and what it found so far */
-    await waitFor(() => expect(screen.getByText('Reading with AI · part 3 of 4')).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByText('Reading with AI')).toBeTruthy(), { timeout: 4000 });
+    expect(screen.getByText('Part 3 of 4')).toBeTruthy();
     expect(screen.getByText(/FOCUS MEDISALES · 12 lines/)).toBeTruthy();
     expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(48);
     await waitFor(() => expect(got).not.toBeNull(), { timeout: 9000 });
@@ -168,16 +169,18 @@ describe('The AI check on our server', () => {
     expect(got[0].ai).toEqual({ failed: 1 });
   });
 
-  it('the bar stands on the step the server is on (never ahead of it)', async () => {
-    const { aiStage } = await import('../components/QuestionCard');
+  it('the bar stands on the step the server is on, paced to what is read (never ahead of it)', async () => {
+    const { aiStage, aiWithin } = await import('../components/QuestionCard');
     expect(aiStage(null)).toMatchObject({ key: 'queued', label: 'Starting the AI check' });
-    expect(aiStage({ status: 'Reading', stage: 'prepare' })).toMatchObject({ key: 'prepare', from: 10, to: 16 });
-    const r = aiStage({ status: 'Reading', stage: 'read', parts_total: 3, parts_done: 1 });
-    expect(r.label).toBe('Reading with AI · part 2 of 3');
-    expect(r.from).toBe(38);
-    expect(r.to).toBeLessThan(58);
-    expect(aiStage({ status: 'Reading', stage: 'read', parts_total: 1, parts_done: 0 }).label).toBe('Reading with AI');
+    expect(aiStage({ status: 'Reading', stage: 'prepare' })).toMatchObject({ key: 'prepare', from: 9, to: 15 });
+    const r = aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 8, parts_done: 4 });
+    expect(r).toMatchObject({ label: 'Reading with AI', from: 48, to: 80, secs: 80, total: 8, done: 4 });
+    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'image', parts_total: 1, parts_done: 0 })).toMatchObject({ from: 16, to: 80, secs: 20 });
     expect(aiStage({ status: 'Reading', stage: 'erp' })).toMatchObject({ label: 'Checking with the ERP', from: 90 });
+    /* a PDF's reading (80 s a round): about half-way at 40 s, 90% at 80 s, never full */
+    expect(aiWithin(40, 80)).toBeCloseTo(0.45, 2);
+    expect(aiWithin(80, 80)).toBeCloseTo(0.9, 2);
+    expect(aiWithin(400, 80)).toBeLessThan(0.99);
   });
 
   it('the file sent on Submit names the temporary copy it was checked as', () => {
