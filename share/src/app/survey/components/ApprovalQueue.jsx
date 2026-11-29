@@ -333,8 +333,10 @@ export function ApprovalQueue({ api, approvals }) {
   const decide = async (it, decision, reason) => {
     setBusy((b) => ({ ...b, [it.response]: decision }));
     try {
-      await api.approval({ action: 'decide', response: it.response, decision, note: reason });
-      say(decision === 'approve' ? 'Approved.' : 'Sent back — the rep sees your reason.');
+      const r = await api.approval({ action: 'decide', response: it.response, decision, note: reason });
+      /* 30 Nov 2026 · a secondary statement: what went into the ERP (or why not) */
+      const e = r && r.erp;
+      say(decision !== 'approve' ? 'Sent back — the rep sees your reason.' : e && e.status === 'done' ? `Approved · updated in the ERP (${e.entry}).` : e ? `Approved · not updated in the ERP: ${e.error || 'see the answer'}` : 'Approved.');
       await ap.reload();
     } catch (e) {
       say(e?.message || 'Couldn’t save that. Try again.');
