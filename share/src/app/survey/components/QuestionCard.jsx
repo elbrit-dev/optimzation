@@ -735,7 +735,16 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
       <span className="flex items-center justify-between gap-2 text-10 font-semibold uppercase tracking-wide text-ds-muted">
         <span>Checked by the AI</span>
-        {issues.length ? (
+        {headBad && !disabled && onReplace ? (
+          <button
+            type="button"
+            onClick={onReplace}
+            className="-my-1 flex h-8 shrink-0 items-center gap-1 rounded-full border border-danger-border bg-surface px-2.5 text-11 font-semibold normal-case tracking-normal text-danger-text hover:bg-danger-wash"
+          >
+            <Icon name="refresh" size="var(--fs-10)" />
+            Replace file
+          </button>
+        ) : issues.length ? (
           <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? `${open} to fix` : 'All fixed'}</span>
         ) : null}
       </span>
@@ -747,39 +756,24 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
       ))}
 
       {values.length ? (
-        <div className="flex flex-col gap-1.5">
-          <dl className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line bg-surface">
-            {values.slice(0, 20).map(([k, v]) => {
-              const iss = onField(k).filter((x) => !x.solved);
-              const bad = iss.length > 0;
-              const none = v == null || String(v).trim() === '';
-              return (
-                <div key={k} data-issue={bad ? key(iss[0]) : undefined} className={cx('flex items-start justify-between gap-3 px-2.5 py-1.5 text-12', bad && 'bg-danger-wash')}>
-                  <dt className="shrink-0 text-ds-muted">{readWord(k)}</dt>
-                  <dd className="flex min-w-0 flex-col items-end gap-0.5 text-right">
-                    <span className={cx('break-words', none ? 'text-ds-muted' : 'font-semibold text-heading')}>{none ? 'Not on the file' : showVal(v)}</span>
-                    {bad && !(none && iss[0].text === 'Not on the file') ? (
-                      <span className="flex items-center gap-1 text-11 font-semibold text-danger-text">
-                        <Icon name="times-circle" size="var(--fs-10)" className="shrink-0" />
-                        {iss[0].text}
-                      </span>
-                    ) : null}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-          {headBad && !disabled && onReplace ? (
-            <button
-              type="button"
-              onClick={onReplace}
-              className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-danger-border bg-surface px-3 text-12 font-semibold text-danger-text hover:bg-danger-wash"
-            >
-              <Icon name="refresh" size="sm" />
-              Replace file
-            </button>
-          ) : null}
-        </div>
+        <dl className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line bg-surface">
+          {values.slice(0, 20).map(([k, v]) => {
+            const iss = onField(k).filter((x) => !x.solved);
+            const bad = iss.length > 0;
+            const none = v == null || String(v).trim() === '';
+            return (
+              <div key={k} data-issue={bad ? key(iss[0]) : undefined} className="flex items-center gap-2 px-2.5 py-1.5 text-12">
+                <dt className="flex shrink-0 flex-col items-start gap-0.5 text-ds-muted">
+                  {readWord(k)}
+                  {bad ? <span className="rounded-full bg-danger-wash px-1.5 text-10 font-semibold leading-4 text-danger-text">{iss[0].text}</span> : null}
+                </dt>
+                <dd title={none ? undefined : showVal(v)} className={cx('ml-auto min-w-0 text-right line-clamp-2 break-words', none ? 'text-ds-muted' : bad ? 'font-semibold text-danger-text' : 'font-semibold text-heading')}>
+                  {none ? 'Not on the file' : showVal(v)}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
       ) : null}
 
       {lists.map(([k, all]) => {
