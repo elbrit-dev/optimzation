@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, cx } from '@/design-system';
-import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload } from '../data/shape';
+import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload, withErp } from '../data/shape';
 import { dropFile, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
 import { scroller } from './parts';
@@ -109,7 +109,11 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     if (editable) onAnswersRef.current?.(answers);
   }, [editable, answers]);
 
-  const problems = useMemo(() => formProblems(questions, answers), [questions, answers]);
+  /* 29 Nov 2026 · the answers as shown and sent: every AI file with the survey's locked fields and the ERP comparison
+     against the record as the ERP has it now */
+  const erpCtx = useMemo(() => ({ name: row.subject?.label || '', code: row.subject?.code || '', due: row.due_date || survey.due_date || '' }), [row.subject?.label, row.subject?.code, row.due_date, survey.due_date]);
+  const live = useMemo(() => withErp(questions, answers, erpCtx), [questions, answers, erpCtx]);
+  const problems = useMemo(() => formProblems(questions, live), [questions, live]);
   /* 28 Nov 2026 · files the AI is still checking: Submit waits (Save for later doesn't); re-checked every few
      seconds so a check that never answers stops blocking and asks for a reason instead */
   const aiBusy = aiWaiting(questions, answers);
@@ -210,7 +214,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   questions.forEach((q) => {
     const pr = problems[q.id];
     if (!pr || /^Wait for the AI check/.test(pr)) return;
-    const v = answers[q.id];
+    const v = live[q.id];
     if (q.type === 'file_upload' && Array.isArray(v)) {
       const ids = v.flatMap((f) => aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).map((i) => `${f.url}|${i.id}`));
       if (ids.length) {
@@ -311,7 +315,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     }
     setBusy('submit');
     try {
-      const { next, sent } = await sendKept(answers);
+      const { next, sent } = await sendKept(live);
       if (sent.length) setAnswers(next);
       await api.submitResponse(row.response, toPayload(questions, next));
       sent.forEach((u) => dropFile(u).catch(() => {}));
@@ -397,7 +401,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         <QuestionCard
           q={q}
           index={numberOf[q.id] ?? 0}
-          value={answers[q.id]}
+          value={live[q.id]}
           readOnly={!editable}
           flat={inList}
           hideTitle={inList && answerable.length === 1 && String(q.label || '').trim().toLowerCase() === String(survey.title || '').trim().toLowerCase()}

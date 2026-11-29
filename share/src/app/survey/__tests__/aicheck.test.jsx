@@ -241,3 +241,23 @@ describe('Fields mapped to the ERP', () => {
     expect(answerProblem(file, got)).toBeNull();
   });
 });
+
+/* 29 Nov 2026 · the mapping is the survey's and the ERP values are live: a file read before the mapping (no lock, no
+   ERP values on it) is locked and compared all the same; a name changed in the ERP is what it is compared with */
+describe('The mapping is live', () => {
+  it('locks and checks a file read before the mapping, against the record as the ERP has it now', async () => {
+    const { withErp, aiIssues, erpNameMatch, erpMonthMatch } = await import('../data/shape');
+    const q = { ...file, ai: { ...file.ai, lock: ['distributor_name', 'period'], match: { distributor_name: { src: 'name', rule: 'check_erp_distributor_name', label: "Distributor name matches the record's name in the ERP" }, period: { src: 'month_prev', rule: 'check_erp_period', label: 'Period is the month before the due date' } } } };
+    const old = [{ url: '/private/files/o.pdf', name: 'o.pdf', size: 1, ai: { state: 'clear', why: '', redo: 0, fields: { distributor_name: 'M/s. Buddha Medical Agencies', period: '01/10/2026 to 31/10/2026' }, orig: { distributor_name: 'M/s. Buddha Medical Agencies', period: '01/10/2026 to 31/10/2026' } } }];
+    const live = withErp([q], { q5: old }, { name: 'Buddha Medical Agencies', code: 'EBS748', due: '2026-12-11' });
+    const f = live.q5[0];
+    expect(f.ai.lock).toEqual(['distributor_name', 'period']);
+    expect(f.ai.erp.distributor_name.ok).toBe(true);
+    expect(aiIssues(f).map((i) => i.text)).toEqual(['File: “01/10/2026 to 31/10/2026” · ERP: “Nov 2026”']);
+    const renamed = withErp([q], { q5: old }, { name: 'Sri Buddha Pharma', due: '2026-12-11' });
+    expect(renamed.q5[0].ai.erp.distributor_name).toMatchObject({ ok: false, erp: 'Sri Buddha Pharma' });
+    expect(erpNameMatch('Dr. A.K. Gupta MBBS', 'Ajay Kumar Gupta')).toBe(true);
+    expect(erpMonthMatch('November-2026', '2026-12-11', 'month_prev')).toEqual({ erp: 'Nov 2026', ok: true });
+    expect(erpMonthMatch('Jan 2027', '2027-01-05', 'month_prev')).toEqual({ erp: 'Dec 2026', ok: false });
+  });
+});

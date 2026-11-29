@@ -351,6 +351,119 @@ export function aiIssues(f) {
   return out;
 }
 export const aiOpen = (f) => aiIssues(f).filter((i) => !i.solved);
+
+/* 29 Nov 2026 · THE SURVEY'S MAPPING, LIVE. Each AI field is locked (the survey's ai.lock) and the ones mapped to the
+   ERP (ai.match: the record's name or code, the month before / of the due date) are compared on the phone with the
+   record as the ERP has it now (the list's subject) — so a file read before the mapping, or before the ERP changed,
+   shows the same as a new one. The ERP makes the same comparison when it keeps the read. */
+const NAME_SKIP = new Set(['m', 's', 'ms', 'pvt', 'private', 'ltd', 'limited', 'llp', 'and', 'the', 'co', 'company', 'inc', 'corp', 'corporation', 'dr', 'doctor', 'mbbs', 'md', 'mch', 'dm', 'dnb', 'bams', 'bhms', 'bds', 'mds', 'frcs', 'mrcp', 'dch', 'dgo', 'mr', 'mrs', 'smt', 'shri', 'sri', 'prof']);
+const nameWords = (t) =>
+  String(t ?? '')
+    .split(',')[0]
+    .replace(/^\s*m\s*\/\s*s\.?/i, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w && !NAME_SKIP.has(w));
+export function erpNameMatch(a, b) {
+  const wa = nameWords(a);
+  const wb = nameWords(b);
+  if (!wa.length || !wb.length) return null;
+  if (wa.join('') === wb.join('')) return true;
+  const hit = (w, v) => w === v || (w.length === 1 && v.startsWith(w)) || (v.length === 1 && w.startsWith(v));
+  const within = (x, y) => x.every((w) => y.some((v) => hit(w, v)));
+  return within(wa, wb) || within(wb, wa);
+}
+const MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function monthOf(parts) {
+  const nums = parts.filter((x) => /^\d+$/.test(x));
+  const mon = parts.find((x) => /^[a-z]+$/i.test(x) && MON3.includes(x.slice(0, 3).toLowerCase()));
+  let y = null;
+  let m = null;
+  if (mon) {
+    m = MON3.indexOf(mon.slice(0, 3).toLowerCase()) + 1;
+    y = Number(nums.find((x) => x.length === 4) || (nums.length >= 2 ? nums[1] : nums[0]));
+  } else if (nums.length >= 3) {
+    if (nums[0].length === 4) {
+      y = Number(nums[0]);
+      m = Number(nums[1]);
+    } else {
+      const d = Number(nums[0]);
+      m = Number(nums[1]);
+      y = Number(nums[2]);
+      if (m > 12 && d <= 12) m = d;
+    }
+  }
+  if (!y || !m || m < 1 || m > 12) return null;
+  if (y < 100) y += 2000;
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+export function erpMonthMatch(got, due, src) {
+  const d = String(due ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { erp: '', ok: null };
+  let y = Number(d.slice(0, 4));
+  let m = Number(d.slice(5, 7));
+  if (src === 'month_prev') {
+    if (m === 1) {
+      y -= 1;
+      m = 12;
+    } else m -= 1;
+  }
+  const want = `${y}-${String(m).padStart(2, '0')}`;
+  const erp = `${MON3[m - 1].replace(/^./, (c) => c.toUpperCase())} ${y}`;
+  const parts = String(got ?? '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (!parts.length) return { erp, ok: null };
+  const nums = parts.filter((x) => /^\d+$/.test(x));
+  const seen = [monthOf(parts), nums.length >= 6 ? monthOf(nums.slice(-3)) : null].filter(Boolean);
+  return { erp, ok: seen.length ? seen.includes(want) : null };
+}
+export function erpCheck(m, got, ctx = {}) {
+  if (!m || typeof m !== 'object') return null;
+  const has = got != null && String(got).trim() !== '';
+  if (m.src === 'name') {
+    const erp = String(ctx.name ?? '');
+    return { src: 'name', erp, ok: has && erp ? erpNameMatch(got, erp) : null, label: m.label || '' };
+  }
+  if (m.src === 'code') {
+    const erp = String(ctx.code ?? '');
+    const a = String(got ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const b = erp.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return { src: 'code', erp, ok: has && b ? a === b || (b.length > 2 && a.includes(b)) : null, label: m.label || '' };
+  }
+  if (m.src === 'month_prev' || m.src === 'month_due') return { src: m.src, ...erpMonthMatch(got, ctx.due, m.src), label: m.label || '' };
+  return null;
+}
+/* every AI file in the answers, with the survey's locked fields and the live ERP comparison on it */
+export function withErp(questions, answers, ctx = {}) {
+  if (!answers || typeof answers !== 'object') return answers;
+  const fix = (q, v) => {
+    const lock = Array.isArray(q?.ai?.lock) ? q.ai.lock : [];
+    const match = q?.ai?.match && typeof q.ai.match === 'object' ? q.ai.match : {};
+    if (!Array.isArray(v) || (!lock.length && !Object.keys(match).length)) return v;
+    return v.map((f) => {
+      if (!f || !f.ai || !f.ai.fields || typeof f.ai.fields !== 'object') return f;
+      const erp = { ...(f.ai.erp && typeof f.ai.erp === 'object' ? f.ai.erp : {}) };
+      for (const [k, m] of Object.entries(match)) {
+        const e = erpCheck(m, f.ai.fields[k], ctx);
+        if (e && (e.erp || !erp[k])) erp[k] = e;
+      }
+      return { ...f, ai: { ...f.ai, lock: [...new Set([...(Array.isArray(f.ai.lock) ? f.ai.lock : []), ...lock])], ...(Object.keys(erp).length ? { erp } : {}) } };
+    });
+  };
+  const out = { ...answers };
+  for (const q of questions ?? []) {
+    const v = answers[q.id];
+    if (q.type === 'file_upload') out[q.id] = fix(q, v);
+    else if (q.type === 'repeat' && Array.isArray(v) && (q.fields ?? []).some((k) => k.type === 'file_upload' && k.ai)) {
+      out[q.id] = v.map((r) => {
+        if (!r || typeof r !== 'object') return r;
+        const nr = { ...r };
+        for (const k of q.fields ?? []) if (k.type === 'file_upload') nr[k.id] = fix(k, r[k.id]);
+        return nr;
+      });
+    }
+  }
+  return out;
+}
 export function aiFlags(f) {
   const ai = f?.ai;
   if (ai?.failed) return ["The AI check didn't finish for this file"];
