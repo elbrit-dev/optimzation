@@ -82,7 +82,7 @@ export function FieldExpensesProvider({ children }) {
       if (!data.erp) return setErp({ key: erpKey, mode: "local", data: null, handover: null });
       // handed over already -- or someone else using the account here (impersonation): just the ERP's view, nothing handed over
       if (handedOver(erpKey) || impersonating()) return setErp({ key: erpKey, mode: "erp", data, handover: null });
-      const r = await handOver(month, store.loadClaims(emp), deviceId(), "app-uat");
+      const r = await handOver(month, store.loadClaims(emp), deviceId(), typeof window !== "undefined" ? window.location.host : "");
       if (!alive) return;
       if (r.handover?.ok) {
         markHandedOver(erpKey, r.handover.sync);

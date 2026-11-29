@@ -1815,8 +1815,23 @@ function TripSheet({ item }) {
   const carShares = calc.carDays ? Object.fromEntries(Object.entries(calc.carDays).map(([d, a]) => [d, { amount: a, km: null }])) : null;
   // Trip cost's words: why the TA and the DA are what they are
   const paidDays = trip.days.filter((d) => d.payable).length;
+  // tickets (29 Nov 2026, clearer): each paid IN PLACE OF its day's fare, the other days' fares as they are
+  const tds = Object.values(calc.travelDays || {}).sort((a, b) => a.date.localeCompare(b.date));
+  const tUsed = tds.filter((t) => t.extra > 0);
+  const tTk = tUsed.reduce((a, t) => a + t.tickets, 0);
+  const tBase = tUsed.reduce((a, t) => a + t.base, 0);
+  const tRest = calc.fare - tBase;
+  const ticketWords = tds
+    .map((t) =>
+      t.extra > 0
+        ? `Ticket ${inr(t.tickets)} paid in place of the ${inr(t.base)} fare on ${dayLabel(t.date)}.`
+        : !t.paid
+          ? `Ticket ${inr(t.tickets)} on ${dayLabel(t.date)} — no TA that day, so it adds nothing.`
+          : `Ticket ${inr(t.tickets)} on ${dayLabel(t.date)} is less than the ${inr(t.base)} fare, so the fare is paid.`
+    )
+    .join(" ");
   const taBasis = calc.travelBilled
-    ? `fare ${inr(calc.fare)} + ${inr(calc.travelExtra)} by train / bus tickets`
+    ? `${tRest > 0 ? `fare ${inr(tRest)} + ` : ""}ticket${tUsed.length > 1 ? "s" : ""} ${inr(tTk)} (in place of the ${inr(tBase)} fare)`
     : calc.car
     ? calc.carBilled
       ? "own car"
@@ -1838,10 +1853,8 @@ function TripSheet({ item }) {
       : trip.kind === "hq"
         ? `${paidDays} HQ day${paidDays > 1 ? "s" : ""}`
         : `ex-HQ day${paidDays > 1 ? `s · ${paidDays}` : ""} · return to HQ`;
-  const taNote = calc.travelBilled
-    ? `Fare ${inr(calc.fare)} + ${inr(calc.travelExtra)} where your tickets cost more = TA ${inr(calc.ta)}.`
-    : calc.travel > 0
-      ? `Tickets ${inr(calc.travel)} cost less than the fare — the fare ${inr(calc.fare)} is paid.`
+  const taNote = calc.travel > 0
+    ? ticketWords
       : calc.car
     ? !calc.carBilled
       ? `No fuel bill yet · paid the fare ${inr(calc.fare)} · fuel bills pay up to ${inr(calc.cap)}.`
