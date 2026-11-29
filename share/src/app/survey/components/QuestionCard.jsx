@@ -727,7 +727,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
   const setResMany = (ids, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), ...Object.fromEntries(ids.map((id) => [id, val])) } }));
   const key = (i) => `${f.url}|${i.id}`;
   /* 29 Nov 2026 · the file's heading (name, date …) is shown, never typed into; one that is wrong needs a new file */
-  const headBad = values.some(([k]) => onField(k).some((i) => !i.solved));
+  const headBad = issues.some((i) => i.replace && !i.solved);
   const open = aiOpen(f).length;
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
@@ -747,11 +747,19 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
         ) : null}
       </span>
 
-      {fileIssues.map((i) => (
-        <div key={i.id} data-issue={i.solved ? undefined : key(i)} className={cx('flex flex-col gap-1 rounded-md border px-2.5 py-2', i.solved ? 'border-line bg-surface' : 'border-danger-border bg-danger-wash')}>
-          <IssueAnswer issue={i} disabled={disabled} onRes={(v) => setRes(i.id, v)} />
-        </div>
-      ))}
+      {fileIssues.map((i) =>
+        i.replace ? (
+          <p key={i.id} data-issue={i.solved ? undefined : key(i)} className="relative flex items-center gap-1.5 rounded-md border border-line bg-surface py-2 pl-3 pr-2.5 text-12 font-semibold text-danger-text">
+            <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-danger-text" />
+            <Icon name="exclamation-circle" size="var(--fs-12)" className="shrink-0" />
+            {i.text}
+          </p>
+        ) : (
+          <div key={i.id} data-issue={i.solved ? undefined : key(i)} className={cx('flex flex-col gap-1 rounded-md border px-2.5 py-2', i.solved ? 'border-line bg-surface' : 'border-danger-border bg-danger-wash')}>
+            <IssueAnswer issue={i} disabled={disabled} onRes={(v) => setRes(i.id, v)} />
+          </div>
+        ),
+      )}
 
       {values.length ? (
         <dl className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line bg-surface">
@@ -1299,7 +1307,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               Checked — it looks right.
             </p>
           ) : null}
-          {(f.ai?.fields && Object.keys(f.ai.fields).length) || (!reading[f.url] && aiUnchecked(q, f)) ? (
+          {(f.ai?.fields && Object.keys(f.ai.fields).length) || f.ai?.unreadable || (!reading[f.url] && aiUnchecked(q, f)) ? (
             <AiCheck
               f={f.ai ? f : { ...f, ai: { failed: 1 } }}
               disabled={disabled}
@@ -1310,7 +1318,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               }}
             />
           ) : null}
-          {unread[f.url] ? (
+          {unread[f.url] && !f.ai?.unreadable ? (
             <p role="status" className="flex items-start gap-1.5 text-11 font-medium text-warning-text">
               <Icon name="exclamation-triangle" size="sm" className="mt-px shrink-0" />
               <span>{unread[f.url]} Couldn’t read it — please remove it and upload a clearer one.</span>

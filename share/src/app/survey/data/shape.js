@@ -304,15 +304,20 @@ export function aiIssues(f) {
     /* 29 Nov 2026 · an issue on the file's heading (its name, its date …) is solved only by a new file */
     out.push({ id, at, text, name, res: more.replace ? '' : r, fixed, solved: more.replace ? false : fixed || Boolean(r), ...more });
   };
+  /* 29 Nov 2026 · anything wrong with the file as a whole is fixed only by a new file (no answers, no "Other…") */
   if (ai.failed) {
-    add('file:failed', { file: 1 }, "The AI check didn't finish for this file");
+    add('file:failed', { file: 1 }, 'Couldn’t check this file', false, '', { replace: true });
+    return out;
+  }
+  if (ai.unreadable) {
+    add('file:unreadable', { file: 1 }, 'Couldn’t read this file', false, '', { replace: true, detail: String(ai.why || '').trim() || 'Couldn’t read this file' });
     return out;
   }
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
   const orig = ai.orig && typeof ai.orig === 'object' ? ai.orig : fields;
   const blank = (x) => x == null || String(x).trim() === '';
   const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
-  if (el && el.lines && !el.elbrit) add('file:noelbrit', { file: 1 }, `No Elbrit medicine found (${el.lines} ${el.lines === 1 ? 'line' : 'lines'} read)`);
+  if (el && el.lines && !el.elbrit) add('file:noelbrit', { file: 1 }, 'No Elbrit product on this file', false, '', { replace: true, detail: `No Elbrit medicine found (${el.lines} ${el.lines === 1 ? 'line' : 'lines'} read)` });
   /* 29 Nov 2026 · fields the survey checks against the ERP (the record's name or code, the statement month): one that
      doesn't match is an issue on that field — the file's value beside the ERP's; it can't be edited, only explained */
   const erp = ai.erp && typeof ai.erp === 'object' ? ai.erp : {};
@@ -335,7 +340,7 @@ export function aiIssues(f) {
       /* one red line per heading field: a field already not matching the ERP isn't counted again */
       if (k && out.some((x) => x.at.field === k)) return;
       if (k) add(`rule:${i}`, { field: k }, /date|dated|month|period/i.test(rule) ? 'Date not matching' : 'Not matching', false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
-      else add(`rule:${i}`, { file: 1 }, m ? `Not met: ${rule}` : rule, fixed);
+      else add(`rule:${i}`, { file: 1 }, /date|dated|month|period/i.test(rule) ? 'Date not matching' : /read|clear|focus/i.test(rule) ? 'Couldn’t read this file' : 'Not matching', false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
     });
   }
   /* a value the survey checks against the ERP that the AI didn't find: the file is wrong (others just show "Not on

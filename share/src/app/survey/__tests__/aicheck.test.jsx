@@ -95,12 +95,14 @@ describe('Submit waits for the AI check', () => {
     expect(answerProblem(file, stale)).toBe('Fix what’s in red on the file.');
     const failed = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, ai: { failed: 1 } }];
     expect(answerProblem(file, failed)).toBe('Fix what’s in red on the file.');
-    expect(aiCheck({ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October, totals at the end' } } })).toEqual({
-      flags: ["The AI check didn't finish for this file"],
-      issues: [{ t: "The AI check didn't finish for this file", at: 'file', res: 'Statement for October, totals at the end' }],
-      reason: "The AI check didn't finish for this file: Statement for October, totals at the end",
-    });
-    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, reason: 'Statement for October' } }])).toBeNull();
+    /* 29 Nov 2026 · a check that didn't finish (or a file that couldn't be read) is fixed only by a new file */
+    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October' } } }])).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, reason: 'Statement for October' } }])).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, [{ ...failed[0], ai: { unreadable: 1, why: 'Blurry' } }])).toBe('Fix what’s in red on the file.');
+    render(<QuestionCard q={file} index={0} value={failed} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('Couldn’t check this file')).toBeTruthy();
+    expect(screen.getByText('Replace file')).toBeTruthy();
+    expect(screen.queryByText('Other…')).toBeNull();
     expect(answerProblem(file, [{ url: '/x.jpg', name: 'x.jpg', size: 1, ai: { skipped: 1 } }])).toBeNull();
   });
 

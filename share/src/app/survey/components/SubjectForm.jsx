@@ -445,7 +445,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                 {aiBusy
                   ? 'The AI is checking the file. Submit opens when it is done.'
                   : nIssues
-                    ? 'Fix what’s in red · Take action takes you there'
+                    ? 'Fix what’s in red'
                     : nLeft
                       ? requiredLeft
                         ? `${requiredLeft} required question${requiredLeft === 1 ? '' : 's'} left`

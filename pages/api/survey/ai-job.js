@@ -98,7 +98,7 @@ export default async function handler(req, res) {
       if (!response || !question || !/^\/private\/files\//.test(fileUrl)) return res.status(400).json({ error: "Missing response, question or file." });
       const text = typeof form.get("text") === "string" ? form.get("text") : "";
       const pages = form.getAll("page").filter((p) => p && typeof p.arrayBuffer === "function");
-      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), user, text, pages }));
+      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), user, text, pages, userAuth: tokenHeader(userErp) }));
     }
     if (action === "run") {
       const job = await getJob(origin, svc.auth, String(body.job || "")).catch(() => null);
