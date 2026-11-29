@@ -710,7 +710,6 @@ function IssueAnswer({ issue, disabled, onRes, compact = false }) {
 }
 
 function AiCheck({ f, disabled, onPatch, onReplace }) {
-  const [openLists, setOpenLists] = useState({});
   const ai = f.ai || {};
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
   const issues = aiIssues(f);
@@ -729,7 +728,6 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
   const key = (i) => `${f.url}|${i.id}`;
   /* 29 Nov 2026 · the file's heading (name, date …) is shown, never typed into; one that is wrong needs a new file */
   const headBad = values.some(([k]) => onField(k).some((i) => !i.solved));
-  const FOLD = 5;
   const open = aiOpen(f).length;
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
@@ -788,9 +786,9 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
         /* 29 Nov 2026 · a blank cell is its own issue (red until typed in; then yellow = edited by the rep) */
         const cellIssue = (i, c) => byId[`c:${k}:${i}:${c}`];
         const blankRows = all.map((_, i) => i).filter((i) => cols.some((c) => cellIssue(i, c) && !cellIssue(i, c).solved));
-        const unfolded = Boolean(openLists[k]) || all.length <= FOLD + 1;
-        /* folded: the first lines, and every line still in red (so Take action can reach it) */
-        const shown = unfolded ? all.map((_, i) => i).slice(0, 120) : [...new Set([...all.map((_, i) => i).slice(0, FOLD), ...openRows, ...blankRows])].sort((a, b) => a - b);
+        /* 29 Nov 2026 · every line is shown, always (no folding: a line fixed never jumps out of view); Take action
+           scrolls the table to the line */
+        const shown = all.map((_, i) => i).slice(0, 300);
         const elCount = el ? all.filter((r) => r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
@@ -873,17 +871,6 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                 </tbody>
               </table>
             </div>
-            {all.length > FOLD + 1 ? (
-              <button
-                type="button"
-                aria-expanded={unfolded}
-                onClick={() => setOpenLists((m) => ({ ...m, [k]: !unfolded }))}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-md border border-line bg-surface text-12 font-semibold text-brand-text hover:bg-brand-tint-weak"
-              >
-                <Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size="var(--fs-12)" />
-                {unfolded ? 'Show fewer lines' : `Show all ${all.length} lines`}
-              </button>
-            ) : null}
           </div>
         );
       })}
