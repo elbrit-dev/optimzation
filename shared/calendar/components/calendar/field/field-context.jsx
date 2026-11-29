@@ -16,7 +16,7 @@ import * as store from "@calendar/lib/field-expenses/trip-claims-store";
 import * as monthErp from "@calendar/lib/field-expenses/erp-claim";
 import { listMyBills, releaseTripBill, restoreLegacyBill, saveBillCard } from "@calendar/lib/field-expenses/bill-reader";
 import { helpSummary, listMonthHelp } from "@calendar/lib/field-expenses/trip-help";
-import { addBillErp, deviceId, fetchTripState, handOver, handedOver, markHandedOver, removeBillErp } from "@calendar/lib/field-expenses/erp-trips";
+import { addBillErp, deviceId, fetchTripState, handOver, handedOver, markHandedOver, recallErp, removeBillErp, submitErp } from "@calendar/lib/field-expenses/erp-trips";
 
 const FieldContext = createContext(null);
 
@@ -480,6 +480,9 @@ export function FieldExpensesProvider({ children }) {
       withdrawRequest: (id) => monthErp.withdrawCar(id).finally(refreshCarRequests),
       refreshCarRequests,
       refreshErp,
+      // ERP mode: the ERP writes / takes out the card(s)' lines (the app then checks the bills and sends)
+      submitTripErp: (tripIds) => erpWrite((v) => submitErp(month, v, tripIds)),
+      recallTripErp: (tripIds) => erpWrite((v) => recallErp(month, v, tripIds)),
       // after a help request / reply is sent, or one is opened (its dot goes)
       refreshHelp,
       seenHelp: () => setHelp((h) => ({ ...h, seen: h.seen + 1 })),

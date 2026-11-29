@@ -473,6 +473,59 @@ export async function addTripsToMonth({ employee, month, items, data }) {
 /* Take a trip's lines back out of the month's claim. A claim waiting with the
    officer is taken back, the trip removed, and what is left sent again; one
    already approved can't change. -> name | null */
+/* ERP MODE (29 Nov 2026, erp-trips.js): the ERP has written the trip's lines into the month's one claim
+   (field_trip_engine action=submit). Here, as addTripToMonth does after its own write: the bills checked
+   from the signed reads this device holds (the claim's bills, as the ERP gave them) and the claim sent.
+   claims: the trips' claims ({ stays, foods, ... }) as shown before the submit. -> { name, sent, checked, warning } */
+export async function checkAndSendErp({ month, submitted, claims }) {
+  const m = await api();
+  const conn = connOf(m);
+  const name = submitted?.claim;
+  if (!name) throw new Error("The claim could not be saved.");
+  const byUrl = new Map();
+  for (const c of [].concat(claims || []))
+    for (const k of ["stays", "foods", "fuels", "tolls", "travels"]) for (const b of c?.[k] || []) if (b?.url && !byUrl.has(b.url)) byUrl.set(b.url, b);
+  let checked = null;
+  let warning = null;
+  const billed = (submitted.lines || []).filter((l) => l.bill);
+  try {
+    if (!billed.length) checked = await rescore(m, conn, name);
+    else {
+      const reads = {};
+      for (const l of billed) {
+        const b = byUrl.get(l.bill);
+        if (b?.signed?.sig) reads[l.id] = b.signed;
+        else if (b?.fromSent) reads[l.id] = { spread: true };
+      }
+      const ids = Object.keys(reads);
+      if (!ids.length) {
+        warning = "The bills were added but could not be matched for their check.";
+        checked = await rescore(m, conn, name);
+      } else {
+        checked = await m.checkClaim(conn, name, ids, reads);
+        if (checked?.skipped) warning = `Bill check not run: ${checked.reason}`;
+      }
+    }
+  } catch (e) {
+    warning = `The bills were added, but their check did not finish (${e?.message || e}). They will get a person's look after your officer approves.`;
+  }
+  try {
+    await m.applyAction(conn, name, "Send for Approval");
+    return { name, sent: true, checked, warning };
+  } catch (e) {
+    return { name, sent: false, checked, warning: `Added to your ${monthWord(month)} claim, but it could not be sent (${e?.message || e}). Send it from the ${monthWord(month)} card.` };
+  }
+}
+/* ERP MODE: the ERP took the trip's lines out (action=recall) -- what is left scored again, and sent back if it was */
+export async function afterRecallErp({ recalled }) {
+  if (!recalled?.claim) return null;
+  const m = await api();
+  const conn = connOf(m);
+  await rescore(m, conn, recalled.claim);
+  if (recalled.was_sent) await m.applyAction(conn, recalled.claim, "Send for Approval");
+  return recalled.claim;
+}
+
 export async function removeTripFromMonth({ employee, month, trip }) {
   const m = await api();
   const conn = connOf(m);

@@ -62,6 +62,11 @@ export const handOver = (month, localStore, device, appVersion) =>
 export const addBillErp = (month, version, cardId, kind, bill) =>
   call("POST", { action: "add_bill", month, version: version || "", fp: bill?.fp || "", card: cardId, kind, bill: JSON.stringify(bill) });
 export const removeBillErp = (month, version, cardId, fp) => call("POST", { action: "remove_bill", month, version: version || "", card: cardId, fp });
+/* the ERP writes the card(s)' lines -- its own result, the office's amounts included -- into the month's one claim
+   -> state + { submitted: { claim, was_sent, lines: [{ id, bill, type, date }], total } } */
+export const submitErp = (month, version, cardIds) => call("POST", { action: "submit", month, version: version || "", card: [].concat(cardIds).join(",") });
+/* -> state + { recalled: { claim | null, was_sent, left } } */
+export const recallErp = (month, version, cardIds) => call("POST", { action: "recall", month, version: version || "", card: [].concat(cardIds).join(",") });
 
 /* this device, once handed over to the ERP for an employee (kept per employee; the local store stays) */
 const HANDED = (emp) => `fx-erp-handed:${emp}`;
