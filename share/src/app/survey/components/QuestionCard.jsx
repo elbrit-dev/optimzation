@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
-import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
+import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
 import { dropFile } from '../data/localFiles';
 
@@ -730,7 +730,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
   /* 29 Nov 2026 · the file's heading (name, date …) is shown, never typed into; one that is wrong needs a new file */
   const headBad = values.some(([k]) => onField(k).some((i) => !i.solved));
   const FOLD = 5;
-  const open = issues.filter((i) => !i.solved).length;
+  const open = aiOpen(f).length;
   return (
     <div className="flex flex-col gap-2 rounded-md bg-sunken px-2.5 py-2">
       <span className="flex items-center justify-between gap-2 text-10 font-semibold uppercase tracking-wide text-ds-muted">

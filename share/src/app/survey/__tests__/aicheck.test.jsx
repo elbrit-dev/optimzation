@@ -279,7 +279,10 @@ describe('Blank cells in the table', () => {
   it('each blank value on an Elbrit line is an issue on its cell (not the rate, not other companies)', async () => {
     const { aiIssues } = await import('../data/shape');
     expect(aiIssues(v()[0]).filter((i) => !i.solved).map((i) => i.id)).toEqual(['c:rows:0:sales_qty', 'c:rows:0:sales_value']);
-    expect(answerProblem(file, v())).toBe('2 things to fix on the file (in red).');
+    /* one stop per line: both blank cells are red, the line counts once */
+    const { aiOpen } = await import('../data/shape');
+    expect(aiOpen(v()[0]).map((i) => i.id)).toEqual(['c:rows:0:sales_qty']);
+    expect(answerProblem(file, v())).toBe('1 thing to fix on the file (in red).');
   });
 
   it('the blank cells are red; typed in they are solved and yellow; the approver sees them as edited', () => {
@@ -292,6 +295,7 @@ describe('Blank cells in the table', () => {
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByLabelText('Sales qty, line 1').className).toMatch(/bg-warning-wash/);
     expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
+    expect(screen.getByLabelText('Sales value, line 1').className).toMatch(/bg-danger-wash/);
     expect(aiCheck(got[0]).edits.rows).toEqual([[0, 'VEINEX', 'sales_qty', '', '12']]);
   });
 });

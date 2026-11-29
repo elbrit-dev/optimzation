@@ -370,7 +370,19 @@ export function aiIssues(f) {
   }
   return out;
 }
-export const aiOpen = (f) => aiIssues(f).filter((i) => !i.solved);
+/* what is still to fix — one stop per table line: a line with several blank cells counts once (Take action goes to
+   its first blank cell; every blank cell stays red) */
+export function aiOpen(f) {
+  const seen = new Set();
+  return aiIssues(f).filter((i) => {
+    if (i.solved) return false;
+    if (i.at.col == null) return true;
+    const line = `${i.at.list}:${i.at.row}`;
+    if (seen.has(line)) return false;
+    seen.add(line);
+    return true;
+  });
+}
 
 /* 29 Nov 2026 · THE SURVEY'S MAPPING, LIVE. Each AI field is locked (the survey's ai.lock) and the ones mapped to the
    ERP (ai.match: the record's name or code, the month before / of the due date) are compared on the phone with the
