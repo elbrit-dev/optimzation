@@ -243,6 +243,55 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       }
     },
 
+    /* 29 Nov 2026 · THE AI CHECK AS A JOB on the app's server (pages/api/survey/ai-job.js). The file was uploaded as a
+       temporary copy; start hands it over (a PDF with its text, or its page pictures) → { job } | { skipped };
+       run keeps the check going while this call is open (the ERP's every-minute tick takes over when the rep leaves);
+       status → { status: Queued | Reading | Done | Failed, parts_done, parts_total, elapsed, beat_age, result? } */
+    async aiJobStart({ response, question, file_url, file_name, file }) {
+      needAuth();
+      const base = await origin();
+      const form = new FormData();
+      form.append('action', 'start');
+      form.append('response', response);
+      form.append('question', question);
+      form.append('file_url', file_url);
+      form.append('file_name', file_name || file?.name || '');
+      if (file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) {
+        const { pdfForReading } = await import('@calendar/lib/field-expenses/bill-reader');
+        const pdf = await pdfForReading(file, { maxPages: 30 });
+        if (pdf.text) form.append('text', pdf.text);
+        else for (const p of pdf.pages || []) form.append('page', p, p.name);
+      }
+      const res = await doFetch('/api/survey/ai-job', { method: 'POST', headers: { 'x-erp-token': auth, 'x-erp-endpoint': base }, body: form, signal: AbortSignal.timeout(120000) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `The AI check could not start (HTTP ${res.status}).`);
+      return json;
+    },
+    async aiJobRun(job) {
+      try {
+        needAuth();
+        const base = await origin();
+        const res = await doFetch('/api/survey/ai-job', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-erp-token': auth, 'x-erp-endpoint': base },
+          body: JSON.stringify({ action: 'run', job }),
+          signal: AbortSignal.timeout(300000),
+        });
+        return await res.json().catch(() => ({}));
+      } catch (e) {
+        return { cut: 1, error: e?.message || 'failed' };
+      }
+    },
+    async aiJobStatus(job) {
+      needAuth();
+      const base = await origin();
+      const res = await doFetch(`/api/survey/ai-job?job=${encodeURIComponent(job)}`, { headers: { 'x-erp-token': auth, 'x-erp-endpoint': base }, signal: AbortSignal.timeout(20000) });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 404) return { status: 'Missing' };
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json;
+    },
+
     async submitResponse(response, answers) {
       needWrites();
       return call('POST', 'survey_submit_response', { body: { response, answers: JSON.stringify(answers ?? {}) } });

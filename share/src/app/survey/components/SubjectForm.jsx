@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, cx } from '@/design-system';
-import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, shortDate, shortName, toPayload } from '../data/shape';
+import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload } from '../data/shape';
+import { dropFile, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
 import { scroller } from './parts';
 import { SubjectCard } from './SubjectCard';
@@ -153,11 +154,26 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   /* 26 Nov 2026: the file is ready as soon as it is stored — the AI read goes on by itself (`reading`, a promise
      of the read; the server keeps it on the response even after Submit). A PDF can take ~1 minute to read; the rep
      no longer waits on it. */
+  /* 29 Nov 2026 · THE AI CHECK ON OUR SERVER: the upload is a temporary copy, handed to a check job (api.aiJobStart);
+     the file itself stays on this phone (localFiles) and is sent for real on Submit. The temporary copy is deleted
+     as soon as the check ends — the check finishes even if the rep leaves. */
   const upload = (file, onProgress, q) => {
     setUploading((n) => n + 1);
     return api
       .uploadFile(file, onProgress)
-      .then((res) => {
+      .then(async (res) => {
+        if (q?.ai?.schema && typeof api.aiJobStart === 'function') {
+          try {
+            const st = await api.aiJobStart({ response: row.response, question: q.id, file_url: res.file_url, file_name: res.file_name, file });
+            if (st?.job) {
+              await keepFile(res.file_url, file);
+              return { ...res, job: st.job };
+            }
+            if (st?.skipped) return res;
+          } catch {
+            /* the job couldn't start: the file is read the earlier way below */
+          }
+        }
         if (!q?.ai?.schema || typeof api.readFile !== 'function') return res;
         const reading = Promise.race([
           api.readFile({ response: row.response, question: q.id, file_url: res.file_url, file }),
@@ -242,6 +258,49 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   }, [editable]);
   const pillGap = useBottomNavGap('12px');
 
+  useEffect(() => {
+    tidyFiles().catch(() => {});
+  }, []);
+  /* 29 Nov 2026 · on Submit, every file the AI checked from its temporary copy is sent to the ERP for real (from this
+     phone); `read_of` tells the ERP whose check it is. The answers keep the real files, so a retry doesn't send them
+     twice. */
+  const sendKept = async (ans) => {
+    const sent = [];
+    const one = async (f) => {
+      if (!f || !f.job || !f.url) return f;
+      const file = await keptFile(f.url);
+      if (!file) throw new Error(`Pick “${f.name}” again — this phone no longer has it. Remove it and attach it again.`);
+      const up = await api.uploadFile(file);
+      sent.push(f.url);
+      const out = { ...f, url: up.file_url, name: up.file_name || f.name, size: up.file_size ?? f.size, read_of: f.url };
+      delete out.job;
+      delete out.reading;
+      return out;
+    };
+    const files = async (v) => (Array.isArray(v) ? Promise.all(v.map(one)) : v);
+    const next = { ...ans };
+    for (const q of questions) {
+      const v = ans[q.id];
+      if (q.type === 'file_upload') next[q.id] = await files(v);
+      else if (q.type === 'repeat' && (q.fields ?? []).some((k) => k.type === 'file_upload')) {
+        const lv = repeatList(q, v);
+        if (!Array.isArray(lv)) continue;
+        const rows = [];
+        for (const r of lv) {
+          if (!r || typeof r !== 'object') {
+            rows.push(r);
+            continue;
+          }
+          const nr = { ...r };
+          for (const k of q.fields ?? []) if (k.type === 'file_upload') nr[k.id] = await files(r[k.id]);
+          rows.push(nr);
+        }
+        next[q.id] = rows;
+      }
+    }
+    return { next, sent };
+  };
+
   const submit = async () => {
     setTried(true);
     setError(null);
@@ -252,10 +311,13 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     }
     setBusy('submit');
     try {
-      await api.submitResponse(row.response, toPayload(questions, answers));
-      savedRef.current = JSON.stringify(answers);
+      const { next, sent } = await sendKept(answers);
+      if (sent.length) setAnswers(next);
+      await api.submitResponse(row.response, toPayload(questions, next));
+      sent.forEach((u) => dropFile(u).catch(() => {}));
+      savedRef.current = JSON.stringify(next);
       onDraft(null);
-      setBaseline(JSON.stringify(answers));
+      setBaseline(JSON.stringify(next));
       /* 26 Nov 2026: the page opens the next one still to do (returns true) — no "Submitted" page in between */
       const moved = onSubmitted?.(row);
       if (!moved) {

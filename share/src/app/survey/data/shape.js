@@ -270,7 +270,9 @@ const aiWord = (k) => String(k).replace(/_/g, ' ');
 /* 28 Nov 2026 · Submit waits for the AI check: a file being read (f.reading = when it went) blocks Submit for up to
    AI_WAIT_MS; a check that never came back (failed, timed out, page reopened) is a flag that needs a reason */
 export const AI_WAIT_MS = 150000;
-export const aiReading = (f) => Boolean(f?.reading && !f?.ai && Date.now() - Number(f.reading) < AI_WAIT_MS);
+/* 29 Nov 2026 · a file checked as a job on our server (f.job) is being checked until its result comes, at most JOB_WAIT_MS */
+export const JOB_WAIT_MS = 20 * 60000;
+export const aiReading = (f) => Boolean(f?.reading && !f?.ai && Date.now() - Number(f.reading) < (f.job ? JOB_WAIT_MS : AI_WAIT_MS));
 export const aiUnchecked = (q, f) => Boolean(q?.ai?.schema && f && !aiReading(f) && (!f.ai || f.ai.failed));
 /* files still being read anywhere in the form (Repeated groups included) */
 export function aiWaiting(questions, answers) {
@@ -410,7 +412,7 @@ export function aiCheck(f) {
 }
 const fileOut = (f) => {
   const c = aiCheck(f);
-  return { url: f.url, name: f.name, size: f.size || 0, ...(c ? { check: c } : {}) };
+  return { url: f.url, name: f.name, size: f.size || 0, ...(f.read_of ? { read_of: f.read_of } : {}), ...(c ? { check: c } : {}) };
 };
 
 /* 27 Nov 2026 · a Repeated group: enough entries, and every required question in every entry answered */

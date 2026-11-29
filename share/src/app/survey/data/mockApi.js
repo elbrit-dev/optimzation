@@ -39,6 +39,7 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
   const me = ROLES[role] ?? ROLES.BE;
   let responses = seedResponses(role, scenario);
   let seq = responses.length + 1;
+  const jobs = new Map(); // 29 Nov 2026 · AI check jobs (aiJobStart)
   const mine = () => (scenario === 'empty' ? [] : CAMPAIGNS.filter((c) => c.roles.includes(role)));
   const campaign = (name) => {
     const c = mine().find((x) => x.name === name);
@@ -238,6 +239,26 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     async readFile({ file }) {
       await wait(400);
       return /blurr?y/i.test(file?.name || '') ? { readable: false, reason: 'The photo is blurry.' } : { readable: true };
+    },
+
+    /* 29 Nov 2026 · the AI check as a job: three parts, one a second */
+    async aiJobStart({ file_name, file }) {
+      await wait(100);
+      const job = `MOCK-JOB-${seq++}`;
+      jobs.set(job, { at: Date.now(), name: file_name || file?.name || '' });
+      return { job };
+    },
+    async aiJobRun(job) {
+      await wait(3200);
+      return jobs.has(job) ? { done: 1 } : {};
+    },
+    async aiJobStatus(job) {
+      const j = jobs.get(job);
+      if (!j) return { status: 'Missing' };
+      const s = (Date.now() - j.at) / 1000;
+      const done = Math.min(3, Math.floor(s));
+      if (done >= 3) return { job, status: 'Done', parts_total: 3, parts_done: 3, elapsed: Math.round(s), result: /blurr?y/i.test(j.name) ? { readable: false, reason: 'The photo is blurry.' } : { readable: true, state: 'clear' } };
+      return { job, status: 'Reading', parts_total: 3, parts_done: done, elapsed: Math.round(s), beat_age: 0 };
     },
 
     /* Frappe's upload_file answers { file_url, file_name, file_size }.

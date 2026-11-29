@@ -145,3 +145,44 @@ describe('A file saved while it was being read', () => {
     expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
   });
 });
+
+/* 29 Nov 2026 · the AI check as a job on our server: progress while it runs, the result on the file when done, the
+   file sent for real (with read_of) only on Submit */
+describe('The AI check on our server', () => {
+  it('shows how far the check is, keeps it going, and puts the result on the file when it is done', async () => {
+    let got = null;
+    const ran = [];
+    let n = 0;
+    const api = {
+      aiJobRun: (job) => { ran.push(job); return new Promise(() => {}); },
+      aiJobStatus: () => {
+        n += 1;
+        return Promise.resolve(n === 1 ? { status: 'Queued', parts_total: 4, parts_done: 0 } : n === 2 ? { status: 'Reading', parts_total: 4, parts_done: 2, elapsed: 20, beat_age: 3 } : { status: 'Done', result: { readable: true, state: 'clear', why: '', redo: 0, fields: { distributor_name: 'FOCUS' } } });
+      },
+    };
+    const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-1', reading: Date.now() }];
+    const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
+    expect(answerProblem(file, v)).toBe('Wait for the AI check on the file.');
+    await waitFor(() => expect(screen.getByText('AI check · waiting to start…')).toBeTruthy());
+    expect(ran).toEqual(['JOB-1']);
+    rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
+    await waitFor(() => expect(screen.getByText('AI check · 2 of 4 parts read · about 20 s left')).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(got).not.toBeNull(), { timeout: 5000 });
+    expect(got[0].reading).toBeUndefined();
+    expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS' });
+  }, 15000);
+
+  it('a check the server no longer has counts as not finished', async () => {
+    let got = null;
+    const api = { aiJobRun: () => Promise.resolve({}), aiJobStatus: () => Promise.resolve({ status: 'Missing' }) };
+    const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-2', reading: Date.now() }];
+    render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
+    await waitFor(() => expect(got).not.toBeNull());
+    expect(got[0].ai).toEqual({ failed: 1 });
+  });
+
+  it('the file sent on Submit names the temporary copy it was checked as', () => {
+    const v = [{ url: '/private/files/real.pdf', name: 'real.pdf', size: 9, read_of: '/private/files/t.pdf', ai: { state: 'clear', fields: { distributor_name: 'X' }, orig: { distributor_name: 'X' } } }];
+    expect(toPayload([file], { q5: v })).toEqual({ q5: [{ url: '/private/files/real.pdf', name: 'real.pdf', size: 9, read_of: '/private/files/t.pdf' }] });
+  });
+});

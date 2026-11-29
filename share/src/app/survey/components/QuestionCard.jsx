@@ -2,8 +2,9 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
-import { LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
+import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
+import { dropFile } from '../data/localFiles';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
  * read-only for a sent or missed response.
@@ -933,6 +934,27 @@ function aiOfRead(read) {
 /* how long a saved-for-later file's read may still be running on the server (then: "the check didn't finish") */
 const SAVED_WAIT_MS = 300000;
 
+/* 29 Nov 2026 · the AI check's progress on our server: waiting · n of N parts read · about how long is left */
+function JobProgress({ st }) {
+  const total = Number(st?.parts_total) || 0;
+  const done = Math.min(total, Number(st?.parts_done) || 0);
+  let left = '';
+  if (st?.status === 'Reading' && done > 0 && total > done && Number(st.elapsed) > 0) {
+    const sec = (Number(st.elapsed) / done) * (total - done);
+    left = sec < 60 ? `about ${Math.max(5, Math.ceil(sec / 5) * 5)} s left` : `about ${Math.ceil(sec / 60)} min left`;
+  }
+  const text = !st || st.status === 'Queued' ? 'AI check · waiting to start…' : total > 1 ? `AI check · ${done} of ${total} parts read${left ? ` · ${left}` : ''}` : 'AI check · reading the file…';
+  return (
+    <div role="status" className="flex flex-col gap-1">
+      <p className="flex items-center gap-1.5 text-11 text-ds-muted">
+        <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
+        <span className="tabular-nums">{text}</span>
+      </p>
+      {total > 1 ? <ProgressBar value={done} max={total} size="sm" label="AI check progress" /> : null}
+    </div>
+  );
+}
+
 function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
   const rules = fileRules(q);
   const files = value ?? [];
@@ -954,7 +976,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
      was read, then opened again): the read kept on the response is fetched — again every 10 s while it may still be
      running; after SAVED_WAIT_MS it counts as not finished (the rep says why, or replaces the file). Before, the file
      stayed "checking…" and Submit stayed shut. */
-  const staleOf = (f) => Boolean(f?.reading && !f.ai && !reading[f.url]);
+  const staleOf = (f) => Boolean(f?.reading && !f.ai && !f.job && !reading[f.url]);
   const staleKey = files.filter(staleOf).map((f) => f.url).join('|');
   useEffect(() => {
     if (!staleKey) return undefined;
@@ -999,6 +1021,65 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staleKey]);
 
+  /* 29 Nov 2026 · files checked as a job on our server (f.job): while this screen is open it keeps the check going
+     (api.aiJobRun, a call held open) and asks how far it is every 3 s; once the rep has left, the ERP's every-minute
+     tick runs it. The result lands on the file as before (aiOfRead). */
+  const [prog, setProg] = useState({});
+  const runRef = useRef({});
+  const jobKey = files.filter((f) => f?.job && !f.ai).map((f) => f.url).join('|');
+  useEffect(() => {
+    if (!jobKey || typeof api?.aiJobStatus !== 'function') return undefined;
+    let gone = false;
+    let timer = 0;
+    const fire = (job) => {
+      if (runRef.current[job] || typeof api.aiJobRun !== 'function') return;
+      runRef.current[job] = true;
+      Promise.resolve(api.aiJobRun(job))
+        .catch(() => null)
+        .finally(() => {
+          delete runRef.current[job];
+        });
+    };
+    const look = () => {
+      const now = valueRef.current.filter((f) => f?.job && !f.ai);
+      if (!now.length) return;
+      Promise.all(now.map((f) => Promise.resolve(api.aiJobStatus(f.job)).catch(() => null).then((st) => [f, st]))).then((got) => {
+        if (gone) return;
+        const done = {};
+        const p = {};
+        for (const [f, st] of got) {
+          if (st && (st.status === 'Done' || st.status === 'Failed')) done[f.url] = st.status === 'Done' && st.result ? st.result : { failed: 1 };
+          else if (st && st.status === 'Missing') done[f.url] = { failed: 1 };
+          else if (Date.now() - Number(f.reading || 0) > JOB_WAIT_MS) done[f.url] = { failed: 1 };
+          else {
+            if (st) p[f.url] = st;
+            if (st && (st.status === 'Queued' || (st.status === 'Reading' && Number(st.beat_age) > 90))) fire(f.job);
+          }
+        }
+        if (Object.keys(p).length) setProg((m) => ({ ...m, ...p }));
+        const urls = Object.keys(done);
+        if (urls.length) {
+          urls.forEach((u) => done[u].readable === false && setUnread((m) => ({ ...m, [u]: done[u].reason || 'The file could not be read.' })));
+          onChange(
+            valueRef.current.map((x) => {
+              if (!done[x.url] || x.ai) return x;
+              const rest = { ...x };
+              delete rest.reading;
+              return { ...rest, ai: aiOfRead(done[x.url]) };
+            }),
+          );
+        }
+        if (got.some(([f]) => !done[f.url])) timer = setTimeout(look, 3000);
+      });
+    };
+    look();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobKey]);
+
   const start = (list, replace) => {
     for (const file of list) {
       const id = `${Date.now()}-${Math.random()}`;
@@ -1013,7 +1094,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
           setUps((u) => u.filter((x) => x.id !== id));
           if (res.read && res.read.readable === false) setUnread((m) => ({ ...m, [res.file_url]: res.read.reason || 'The file could not be read.' }));
           /* 28 Nov 2026 · while the AI reads it, the file says so (Submit waits; Save for later doesn't) */
-          const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
+          const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.job ? { job: res.job, reading: Date.now() } : res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
           onChange(replace ? [added] : [...valueRef.current, added]);
           if (res.reading && typeof res.reading.then === 'function') {
             setReading((m) => ({ ...m, [res.file_url]: true }));
@@ -1115,16 +1196,21 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               type="button"
               aria-label={`Remove ${f.name}`}
               disabled={disabled || busy}
-              onClick={() => onChange(files.filter((x) => x.url !== f.url))}
+              onClick={() => {
+                if (f.job) dropFile(f.url).catch(() => {});
+                onChange(files.filter((x) => x.url !== f.url));
+              }}
               className="flex size-7 items-center justify-center rounded-md text-ds-muted transition-colors hover:bg-sunken hover:text-danger-text"
             >
               <Icon name="times" size="sm" />
             </button>
           </div>
-          {reading[f.url] || aiReading(f) ? (
+          {f.job && !f.ai ? (
+            <JobProgress st={prog[f.url]} />
+          ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
-              <span>Uploaded · checking the file… Submit opens when the check is done (you can Save for later).</span>
+              <span>AI check · reading the file…</span>
             </p>
           ) : null}
           {f.ai?.redo ? (
