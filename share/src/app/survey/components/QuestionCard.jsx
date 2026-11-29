@@ -997,7 +997,7 @@ export function aiStage(st) {
 }
 /* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
 export const aiWithin = (dt, secs) => (dt < secs ? 0.9 * (dt / secs) : 0.9 + 0.08 * (1 - Math.exp(-(dt - secs) / secs)));
-function JobProgress({ st, since }) {
+function JobProgress({ st }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -1011,7 +1011,6 @@ function JobProgress({ st, since }) {
   const target = stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
   const pct = Math.round(mark.current.p);
-  const took = Math.max(0, Math.round((now - (Number(since) || now)) / 1000));
   const reading = stage.key === 'read';
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
@@ -1044,7 +1043,6 @@ function JobProgress({ st, since }) {
         <span className="tabular-nums">
           Part {Math.min(stage.done + (reading || ['queued', 'prepare'].includes(stage.key) ? 1 : 0), stage.total) || 1} of {stage.total}
         </span>
-        <span className="ml-auto tabular-nums">{took} s</span>
       </div>
       {found ? (
         <p className="min-w-0 truncate text-11 text-ds-muted">
@@ -1315,7 +1313,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </button>
           </div>
           {f.job && !f.ai ? (
-            <JobProgress st={prog[f.url]} since={f.reading} />
+            <JobProgress st={prog[f.url]} />
           ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
