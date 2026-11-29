@@ -335,4 +335,23 @@ describe('Moving on while a file is checked', () => {
     const last = drafts[drafts.length - 1];
     expect(last.q5[0]).toMatchObject({ url: '/private/files/late.pdf', job: 'JOB-LATE' });
   });
+
+  it('the same record opened again before the upload finished shows the file when it lands', async () => {
+    const { SubjectForm } = await import('../components/SubjectForm');
+    let release;
+    const api = {
+      uploadFile: () => new Promise((r) => { release = () => r({ file_url: '/private/files/back.pdf', file_name: 'back.pdf', file_size: 5 }); }),
+      aiJobStart: () => Promise.resolve({ job: 'JOB-BACK' }),
+      aiJobRun: () => new Promise(() => {}),
+      aiJobStatus: () => new Promise(() => {}),
+    };
+    const survey = { name: 'S-1', title: 'Statement', questions: [{ ...file, ai: { schema: { type: 'object', properties: {} } } }] };
+    const row = { response: 'SR-10', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
+    const first = render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={() => {}} />);
+    fireEvent.change(first.container.querySelector('input[type=file]'), { target: { files: [new File(['x'], 'back.pdf', { type: 'image/jpeg' })] } });
+    first.unmount(); /* to another doctor … */
+    render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={() => {}} />); /* … and back */
+    release();
+    await waitFor(() => expect(screen.getByText('back.pdf')).toBeTruthy());
+  });
 });

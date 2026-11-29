@@ -215,7 +215,19 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     const next = { ...answersRef.current, [id]: v };
     answersRef.current = next;
     onDraftRef.current?.(next);
+    /* the same record opened again meanwhile: its form takes the answer too (it was opened before it arrived) */
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('elbrit-survey-late-answer', { detail: { response: row.response, id, value: v } }));
   };
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const take = (e) => {
+      const d = e.detail || {};
+      if (!mountedRef.current || d.response !== row.response || !d.id) return;
+      setAnswers((prev) => ({ ...prev, [d.id]: d.value }));
+    };
+    window.addEventListener('elbrit-survey-late-answer', take);
+    return () => window.removeEventListener('elbrit-survey-late-answer', take);
+  }, [row.response]);
   const savedRef = useRef(JSON.stringify(start));
   useEffect(() => {
     if (!editable || sent || busy === 'submit' || !touchedRef.current) return undefined;
