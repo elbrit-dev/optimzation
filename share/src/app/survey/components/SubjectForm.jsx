@@ -434,7 +434,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
               <div className={cx('grid gap-2', nIssues ? 'grid-cols-2' : 'grid-cols-1')}>
                 {nIssues ? (
                   <Button type="primary" danger size="lg" block onClick={takeAction}>
-                    Take action ({nIssues})
+                    Take action
                   </Button>
                 ) : null}
                 <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nLeft > 0} onClick={submit}>
@@ -445,7 +445,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                 {aiBusy
                   ? 'The AI is checking the file. Submit opens when it is done.'
                   : nIssues
-                    ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} to fix in the AI check · Take action goes to each one`
+                    ? 'Fix what’s in red · Take action takes you there'
                     : nLeft
                       ? requiredLeft
                         ? `${requiredLeft} required question${requiredLeft === 1 ? '' : 's'} left`
@@ -462,7 +462,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           style={{ bottom: pillGap }}
           className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-danger px-4 py-2 text-13 font-semibold text-on-brand shadow-pop"
         >
-          {nIssues} left · Next
+          Next to fix
           <Icon name="arrow-down" size="var(--fs-12)" />
         </button>
       ) : null}

@@ -23,7 +23,7 @@ describe('AI check on an upload: each issue on its spot', () => {
     const { aiIssues } = await import('../data/shape');
     const v = upload();
     expect(aiIssues(v[0]).map((i) => [i.id, i.text, i.solved])).toEqual([['r:rows:2', 'Not an Elbrit product', false]]);
-    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
     v[0].ai.res = { 'r:rows:2': 'Other company' };
     expect(answerProblem(file, v)).toBeNull();
   });
@@ -92,9 +92,9 @@ describe('Submit waits for the AI check', () => {
     expect(answerProblem(file, reading)).toBe('Wait for the AI check on the file.');
     const stale = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, reading: Date.now() - 10 * 60 * 1000 }];
     expect(aiWaiting([file], { q5: stale })).toBe(0);
-    expect(answerProblem(file, stale)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, stale)).toBe('Fix what’s in red on the file.');
     const failed = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, ai: { failed: 1 } }];
-    expect(answerProblem(file, failed)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, failed)).toBe('Fix what’s in red on the file.');
     expect(aiCheck({ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October, totals at the end' } } })).toEqual({
       flags: ["The AI check didn't finish for this file"],
       issues: [{ t: "The AI check didn't finish for this file", at: 'file', res: 'Statement for October, totals at the end' }],
@@ -133,7 +133,7 @@ describe('A file saved while it was being read', () => {
     render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     await waitFor(() => expect(got).not.toBeNull());
     expect(got[0].ai).toEqual({ failed: 1 });
-    expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, got)).toBe('Fix what’s in red on the file.');
   });
 });
 
@@ -225,9 +225,9 @@ describe('Fields mapped to the ERP', () => {
     const { aiIssues } = await import('../data/shape');
     const v = mapped(false);
     expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
-    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
     v[0].ai.res = { 'erp:distributor_name': 'Same, spelled differently' };
-    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
     render(<QuestionCard q={file} index={0} value={v} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Not matching')).toBeTruthy();
     expect(screen.getByText('Replace file')).toBeTruthy();
@@ -282,20 +282,21 @@ describe('Blank cells in the table', () => {
     /* one stop per line: both blank cells are red, the line counts once */
     const { aiOpen } = await import('../data/shape');
     expect(aiOpen(v()[0]).map((i) => i.id)).toEqual(['c:rows:0:sales_qty']);
-    expect(answerProblem(file, v())).toBe('1 thing to fix on the file (in red).');
+    expect(answerProblem(file, v())).toBe('Fix what’s in red on the file.');
   });
 
   it('the blank cells are red; typed in they are solved and yellow; the approver sees them as edited', () => {
     let got = null;
     const { rerender } = render(<QuestionCard q={file} index={0} value={v()} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     const box = screen.getByLabelText('Sales qty, line 1');
-    expect(box.className).toMatch(/bg-danger-wash/);
+    expect(box.className).toMatch(/border-dashed/);
+    expect(box.closest('tr').className).toMatch(/bg-danger-wash/);
     expect(box.closest('td').getAttribute('data-issue')).toBe('/private/files/v.pdf|c:rows:0:sales_qty');
     fireEvent.change(box, { target: { value: '12' } });
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByLabelText('Sales qty, line 1').className).toMatch(/bg-warning-wash/);
-    expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
-    expect(screen.getByLabelText('Sales value, line 1').className).toMatch(/bg-danger-wash/);
+    expect(answerProblem(file, got)).toBe('Fix what’s in red on the file.');
+    expect(screen.getByLabelText('Sales value, line 1').className).toMatch(/border-dashed/);
     expect(aiCheck(got[0]).edits.rows).toEqual([[0, 'VEINEX', 'sales_qty', '', '12']]);
   });
 });

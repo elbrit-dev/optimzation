@@ -745,7 +745,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
             Replace file
           </button>
         ) : issues.length ? (
-          <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? `${open} to fix` : 'All fixed'}</span>
+          <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? 'Fix what’s in red' : 'All fixed'}</span>
         ) : null}
       </span>
 
@@ -823,10 +823,11 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                     const ri = rowIssue(i);
                     const bad = ri && !ri.solved;
                     const done = ri && ri.solved;
+                    const line = blankRows.includes(i);
                     return (
                       <Fragment key={i}>
-                        <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
-                          <td className={cx('sticky left-0 z-10 whitespace-nowrap border-r border-line px-2 py-1 font-semibold', bad ? 'bg-danger-wash text-danger-text' : 'bg-surface text-heading')}>
+                        <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad || line ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
+                          <td className={cx('sticky left-0 z-10 whitespace-nowrap border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
                             {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
                           </td>
                           {cols.map((c) => {
@@ -849,7 +850,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                                     onChange={(e) => setCell(k, i, c, e.target.value)}
                                     className={cx(
                                       'h-7 w-full min-w-[56px] rounded border px-1 text-11 text-heading placeholder:text-danger-text',
-                                      blankBad ? 'border-danger-border bg-danger-wash' : ed ? 'border-warning bg-warning-wash' : 'border-line bg-surface',
+                                      blankBad ? 'border-dashed border-danger-text bg-surface' : ed ? 'border-warning bg-warning-wash' : 'border-line bg-surface',
                                     )}
                                   />
                                 )}

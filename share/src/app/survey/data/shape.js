@@ -254,7 +254,7 @@ export function answerProblem(q, v, answers) {
   if (q.type === 'file_upload' && q.ai?.schema && v.some(aiReading)) return 'Wait for the AI check on the file.';
   /* 29 Nov 2026 · the AI check's issues, each solved on its spot */
   const open = q.type === 'file_upload' ? v.reduce((n, f) => n + aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).length, 0) : 0;
-  if (open) return `${open} ${open === 1 ? 'thing' : 'things'} to fix on the file (in red).`;
+  if (open) return 'Fix what’s in red on the file.';
   /* 28 Nov 2026 · the AI check flagged something on a file: say why */
 
   /* 28 Nov 2026 · pharmacy mapping: which distributor serves the pharmacy */
