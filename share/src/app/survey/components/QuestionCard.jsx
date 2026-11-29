@@ -1214,7 +1214,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </span>
           </span>
         </button>
-      ) : rules.maxFiles === 1 && files.length === 1 && !busy && !disabled ? (
+      ) : rules.maxFiles === 1 && files.length === 1 && !busy && !disabled && !aiIssues(files[0]).some((i) => i.replace && !i.solved) ? (
         <button
           type="button"
           onClick={() => {

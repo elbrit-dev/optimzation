@@ -332,6 +332,8 @@ export function aiIssues(f) {
       const k = /name/i.test(rule) ? keys.find((x) => /name/i.test(x) && !/file/i.test(x)) : /date|dated/i.test(rule) ? keys.find((x) => /date/i.test(x)) : null;
       const fixed = Boolean(k) && String(fields[k] ?? '') !== String(orig[k] ?? '');
       /* on a heading field: the file is wrong (only a new file solves it); otherwise the rep answers it */
+      /* one red line per heading field: a field already not matching the ERP isn't counted again */
+      if (k && out.some((x) => x.at.field === k)) return;
       if (k) add(`rule:${i}`, { field: k }, /date|dated|month|period/i.test(rule) ? 'Date not matching' : 'Not matching', false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
       else add(`rule:${i}`, { file: 1 }, m ? `Not met: ${rule}` : rule, fixed);
     });

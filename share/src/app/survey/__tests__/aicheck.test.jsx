@@ -255,3 +255,12 @@ describe('The mapping is live', () => {
     expect(erpMonthMatch('Jan 2027', '2027-01-05', 'month_prev')).toEqual({ erp: 'Dec 2026', ok: false });
   });
 });
+
+describe('One red line per heading field', () => {
+  it('the older "Name matches this record" rule does not count the same name twice', async () => {
+    const { aiIssues } = await import('../data/shape');
+    const f = { url: '/private/files/d.pdf', name: 'd.pdf', size: 1, ai: { state: 'clerk', why: "Not met: Name matches this record, Distributor name matches the record's name in the ERP", fields: { distributor_name: 'FOCUS MEDISALES', statement_month: 'Oct 2026' }, orig: { distributor_name: 'FOCUS MEDISALES', statement_month: 'Oct 2026' },
+      erp: { distributor_name: { src: 'name', erp: 'Buddha Medical Agencies', ok: false, label: "Distributor name matches the record's name in the ERP" } } } };
+    expect(aiIssues(f).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
+  });
+});
