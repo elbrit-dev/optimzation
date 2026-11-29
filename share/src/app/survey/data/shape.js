@@ -354,6 +354,20 @@ export function aiIssues(f) {
       });
     }
   }
+  /* 29 Nov 2026 · a value the AI left blank on a line (an Elbrit line, when the lines are matched to Elbrit's products):
+     red on its cell until the rep types it in — the rate is left out, it is worked out from value ÷ qty */
+  for (const [k, rows] of Object.entries(fields)) {
+    if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
+    const was = Array.isArray(orig[k]) ? orig[k] : rows;
+    const cols = [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && !/rate/i.test(c));
+    rows.forEach((r, i) => {
+      if (!r || typeof r !== 'object' || (el && !r.elbrit_product)) return;
+      cols.forEach((c) => {
+        const w = was[i] && typeof was[i] === 'object' ? was[i][c] : r[c];
+        if (blank(w)) add(`c:${k}:${i}:${c}`, { list: k, row: i, col: c }, `${aiWord(c).replace(/^./, (x) => x.toUpperCase())} is blank`, !blank(r[c]), ROW_NAME(r));
+      });
+    });
+  }
   return out;
 }
 export const aiOpen = (f) => aiIssues(f).filter((i) => !i.solved);
@@ -532,7 +546,7 @@ export function aiCheck(f) {
   const out = {};
   if (iss.length) {
     out.flags = iss.map((i) => (i.name ? `${i.text}: ${i.name}` : i.text));
-    out.issues = iss.map((i) => ({ t: i.detail || i.text, at: i.at.file ? 'file' : i.at.field ? `field:${i.at.field}` : `row:${i.at.list}:${i.at.row}`, ...(i.name ? { name: i.name } : {}), res: i.res || (i.fixed ? 'Edited' : '') }));
+    out.issues = iss.map((i) => ({ t: i.detail || i.text, at: i.at.file ? 'file' : i.at.field ? `field:${i.at.field}` : `row:${i.at.list}:${i.at.row}${i.at.col ? `:${i.at.col}` : ''}`, ...(i.name ? { name: i.name } : {}), res: i.res || (i.fixed ? 'Edited' : '') }));
     out.reason = iss.map((i) => `${i.name || i.text}: ${i.res || (i.fixed ? 'edited' : '—')}`).join('; ').slice(0, 1500);
   }
   if (edits) out.edits = edits;

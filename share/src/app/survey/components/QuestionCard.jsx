@@ -762,14 +762,19 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
             const bad = iss.length > 0;
             const none = v == null || String(v).trim() === '';
             return (
-              <div key={k} data-issue={bad ? key(iss[0]) : undefined} className="flex items-center gap-2 px-2.5 py-1.5 text-12">
-                <dt className="flex shrink-0 flex-col items-start gap-0.5 text-ds-muted">
+              /* 29 Nov 2026 · the label (and, when wrong, "· Not matching" in red) over the value; a thin red bar marks it */
+              <div key={k} data-issue={bad ? key(iss[0]) : undefined} className="relative flex flex-col gap-0.5 px-2.5 py-1.5">
+                {bad ? <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-danger-text" /> : null}
+                <dt className="flex flex-wrap items-center gap-x-1 text-11 leading-4 text-ds-muted">
                   {readWord(k)}
-                  {bad ? <span className="rounded-full bg-danger-wash px-1.5 text-10 font-semibold leading-4 text-danger-text">{iss[0].text}</span> : null}
+                  {bad ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-danger-text">{iss[0].text}</span>
+                    </>
+                  ) : null}
                 </dt>
-                <dd title={none ? undefined : showVal(v)} className={cx('ml-auto min-w-0 text-right line-clamp-2 break-words', none ? 'text-ds-muted' : bad ? 'font-semibold text-danger-text' : 'font-semibold text-heading')}>
-                  {none ? 'Not on the file' : showVal(v)}
-                </dd>
+                <dd className={cx('break-words text-13 leading-5', none ? 'text-ds-muted' : 'font-semibold text-heading')}>{none ? 'Not on the file' : showVal(v)}</dd>
               </div>
             );
           })}
@@ -780,9 +785,12 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
         const cols = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((c) => c !== 'elbrit_product').slice(0, 7);
         const rowIssue = (i) => byId[`r:${k}:${i}`];
         const openRows = all.map((_, i) => i).filter((i) => rowIssue(i) && !rowIssue(i).solved);
+        /* 29 Nov 2026 · a blank cell is its own issue (red until typed in; then yellow = edited by the rep) */
+        const cellIssue = (i, c) => byId[`c:${k}:${i}:${c}`];
+        const blankRows = all.map((_, i) => i).filter((i) => cols.some((c) => cellIssue(i, c) && !cellIssue(i, c).solved));
         const unfolded = Boolean(openLists[k]) || all.length <= FOLD + 1;
         /* folded: the first lines, and every line still in red (so Take action can reach it) */
-        const shown = unfolded ? all.map((_, i) => i).slice(0, 120) : [...new Set([...all.map((_, i) => i).slice(0, FOLD), ...openRows])].sort((a, b) => a - b);
+        const shown = unfolded ? all.map((_, i) => i).slice(0, 120) : [...new Set([...all.map((_, i) => i).slice(0, FOLD), ...openRows, ...blankRows])].sort((a, b) => a - b);
         const elCount = el ? all.filter((r) => r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
@@ -821,23 +829,33 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                           <td className={cx('sticky left-0 z-10 whitespace-nowrap border-r border-line px-2 py-1 font-semibold', bad ? 'bg-danger-wash text-danger-text' : 'bg-surface text-heading')}>
                             {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
                           </td>
-                          {cols.map((c) => (
-                            <td key={c} className="px-1 py-0.5">
-                              {disabled ? (
-                                <span className={cx('px-1', changed(k, i, c) ? 'font-semibold text-brand-text' : 'text-heading')} title={changed(k, i, c) ? `was: ${was(k, i, c) ?? ''}` : undefined}>
-                                  {all[i][c] == null ? '' : String(all[i][c])}
-                                </span>
-                              ) : (
-                                <input
-                                  aria-label={`${readWord(c)}, line ${i + 1}`}
-                                  value={all[i][c] == null ? '' : String(all[i][c])}
-                                  title={changed(k, i, c) ? `was: ${was(k, i, c) ?? ''}` : undefined}
-                                  onChange={(e) => setCell(k, i, c, e.target.value)}
-                                  className={cx('h-7 w-full min-w-[56px] rounded border bg-surface px-1 text-11 text-heading', changed(k, i, c) ? 'border-brand bg-brand-tint-weak' : 'border-line')}
-                                />
-                              )}
-                            </td>
-                          ))}
+                          {cols.map((c) => {
+                            const ci = cellIssue(i, c);
+                            const blankBad = Boolean(ci && !ci.solved);
+                            const ed = changed(k, i, c);
+                            return (
+                              <td key={c} data-issue={blankBad ? key(ci) : undefined} className="px-1 py-0.5">
+                                {disabled ? (
+                                  <span className={cx('rounded px-1', ed ? 'bg-warning-wash font-semibold text-warning-text' : 'text-heading')} title={ed ? `Edited by the rep · was: ${was(k, i, c) ?? ''}` : undefined}>
+                                    {all[i][c] == null ? '' : String(all[i][c])}
+                                  </span>
+                                ) : (
+                                  <input
+                                    aria-label={`${readWord(c)}, line ${i + 1}`}
+                                    aria-invalid={blankBad || undefined}
+                                    value={all[i][c] == null ? '' : String(all[i][c])}
+                                    placeholder={blankBad ? 'Enter' : undefined}
+                                    title={ed ? `was: ${was(k, i, c) ?? ''}` : undefined}
+                                    onChange={(e) => setCell(k, i, c, e.target.value)}
+                                    className={cx(
+                                      'h-7 w-full min-w-[56px] rounded border px-1 text-11 text-heading placeholder:text-danger-text',
+                                      blankBad ? 'border-danger-border bg-danger-wash' : ed ? 'border-warning bg-warning-wash' : 'border-line bg-surface',
+                                    )}
+                                  />
+                                )}
+                              </td>
+                            );
+                          })}
                         </tr>
                         {bad ? (
                           <tr className="bg-danger-wash">

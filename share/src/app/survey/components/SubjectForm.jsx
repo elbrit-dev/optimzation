@@ -246,7 +246,10 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       if (!next) return;
       lastPos.current = next.pos;
       setFocusQ(next.t.q);
-      next.el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      next.el.scrollIntoView?.({ behavior: 'smooth', block: 'center', inline: 'center' });
+      /* a blank cell in the table: the cursor goes in it, ready to type */
+      const box = next.el.tagName === 'INPUT' ? next.el : next.el.querySelector?.('input');
+      if (box && /\|c:/.test(next.t.issue || '')) setTimeout(() => box.focus?.({ preventScroll: true }), 400);
       setTimeout(() => setFocusQ((f) => (f === next.t.q ? null : f)), 2200);
     }, 60);
   };

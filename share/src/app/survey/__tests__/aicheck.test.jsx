@@ -264,3 +264,34 @@ describe('One red line per heading field', () => {
     expect(aiIssues(f).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
   });
 });
+
+/* 29 Nov 2026 · a blank value on an Elbrit line: red on its cell, Take action goes there; typed in = solved, and yellow */
+describe('Blank cells in the table', () => {
+  const sheet = () => ({
+    rows: [
+      { product: 'VEINEX TAB', sales_qty: '', sales_value: null, rate: '', elbrit_product: 'VEINEX' },
+      { product: 'Telma 40', sales_qty: '', sales_value: '', rate: '', elbrit_product: null },
+    ],
+    elbrit_summary: { lines: 2, elbrit: 1, others: 1 },
+  });
+  const v = () => [{ url: '/private/files/v.pdf', name: 'v.pdf', size: 1, ai: { state: 'clear', why: '', redo: 0, fields: sheet(), orig: sheet(), res: { 'r:rows:1': 'Other company' } } }];
+
+  it('each blank value on an Elbrit line is an issue on its cell (not the rate, not other companies)', async () => {
+    const { aiIssues } = await import('../data/shape');
+    expect(aiIssues(v()[0]).filter((i) => !i.solved).map((i) => i.id)).toEqual(['c:rows:0:sales_qty', 'c:rows:0:sales_value']);
+    expect(answerProblem(file, v())).toBe('2 things to fix on the file (in red).');
+  });
+
+  it('the blank cells are red; typed in they are solved and yellow; the approver sees them as edited', () => {
+    let got = null;
+    const { rerender } = render(<QuestionCard q={file} index={0} value={v()} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    const box = screen.getByLabelText('Sales qty, line 1');
+    expect(box.className).toMatch(/bg-danger-wash/);
+    expect(box.closest('td').getAttribute('data-issue')).toBe('/private/files/v.pdf|c:rows:0:sales_qty');
+    fireEvent.change(box, { target: { value: '12' } });
+    rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByLabelText('Sales qty, line 1').className).toMatch(/bg-warning-wash/);
+    expect(answerProblem(file, got)).toBe('1 thing to fix on the file (in red).');
+    expect(aiCheck(got[0]).edits.rows).toEqual([[0, 'VEINEX', 'sales_qty', '', '12']]);
+  });
+});
