@@ -206,3 +206,38 @@ describe('The AI check on our server', () => {
     expect(toPayload([file], { q5: v })).toEqual({ q5: [{ url: '/private/files/real.pdf', name: 'real.pdf', size: 9, read_of: '/private/files/t.pdf' }] });
   });
 });
+
+/* 29 Nov 2026 · fields the survey checks against the ERP: locked for the rep; a mismatch is an issue on that field */
+describe('Fields mapped to the ERP', () => {
+  const mapped = (ok) => [{
+    url: '/private/files/m.pdf', name: 'm.pdf', size: 9,
+    ai: {
+      state: ok ? 'clear' : 'clerk', why: ok ? '' : "Not met: Distributor name matches the record's name in the ERP", redo: 0,
+      fields: { distributor_name: ok ? 'BUDDHA MEDICAL AGENCIES' : 'Sri Sai Pharma', period: '01/11/2026 to 26/11/2026', invoice_no: '77' },
+      orig: { distributor_name: ok ? 'BUDDHA MEDICAL AGENCIES' : 'Sri Sai Pharma', period: '01/11/2026 to 26/11/2026', invoice_no: '77' },
+      erp: { distributor_name: { src: 'name', erp: 'Buddha Medical Agencies', ok, label: "Distributor name matches the record's name in the ERP" }, period: { src: 'month_prev', erp: 'Nov 2026', ok: true, label: 'Period is the month before the due date' } },
+      lock: ['distributor_name', 'period'],
+    },
+  }];
+
+  it('a locked field is shown, not typed into; a field the rep may correct is still a box', () => {
+    render(<QuestionCard q={file} index={0} value={mapped(true)} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
+    expect(screen.queryByRole('textbox', { name: 'Distributor name' })).toBeNull();
+    expect(screen.getByText('BUDDHA MEDICAL AGENCIES')).toBeTruthy();
+    expect(screen.getAllByText('Matches the ERP').length).toBe(2);
+    expect(screen.getByRole('textbox', { name: 'Invoice no' })).toBeTruthy();
+    expect(answerProblem(file, mapped(true))).toBeNull();
+  });
+
+  it('a name that does not match the ERP is one issue on that field, solved only by an answer', async () => {
+    const { aiIssues } = await import('../data/shape');
+    const v = mapped(false);
+    expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'File: “Sri Sai Pharma” · ERP: “Buddha Medical Agencies”']]);
+    expect(answerProblem(file, v)).toBe('1 thing to fix on the file (in red).');
+    let got = null;
+    render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    fireEvent.click(screen.getByText('Same, spelled differently'));
+    expect(got[0].ai.res).toEqual({ 'erp:distributor_name': 'Same, spelled differently' });
+    expect(answerProblem(file, got)).toBeNull();
+  });
+});

@@ -180,7 +180,7 @@ export default async function handler(req, res) {
       if (!g || g.skip) return res.status(200).json({ skipped: "no AI on this question" });
       if (g.pending) return res.status(200).json({ pending: 1 });
       if (g.failed) return res.status(200).json({ failed: 1 });
-      const gx = { state: g.state || "", why: g.why || "", redo: g.unclear === "redo" && g.state === "clerk" ? 1 : 0, ...(g.fields ? { fields: g.fields } : {}) };
+      const gx = { state: g.state || "", why: g.why || "", redo: g.unclear === "redo" && g.state === "clerk" ? 1 : 0, ...(g.fields ? { fields: g.fields } : {}), ...(g.erp ? { erp: g.erp } : {}), ...(g.lock ? { lock: g.lock } : {}) };
       return res.status(200).json(g.readable === false ? { readable: false, reason: g.reason || "", ...gx } : { readable: true, ...gx });
     } catch (e) {
       return res.status(e.status === 403 || e.status === 417 ? 403 : 502).json({ error: e.message });
@@ -263,6 +263,6 @@ export default async function handler(req, res) {
   // 26 Nov 2026 · Survey Studio: this file's verdict — Clear, or not (then Redo when the survey asks for it) — and,
   // with "check on the phone", what was read, so the rep can check it before Submit
   const v = kept && typeof kept === "object" ? kept : {};
-  const extra = { state: v.state || "", why: v.why || "", redo: v.unclear === "redo" && v.state === "clerk" ? 1 : 0, ...(v.fields ? { fields: v.fields } : {}) };
+  const extra = { state: v.state || "", why: v.why || "", redo: v.unclear === "redo" && v.state === "clerk" ? 1 : 0, ...(v.fields ? { fields: v.fields } : {}), ...(v.erp ? { erp: v.erp } : {}), ...(v.lock ? { lock: v.lock } : {}) };
   return res.status(200).json(read.readable ? { readable: true, ...extra } : { readable: false, reason: read.reason, ...extra });
 }

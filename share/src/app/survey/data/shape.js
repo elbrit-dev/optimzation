@@ -299,9 +299,9 @@ export function aiIssues(f) {
   if (!ai) return out;
   const res = ai.res && typeof ai.res === 'object' ? ai.res : {};
   const legacy = !ai.res && String(ai.reason ?? '').trim(); /* a "Why?" written before 29 Nov answers them all */
-  const add = (id, at, text, fixed = false, name = '') => {
+  const add = (id, at, text, fixed = false, name = '', more = {}) => {
     const r = String(res[id] ?? '').trim() || (legacy ? String(ai.reason).trim() : '');
-    out.push({ id, at, text, name, res: r, fixed, solved: fixed || Boolean(r) });
+    out.push({ id, at, text, name, res: r, fixed, solved: fixed || Boolean(r), ...more });
   };
   if (ai.failed) {
     add('file:failed', { file: 1 }, "The AI check didn't finish for this file");
@@ -312,12 +312,21 @@ export function aiIssues(f) {
   const blank = (x) => x == null || String(x).trim() === '';
   const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
   if (el && el.lines && !el.elbrit) add('file:noelbrit', { file: 1 }, `No Elbrit medicine found (${el.lines} ${el.lines === 1 ? 'line' : 'lines'} read)`);
+  /* 29 Nov 2026 · fields the survey checks against the ERP (the record's name or code, the statement month): one that
+     doesn't match is an issue on that field — the file's value beside the ERP's; it can't be edited, only explained */
+  const erp = ai.erp && typeof ai.erp === 'object' ? ai.erp : {};
+  const erpLabels = new Set();
+  Object.entries(erp).forEach(([k, e]) => {
+    if (!e || typeof e !== 'object') return;
+    if (e.label) erpLabels.add(String(e.label).trim());
+    if (e.ok === false) add(`erp:${k}`, { field: k }, `File: “${String(fields[k] ?? '').trim()}” · ERP: “${e.erp || '—'}”`, false, '', { src: e.src, erpLabel: e.label || '' });
+  });
   /* the rules not met, each on the field it is about */
   const keys = Object.keys(fields).filter((k) => !AI_HIDDEN(k) && !Array.isArray(fields[k]));
   if (ai.state === 'clerk' && String(ai.why || '').trim()) {
     const why = String(ai.why).trim();
     const m = why.match(/Not met:\s*(.+)$/i);
-    const rules = m ? m[1].split(/,\s*/).filter(Boolean) : [why.replace(/^[^:]+:\s*/, '')];
+    const rules = (m ? m[1].split(/,\s*/).filter(Boolean) : [why.replace(/^[^:]+:\s*/, '')]).filter((rule) => !erpLabels.has(rule.trim()));
     rules.forEach((rule, i) => {
       const k = /name/i.test(rule) ? keys.find((x) => /name/i.test(x) && !/file/i.test(x)) : /date|dated/i.test(rule) ? keys.find((x) => /date/i.test(x)) : null;
       const fixed = Boolean(k) && String(fields[k] ?? '') !== String(orig[k] ?? '');

@@ -654,9 +654,11 @@ const QUICK = {
   noelbrit: ['Not an Elbrit prescription', 'Wrong file — I’ll replace it'],
   failed: ['Photo not clear — I’ll replace it'],
   rule: ['Checked, it is fine', 'Wrong file — I’ll replace it'],
+  erpName: ['Same, spelled differently', 'Wrong file — I’ll replace it'],
+  erpMonth: ['Statement is for another month', 'Wrong file — I’ll replace it'],
 };
 const quickFor = (i) =>
-  i.at.list != null ? QUICK.row : i.id === 'file:noelbrit' ? QUICK.noelbrit : i.id === 'file:failed' ? QUICK.failed : i.id.startsWith('f:') ? QUICK.missing : /name/i.test(i.text) ? QUICK.name : /date/i.test(i.text) ? QUICK.date : QUICK.rule;
+  i.id.startsWith('erp:') ? (/month/.test(i.src || '') ? QUICK.erpMonth : QUICK.erpName) : i.at.list != null ? QUICK.row : i.id === 'file:noelbrit' ? QUICK.noelbrit : i.id === 'file:failed' ? QUICK.failed : i.id.startsWith('f:') ? QUICK.missing : /name/i.test(i.text) ? QUICK.name : /date/i.test(i.text) ? QUICK.date : QUICK.rule;
 
 function IssueAnswer({ issue, disabled, onRes, compact = false }) {
   const [other, setOther] = useState(false);
@@ -726,6 +728,9 @@ function AiCheck({ f, disabled, onPatch }) {
   const setRes = (id, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), [id]: val } }));
   const setResMany = (ids, val) => onPatch((a) => ({ ...a, res: { ...(a.res || {}), ...Object.fromEntries(ids.map((id) => [id, val])) } }));
   const key = (i) => `${f.url}|${i.id}`;
+  /* 29 Nov 2026 · locked by the survey (kept as read, or checked against the ERP): shown, never typed into */
+  const locked = new Set(Array.isArray(ai.lock) ? ai.lock : []);
+  const erpOf = (k) => (ai.erp && typeof ai.erp === 'object' && ai.erp[k] && typeof ai.erp[k] === 'object' ? ai.erp[k] : null);
   const FOLD = 5;
   const open = issues.filter((i) => !i.solved).length;
   return (
@@ -754,8 +759,25 @@ function AiCheck({ f, disabled, onPatch }) {
                 <span className="flex items-center gap-1.5 text-ds-muted">
                   {readWord(k)}
                   {ed ? <span className="rounded-full bg-brand-tint-weak px-1.5 text-10 font-semibold text-brand-text">edited</span> : null}
+                  {locked.has(k) ? (
+                    <span className="ml-auto flex items-center gap-1 text-10 font-semibold uppercase tracking-wide">
+                      <Icon name="lock" size="var(--fs-10)" />
+                      {erpOf(k) ? 'Checked with ERP' : 'From the file'}
+                    </span>
+                  ) : null}
                 </span>
-                {disabled ? (
+                {locked.has(k) ? (
+                  <div className={cx('flex flex-col gap-0.5 rounded-md border px-2 py-1.5', bad ? 'border-danger-border bg-surface' : 'border-line bg-surface')}>
+                    <span className="min-w-0 break-words text-13 font-semibold text-heading">{showVal(v) || 'Not on the file'}</span>
+                    {/* a match says so; a mismatch is the red issue below (file vs ERP); not told: what the ERP has */}
+                    {erpOf(k) && erpOf(k).ok !== false ? (
+                      <span className={cx('flex items-center gap-1 text-11', erpOf(k).ok ? 'font-medium text-success' : 'text-ds-muted')}>
+                        <Icon name={erpOf(k).ok ? 'check-circle' : 'info-circle'} size="var(--fs-10)" className="shrink-0" />
+                        <span className="min-w-0 break-words">{erpOf(k).ok ? 'Matches the ERP' : `ERP: ${erpOf(k).erp || '—'}`}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : disabled ? (
                   <span className="min-w-0 break-words font-semibold text-heading">{showVal(v) || '—'}</span>
                 ) : (
                   <input
@@ -926,7 +948,16 @@ function ServingPicker({ value, onChange, disabled, api, response }) {
 
 /* 28 Nov 2026 · what the phone keeps of a file's AI read (right after the read, or the saved one fetched later) */
 function aiOfRead(read) {
-  if (read && (read.state || read.fields)) return { state: read.state || '', why: read.why || '', redo: read.redo ? 1 : 0, ...(read.fields ? { fields: read.fields, orig: JSON.parse(JSON.stringify(read.fields)) } : {}) };
+  if (read && (read.state || read.fields))
+    return {
+      state: read.state || '',
+      why: read.why || '',
+      redo: read.redo ? 1 : 0,
+      ...(read.fields ? { fields: read.fields, orig: JSON.parse(JSON.stringify(read.fields)) } : {}),
+      /* 29 Nov 2026 · the survey's mapping: fields the rep can't change, and what the ERP has for the ones it checks */
+      ...(read.erp && typeof read.erp === 'object' ? { erp: read.erp } : {}),
+      ...(Array.isArray(read.lock) && read.lock.length ? { lock: read.lock } : {}),
+    };
   if (read && read.readable === false) return { state: '', why: read.reason || '', redo: 0, unreadable: 1 };
   if (read && read.skipped && /no AI on this question|reader off|not a photo or PDF/i.test(String(read.skipped))) return { skipped: 1 };
   return { failed: 1 }; // no answer in time, or the reader failed: the rep says what the file shows
