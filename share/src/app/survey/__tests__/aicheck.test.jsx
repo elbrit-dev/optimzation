@@ -242,6 +242,9 @@ describe('The mapping is live', () => {
     const renamed = withErp([q], { q5: old }, { name: 'Sri Buddha Pharma', due: '2026-12-11' });
     expect(renamed.q5[0].ai.erp.distributor_name).toMatchObject({ ok: false, erp: 'Sri Buddha Pharma' });
     expect((await import('../data/shape')).erpNameMatch('Buddha Medicals', 'Buddha Medical Agencies')).toBe(true);
+    /* the "dated" rule not met as well: still one "Date not matching", on the field */
+    const both = { ...f, ai: { ...f.ai, state: 'clerk', why: 'Not met: Statement is dated last month' } };
+    expect(aiIssues(both).map((i) => [i.text, i.at.field || 'file'])).toEqual([['Date not matching', 'period']]);
     expect(erpNameMatch('Dr. A.K. Gupta MBBS', 'Ajay Kumar Gupta')).toBe(true);
     expect(erpMonthMatch('November-2026', '2026-12-11', 'month_prev')).toEqual({ erp: 'Nov 2026', ok: true });
     expect(erpMonthMatch('Jan 2027', '2027-01-05', 'month_prev')).toEqual({ erp: 'Dec 2026', ok: false });
