@@ -1629,11 +1629,12 @@ function TripSheet({ item }) {
   const carTab = f.canCar && trip.kind !== "hq" && calc.carApproved;
   // the trip's ONE upload (16 Nov 2026): what it takes
   const stayFood = calc.billsAllowed && calc.nights.length > 0 && !calc.fullNoBill;
-  const fuelOn = carTab;
+  // 29 Nov 2026 (the user): fuel bills are added ONLY on the Car · Ola · Uber sheet -- never on a trip card
+  const fuelOn = false;
   // 23 Nov 2026: with no own car approved, train / bus tickets go on the same
   // upload -- "dta" with stay / food (RBM and above), "travels" alone (a BE /
   // ABM's OS trip with a meeting -- 26 Nov 2026; an EQ day over 100 km for RBM and above)
-  const travelOn = !fuelOn && calc.travelAllowed;
+  const travelOn = !carTab && calc.travelAllowed;
   const upSlot = stayFood && fuelOn ? "all" : fuelOn ? "car" : travelOn ? (stayFood ? "dta" : "travels") : "da";
   const upCount = (stayFood ? calc.stayBills + calc.foodBills : 0) + (fuelOn ? (claim.fuels || []).length : 0) + (travelOn ? calc.travelBills : 0);
   const upAmount = (stayFood ? calc.pool?.bills || 0 : 0) + (fuelOn ? calc.fuel : 0) + (travelOn ? calc.travel : 0);
@@ -1693,7 +1694,12 @@ function TripSheet({ item }) {
           toast.error("Tolls are not paid — upload the fuel bill only.", { id: tid, duration: 6000 });
           return;
         }
-        // "da" / "all": the bill says which it is (stay, food -- and fuel on "all")
+        // a fuel bill photo on the trip's upload: it goes on the Car sheet (29 Nov 2026)
+        if (r.bill.kind === "Fuel" && kind !== "car") {
+          toast.error("Fuel bills go on the Car · Ola · Uber sheet, not on a trip.", { id: tid, duration: 6000 });
+          return;
+        }
+        // "da" / "dta": the bill says which it is (stay, food, a ticket)
         const slot = { Stay: "stays", Food: "foods", Fuel: "fuels", Travel: "travels" }[r.bill.kind] || (kind === "car" ? "fuels" : kind);
         const id = await f.actions.addBill(trip.id, slot, r.bill);
         if (alive.current) setEditing({ kind: slot, id });
@@ -2171,7 +2177,7 @@ function TripSheet({ item }) {
       {/* the pills above the upload open the same bill view (27 Nov 2026) */}
       <BillViewer
         claim={claim}
-        kinds={["stays", "foods", "travels", "fuels"]}
+        kinds={["stays", "foods", "travels"]}
         editable={editable}
         onRemove={(kind, id) => run(`rm-${id}`, () => f.actions.removeBill(trip.id, kind, id), "Bill removed")}
         open={pillBill}
@@ -2189,7 +2195,6 @@ function TripSheet({ item }) {
             ["stays", "Stay", BedDouble],
             ["foods", "Food", UtensilsCrossed],
             ["travels", "Travel", TrainFront],
-            ["fuels", "Fuel", Fuel],
           ].filter(([k]) => (claim[k] || []).length);
           return kinds.length ? (
             <span className="-mb-1 flex flex-wrap gap-1.5">
