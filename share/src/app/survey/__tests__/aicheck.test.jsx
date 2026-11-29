@@ -308,3 +308,31 @@ describe('Why a value is blank', () => {
     expect(screen.queryByText('Unclear why')).toBeNull();
   });
 });
+
+/* 29 Nov 2026 · moving on to another record while a file uploads: the check is started at once, and the file lands in
+   THAT record's draft even though its form was closed */
+describe('Moving on while a file is checked', () => {
+  it('starts the check from the page and keeps the file in the right draft after the form closes', async () => {
+    const { SubjectForm } = await import('../components/SubjectForm');
+    let release;
+    const ran = [];
+    const drafts = [];
+    const api = {
+      uploadFile: () => new Promise((r) => { release = () => r({ file_url: '/private/files/late.pdf', file_name: 'late.pdf', file_size: 5 }); }),
+      aiJobStart: () => Promise.resolve({ job: 'JOB-LATE' }),
+      aiJobRun: (j) => { ran.push(j); return new Promise(() => {}); },
+      aiJobStatus: () => new Promise(() => {}),
+    };
+    const survey = { name: 'S-1', title: 'Statement', questions: [{ ...file, ai: { schema: { type: 'object', properties: {} } } }] };
+    const row = { response: 'SR-9', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
+    const { unmount, container } = render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={null} api={api} onBack={() => {}} onDraft={(a) => drafts.push(a)} />);
+    const input = container.querySelector('input[type=file]');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'late.pdf', { type: 'image/jpeg' })] } });
+    unmount(); /* the rep taps another doctor before the upload is done */
+    release();
+    await waitFor(() => expect(ran).toEqual(['JOB-LATE']));
+    await waitFor(() => expect(drafts.length).toBeGreaterThan(0));
+    const last = drafts[drafts.length - 1];
+    expect(last.q5[0]).toMatchObject({ url: '/private/files/late.pdf', job: 'JOB-LATE' });
+  });
+});

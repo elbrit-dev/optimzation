@@ -170,6 +170,9 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           try {
             const st = await api.aiJobStart({ response: row.response, question: q.id, file_url: res.file_url, file_name: res.file_name, file });
             if (st?.job) {
+              /* 29 Nov 2026 · the check is set going at once, from here (not from the file's card): moving on to
+                 another doctor or distributor doesn't stop it; the ERP's every-minute tick is the backup */
+              Promise.resolve(api.aiJobRun?.(st.job)).catch(() => {});
               await keepFile(res.file_url, file);
               return { ...res, job: st.job };
             }
@@ -193,6 +196,26 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
      when the form was opened. */
   const onDraftRef = useRef(onDraft);
   onDraftRef.current = onDraft;
+  /* 29 Nov 2026 · an answer that arrives after the rep has moved on (an upload finishing, its AI check coming back)
+     goes straight into THIS record's saved draft — it is never lost because the form was closed */
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const setQ = (id, v) => {
+    if (mountedRef.current) {
+      setAnswers((prev) => ({ ...prev, [id]: v }));
+      return;
+    }
+    const next = { ...answersRef.current, [id]: v };
+    answersRef.current = next;
+    onDraftRef.current?.(next);
+  };
   const savedRef = useRef(JSON.stringify(start));
   useEffect(() => {
     if (!editable || sent || busy === 'submit' || !touchedRef.current) return undefined;
@@ -415,7 +438,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           api={api}
           response={row.response}
           answers={answers}
-          onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+          onChange={(v) => setQ(q.id, v)}
         />
         </div>
       ))}
