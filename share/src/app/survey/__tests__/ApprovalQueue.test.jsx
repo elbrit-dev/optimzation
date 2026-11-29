@@ -12,18 +12,21 @@ function setup() {
   render(<SurveyPage api={api} campaign="approve" onBack={onBack} />);
   return { api, onBack };
 }
-const tabs = () => within(screen.getByRole('tablist', { name: 'Team members' })).getAllByRole('tab');
+const circles = () => within(screen.getByRole('tablist', { name: 'Who to approve' })).getAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 
 describe('To approve', () => {
-  it('shows the progress, what the AI approved, one tab per team member (most waiting first) and the Clerk reason', async () => {
+  /* 29 Nov 2026 · circles as in the surveys: All · each team member (waiting first, done last with a tick) · History */
+  it('shows the progress, what the AI approved, the circles and every waiting answer under All', async () => {
     setup();
     expect(await screen.findByRole('heading', { name: 'To approve' })).toBeTruthy();
-    await waitFor(() => expect(tabs().map((t) => t.textContent)).toEqual(['Ravi · 2', 'Meena']));
+    await waitFor(() => expect(circles()[0]).toBe('All, 2 waiting'));
+    expect(circles()[1]).toMatch(/^Ravi.*, 2 waiting$/);
+    expect(circles()[2]).toMatch(/^Meena.*, all done$/);
+    expect(circles().at(-1)).toMatch(/^History, \d+ decided$/);
     expect(screen.getByText(/1 answer was Clear and approved automatically\. 2 need you, by employee\./)).toBeTruthy();
     expect(screen.getByText('Ganga Pharma Agencies')).toBeTruthy();
     expect(screen.getByText('Clerk')).toBeTruthy();
     expect(screen.getByText('Invoice: Not met: total min')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Approve all 2' })).toBeTruthy();
   });
 
   it('Return needs a reason; then the answer leaves the queue', async () => {
@@ -37,15 +40,29 @@ describe('To approve', () => {
     await user.click(screen.getByRole('button', { name: 'Send back' }));
     expect(await screen.findByText('Sent back — the rep sees your reason.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Ganga Pharma Agencies')).toBeNull());
-    expect(tabs()[0].textContent).toBe('Ravi · 1');
+    expect(circles()[0]).toBe('All, 1 waiting');
   });
 
-  it('Approve all approves the person’s waiting answers', async () => {
+  it('a team member’s circle shows only theirs; Approve all approves them', async () => {
     const user = userEvent.setup();
     setup();
+    await screen.findByText('Ganga Pharma Agencies');
+    const ravi = within(screen.getByRole('tablist', { name: 'Who to approve' })).getAllByRole('tab')[1];
+    await user.click(ravi);
     await user.click(await screen.findByRole('button', { name: 'Approve all 2' }));
     expect(await screen.findByText('Approved 2.')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Nothing waiting from Ravi')).toBeTruthy());
+  });
+
+  it('History lists what was decided, with who and why on tap', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText('Ganga Pharma Agencies');
+    const tabsEls = within(screen.getByRole('tablist', { name: 'Who to approve' })).getAllByRole('tab');
+    await user.click(tabsEls[tabsEls.length - 1]);
+    const decided = await screen.findAllByText(/Approved by|Sent back/);
+    expect(decided.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
   it('Back fires onBack', async () => {
