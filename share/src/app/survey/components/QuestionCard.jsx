@@ -2,7 +2,7 @@
 
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
-import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
+import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
 import { dropFile, fileKey } from '../data/localFiles';
 
@@ -709,7 +709,8 @@ function IssueAnswer({ issue, disabled, onRes, compact = false }) {
   );
 }
 
-function AiCheck({ f, disabled, onPatch, onReplace }) {
+/* 29 Nov 2026 · `review`: the approver's copy (read only) — the rep's corrections in yellow, the lines removed */
+export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
   const ai = f.ai || {};
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
   const issues = aiIssues(f);
@@ -742,6 +743,18 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
             <Icon name="refresh" size="var(--fs-10)" />
             Replace file
           </button>
+        ) : review ? (
+          aiEdits(f) ? (
+            <span className="flex items-center gap-1.5 normal-case tracking-normal text-warning-text">
+              <span aria-hidden="true" className="size-2.5 rounded-sm border border-warning bg-warning-wash" />
+              Edited by the rep
+            </span>
+          ) : ai.state === 'clear' && !issues.length ? (
+            <span className="flex items-center gap-1 normal-case tracking-normal text-success">
+              <Icon name="check-circle" size="var(--fs-10)" />
+              Looks right
+            </span>
+          ) : null
         ) : issues.length ? (
           <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? 'Fix what’s in red' : 'All fixed'}</span>
         ) : ai.state === 'clear' ? (

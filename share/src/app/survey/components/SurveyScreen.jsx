@@ -281,7 +281,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                 const n = counts[r.response];
                 const state = r.view === 'done' ? ['success', 'Submitted'] : r.view === 'missed' ? ['neutral', 'Missed'] : r.returned ? ['danger', 'Sent back'] : r.view === 'draft' ? ['warning', 'Saved'] : ['neutral', 'Not started'];
                 return (
-                  <li key={r.response} data-row={r.response} className={cx('flex scroll-mt-2 flex-col overflow-hidden rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
+                  <li key={r.response} data-row={r.response} className={cx('flex scroll-mt-2 flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
                     <button
                       type="button"
                       aria-expanded={on}
@@ -335,7 +335,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                 const pill = ap === 'Approved' ? ['success', r.approval?.auto ? 'Approved · AI' : 'Approved'] : r.approval ? ['warning', 'Waiting approval'] : ['neutral', 'Submitted'];
                 return (
                   /* 28 Nov 2026 · each doctor its own card, with room between them */
-                  <li key={r.response} className={cx('flex flex-col overflow-hidden rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
+                  <li key={r.response} className={cx('flex flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
                     <button
                       type="button"
                       aria-expanded={on}

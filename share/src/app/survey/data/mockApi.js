@@ -204,6 +204,7 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     /* 26 Nov 2026 · Survey Studio approvals, played in memory */
     async approval({ action, which, response, decision, note, responses }) {
       await wait(150);
+      if (action === 'reads') return { reads: {} }; /* 29 Nov 2026 · the AI reads of an answer's files (none in the demo) */
       if (action === 'decide' || action === 'approve_all') {
         const names = action === 'decide' ? [response] : JSON.parse(responses || '[]');
         if (action === 'decide' && decision === 'return' && !String(note || '').trim()) throw new Error('Please say why it is returned (the rep sees this note).');

@@ -627,6 +627,26 @@ export function aiCheck(f) {
   if (removed.length) out.removed = removed.slice(0, 100);
   return Object.keys(out).length ? out : null;
 }
+/* 29 Nov 2026 · the approver's view of a file: the AI's read as kept by the ERP, with the rep's corrections (the file's
+   `check.edits`) put back on — `orig` stays the AI's, so the corrected cells show as edited (yellow) */
+export function reviewFile(file, read) {
+  if (!file || !read || !read.fields || typeof read.fields !== 'object') return null;
+  const orig = read.fields;
+  const fields = JSON.parse(JSON.stringify(orig));
+  const ed = file.check && typeof file.check === 'object' ? file.check.edits : null;
+  if (ed && typeof ed === 'object') {
+    Object.entries(ed.fields || {}).forEach(([k, p]) => {
+      if (Array.isArray(p)) fields[k] = p[1];
+    });
+    (Array.isArray(ed.rows) ? ed.rows : []).forEach((e) => {
+      if (!Array.isArray(e)) return;
+      const list = Object.values(fields).find((v) => Array.isArray(v) && v[e[0]] && typeof v[e[0]] === 'object');
+      if (list) list[e[0]][e[2]] = e[4];
+    });
+  }
+  return { url: file.url, name: file.name, size: file.size || 0, ai: { state: read.state || '', why: read.why || '', redo: 0, fields, orig, ...(read.erp && typeof read.erp === 'object' ? { erp: read.erp } : {}) } };
+}
+
 const fileOut = (f) => {
   const c = aiCheck(f) || (f.check && typeof f.check === 'object' ? f.check : null);
   return { url: f.url, name: f.name, size: f.size || 0, ...(f.read_of ? { read_of: f.read_of } : {}), ...(c ? { check: c } : {}) };

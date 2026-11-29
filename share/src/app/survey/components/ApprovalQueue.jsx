@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Icon, cx, toneFill } from '@/design-system';
-import { answerText } from '../data/shape';
+import { answerText, reviewFile } from '../data/shape';
+import { AiCheck } from './QuestionCard';
 import { CircleBadge } from './RecordTabs';
 
 /* 26 Nov 2026 · SURVEY STUDIO — the approver's "To approve" queue (survey_approval), as the Studio's Approver preview:
@@ -74,7 +75,56 @@ const AV = ['#9333ea', '#5fbdbd', '#d97706'];
 /* "{#lead_name}'s clinic" → "Dr A K Jaiswal's clinic" */
 const fillLabel = (t, sub) => String(t || '').replace(/\{#\s*(\w+)\s*\}/g, (m, k) => (/name/i.test(k) && sub?.label ? sub.label : '…'));
 
-function Item({ it, busy, onDecide, showRep = false }) {
+/* 29 Nov 2026 · THE AI CHECK ON THE APPROVER'S CARD: each checked file of the answer, as the rep saw it — the heading
+   checks, the Elbrit lines (pinned heading row and product column), the rep's corrections in yellow, the lines removed.
+   The reads are fetched when the card shows (one call per answer, kept for the session). */
+const readsOf = new Map();
+function AiReview({ api, it }) {
+  const [reads, setReads] = useState(() => readsOf.get(it.response) || null);
+  const files = (it.answers || []).flatMap((a) => (Array.isArray(a.answer) ? a.answer.filter((x) => x && typeof x === 'object' && x.url).map((x) => [a, x]) : []));
+  const want = files.length > 0;
+  useEffect(() => {
+    if (!want || reads || typeof api?.approval !== 'function') return undefined;
+    let gone = false;
+    Promise.resolve(api.approval({ action: 'reads', response: it.response }))
+      .then((m) => {
+        const r = (m && m.reads) || {};
+        readsOf.set(it.response, r);
+        if (!gone) setReads(r);
+      })
+      .catch(() => !gone && setReads({}));
+    return () => {
+      gone = true;
+    };
+  }, [api, it.response, want, reads]);
+  if (!want) return null;
+  if (!reads)
+    return (
+      <p role="status" className="flex items-center gap-1.5 text-12 text-ds-muted">
+        <Icon name="spinner pi-spin" size="sm" />
+        Loading the AI check…
+      </p>
+    );
+  const shown = files.map(([a, x]) => [a, reviewFile(x, reads[a.id]?.[x.url])]).filter(([, f]) => f);
+  if (!shown.length) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      {shown.map(([a, f]) => (
+        <div key={`${a.id}|${f.url}`} className="flex min-w-0 flex-col gap-1.5">
+          <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
+            <Icon name={/\.pdf$/i.test(f.name || f.url) ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />
+            <a href={f.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate hover:underline">
+              {f.name || 'File'}
+            </a>
+          </span>
+          <AiCheck f={f} disabled review />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Item({ it, busy, onDecide, showRep = false, api = null }) {
   const [open, setOpen] = useState(false);
   const [ret, setRet] = useState(null); // the reason being typed, or null
   const ans = (it.answers || []).map((a) => [fillLabel(a.label, it.subject), answerText({ type: a.type, label: a.label, fields: a.fields }, a.answer)]);
@@ -118,6 +168,7 @@ function Item({ it, busy, onDecide, showRep = false }) {
           ))}
         </div>
       ) : null}
+      <AiReview api={api} it={it} />
       {ans.length > 1 ? (
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-ml-2 inline-flex h-8 items-center gap-1 self-start rounded-md px-2 text-13 font-medium text-brand-text hover:bg-brand-tint-weak">
           <Icon name={open ? 'angle-down' : 'angle-right'} size="sm" />
@@ -159,7 +210,7 @@ function Item({ it, busy, onDecide, showRep = false }) {
 }
 
 /* 29 Nov 2026 · History: an answer already decided — approved (by you, someone else, or the AI) or sent back */
-function DoneItem({ it }) {
+function DoneItem({ it, api = null }) {
   const [open, setOpen] = useState(false);
   const ans = (it.answers || []).map((a) => [fillLabel(a.label, it.subject), answerText({ type: a.type, label: a.label, fields: a.fields }, a.answer)]);
   const back = it.status === 'Returned';
@@ -199,6 +250,7 @@ function DoneItem({ it }) {
           ) : (
             <span className="text-12 text-ds-muted">No answers to show.</span>
           )}
+          <AiReview api={api} it={it} />
         </div>
       ) : null}
     </div>
@@ -383,7 +435,7 @@ export function ApprovalQueue({ api, approvals }) {
             ap.done.length ? (
               <div className="flex flex-col gap-3">
                 {ap.done.map((it) => (
-                  <DoneItem key={it.response} it={it} />
+                  <DoneItem key={it.response} it={it} api={api} />
                 ))}
               </div>
             ) : (
@@ -395,7 +447,7 @@ export function ApprovalQueue({ api, approvals }) {
           ) : (view === 'rep' ? cur?.items : allItems)?.length ? (
             <div className="flex flex-col gap-3">
               {(view === 'rep' ? cur.items : allItems).map((it) => (
-                <Item key={it.response} it={it} showRep={view === 'all'} busy={busy[it.response] || busy.all} onDecide={decide} />
+                <Item key={it.response} it={it} api={api} showRep={view === 'all'} busy={busy[it.response] || busy.all} onDecide={decide} />
               ))}
             </div>
           ) : (

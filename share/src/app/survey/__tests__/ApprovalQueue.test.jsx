@@ -73,3 +73,21 @@ describe('To approve', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
+
+/* 29 Nov 2026 · the AI check on the approver's card */
+describe('The AI check on the approval card', () => {
+  it('shows the file’s AI read with the rep’s corrections in yellow and the lines removed', async () => {
+    const { ApprovalQueue } = await import('../components/ApprovalQueue');
+    const file = { url: '/private/files/s.pdf', name: 's.pdf', size: 9, check: { edits: { fields: {}, rows: [[0, 'BRITVIT', 'sales_qty', '', '12']] }, removed: ['PARACIP'] } };
+    const read = { state: 'clear', why: '', fields: { distributor_name: 'Buddha Medical Agencies', elbrit_summary: { lines: 2, elbrit: 1 }, items: [{ elbrit_product: 'BRITVIT', product: 'Britvit tab', sales_qty: null }, { elbrit_product: '', product: 'PARACIP' }] } };
+    const it0 = { response: 'SR-1', campaign: 'C1', title: 'Statement', rep: 'A K Singh', rep_id: 'E1', subject: { label: 'Buddha Medical Agencies' }, submitted_on: '2026-11-29 10:00', status: 'Pending', ai: {}, answers: [{ id: 'q1', label: 'Statement', type: 'file_upload', answer: [file] }] };
+    const calls = [];
+    const api = { approval: (a) => { calls.push(a.action); return Promise.resolve(a.action === 'reads' ? { reads: { q1: { [file.url]: read } } } : { items: [] }); } };
+    render(<ApprovalQueue api={api} approvals={{ loaded: true, items: [it0], done: [], all: 0, err: '', reload: () => {} }} />);
+    const cell = await screen.findByTitle(/Edited by the rep · was:/);
+    expect(cell.textContent).toBe('12');
+    expect(screen.getAllByText('Edited by the rep').length).toBeGreaterThan(0);
+    expect(screen.getByText('PARACIP')).toBeTruthy();
+    expect(calls).toContain('reads');
+  });
+});
