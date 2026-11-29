@@ -171,7 +171,7 @@ function Item({ it, busy, onDecide, showRep = false, api = null }) {
       </div>
       {clerk && it.ai?.why ? (
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-13">
-          <span className="text-ds-muted">Decision AI</span>
+          <span className="text-ds-muted">AI check</span>
           <b className="font-medium text-heading [overflow-wrap:anywhere]">{it.ai.why}</b>
         </div>
       ) : null}
