@@ -353,7 +353,16 @@ export function OwnCarSection({ c, onAddFuel, sentTags = null }) {
                     <span>
                       Fuel
                       {sentTags && bills.length ? (
-                        sentTags.has(carTag(r)) ? <span className="ml-1.5 font-semibold text-green-700">· sent</span> : <span className="ml-1.5 font-semibold text-orange-600">· not sent</span>
+                        (() => {
+                          const st = typeof sentTags === "function" ? sentTags(r, bills) : sentTags.has(carTag(r)) ? "all" : "not";
+                          return st === "all" ? (
+                            <span className="ml-1.5 font-semibold text-green-700">· sent</span>
+                          ) : st === "part" ? (
+                            <span className="ml-1.5 font-semibold text-orange-600">· partly sent</span>
+                          ) : (
+                            <span className="ml-1.5 font-semibold text-orange-600">· not sent</span>
+                          );
+                        })()
                       ) : null}
                     </span>
                     <span>
@@ -695,12 +704,25 @@ export function CarCabSheetV2({ cab }) {
   // the own car's fuel, sent from HERE (28 Nov 2026), not with the trips: per approved request, its
   // bills not sent yet (no line in the month's claim carries the request's tag)
   const sentTags = new Set(((f.monthClaim?.claim?.all) || []).flatMap((x) => (x.lines || []).map((l) => String(l.trip || ""))));
+  // 29 Nov 2026: a request is sent only when EVERY one of its fuel bills is on the claim (its tag's lines) -- one
+  // bill sent no longer hides the rest; a Send writes the request's whole set again, so nothing on the claim is lost
+  const tagBills = new Map();
+  for (const x of (f.monthClaim?.claim?.all) || [])
+    for (const l of x.lines || []) {
+      const t = String(l.trip || "");
+      if (!tagBills.has(t)) tagBills.set(t, new Set());
+      if (l.bill) tagBills.get(t).add(l.bill);
+    }
+  const fuelSent = (r, bills) => {
+    const on = tagBills.get(carTag(r));
+    return !bills.length ? "none" : !on ? "not" : bills.every((b) => on.has(b.url)) ? "all" : bills.some((b) => on.has(b.url)) ? "part" : "not";
+  };
   const fuelDue = c.approved
     .map((r) => {
       const bills = c.fuelBills.filter((b) => r.from && r.to && b.date >= r.from && b.date <= r.to);
       const lim = Math.round(Number(r.approvedAmount ?? r.ask) || 0);
       const amt = Math.min(lim, bills.reduce((a, b) => a + (Number(b.amount) || 0), 0));
-      return { r, bills, amt, sent: sentTags.has(carTag(r)) };
+      return { r, bills, amt, sent: fuelSent(r, bills) === "all" };
     })
     .filter((x) => x.bills.length && !x.sent);
   const fuelTotalDue = fuelDue.reduce((a, x) => a + x.amt, 0);
@@ -802,7 +824,7 @@ export function CarCabSheetV2({ cab }) {
             its bill (not the trip); another request can always be asked -- OwnCarSection */}
         {f.canCar && (
           <div className="mt-3.5">
-            <OwnCarSection c={c} sentTags={sentTags} />
+            <OwnCarSection c={c} sentTags={fuelSent} />
           </div>
         )}
 
