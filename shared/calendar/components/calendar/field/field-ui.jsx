@@ -64,7 +64,7 @@ import {
 import { FUEL_PRICE, MILEAGE_KM_PER_L, carDayShares } from "@calendar/lib/field-expenses/claim-rules";
 import { PREVIEW, STATUS_LABEL, canRecall, isLocked, statusKey } from "@calendar/lib/field-expenses/trip-claims-store";
 import { readTripBill } from "@calendar/lib/field-expenses/bill-reader";
-import { addTripToMonth, addTripsToMonth, monthWord, removeTripFromMonth, tripClaimRows } from "@calendar/lib/field-expenses/erp-claim";
+import { addTripToMonth, addTripsToMonth, afterRecallErp, checkAndSendErp, monthWord, removeTripFromMonth, tripClaimRows } from "@calendar/lib/field-expenses/erp-claim";
 import { CarRequestSheet, KpiSheet, RequestSheet } from "@calendar/components/calendar/field/field-sheets";
 import { BILL_NAME, BillChip, BillEditor, ChipButton, ManualBill, useBillPicker } from "@calendar/components/calendar/field/field-bills";
 import { BillTiles, BillViewer, useTripBillViewer } from "@calendar/components/calendar/field/field-bill-view";
@@ -374,7 +374,10 @@ function LocalDaysSheet() {
   const claimAll = async () => {
     setBusy(true);
     try {
-      const added = await addTripsToMonth({ employee: f.emp, month: f.month, items: open, data: f.data });
+      // ERP mode: the ERP writes all the days' lines into the month's claim in one go; then scored and sent here
+      const added = f.erpMode
+        ? await f.actions.submitTripErp(open.map((x) => x.trip.id)).then((d) => checkAndSendErp({ month: f.month, submitted: d.submitted, claims: open.map((x) => x.claim) }))
+        : await addTripsToMonth({ employee: f.emp, month: f.month, items: open, data: f.data });
       for (const x of open) {
         await f.actions.submitTrip(x.trip.id, {
           total: x.calc.total,
@@ -1736,7 +1739,10 @@ function TripSheet({ item }) {
     run(
       "submit",
       async () => {
-        const added = await addTripToMonth({ employee: f.emp, month, trip, claim, calc, data: f.data });
+        // ERP mode: the ERP writes the lines from its own result (office amounts included); the bills are checked and the claim sent here
+        const added = f.erpMode
+          ? await f.actions.submitTripErp(trip.id).then((d) => checkAndSendErp({ month, submitted: d.submitted, claims: [claim] }))
+          : await addTripToMonth({ employee: f.emp, month, trip, claim, calc, data: f.data });
         await f.actions.submitTrip(trip.id, { total: calc.total, ta: calc.ta, da: calc.da, review, erpClaim: added.name });
         setConfirming(false);
         f.actions.refreshMonthClaim();
@@ -1753,7 +1759,8 @@ function TripSheet({ item }) {
     run(
       "recall",
       async () => {
-        await removeTripFromMonth({ employee: f.emp, month, trip });
+        if (f.erpMode) await f.actions.recallTripErp(trip.id).then((d) => afterRecallErp({ recalled: d.recalled }));
+        else await removeTripFromMonth({ employee: f.emp, month, trip });
         await f.actions.recallTrip(trip.id);
         f.actions.refreshMonthClaim();
       },
@@ -2076,6 +2083,16 @@ function TripSheet({ item }) {
                 <b className="text-[16px] font-extrabold tabular-nums text-gray-900">{inr(calc.da)}</b>
               </span>
             </div>
+            {/* the office's own amounts on this trip (ERP Field Trip Adjustment, 29 Nov 2026) -- already in TA / DA above */}
+            {(calc.office || []).map((r) => (
+              <div key={r.office} className="flex items-baseline gap-2 rounded-lg bg-white/70 px-2 py-1">
+                <span className="w-8 shrink-0 text-[11px] font-extrabold uppercase text-blue-700">{["Travel", "Fuel", "Toll"].includes(r.type) ? "TA" : "DA"}</span>
+                <span className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600">
+                  <b className="font-bold text-gray-800">Added by office</b> · {String(r.note || "").replace(/ · added by office$/, "")}
+                </span>
+                <span className="shrink-0 text-[12.5px] font-bold tabular-nums text-gray-800">{inr(r.amount)}</span>
+              </div>
+            ))}
             <div className="flex items-baseline gap-2 border-t border-blue-200 pt-1.5">
               <span className="min-w-0 flex-1 text-[13.5px] font-extrabold text-gray-900">Total</span>
               <b className="shrink-0 text-[22px] font-extrabold tabular-nums tracking-tight text-gray-900">{inr(totalShown(calc))}</b>

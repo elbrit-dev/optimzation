@@ -9,13 +9,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { format } from "date-fns";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
-import { buildTrips, fetchFieldMonth, monthStats } from "@calendar/lib/field-expenses/field-days";
+import { buildTrips, fetchFieldMonth, monthStats, tripsFromCards } from "@calendar/lib/field-expenses/field-days";
 import { CAR_APPROVER, canClaimCabs, canUseCar, carPools, claimsStays, payrollOf, plannedTrips, tripChecks, tripClaim } from "@calendar/lib/field-expenses/claim-rules";
 import { TAG_IDS } from "@calendar/components/calendar/constants";
 import * as store from "@calendar/lib/field-expenses/trip-claims-store";
 import * as monthErp from "@calendar/lib/field-expenses/erp-claim";
 import { listMyBills, releaseTripBill, restoreLegacyBill, saveBillCard } from "@calendar/lib/field-expenses/bill-reader";
 import { helpSummary, listMonthHelp } from "@calendar/lib/field-expenses/trip-help";
+import { addBillErp, deviceId, fetchTripState, handOver, handedOver, markHandedOver, recallErp, removeBillErp, submitErp } from "@calendar/lib/field-expenses/erp-trips";
 
 const FieldContext = createContext(null);
 
@@ -66,6 +67,45 @@ export function FieldExpensesProvider({ children }) {
     return store.subscribeClaims((who, next) => who === emp && setClaims(next));
   }, [emp]);
 
+  /* THE ERP DRIVES THE TRIPS (29 Nov 2026, lib/field-expenses/erp-trips.js): for the people the ERP names,
+     the cards and their bills come from the ERP (Field Trip Engine) -- after this device has handed over
+     what only it had. The local store is left as it is, a backup. */
+  // only someone the ERP names asks it for trips (the month's data says so): nobody else costs the ERP anything
+  const erpKey = emp && viewingSelf && state.data?.erpMode ? `${emp}|${month}` : null;
+  const [erp, setErp] = useState({ key: null, mode: "local", data: null, handover: null });
+  useEffect(() => {
+    if (!erpKey) return undefined;
+    let alive = true;
+    (async () => {
+      const data = await fetchTripState(month);
+      if (!alive) return;
+      if (!data.erp) return setErp({ key: erpKey, mode: "local", data: null, handover: null });
+      if (handedOver(erpKey)) return setErp({ key: erpKey, mode: "erp", data, handover: null });
+      const r = await handOver(month, store.loadClaims(emp), deviceId(), "app-uat");
+      if (!alive) return;
+      if (r.handover?.ok) {
+        markHandedOver(erpKey, r.handover.sync);
+        setErp({ key: erpKey, mode: "erp", data: r, handover: r.handover });
+      } else setErp({ key: erpKey, mode: "local", data: null, handover: r.handover || null, enabled: true });
+    })().catch(() => alive && setErp({ key: erpKey, mode: "local", data: null, handover: null }));
+    return () => {
+      alive = false;
+    };
+  }, [erpKey, emp, month]);
+  const erpOn = erp.key === erpKey && erp.mode === "erp" && !!erp.data;
+  // the ERP has this person (handed over or not): this device never forgets a trip on its own
+  const erpEnabled = erp.key === erpKey && (erp.mode === "erp" || !!erp.enabled);
+  const refreshErp = useCallback(
+    () =>
+      erpOn
+        ? fetchTripState(month).then((data) => {
+            setErp((e) => (e.key === erpKey ? { ...e, data } : e));
+            return data;
+          })
+        : Promise.resolve(null),
+    [erpOn, erpKey, month]
+  );
+
   // the month's ERP Expense Claim (one per rep per month): what is in it and
   // whether it is still open, sent, or approved -- read fresh after each change
   const [monthClaim, setMonthClaim] = useState({ month: null, status: "idle", claim: null, error: null });
@@ -89,7 +129,7 @@ export function FieldExpensesProvider({ children }) {
   // claim" again. Only after a load that finished AFTER the trip was sent --
   // right after a submit the old answer is still on screen for a moment.
   useEffect(() => {
-    if (!emp || monthClaim.status !== "ready" || monthClaim.month !== month || !monthClaim.at) return;
+    if (!emp || erpEnabled || monthClaim.status !== "ready" || monthClaim.month !== month || !monthClaim.at) return;
     const rows = state.data?.rows || [];
     if (!rows.length) return;
     const all = monthClaim.claim ? monthClaim.claim.all || [{ lines: monthClaim.claim.lines }] : [];
@@ -102,7 +142,7 @@ export function FieldExpensesProvider({ children }) {
       if (all.some((x) => monthErp.tripLinesOf(x.lines, t, monthTrips).length)) continue;
       store.resetTrip(emp, t.id);
     }
-  }, [emp, month, monthClaim, claims, state.data]);
+  }, [emp, month, monthClaim, claims, state.data, erpEnabled]);
 
   // own-car requests: in the ERP (Car Request, decided by the GM) -- read
   // fresh, and again after each change
@@ -142,8 +182,17 @@ export function FieldExpensesProvider({ children }) {
 
   const value = useMemo(() => {
     const rows = state.data?.rows || [];
-    const trips = buildTrips(rows, state.data?.employee?.hq);
     const byDate = new Map(rows.map((r) => [r.date, r]));
+    /* ERP mode: the ERP's finished picture, card by card (trip, claim, calc, checks -- field_trip_engine action=state):
+       shown as it is, no rules run here. Without it (an older engine), the ERP's cards and bills priced here. */
+    const view = erpOn && Array.isArray(erp.data.view) ? erp.data.view : null;
+    const trips = view
+      ? view.map((v) => ({ ...v.trip, byDate }))
+      : erpOn
+        ? tripsFromCards(rows, erp.data.cards)
+        : buildTrips(rows, state.data?.employee?.hq);
+    const cardOf = new Map(erpOn ? (erp.data.cards || []).map((c) => [c.id, c]) : []);
+    const billSource = erpOn ? erp.data.store : claims;
     const tripByDate = new Map();
     trips.forEach((t) => t.days.forEach((d) => tripByDate.set(d.date, t)));
     const role = state.data?.employee?.role || null;
@@ -224,10 +273,10 @@ export function FieldExpensesProvider({ children }) {
         holder: { name: holder.name, status: holder.status, open: holder.open },
       };
     };
-    const withClaims = trips.map((t) => ({ trip: t, claim: live(store.claimOf(claims, t.id), t) }));
+    const withClaims = view ? [] : trips.map((t) => ({ trip: t, claim: live(store.claimOf(billSource, t.id), t) }));
     // own car for a date range: one pool of fuel bills, capped once, split by days (25 Nov 2026)
     const pools = carPools(withClaims, carRequests, role);
-    const claimed = withClaims.map(({ trip: t, claim }) => {
+    const claimed = view ? view.map((v, i) => ({ trip: trips[i], claim: v.claim, calc: v.calc, checks: v.checks })) : withClaims.map(({ trip: t, claim }) => {
       const base = tripClaim(t, claim, { ...ctx, carPool: pools.get(t.id) || null });
       const dTa = Math.round(claim.taDelta || 0);
       const dDa = Math.round(claim.daDelta || 0);
@@ -239,10 +288,15 @@ export function FieldExpensesProvider({ children }) {
       const inDa = !!(lt && dDa && Math.abs(base.da - lt.daFinal) < 1);
       const addTa = inTa ? 0 : dTa;
       const addDa = inDa ? 0 : dDa;
-      const calc =
+      const calc0 =
         dTa || dDa
           ? { ...base, taClaimed: base.ta - dTa + addTa, daClaimed: base.da - dDa + addDa, ta: base.ta + addTa, da: base.da + addDa, total: base.total + addTa + addDa }
           : base;
+      // the office's own amounts on this card (Field Trip Adjustment), shown on the trip with their reason
+      const office = cardOf.get(t.id)?.office || [];
+      const oTa = office.filter((r) => ["Travel", "Fuel", "Toll"].includes(r.type)).reduce((a, r) => a + (Number(r.amount) || 0), 0);
+      const oDa = office.reduce((a, r) => a + (Number(r.amount) || 0), 0) - oTa;
+      const calc = office.length ? { ...calc0, office, ta: calc0.ta + oTa, da: calc0.da + oDa, total: calc0.total + oTa + oDa } : calc0;
       return { trip: t, claim, calc, checks: tripChecks(t, claim, calc) };
     });
     const byTrip = new Map(claimed.map((x) => [x.trip.id, x]));
@@ -290,6 +344,9 @@ export function FieldExpensesProvider({ children }) {
       nonReported: rows.filter((r) => r.nonReported || r.hqless),
       trips,
       claimed,
+      // the ERP drives this person's trips (erp-trips.js); erpHandover: the last hand-over that did not switch
+      erpMode: erpOn,
+      erpHandover: erp.key === erpKey ? erp.handover : null,
       claimFor: (id) => byTrip.get(id) || null,
       // a trip's help requests, light ({ name, status, team }), and their summary
       helpOf: (trip) => helpList.filter((t) => t.from === trip.from && t.to === trip.to),
@@ -315,7 +372,7 @@ export function FieldExpensesProvider({ children }) {
       // the month's ERP claim: { status, claim: { name, status, open, total, lines } | null }
       monthClaim: monthClaim.month === month ? monthClaim : { month, status: "loading", claim: null, error: null },
     };
-  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, stripOpen, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen]);
+  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, stripOpen, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen, erp, erpKey, erpOn]);
 
   // from: "local" -- opened from the HQ & EQ days list, closing goes back there
   const openTrip = useCallback((id, from) => setSheet({ kind: "trip", id, ...(from ? { from } : {}) }), []);
@@ -342,11 +399,11 @@ export function FieldExpensesProvider({ children }) {
   const claimedRef = useRef([]);
   claimedRef.current = value.claimed || [];
   useEffect(() => {
-    if (!emp || !viewingSelf) return;
+    if (!emp || !viewingSelf || erpOn) return; // the ERP carries and spreads the bills itself
     // a reworked month (24 Nov 2026): bills under a trip that no longer exists move to the trip holding their dates
     store.carryBills(emp, value.trips || []);
     store.spreadStays(emp, value.trips || [], { sources: sourcesOf(value.claimed) });
-  }, [emp, viewingSelf, value.trips, value.claimed, claims]);
+  }, [emp, viewingSelf, value.trips, value.claimed, claims, erpOn]);
 
   /* BILLS ON EVERY DEVICE (25 Nov 2026, the owner): once per sign-in, the rep's uploaded bills
      the ERP holds (not yet on a claim) come back onto their trip cards on this device -- and a
@@ -363,43 +420,82 @@ export function FieldExpensesProvider({ children }) {
     })().catch(() => {});
   }, [emp, viewingSelf]);
 
+  // ERP mode (erp-trips.js): every change goes to the ERP with the version of what this screen shows; if
+  // another device changed something meanwhile the ERP says STALE -- the screen reloads and tries once more
+  const erpRef = useRef(null);
+  erpRef.current = erpOn ? erp.data : null;
+  const erpWrite = useCallback(
+    async (fn) => {
+      const put = (data) => setErp((e) => (e.key === erpKey ? { ...e, data } : e));
+      try {
+        const data = await fn(erpRef.current?.version);
+        put(data);
+        return data;
+      } catch (e) {
+        if (!e?.stale) throw e;
+        const fresh = await fetchTripState(month);
+        put(fresh);
+        const data = await fn(fresh.version);
+        put(data);
+        return data;
+      }
+    },
+    [erpKey, month]
+  );
+  const erpBill = (data, tripId, kind, pick) => (store.claimOf(data?.store, tripId)[kind] || []).find(pick) || null;
+
   // actions, bound to this rep; each returns a promise (the ERP later)
   const actions = useMemo(
     () => ({
       // a checked bill (bill-reader.js readTripBill) onto the trip, and off it
       // again -- its fingerprint freed so the same bill can be scanned again
       // its copy goes to the ERP too, so the bill shows on any device until the trip is sent (25 Nov 2026)
+      // ERP mode: the bill's card is saved in the ERP, which then shows it -> its id there
       addBill: (tripId, kind, bill) =>
-        store.addBill(emp, tripId, kind, bill).then((id) => {
-          saveBillCard(bill?.fp, { tripId, kind, bill });
-          return id;
-        }),
+        erpRef.current
+          ? erpWrite((v) => addBillErp(month, v, tripId, kind, bill)).then((data) => erpBill(data, tripId, kind, (b) => b.fp === bill?.fp)?.id || null)
+          : store.addBill(emp, tripId, kind, bill).then((id) => {
+              saveBillCard(bill?.fp, { tripId, kind, bill });
+              return id;
+            }),
       // a hotel bill on several cards (spreadStays): freed only when no sent trip still claims it
-      removeBill: (tripId, kind, id) =>
-        store.removeBill(emp, tripId, kind, id).then((gone) => {
+      // ERP mode: the ERP takes it off every open card and frees it (kept as Removed) unless a sent trip claims it
+      removeBill: (tripId, kind, id) => {
+        if (erpRef.current) {
+          const gone = erpBill(erpRef.current, tripId, kind, (b) => b.id === id);
+          if (!gone?.fp) return Promise.reject(new Error("This bill can't be taken off here -- ask the office."));
+          return erpWrite((v) => removeBillErp(month, v, tripId, gone.fp)).then(() => gone);
+        }
+        return store.removeBill(emp, tripId, kind, id).then((gone) => {
           // also a trip the ERP holds (sent from another phone) that claims the same bill
           const sentElsewhere = !!gone?.url && claimedRef.current.some((x) => x.trip.id !== tripId && (x.claim?.status || "unclaimed") !== "unclaimed" && (x.claim?.stays || []).some((b) => b.url === gone.url));
           return gone && !gone.stillUsed && !sentElsewhere ? releaseTripBill(gone) : null;
-        }),
-      // a hotel bill onto every other card its nights fall in (23 Nov 2026)
-      spreadStays: (force) => store.spreadStays(emp, tripsRef.current, { force, sources: sourcesOf(claimedRef.current) }),
-      submitTrip: (tripId, totals) => store.submitTrip(emp, tripId, totals),
+        });
+      },
+      // a hotel bill onto every other card its nights fall in (23 Nov 2026) -- the ERP does it itself in ERP mode
+      spreadStays: (force) => (erpRef.current ? { added: [], waiting: [] } : store.spreadStays(emp, tripsRef.current, { force, sources: sourcesOf(claimedRef.current) })),
+      // ERP mode: a trip's status is its lines in the month's claim -- the screen just reloads
+      submitTrip: (tripId, totals) => (erpRef.current ? refreshErp() : store.submitTrip(emp, tripId, totals)),
       // the whole month's claim to the reporting officer, and back
       sendMonth: () => monthErp.sendMonth({ employee: emp, month }).finally(refreshMonthClaim),
       recallMonth: () => monthErp.recallMonth({ employee: emp, month }).finally(refreshMonthClaim),
       refreshMonthClaim,
-      recallTrip: (tripId) => store.recallTrip(emp, tripId),
+      recallTrip: (tripId) => (erpRef.current ? refreshErp() : store.recallTrip(emp, tripId)),
       // own car: to the GM through the ERP, and back
       requestOwnCar: (req) => monthErp.requestCar(req).finally(refreshCarRequests),
       // an approved car's fuel into the month's claim, sent from the Car sheet (28 Nov 2026)
-      sendCar: (req, bills) => monthErp.addCarToMonth({ employee: emp, month, req, bills }).finally(refreshMonthClaim),
+      sendCar: (req, bills) => monthErp.addCarToMonth({ employee: emp, month, req, bills }).finally(() => Promise.all([refreshMonthClaim(), refreshErp()])),
       withdrawRequest: (id) => monthErp.withdrawCar(id).finally(refreshCarRequests),
       refreshCarRequests,
+      refreshErp,
+      // ERP mode: the ERP writes / takes out the card(s)' lines (the app then checks the bills and sends)
+      submitTripErp: (tripIds) => erpWrite((v) => submitErp(month, v, tripIds)),
+      recallTripErp: (tripIds) => erpWrite((v) => recallErp(month, v, tripIds)),
       // after a help request / reply is sent, or one is opened (its dot goes)
       refreshHelp,
       seenHelp: () => setHelp((h) => ({ ...h, seen: h.seen + 1 })),
     }),
-    [emp, month, refreshMonthClaim, refreshCarRequests, refreshHelp]
+    [emp, month, refreshMonthClaim, refreshCarRequests, refreshHelp, refreshErp, erpWrite]
   );
 
   return (
