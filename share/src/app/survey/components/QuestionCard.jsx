@@ -638,7 +638,7 @@ function sizeText(bytes) {
    flags (lines that aren't Elbrit, a check that didn't pass, something not found) are listed under it with "Why?",
    which is required while any flag is there. Only Elbrit lines are shown when the lines were matched to Elbrit. */
 /* the reader's own notes (the Elbrit summary, failed parts) are not values to show or correct */
-const hideReadKey = (k) => k.startsWith('_') || k === 'elbrit_summary' || k === 'parts_failed';
+const hideReadKey = (k) => k.startsWith('_') || k === 'elbrit_summary' || k === 'parts_failed' || k === 'unclear_why';
 const readWord = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const showVal = (v) => (v === true ? 'Yes' : v === false ? 'No' : v == null ? '' : String(v));
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -793,7 +793,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
       ) : null}
 
       {lists.map(([k, all]) => {
-        const cols = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((c) => c !== 'elbrit_product').slice(0, 7);
+        const cols = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why').slice(0, 7);
         const rowIssue = (i) => byId[`r:${k}:${i}`];
         const openRows = all.map((_, i) => i).filter((i) => rowIssue(i) && !rowIssue(i).solved);
         /* 29 Nov 2026 · a blank cell is its own issue (red until typed in; then yellow = edited by the rep) */
@@ -810,7 +810,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
               {el ? `Elbrit lines · ${elCount} of ${all.length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.length} ${all.length === 1 ? 'line' : 'lines'} read`}
             </span>
-            <div className="max-h-[60dvh] overflow-auto overscroll-contain rounded-md border border-line bg-surface">
+            <div className="overflow-x-auto rounded-md border border-line bg-surface">
               <table className="w-full text-11">
                 <thead>
                   <tr>
@@ -862,6 +862,15 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                             );
                           })}
                         </tr>
+                        {line && cols.some((c) => cellIssue(i, c)?.why && !cellIssue(i, c).solved) ? (
+                          <tr className="bg-danger-wash">
+                            <td colSpan={cols.length + 1} className="px-2 pb-1.5">
+                              <span className="sticky left-2 block max-w-[300px] text-11 text-danger-text">
+                                Unclear on the file: {cols.filter((c) => cellIssue(i, c)?.why && !cellIssue(i, c).solved).map((c) => `${readWord(c).toLowerCase()} — ${cellIssue(i, c).why}`).join('; ')}
+                              </span>
+                            </td>
+                          </tr>
+                        ) : null}
                         {bad ? (
                           <tr className="bg-danger-wash">
                             <td colSpan={cols.length + 1} className="px-2 pb-2">

@@ -291,3 +291,18 @@ describe('Blank cells in the table', () => {
     expect(aiCheck(got[0]).edits.rows).toEqual([[0, 'VEINEX', 'sales_qty', '', '12']]);
   });
 });
+
+/* 29 Nov 2026 · a blank the AI left says why (unclear_why); it never shows as a column */
+describe('Why a value is blank', () => {
+  it('the reason is on the red line, and the reason field is not a column', async () => {
+    const { aiIssues, unclearWhy } = await import('../data/shape');
+    expect(unclearWhy('sales_qty: smudged; closing_value: cut off', 'closing_value')).toBe('cut off');
+    expect(unclearWhy('Sales qty: smudged', 'sales_qty')).toBe('smudged');
+    const rows = () => [{ product: 'VEINEX TAB', sales_qty: null, sales_value: '0', elbrit_product: 'VEINEX', unclear_why: 'sales_qty: smudged' }];
+    const f = { url: '/private/files/w.pdf', name: 'w.pdf', size: 1, ai: { state: 'clear', fields: { rows: rows(), elbrit_summary: { lines: 1, elbrit: 1 } }, orig: { rows: rows() } } };
+    expect(aiIssues(f).map((i) => [i.id, i.text])).toEqual([['c:rows:0:sales_qty', 'Sales qty unclear (smudged)']]);
+    render(<QuestionCard q={file} index={0} value={[f]} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText(/Unclear on the file: sales qty — smudged/)).toBeTruthy();
+    expect(screen.queryByText('Unclear why')).toBeNull();
+  });
+});

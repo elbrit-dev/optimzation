@@ -265,7 +265,18 @@ export function answerProblem(q, v, answers) {
 /* 28 Nov 2026 · every upload the AI reads: the rep sees what was read and can correct it (no reason needed); the AI
    check's FLAGS — lines that aren't Elbrit (or no Elbrit medicine), a check that didn't pass, something not found —
    need a reason ("Why?") before Submit. The flags, the reason and the corrections go with the file as `check`. */
-const AI_HIDDEN = (k) => k.startsWith('_') || k === 'elbrit_summary' || k === 'parts_failed' || /^check_/.test(k);
+const AI_HIDDEN = (k) => k.startsWith('_') || k === 'elbrit_summary' || k === 'parts_failed' || k === 'unclear_why' || /^check_/.test(k);
+/* 29 Nov 2026 · why the AI left a value empty ("sales_qty: smudged; closing_value: cut off") -> the reason for one column */
+export function unclearWhy(text, col) {
+  const parts = String(text ?? '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean);
+  const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const want = norm(col);
+  for (const p of parts) {
+    const m = p.match(/^([^:]+):\s*(.+)$/);
+    if (m && norm(m[1]) === want) return m[2].trim();
+  }
+  return '';
+}
 const aiWord = (k) => String(k).replace(/_/g, ' ');
 /* 28 Nov 2026 · Submit waits for the AI check: a file being read (f.reading = when it went) blocks Submit for up to
    AI_WAIT_MS; a check that never came back (failed, timed out, page reopened) is a flag that needs a reason */
@@ -292,7 +303,7 @@ export function aiWaiting(questions, answers) {
    that field), a line that isn't Elbrit (on that row), a rule not met (on the field it is about: the name, the date …, or
    the whole file), no Elbrit line at all or a check that didn't finish (the whole file). `ai.res[id]` = the rep's answer
    for it; a value typed in, a product picked, or a corrected field solves its issue too. */
-const ROW_NAME = (r) => (r && typeof r === 'object' ? r.elbrit_product || Object.entries(r).find(([c, x]) => c !== 'elbrit_product' && typeof x === 'string' && /[A-Za-z]/.test(x))?.[1] || '' : '');
+const ROW_NAME = (r) => (r && typeof r === 'object' ? r.elbrit_product || Object.entries(r).find(([c, x]) => c !== 'elbrit_product' && c !== 'unclear_why' && typeof x === 'string' && /[A-Za-z]/.test(x))?.[1] || '' : '');
 export function aiIssues(f) {
   const ai = f?.ai;
   const out = [];
@@ -358,12 +369,13 @@ export function aiIssues(f) {
   for (const [k, rows] of Object.entries(fields)) {
     if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
     const was = Array.isArray(orig[k]) ? orig[k] : rows;
-    const cols = [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && !/rate/i.test(c));
+    const cols = [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why' && !/rate/i.test(c));
     rows.forEach((r, i) => {
       if (!r || typeof r !== 'object' || (el && !r.elbrit_product)) return;
       cols.forEach((c) => {
         const w = was[i] && typeof was[i] === 'object' ? was[i][c] : r[c];
-        if (blank(w)) add(`c:${k}:${i}:${c}`, { list: k, row: i, col: c }, `${aiWord(c).replace(/^./, (x) => x.toUpperCase())} is blank`, !blank(r[c]), ROW_NAME(r));
+        const why = unclearWhy(was[i] && was[i].unclear_why, c);
+        if (blank(w)) add(`c:${k}:${i}:${c}`, { list: k, row: i, col: c }, `${aiWord(c).replace(/^./, (x) => x.toUpperCase())} ${why ? `unclear (${why})` : 'is blank'}`, !blank(r[c]), ROW_NAME(r), { why });
       });
     });
   }
