@@ -1230,18 +1230,6 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </span>
           </span>
         </button>
-      ) : rules.maxFiles === 1 && files.length === 1 && !busy && !disabled && !aiIssues(files[0]).some((i) => i.replace && !i.solved) ? (
-        <button
-          type="button"
-          onClick={() => {
-            replaceRef.current = true;
-            inputRef.current?.click();
-          }}
-          className="flex items-center gap-1.5 self-start rounded-lg border border-line bg-surface px-3 py-2 text-12 font-semibold text-brand-text hover:border-brand"
-        >
-          <Icon name="refresh" size="sm" />
-          Replace the file
-        </button>
       ) : null}
       <input
         ref={inputRef}
@@ -1283,6 +1271,21 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             <Icon name={/\.pdf$/i.test(f.name) ? 'file-pdf' : 'image'} size="sm" className="text-brand-text" />
             <span className="min-w-0 flex-1 truncate font-semibold text-heading">{f.name}</span>
             <span className="shrink-0 tabular-nums text-ds-muted">{sizeText(f.size || 0)}</span>
+            {/* 29 Nov 2026 · a one-file question: a small "replace" beside the ✕ (no big button above the file) */}
+            {rules.maxFiles === 1 && !disabled && !busy ? (
+              <button
+                type="button"
+                aria-label={`Replace ${f.name}`}
+                title="Replace file"
+                onClick={() => {
+                  replaceRef.current = f.url;
+                  inputRef.current?.click();
+                }}
+                className="flex size-7 items-center justify-center rounded-md text-ds-muted transition-colors hover:bg-sunken hover:text-brand-text"
+              >
+                <Icon name="refresh" size="sm" />
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label={`Remove ${f.name}`}
