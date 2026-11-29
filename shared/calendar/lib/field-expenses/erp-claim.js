@@ -412,7 +412,10 @@ export async function addCarToMonth({ employee, month, req, bills }) {
   if (!rows.length) throw new Error("No fuel bill inside this car request.");
   const name = await m.retryOnConflict(async () => {
     const { current } = await openForChange(m, conn, employee, month);
-    const others = (current?.lines || []).filter((l) => String(l.trip || "") !== tag).map(keep);
+    // the request's lines already on the claim are replaced, never doubled (29 Nov 2026): the claim read here carries
+    // no trip tags, so a line goes when it is a fuel line for one of these bills (same photo) or carries the tag
+    const urls = new Set(rows.map((r) => r.bill).filter(Boolean));
+    const others = (current?.lines || []).filter((l) => String(l.trip || "") !== tag && !(l.type === "Fuel" && l.bill && urls.has(l.bill))).map(keep);
     // eslint-disable-next-line no-unused-vars
     const mine = rows.map(({ signed, file, proofFile, fromSent, ...r }) => ({ ...r, bill: r.bill || "" }));
     return writeMonth(m, conn, employee, month, current, [...others, ...mine]);
