@@ -1395,8 +1395,10 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
               <Icon name="times" size="sm" />
             </button>
           </div>
+          {/* 29 Nov 2026 · a file uploaded a while ago: nothing until the server says where its check is (it is mostly done
+              already — the result then shows straight away, no "Starting…" flash); a fresh upload shows the bar at once */}
           {f.job && !f.ai ? (
-            <JobProgress st={prog[f.url] || jobSeen.get(f.job)} id={f.job} />
+            prog[f.url] || jobSeen.get(f.job) || Date.now() - Number(f.reading || 0) < 60000 ? <JobProgress st={prog[f.url] || jobSeen.get(f.job)} id={f.job} /> : null
           ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
@@ -1404,7 +1406,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </p>
           ) : null}
           {/* 29 Nov 2026 · "not clear", "couldn't read", "looks right": all said once, in the AI check below */}
-          {(f.ai?.fields && Object.keys(f.ai.fields).length) || f.ai?.unreadable || f.ai?.redo || (!reading[f.url] && aiUnchecked(q, f)) ? (
+          {(f.ai?.fields && Object.keys(f.ai.fields).length) || f.ai?.unreadable || f.ai?.redo || (!reading[f.url] && !(f.job && !f.ai) && aiUnchecked(q, f)) ? (
             <AiCheck
               f={f.ai ? f : { ...f, ai: { failed: 1 } }}
               disabled={disabled}
