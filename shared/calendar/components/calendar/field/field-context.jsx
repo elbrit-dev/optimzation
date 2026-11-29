@@ -16,7 +16,7 @@ import * as store from "@calendar/lib/field-expenses/trip-claims-store";
 import * as monthErp from "@calendar/lib/field-expenses/erp-claim";
 import { listMyBills, releaseTripBill, restoreLegacyBill, saveBillCard } from "@calendar/lib/field-expenses/bill-reader";
 import { helpSummary, listMonthHelp } from "@calendar/lib/field-expenses/trip-help";
-import { addBillErp, deviceId, fetchTripState, handOver, handedOver, markHandedOver, recallErp, removeBillErp, submitErp } from "@calendar/lib/field-expenses/erp-trips";
+import { addBillErp, deviceId, fetchTripState, handOver, handedOver, impersonating, markHandedOver, recallErp, removeBillErp, submitErp } from "@calendar/lib/field-expenses/erp-trips";
 
 const FieldContext = createContext(null);
 
@@ -80,7 +80,8 @@ export function FieldExpensesProvider({ children }) {
       const data = await fetchTripState(month);
       if (!alive) return;
       if (!data.erp) return setErp({ key: erpKey, mode: "local", data: null, handover: null });
-      if (handedOver(erpKey)) return setErp({ key: erpKey, mode: "erp", data, handover: null });
+      // handed over already -- or someone else using the account here (impersonation): just the ERP's view, nothing handed over
+      if (handedOver(erpKey) || impersonating()) return setErp({ key: erpKey, mode: "erp", data, handover: null });
       const r = await handOver(month, store.loadClaims(emp), deviceId(), "app-uat");
       if (!alive) return;
       if (r.handover?.ok) {

@@ -68,6 +68,19 @@ export const submitErp = (month, version, cardIds) => call("POST", { action: "su
 /* -> state + { recalled: { claim | null, was_sent, left } } */
 export const recallErp = (month, version, cardIds) => call("POST", { action: "recall", month, version: version || "", card: [].concat(cardIds).join(",") });
 
+/* Someone else is using the rep's account on this device (the header's Impersonate -- components/Impersonation.jsx:
+   a saved own token, another one in use). Such a device only READS the ERP's view: it never hands over its copy of
+   the rep's store, which may be old (only the rep's own phone does that). 29 Nov 2026. */
+export const impersonating = () => {
+  try {
+    const r = JSON.parse(window.localStorage.getItem("elbrit.impersonation") || "null");
+    const t = window.localStorage.getItem("token");
+    return !!(r?.originalToken && t && t !== r.originalToken);
+  } catch {
+    return false;
+  }
+};
+
 /* this device, once handed over to the ERP for an employee (kept per employee; the local store stays) */
 const HANDED = (emp) => `fx-erp-handed:${emp}`;
 export const handedOver = (emp) => {
