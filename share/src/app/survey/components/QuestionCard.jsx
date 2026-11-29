@@ -862,15 +862,6 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                             );
                           })}
                         </tr>
-                        {line && cols.some((c) => cellIssue(i, c)?.why && !cellIssue(i, c).solved) ? (
-                          <tr className="bg-danger-wash">
-                            <td colSpan={cols.length + 1} className="px-2 pb-1.5">
-                              <span className="sticky left-2 block max-w-[300px] text-11 text-danger-text">
-                                Unclear on the file: {cols.filter((c) => cellIssue(i, c)?.why && !cellIssue(i, c).solved).map((c) => `${readWord(c).toLowerCase()} — ${cellIssue(i, c).why}`).join('; ')}
-                              </span>
-                            </td>
-                          </tr>
-                        ) : null}
                         {bad ? (
                           <tr className="bg-danger-wash">
                             <td colSpan={cols.length + 1} className="px-2 pb-2">

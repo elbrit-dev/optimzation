@@ -302,7 +302,9 @@ describe('Why a value is blank', () => {
     const f = { url: '/private/files/w.pdf', name: 'w.pdf', size: 1, ai: { state: 'clear', fields: { rows: rows(), elbrit_summary: { lines: 1, elbrit: 1 } }, orig: { rows: rows() } } };
     expect(aiIssues(f).map((i) => [i.id, i.text])).toEqual([['c:rows:0:sales_qty', 'Sales qty unclear (smudged)']]);
     render(<QuestionCard q={file} index={0} value={[f]} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByText(/Unclear on the file: sales qty — smudged/)).toBeTruthy();
+    /* the rep sees only the highlighted blank — no reason text */
+    expect(screen.queryByText(/Unclear on the file/)).toBeNull();
+    expect(screen.getByLabelText('Sales qty, line 1').className).toMatch(/border-dashed/);
     expect(screen.queryByText('Unclear why')).toBeNull();
   });
 });
