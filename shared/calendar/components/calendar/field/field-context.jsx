@@ -70,7 +70,8 @@ export function FieldExpensesProvider({ children }) {
   /* THE ERP DRIVES THE TRIPS (29 Nov 2026, lib/field-expenses/erp-trips.js): for the people the ERP names,
      the cards and their bills come from the ERP (Field Trip Engine) -- after this device has handed over
      what only it had. The local store is left as it is, a backup. */
-  const erpKey = emp && viewingSelf ? `${emp}|${month}` : null;
+  // only someone the ERP names asks it for trips (the month's data says so): nobody else costs the ERP anything
+  const erpKey = emp && viewingSelf && state.data?.erpMode ? `${emp}|${month}` : null;
   const [erp, setErp] = useState({ key: null, mode: "local", data: null, handover: null });
   useEffect(() => {
     if (!erpKey) return undefined;
@@ -181,10 +182,17 @@ export function FieldExpensesProvider({ children }) {
 
   const value = useMemo(() => {
     const rows = state.data?.rows || [];
-    const trips = erpOn ? tripsFromCards(rows, erp.data.cards) : buildTrips(rows, state.data?.employee?.hq);
+    const byDate = new Map(rows.map((r) => [r.date, r]));
+    /* ERP mode: the ERP's finished picture, card by card (trip, claim, calc, checks -- field_trip_engine action=state):
+       shown as it is, no rules run here. Without it (an older engine), the ERP's cards and bills priced here. */
+    const view = erpOn && Array.isArray(erp.data.view) ? erp.data.view : null;
+    const trips = view
+      ? view.map((v) => ({ ...v.trip, byDate }))
+      : erpOn
+        ? tripsFromCards(rows, erp.data.cards)
+        : buildTrips(rows, state.data?.employee?.hq);
     const cardOf = new Map(erpOn ? (erp.data.cards || []).map((c) => [c.id, c]) : []);
     const billSource = erpOn ? erp.data.store : claims;
-    const byDate = new Map(rows.map((r) => [r.date, r]));
     const tripByDate = new Map();
     trips.forEach((t) => t.days.forEach((d) => tripByDate.set(d.date, t)));
     const role = state.data?.employee?.role || null;
@@ -265,10 +273,10 @@ export function FieldExpensesProvider({ children }) {
         holder: { name: holder.name, status: holder.status, open: holder.open },
       };
     };
-    const withClaims = trips.map((t) => ({ trip: t, claim: live(store.claimOf(billSource, t.id), t) }));
+    const withClaims = view ? [] : trips.map((t) => ({ trip: t, claim: live(store.claimOf(billSource, t.id), t) }));
     // own car for a date range: one pool of fuel bills, capped once, split by days (25 Nov 2026)
     const pools = carPools(withClaims, carRequests, role);
-    const claimed = withClaims.map(({ trip: t, claim }) => {
+    const claimed = view ? view.map((v, i) => ({ trip: trips[i], claim: v.claim, calc: v.calc, checks: v.checks })) : withClaims.map(({ trip: t, claim }) => {
       const base = tripClaim(t, claim, { ...ctx, carPool: pools.get(t.id) || null });
       const dTa = Math.round(claim.taDelta || 0);
       const dDa = Math.round(claim.daDelta || 0);
