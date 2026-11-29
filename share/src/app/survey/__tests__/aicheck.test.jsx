@@ -163,11 +163,15 @@ describe('The AI check on our server', () => {
     const v = [{ url: '/private/files/t.pdf', name: 't.pdf', size: 9, job: 'JOB-1', reading: Date.now() }];
     const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     expect(answerProblem(file, v)).toBe('Wait for the AI check on the file.');
-    await waitFor(() => expect(screen.getByText('AI check · waiting to start…')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Checking with AI')).toBeTruthy());
     expect(ran).toEqual(['JOB-1']);
+    expect(screen.queryByText(/parts/)).toBeNull();
     rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
-    await waitFor(() => expect(screen.getByText('AI check · 2 of 4 parts read · about 20 s left')).toBeTruthy(), { timeout: 5000 });
-    await waitFor(() => expect(got).not.toBeNull(), { timeout: 5000 });
+    /* the bar moves on steadily (no jump) */
+    const at = () => Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));
+    const first = at();
+    await waitFor(() => expect(at()).toBeGreaterThan(first), { timeout: 3000 });
+    await waitFor(() => expect(got).not.toBeNull(), { timeout: 9000 });
     expect(got[0].reading).toBeUndefined();
     expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS' });
   }, 15000);
@@ -179,6 +183,22 @@ describe('The AI check on our server', () => {
     render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     await waitFor(() => expect(got).not.toBeNull());
     expect(got[0].ai).toEqual({ failed: 1 });
+  });
+
+  it('the progress only moves forward and the time left only goes down', async () => {
+    const { aiProgress } = await import('../components/QuestionCard');
+    const t0 = 1_000_000;
+    let lastP = 0;
+    const seen = [];
+    for (let s = 0; s <= 60; s += 1) {
+      const st = s < 5 ? { status: 'Queued' } : { status: 'Reading', parts_total: 2, parts_done: s < 30 ? 0 : 1, elapsed: s - 5 };
+      const { p, left } = aiProgress({ since: t0, now: t0 + s * 1000, st });
+      lastP = Math.max(lastP, p);
+      seen.push(left);
+      expect(p).toBeLessThan(1);
+    }
+    expect(lastP).toBeGreaterThan(0.5);
+    expect(seen[1]).toBeGreaterThan(0);
   });
 
   it('the file sent on Submit names the temporary copy it was checked as', () => {

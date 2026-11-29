@@ -934,23 +934,78 @@ function aiOfRead(read) {
 /* how long a saved-for-later file's read may still be running on the server (then: "the check didn't finish") */
 const SAVED_WAIT_MS = 300000;
 
-/* 29 Nov 2026 · the AI check's progress on our server: waiting · n of N parts read · about how long is left */
-function JobProgress({ st }) {
-  const total = Number(st?.parts_total) || 0;
+/* 29 Nov 2026 · THE AI CHECK'S PROGRESS — one steady bar from the moment the file is attached. It moves on a clock
+   (every half second) from an estimate of how long the file takes, eases off towards the end, and only ever moves
+   forward: the server's real progress (parts read) can push it on, never back. The time left only ever goes down;
+   past the estimate it says "Almost done…" instead of growing. No "parts" wording for the rep. */
+const AI_START_S = 15; /* handing over and starting */
+const AI_BATCH_S = 40; /* one round of reading (four parts at a time) */
+export function aiEstimate(total, done, elapsed) {
+  const n = Math.max(1, Number(total) || 1);
+  const rounds = Math.ceil(n / 4);
+  const guess = AI_START_S + rounds * AI_BATCH_S;
+  if (!(done > 0) || !(elapsed > 0)) return guess;
+  /* the pace so far, per round of reading, carried to the rounds left */
+  const pace = AI_START_S + (Math.max(1, elapsed - AI_START_S) / Math.ceil(done / 4)) * rounds;
+  return Math.max(guess * 0.6, pace);
+}
+export function aiProgress({ since, now, st }) {
+  const elapsed = Math.max(0, (now - since) / 1000);
+  const total = Number(st?.parts_total) || 1;
   const done = Math.min(total, Number(st?.parts_done) || 0);
-  let left = '';
-  if (st?.status === 'Reading' && done > 0 && total > done && Number(st.elapsed) > 0) {
-    const sec = (Number(st.elapsed) / done) * (total - done);
-    left = sec < 60 ? `about ${Math.max(5, Math.ceil(sec / 5) * 5)} s left` : `about ${Math.ceil(sec / 60)} min left`;
+  const est = aiEstimate(total, done, Number(st?.elapsed) || 0);
+  /* steady (straight) up to 85% at the estimate's 85%, then a slow crawl that never reaches the end on its own */
+  const x = elapsed / est;
+  const byTime = x < 0.85 ? x : 0.85 + 0.12 * (1 - Math.exp(-(x - 0.85) * 3));
+  const byWork = st?.status === 'Reading' ? 0.06 + 0.88 * (done / total) : 0;
+  return { p: Math.max(byTime, byWork), left: est - elapsed, late: x > 1.3 };
+}
+function JobProgress({ st, since }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, []);
+  /* shown: moves towards where the check is at most 2% a tick (no jumps), and keeps creeping when the server is slow */
+  const best = useRef({ p: 0, left: Infinity, at: 0, late: false });
+  const start = Number(since) || now;
+  const got = aiProgress({ since: start, now, st });
+  if (now - best.current.at >= 400) {
+    const target = Math.min(0.97, got.p);
+    const d = best.current.p;
+    best.current.p = Math.min(0.97, target > d ? d + Math.min(target - d, 0.02) : d + 0.0015);
+    best.current.at = now;
   }
-  const text = !st || st.status === 'Queued' ? 'AI check · waiting to start…' : total > 1 ? `AI check · ${done} of ${total} parts read${left ? ` · ${left}` : ''}` : 'AI check · reading the file…';
+  /* the time left: only once the file's size is known (the first answer, within ~3 s); it only goes down, and once a
+     check runs past it, it says so (and stays that way) rather than counting up */
+  if (st) {
+    best.current.late = best.current.late || got.late || got.left - best.current.left > 10;
+    if (got.left < best.current.left) best.current.left = got.left;
+  }
+  const pct = Math.round(best.current.p * 100);
+  const left = best.current.left;
+  const note = !st ? 'Getting ready…' : best.current.late ? 'Taking a little longer than usual…' : left > 60 ? `About ${Math.ceil(left / 60)} min left` : left > 8 ? `About ${Math.ceil(left / 5) * 5} s left` : 'Almost done…';
   return (
-    <div role="status" className="flex flex-col gap-1">
-      <p className="flex items-center gap-1.5 text-11 text-ds-muted">
-        <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
-        <span className="tabular-nums">{text}</span>
+    <div className="flex flex-col gap-1.5 pt-0.5">
+      <div className="flex items-center gap-2">
+        <Icon name="spinner pi-spin" size="sm" className="shrink-0 text-brand-text" />
+        <span className="min-w-0 flex-1 text-12 font-semibold text-heading">Checking with AI</span>
+        <span className="shrink-0 text-12 font-semibold tabular-nums text-brand-text">{pct}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="AI check"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${pct}%, ${note}`}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
+      >
+        <div className="h-full w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${best.current.p})` }} />
+      </div>
+      <p className="text-11 tabular-nums text-ds-muted" aria-hidden="true">
+        {note}
       </p>
-      {total > 1 ? <ProgressBar value={done} max={total} size="sm" label="AI check progress" /> : null}
     </div>
   );
 }
@@ -1206,7 +1261,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </button>
           </div>
           {f.job && !f.ai ? (
-            <JobProgress st={prog[f.url]} />
+            <JobProgress st={prog[f.url]} since={f.reading} />
           ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />
