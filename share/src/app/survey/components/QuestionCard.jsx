@@ -1710,7 +1710,8 @@ export function QuestionCard(props) {
 }
 
 function AnswerCard({ q, index, value, onChange, onUpload, api, response, answers, error, readOnly = false, disabled = false, flat = false, hideTitle = false, highlight = false }) {
-  const answered = isAnswered(q, value);
+  /* 29 Nov 2026 · the tick only when the answer is complete — not while a file still has something in red */
+  const answered = isAnswered(q, value) && !answerProblem(q, value, answers);
   /* 27 Nov 2026 · Survey Studio (the artifact's phone): a short text / number's help sits under its box; a map's
      help that only repeats where the map starts is left out (the map's own tile says it, right for this doctor) */
   const helpBelow = (q.studio_type === 'text' || q.studio_type === 'number') && Boolean(q.description);
