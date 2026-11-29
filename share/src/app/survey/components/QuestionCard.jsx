@@ -810,18 +810,20 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
               {el ? `Elbrit lines · ${elCount} of ${all.filter(Boolean).length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.filter(Boolean).length} ${all.filter(Boolean).length === 1 ? 'line' : 'lines'} read`}
             </span>
-            <div className="overflow-x-auto rounded-md border border-line bg-surface">
-              <table className="w-full text-11">
-                <thead>
-                  <tr>
-                    <th className="sticky left-0 top-0 z-30 whitespace-nowrap border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">{el ? 'Elbrit product' : '#'}</th>
-                    {cols.map((c) => (
-                      <th key={c} className="sticky top-0 z-20 whitespace-nowrap border-b border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">
-                        {readWord(c)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
+            <StickyGrid
+              label={el ? 'Elbrit lines' : 'Lines read'}
+              widths={[colWidth(el ? 'Elbrit product' : '#', el ? shown.map((i) => all[i].elbrit_product) : [String(all.length)], true), ...cols.map((c) => colWidth(readWord(c), shown.map((i) => all[i][c])))]}
+              head={
+                <tr>
+                  <th className="sticky left-0 z-10 truncate border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">{el ? 'Elbrit product' : '#'}</th>
+                  {cols.map((c) => (
+                    <th key={c} className="truncate border-b border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">
+                      {readWord(c)}
+                    </th>
+                  ))}
+                </tr>
+              }
+            >
                 <tbody>
                   {shown.map((i) => {
                     const ri = rowIssue(i);
@@ -831,7 +833,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                     return (
                       <Fragment key={i}>
                         <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad || line ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
-                          <td className={cx('sticky left-0 z-10 whitespace-nowrap border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
+                          <td title={el ? all[i].elbrit_product || undefined : undefined} className={cx('sticky left-0 z-10 truncate border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
                             {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
                           </td>
                           {cols.map((c) => {
@@ -875,8 +877,7 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
                     );
                   })}
                 </tbody>
-              </table>
-            </div>
+            </StickyGrid>
             {/* 29 Nov 2026 · the lines taken out (not Elbrit products): named, struck through, nothing to do */}
             {removed.length ? (
               <div className="flex flex-col gap-1 rounded-md border border-dashed border-line-strong px-2.5 py-1.5">
@@ -893,6 +894,51 @@ function AiCheck({ f, disabled, onPatch, onReplace }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* 29 Nov 2026 · a column's width from its heading and the longest value in it (11px text), so the pinned heading and
+   the lines below line up exactly */
+function colWidth(head, vals, first = false) {
+  const long = Math.max(String(head || '').length * 6, ...vals.map((v) => Math.min(26, String(v ?? '').length) * 6.6));
+  return Math.round(Math.min(first ? 170 : 150, Math.max(first ? 44 : 72, long + 22)));
+}
+/* 29 Nov 2026 · A TABLE WHOSE HEADING ROW STAYS IN VIEW. The lines scroll sideways in their own box, and a box that
+   scrolls sideways can't pin its heading to the page — so the heading is its own copy, pinned to the top of the page
+   while the table is on screen (it goes with the table once the table's end scrolls past) and moved sideways with the
+   lines. The first column (the Elbrit product) stays pinned on the left in both. */
+function StickyGrid({ widths, head, label, children }) {
+  const headRef = useRef(null);
+  const total = widths.reduce((a, b) => a + b, 0);
+  const cols = (
+    <colgroup>
+      {widths.map((w, i) => (
+        <col key={i} style={{ width: w }} />
+      ))}
+    </colgroup>
+  );
+  const fit = { width: total, minWidth: '100%', tableLayout: 'fixed' };
+  return (
+    <div className="flex flex-col">
+      <div ref={headRef} aria-hidden="true" className="sticky top-0 z-30 overflow-hidden rounded-t-md border border-line bg-sunken shadow-[0_2px_4px_-2px_rgb(0_0_0/0.12)]">
+        <table className="border-collapse text-11" style={fit}>
+          {cols}
+          <thead>{head}</thead>
+        </table>
+      </div>
+      <div
+        onScroll={(e) => {
+          if (headRef.current) headRef.current.scrollLeft = e.currentTarget.scrollLeft;
+        }}
+        className="overflow-x-auto overscroll-x-contain rounded-b-md border border-t-0 border-line bg-surface"
+      >
+        <table aria-label={label} className="border-collapse text-11" style={fit}>
+          {cols}
+          <thead className="sr-only">{head}</thead>
+          {children}
+        </table>
+      </div>
     </div>
   );
 }
