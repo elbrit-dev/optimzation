@@ -329,11 +329,50 @@ const nextDate = (iso) => {
 /* home: the rep's HQ town, only a fallback -- the town a tour LEFT FROM is
    home for that tour (the ERP's build says so: "HQ Chennai -> HQ Bangalore"),
    which tells the journey home from a move on to another town. */
+/* One card's trip object from its days (the same object buildTrips makes). */
+function finishTrip(t, byDate) {
+  const days = t.days;
+  const paid = days.filter((d) => d.payable);
+  // named by where the rep stayed and worked -- never the town the trip
+  // came from or home
+  const home = String(t.home || "").toLowerCase();
+  const places = [];
+  for (const d of paid) {
+    for (const p of [d.journey?.to, dayPlace(d)]) if (p && !places.includes(p) && p.toLowerCase() !== home) places.push(p);
+  }
+  const ta = paid.reduce((s, d) => s + d.ta, 0);
+  const da = paid.reduce((s, d) => s + d.da, 0);
+  // road km: a flown leg is not driven (13 Nov 2026)
+  const km = paid.reduce((s, d) => s + paidLocalKm(d) + (d.journey ? ("road" in d.journey ? d.journey.road?.km || 0 : d.journey.km || 0) : 0), 0);
+  const flights = paid.flatMap((d) => (d.travelLegs || []).filter((l) => l.flown).map((l) => ({ ...l, date: d.date })));
+  const kind = paid.some((d) => AWAY_TYPES.has(d.dayType)) ? "tour" : paid.some((d) => d.dayType === "EQ") ? "day" : "hq";
+  return {
+    id: `${days[0].date}_${days[days.length - 1].date}`,
+    from: days[0].date,
+    to: days[days.length - 1].date,
+    days,
+    kind,
+    name: kind === "hq" ? `HQ${places.length ? ` · ${places.slice(0, 2).join(" · ")}` : ""}` : places.slice(0, 2).join(" · ") || (kind === "tour" ? "Outstation" : "Ex-HQ"),
+    places,
+    ta,
+    da,
+    total: ta + da,
+    km: Math.round(km),
+    // legs flown on the company's ticket, and the fare they would have paid
+    flights,
+    flownFare: flights.reduce((s, l) => s + l.fare, 0),
+    nights: kind === "tour" ? Math.max(0, days.length - 1) : 0,
+    visits: paid.reduce((s, d) => s + d.visits, 0),
+    byDate,
+  };
+}
+
 export function buildTrips(rows, home = null) {
   const homeTown = strip(home).toLowerCase();
   let origin = null; // the town the current run of stays left from
   const trips = [];
   const byDate = new Map((rows || []).map((r) => [r.date, r]));
+  const finish = (t) => finishTrip(t, byDate);
   let cur = null;
   let pending = [];
   let prevDate = null;
@@ -412,43 +451,22 @@ export function buildTrips(rows, home = null) {
     t.eve = eve;
   }
   return trips;
+}
 
-  function finish(t) {
-    const days = t.days;
-    const paid = days.filter((d) => d.payable);
-    // named by where the rep stayed and worked -- never the town the trip
-    // came from or home
-    const home = String(t.home || "").toLowerCase();
-    const places = [];
-    for (const d of paid) {
-      for (const p of [d.journey?.to, dayPlace(d)]) if (p && !places.includes(p) && p.toLowerCase() !== home) places.push(p);
-    }
-    const ta = paid.reduce((s, d) => s + d.ta, 0);
-    const da = paid.reduce((s, d) => s + d.da, 0);
-    // road km: a flown leg is not driven (13 Nov 2026)
-    const km = paid.reduce((s, d) => s + paidLocalKm(d) + (d.journey ? ("road" in d.journey ? d.journey.road?.km || 0 : d.journey.km || 0) : 0), 0);
-    const flights = paid.flatMap((d) => (d.travelLegs || []).filter((l) => l.flown).map((l) => ({ ...l, date: d.date })));
-    const kind = paid.some((d) => AWAY_TYPES.has(d.dayType)) ? "tour" : paid.some((d) => d.dayType === "EQ") ? "day" : "hq";
-    return {
-      id: `${days[0].date}_${days[days.length - 1].date}`,
-      from: days[0].date,
-      to: days[days.length - 1].date,
-      days,
-      kind,
-      name: kind === "hq" ? `HQ${places.length ? ` · ${places.slice(0, 2).join(" · ")}` : ""}` : places.slice(0, 2).join(" · ") || (kind === "tour" ? "Outstation" : "Ex-HQ"),
-      places,
-      ta,
-      da,
-      total: ta + da,
-      km: Math.round(km),
-      // legs flown on the company's ticket, and the fare they would have paid
-      flights,
-      flownFare: flights.reduce((s, l) => s + l.fare, 0),
-      nights: kind === "tour" ? Math.max(0, days.length - 1) : 0,
-      visits: paid.reduce((s, d) => s + d.visits, 0),
-      byDate,
-    };
-  }
+/* THE ERP'S CARDS (29 Nov 2026, the owner: "the ERP drives the UI"): the trips are the cards the ERP
+   says (Field Trip Engine: its own grouping, sent trips locked to the dates they were claimed with, the
+   office's merges and splits) -- each built from its days exactly as buildTrips builds one.
+   cards: [{ id, from, to, name, eve }] -> trips */
+export function tripsFromCards(rows, cards) {
+  const byDate = new Map((rows || []).map((r) => [r.date, r]));
+  return (cards || [])
+    .map((c) => {
+      const days = (rows || []).filter((r) => r.date >= c.from && r.date <= c.to);
+      if (!days.length) return null;
+      const t = finishTrip({ days }, byDate);
+      return { ...t, id: c.id, name: c.name || t.name, eve: c.eve || null, source: c.source || "auto" };
+    })
+    .filter(Boolean);
 }
 
 /* The month in numbers, for the summary card. */

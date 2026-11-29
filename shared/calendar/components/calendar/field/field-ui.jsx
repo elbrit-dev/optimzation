@@ -2076,6 +2076,16 @@ function TripSheet({ item }) {
                 <b className="text-[16px] font-extrabold tabular-nums text-gray-900">{inr(calc.da)}</b>
               </span>
             </div>
+            {/* the office's own amounts on this trip (ERP Field Trip Adjustment, 29 Nov 2026) -- already in TA / DA above */}
+            {(calc.office || []).map((r) => (
+              <div key={r.office} className="flex items-baseline gap-2 rounded-lg bg-white/70 px-2 py-1">
+                <span className="w-8 shrink-0 text-[11px] font-extrabold uppercase text-blue-700">{["Travel", "Fuel", "Toll"].includes(r.type) ? "TA" : "DA"}</span>
+                <span className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600">
+                  <b className="font-bold text-gray-800">Added by office</b> · {String(r.note || "").replace(/ · added by office$/, "")}
+                </span>
+                <span className="shrink-0 text-[12.5px] font-bold tabular-nums text-gray-800">{inr(r.amount)}</span>
+              </div>
+            ))}
             <div className="flex items-baseline gap-2 border-t border-blue-200 pt-1.5">
               <span className="min-w-0 flex-1 text-[13.5px] font-extrabold text-gray-900">Total</span>
               <b className="shrink-0 text-[22px] font-extrabold tabular-nums tracking-tight text-gray-900">{inr(totalShown(calc))}</b>
