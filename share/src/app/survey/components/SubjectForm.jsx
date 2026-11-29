@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, cx } from '@/design-system';
 import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload, withErp } from '../data/shape';
 import { dropFile, fileKey, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
 import { scroller } from './parts';
 import { SubjectCard } from './SubjectCard';
-import { QuestionCard } from './QuestionCard';
+import { AiLandCtx, QuestionCard } from './QuestionCard';
 import { SurveyView } from './SurveyView';
 
 /* the longest the file shows "Checking the file…" (the server finishes and keeps the read anyway) */
@@ -228,6 +228,22 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     return () => window.removeEventListener('elbrit-survey-late-answer', take);
   }, [row.response]);
   const savedRef = useRef(JSON.stringify(start));
+  /* 29 Nov 2026 · an AI result landed on a file (not the rep's own change): kept in the draft at once, with no "Leave
+     this form?" — before, it was only kept after the rep tapped something, so each opening ran the check again */
+  const landRef = useRef(false);
+  const land = useCallback(() => {
+    landRef.current = true;
+  }, []);
+  useEffect(() => {
+    if (!landRef.current) return;
+    landRef.current = false;
+    if (touchedRef.current || !editable || sent) return; /* the rep's own changes are saved as usual */
+    const now = JSON.stringify(answers);
+    if (now === savedRef.current) return;
+    savedRef.current = now;
+    onDraftRef.current?.(answers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers]);
   useEffect(() => {
     if (!editable || sent || busy === 'submit' || !touchedRef.current) return undefined;
     const now = JSON.stringify(answers);
@@ -395,6 +411,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   }
 
   return (
+    <AiLandCtx.Provider value={land}>
     <div ref={rootRef} className="flex flex-col gap-3" onPointerDownCapture={touch} onKeyDownCapture={touch} onChangeCapture={touch}>
       {/* 26 Nov 2026: the doctors / records strip and the progress are the survey's (SurveyScreen), above this form. */}
       {/* 28 Nov 2026 · opened from History's list (`inList`): its row already names the record, the date and the state */}
@@ -502,5 +519,6 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         </button>
       ) : null}
     </div>
+    </AiLandCtx.Provider>
   );
 }

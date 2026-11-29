@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Card, Icon, ProgressBar, cx } from '@/design-system';
 import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
@@ -967,6 +967,46 @@ function aiOfRead(read) {
   if (read && read.skipped && /no AI on this question|reader off|not a photo or PDF/i.test(String(read.skipped))) return { skipped: 1 };
   return { failed: 1 }; // no answer in time, or the reader failed: the rep says what the file shows
 }
+/* 29 Nov 2026 · an AI result landing on a file (not the rep's own change): the form saves it to the draft straight away
+   (no "Leave this form?"), so opening the form again shows the result, not the check running again */
+export const AiLandCtx = createContext(null);
+/* what each job last said, and how far its bar got: the form opened again carries on from there, not from 0% */
+const jobSeen = new Map();
+const jobBar = new Map();
+/* who watches a job now: each form that opens with it takes it over (a higher number); a watcher left by a form closed
+   earlier then stops, so it never writes an older list of files over a newer one */
+const jobOwner = new Map();
+let jobSeq = 0;
+export const takeJobs = (jobs) => {
+  jobSeq += 1;
+  jobs.forEach((j) => jobOwner.set(j, jobSeq));
+  return jobSeq;
+};
+/* 29 Nov 2026 · the form closed while a file is checked: its jobs are watched on, and the result is put on the file in
+   the draft (through the form's own answer path, which writes to the draft once the form is closed) */
+function watchAfterClose(api, jobs, apply) {
+  const seq = takeJobs(jobs);
+  const left = new Set(jobs);
+  const until = Date.now() + JOB_WAIT_MS;
+  const look = () => {
+    [...left].forEach((j) => jobOwner.get(j) !== seq && left.delete(j));
+    if (!left.size || Date.now() > until) return;
+    Promise.all([...left].map((j) => Promise.resolve(api.aiJobStatus(j)).catch(() => null).then((st) => [j, st]))).then((got) => {
+      const done = {};
+      for (const [j, st] of got) {
+        if (jobOwner.get(j) !== seq) continue;
+        if (st) jobSeen.set(j, st);
+        if (st && (st.status === 'Done' || st.status === 'Failed')) done[j] = st.status === 'Done' && st.result ? st.result : { failed: 1 };
+      }
+      if (Object.keys(done).length) {
+        Object.keys(done).forEach((j) => left.delete(j));
+        apply(done);
+      }
+      if (left.size) setTimeout(look, 4000);
+    });
+  };
+  setTimeout(look, 2000);
+}
 /* how long a saved-for-later file's read may still be running on the server (then: "the check didn't finish") */
 const SAVED_WAIT_MS = 300000;
 
@@ -997,16 +1037,19 @@ export function aiStage(st) {
 }
 /* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
 export const aiWithin = (dt, secs) => (dt < secs ? 0.9 * (dt / secs) : 0.9 + 0.08 * (1 - Math.exp(-(dt - secs) / secs)));
-function JobProgress({ st }) {
+function JobProgress({ st, id = '' }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, []);
   const stage = aiStage(st);
-  const mark = useRef({ key: '', since: 0, p: 0 });
+  const own = useRef({ key: '', since: 0, p: 0 });
+  /* this job's bar, kept across the form closing and opening again */
+  if (id && !jobBar.has(id)) jobBar.set(id, own.current);
+  const mark = id ? { current: jobBar.get(id) } : own;
   const sig = `${stage.key}|${stage.done}`;
-  if (mark.current.key !== sig) mark.current = { ...mark.current, key: sig, since: now };
+  if (mark.current.key !== sig) Object.assign(mark.current, { key: sig, since: now });
   const dt = (now - mark.current.since) / 1000;
   const target = stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
@@ -1070,6 +1113,9 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
   const room = rules.maxFiles - files.length - ups.filter((u) => !u.error).length;
   const valueRef = useRef(files);
   valueRef.current = files;
+  const landed = useContext(AiLandCtx);
+  const landRef = useRef(null);
+  landRef.current = { landed, onChange, api };
 
   /* 28 Nov 2026 · a file still marked "being checked" that this screen isn't waiting for (saved for later while it
      was read, then opened again): the read kept on the response is fetched — again every 10 s while it may still be
@@ -1100,6 +1146,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
         const urls = Object.keys(done);
         if (urls.length) {
           urls.forEach((u) => done[u].readable === false && setUnread((m) => ({ ...m, [u]: done[u].reason || 'The file could not be read.' })));
+          landed?.();
           onChange(
             valueRef.current.map((x) => {
               if (!done[x.url] || x.ai) return x;
@@ -1130,6 +1177,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
     if (!jobKey || typeof api?.aiJobStatus !== 'function') return undefined;
     let gone = false;
     let timer = 0;
+    takeJobs(valueRef.current.filter((f) => f?.job && !f.ai).map((f) => f.job));
     const fire = (job) => {
       if (runRef.current[job] || typeof api.aiJobRun !== 'function') return;
       runRef.current[job] = true;
@@ -1147,6 +1195,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
         const done = {};
         const p = {};
         for (const [f, st] of got) {
+          if (st) jobSeen.set(f.job, st);
           if (st && (st.status === 'Done' || st.status === 'Failed')) done[f.url] = st.status === 'Done' && st.result ? st.result : { failed: 1 };
           else if (st && st.status === 'Missing') done[f.url] = { missing: 1 };
           else if (Date.now() - Number(f.reading || 0) > JOB_WAIT_MS) done[f.url] = { failed: 1 };
@@ -1164,6 +1213,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
         const urls = Object.keys(done);
         if (urls.length) {
           urls.forEach((u) => done[u].readable === false && setUnread((m) => ({ ...m, [u]: done[u].reason || 'The file could not be read.' })));
+          landed?.();
           onChange(
             valueRef.current.map((x) => {
               if (!done[x.url] || x.ai) return x;
@@ -1183,6 +1233,31 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobKey]);
+
+  /* the form closes while a file is still checked: the check is watched on and its result kept on the file */
+  useEffect(
+    () => () => {
+      const { api: a, onChange: put, landed: land } = landRef.current || {};
+      const left = valueRef.current.filter((f) => f?.job && !f.ai);
+      if (!left.length || typeof a?.aiJobStatus !== 'function' || typeof put !== 'function') return;
+      watchAfterClose(
+        a,
+        left.map((f) => f.job),
+        (done) => {
+          land?.();
+          put(
+            valueRef.current.map((x) => {
+              if (!x?.job || !done[x.job] || x.ai) return x;
+              const rest = { ...x };
+              delete rest.reading;
+              return { ...rest, ai: aiOfRead(done[x.job]) };
+            }),
+          );
+        },
+      );
+    },
+    [],
+  );
 
   const start = (list, replace) => {
     for (const file of list) {
@@ -1321,7 +1396,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             </button>
           </div>
           {f.job && !f.ai ? (
-            <JobProgress st={prog[f.url]} />
+            <JobProgress st={prog[f.url] || jobSeen.get(f.job)} id={f.job} />
           ) : reading[f.url] || aiReading(f) ? (
             <p role="status" className="flex items-center gap-1.5 text-11 text-ds-muted">
               <Icon name="spinner pi-spin" size="sm" className="shrink-0" />

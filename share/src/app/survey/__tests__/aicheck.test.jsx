@@ -359,6 +359,35 @@ describe('Moving on while a file is checked', () => {
     release();
     await waitFor(() => expect(screen.getByText('back.pdf')).toBeTruthy());
   });
+
+  it('a result that lands on opening is kept in the draft without a tap (the next opening shows it at once)', async () => {
+    const { SubjectForm } = await import('../components/SubjectForm');
+    const read = { state: 'clear', why: '', fields: { distributor_name: 'Buddha Medical Agencies' } };
+    const api = { aiJobStatus: () => Promise.resolve({ status: 'Done', result: read }), aiJobRun: () => new Promise(() => {}) };
+    const survey = { name: 'S-1', title: 'Statement', questions: [{ ...file, ai: { schema: { type: 'object', properties: {} } } }] };
+    const row = { response: 'SR-11', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
+    const draft = { q5: [{ url: '/private/files/o.pdf', name: 'o.pdf', size: 5, job: 'JOB-OPEN', reading: Date.now() - 5000 }] };
+    const drafts = [];
+    render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={draft} api={api} onBack={() => {}} onDraft={(a) => drafts.push(a)} />);
+    await waitFor(() => expect(drafts.length).toBe(1));
+    expect(drafts[0].q5[0].ai).toMatchObject({ state: 'clear', fields: { distributor_name: 'Buddha Medical Agencies' } });
+    expect(drafts[0].q5[0].reading).toBeUndefined();
+  });
+
+  it('a form closed while its file is checked: the result is still put on the file in the draft', async () => {
+    const { SubjectForm } = await import('../components/SubjectForm');
+    let ready = false;
+    const read = { state: 'clear', why: '', fields: { distributor_name: 'Buddha Medical Agencies' } };
+    const api = { aiJobStatus: () => Promise.resolve(ready ? { status: 'Done', result: read } : { status: 'Reading', stage: 'read' }), aiJobRun: () => new Promise(() => {}) };
+    const survey = { name: 'S-1', title: 'Statement', questions: [{ ...file, ai: { schema: { type: 'object', properties: {} } } }] };
+    const row = { response: 'SR-12', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
+    let saved = { q5: [{ url: '/private/files/c.pdf', name: 'c.pdf', size: 5, job: 'JOB-CLOSE', reading: Date.now() - 5000 }] };
+    const { unmount } = render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={saved} api={api} onBack={() => {}} onDraft={(a) => { saved = typeof a === 'function' ? a(saved) : a; }} />);
+    await waitFor(() => expect(screen.getByText('c.pdf')).toBeTruthy());
+    unmount(); /* to another doctor while it is read */
+    ready = true;
+    await waitFor(() => expect(saved.q5[0].ai).toMatchObject({ state: 'clear' }), { timeout: 5000 });
+  });
 });
 
 /* 29 Nov 2026 · the logic fixes from the review */
