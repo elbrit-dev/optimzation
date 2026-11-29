@@ -435,11 +435,19 @@ export function tripChecks(trip, claim, calc) {
     else out.push({ ok: true, text: `Car bills ₹${fmt(calc.fuel + calc.tolls)} paid · up to ₹${fmt(calc.cap)}.` });
   }
   if (calc.travel > 0) {
+    // 29 Nov 2026 (the user: "wording can be better"): what is paid -- the ticket in place of its day's fare
+    const tds = Object.values(calc.travelDays || {});
+    const used = tds.filter((t) => t.extra > 0);
+    const tk = used.reduce((a, t) => a + t.tickets, 0);
+    const base = used.reduce((a, t) => a + t.base, 0);
+    const s = (n) => (n > 1 ? "s" : "");
     out.push({
       ok: true,
-      text: calc.travelBilled
-        ? `Train / bus tickets ₹${fmt(calc.travel)} → TA ₹${fmt(calc.ta)} (+₹${fmt(calc.travelExtra)} over the fare).`
-        : `Train / bus tickets ₹${fmt(calc.travel)} · the fare is more on each day, so the fare is paid.`,
+      text: used.length
+        ? `Ticket${s(used.length)} ₹${fmt(tk)} paid in place of the ₹${fmt(base)} fare.`
+        : tds.some((t) => !t.paid)
+          ? `Ticket${s(tds.length)} ₹${fmt(calc.travel)} on a day with no TA — nothing added.`
+          : `Ticket${s(tds.length)} ₹${fmt(calc.travel)} cost less than the fare, so the fare is paid.`,
     });
   }
   const p = calc.pool;
