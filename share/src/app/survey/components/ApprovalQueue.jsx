@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Icon, cx, toneFill } from '@/design-system';
-import { answerText, reviewFile } from '../data/shape';
-import { AiCheck } from './QuestionCard';
+import { reviewFile } from '../data/shape';
+import { AiCheck, ReadAnswer } from './QuestionCard';
 import { CircleBadge } from './RecordTabs';
 
 /* 26 Nov 2026 · SURVEY STUDIO — the approver's "To approve" queue (survey_approval), as the Studio's Approver preview:
@@ -121,7 +121,7 @@ function AiReview({ api, it }) {
         Loading the AI check…
       </p>
     );
-  const shown = files.map(([key, x, where]) => [key, where, reviewFile(x, reads[key]?.[x.url])]).filter(([, , f]) => f);
+  const shown = files.map(([key, x, where]) => [key, where, reviewFile(x, reads[key]?.[x.url]) || { url: x.url, name: x.name, plain: 1 }]);
   if (!shown.length) return null;
   return (
     <div className="flex flex-col gap-3">
@@ -134,7 +134,25 @@ function AiReview({ api, it }) {
               {f.name || 'File'}
             </a>
           </span>
-          <AiCheck f={f} disabled review />
+          {f.plain ? null : <AiCheck f={f} disabled review />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* 30 Nov 2026 · THE ANSWERS, AS THE SURVEY SHOWS A COMPLETED ONE: each question with its full answer — a place with its
+   name, address and the pin to open, the visiting timings day by day, every entry of a group. Files come with their AI
+   check (AiReview) below. */
+function AnswerList({ it }) {
+  const list = (it.answers || []).filter((a) => a && a.type !== 'file_upload');
+  if (!list.length) return null;
+  return (
+    <div className="flex flex-col divide-y divide-line">
+      {list.map((a, i) => (
+        <div key={a.id || i} className="flex min-w-0 flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0">
+          <p className="text-12 font-semibold text-ds-muted [overflow-wrap:anywhere]">{fillLabel(a.label, it.subject)}</p>
+          <ReadAnswer q={{ id: a.id, type: a.type, label: a.label, fields: a.fields || [], ...(a.of ? { of: a.of } : {}) }} value={a.answer} />
         </div>
       ))}
     </div>
@@ -142,10 +160,7 @@ function AiReview({ api, it }) {
 }
 
 function Item({ it, busy, onDecide, showRep = false, api = null }) {
-  const [open, setOpen] = useState(false);
   const [ret, setRet] = useState(null); // the reason being typed, or null
-  const ans = (it.answers || []).map((a) => [fillLabel(a.label, it.subject), answerText({ type: a.type, label: a.label, fields: a.fields }, a.answer)]);
-  const shown = open ? ans : ans.slice(0, 1);
   const clerk = it.ai?.state === 'clerk';
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
@@ -175,23 +190,8 @@ function Item({ it, busy, onDecide, showRep = false, api = null }) {
           <b className="font-medium text-heading [overflow-wrap:anywhere]">{it.ai.why}</b>
         </div>
       ) : null}
-      {shown.length ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3 gap-y-1 text-13">
-          {shown.map(([q, a], i) => (
-            <div key={i} className="contents">
-              <span className="text-ds-muted [overflow-wrap:anywhere]">{q}</span>
-              <b className="whitespace-pre-line font-medium text-heading [overflow-wrap:anywhere]">{a || '—'}</b>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <AnswerList it={it} />
       <AiReview api={api} it={it} />
-      {ans.length > 1 ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-ml-2 inline-flex h-8 items-center gap-1 self-start rounded-md px-2 text-13 font-medium text-brand-text hover:bg-brand-tint-weak">
-          <Icon name={open ? 'angle-down' : 'angle-right'} size="sm" />
-          {open ? 'Show less' : `All ${ans.length} answers`}
-        </button>
-      ) : null}
       {ret != null ? (
         <div className="flex flex-col gap-2">
           <textarea
@@ -229,7 +229,6 @@ function Item({ it, busy, onDecide, showRep = false, api = null }) {
 /* 29 Nov 2026 · History: an answer already decided — approved (by you, someone else, or the AI) or sent back */
 function DoneItem({ it, api = null }) {
   const [open, setOpen] = useState(false);
-  const ans = (it.answers || []).map((a) => [fillLabel(a.label, it.subject), answerText({ type: a.type, label: a.label, fields: a.fields }, a.answer)]);
   const back = it.status === 'Returned';
   const who = it.auto ? 'the AI (Clear)' : it.by_name || '';
   return (
@@ -255,18 +254,7 @@ function DoneItem({ it, api = null }) {
               {it.note}
             </p>
           ) : null}
-          {ans.length ? (
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3 gap-y-1 text-13">
-              {ans.map(([q, a], i) => (
-                <div key={i} className="contents">
-                  <span className="text-ds-muted [overflow-wrap:anywhere]">{q}</span>
-                  <b className="whitespace-pre-line font-medium text-heading [overflow-wrap:anywhere]">{a || '—'}</b>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="text-12 text-ds-muted">No answers to show.</span>
-          )}
+          {(it.answers || []).length ? <AnswerList it={it} /> : <span className="text-12 text-ds-muted">No answers to show.</span>}
           <AiReview api={api} it={it} />
         </div>
       ) : null}

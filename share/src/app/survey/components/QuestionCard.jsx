@@ -1799,7 +1799,7 @@ function ReadWeek({ v, inGroup = false }) {
   const list = (Array.isArray(v) ? v : [v]).filter((x) => x?.days);
   return <div className="flex flex-col gap-2.5">{list.map((x, i) => <div key={x.place_id || i}>{one(x)}</div>)}</div>;
 }
-function ReadAnswer({ q, value, inGroup = false }) {
+export function ReadAnswer({ q, value, inGroup = false }) {
   if (isEmpty(value)) return <p className="text-13 text-ds-muted">Skipped</p>;
   if (q.type === 'map_location') {
     const pts = Array.isArray(value) ? value : [value];

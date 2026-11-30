@@ -104,3 +104,21 @@ describe('The AI check on the approval card', () => {
     expect(screen.getByText('Entry 2 · Prescription photo')).toBeTruthy();
   });
 });
+
+/* 30 Nov 2026 · answers shown as the survey shows a completed one */
+describe('Answers on the approval card and in History', () => {
+  it('a place shows its name, address and the pin to open; timings show day by day', async () => {
+    const { ApprovalQueue } = await import('../components/ApprovalQueue');
+    const place = { lat: 26.77, lng: 82.17, name: 'Rai Clinic', address: 'Civil Lines, Ayodhya 224001', how: 'place', place_id: 'gp-1' };
+    const week = { place_name: 'Rai Clinic', days: { Monday: { state: 'open', slots: [['10:00', '13:00']] } } };
+    const done = { response: 'SR-9', campaign: 'C1', title: 'Doctor location', rep: 'A K Singh', rep_id: 'E1', subject: { label: 'Dr A K Rai' }, submitted_on: '2026-11-29 10:00', status: 'Approved', by_name: 'Ravi', at: '2026-11-29 12:00', ai: {},
+      answers: [{ id: 'q1', label: 'Clinic', type: 'map_location', answer: place }, { id: 'q2', label: 'Visiting timings', type: 'timings', answer: week }] };
+    render(<ApprovalQueue api={{ approval: () => Promise.resolve({ items: [] }) }} approvals={{ loaded: true, items: [], done: [done], all: 0, err: '', reload: () => {} }} />);
+    await userEvent.click(screen.getByRole('tab', { name: /History/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Dr A K Rai/ }));
+    expect(screen.getByText('Rai Clinic', { selector: 'p.text-14' })).toBeTruthy();
+    expect(screen.getByText('Civil Lines, Ayodhya 224001')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open in Google Maps' }).getAttribute('href')).toContain('26.77');
+    expect(screen.getByText('Visiting timings')).toBeTruthy();
+  });
+});
