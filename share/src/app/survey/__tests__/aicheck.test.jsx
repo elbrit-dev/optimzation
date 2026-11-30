@@ -151,8 +151,8 @@ describe('The AI check on our server', () => {
     expect(ran).toEqual(['JOB-1']);
     rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     /* the server's own step and what it found so far */
-    await waitFor(() => expect(screen.getByText('Reading with AI')).toBeTruthy(), { timeout: 4000 });
-    expect(screen.getByText('Part 3 of 4')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Reading part 3 of 4')).toBeTruthy(), { timeout: 4000 });
+    expect(screen.getByText('2 of 4 parts read')).toBeTruthy();
     expect(screen.getByText(/FOCUS MEDISALES · 12 lines/)).toBeTruthy();
     expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(48);
     await waitFor(() => expect(got).not.toBeNull(), { timeout: 9000 });
@@ -173,17 +173,17 @@ describe('The AI check on our server', () => {
     const { aiStage, aiWithin } = await import('../components/QuestionCard');
     expect(aiStage(null)).toMatchObject({ key: 'queued', label: 'Starting the AI check' });
     expect(aiStage({ status: 'Reading', stage: 'prepare' })).toMatchObject({ key: 'prepare', from: 9, to: 15 });
+    /* 30 Nov 2026 · part by part: the parts read are full; the one being read is its own stretch */
     const r = aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 8, parts_done: 4 });
-    expect(r).toMatchObject({ label: 'Reading with AI', from: 48, to: 80, secs: 80, total: 8, done: 4 });
-    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'image', parts_total: 1, parts_done: 0 })).toMatchObject({ from: 16, to: 80, secs: 20 });
+    expect(r).toMatchObject({ label: 'Reading part 5 of 8', from: 48, to: 56, secs: 80, total: 8, done: 4 });
+    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 2, parts_done: 1 })).toMatchObject({ label: 'Reading part 2 of 2', from: 48, to: 80 });
+    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'image', parts_total: 1, parts_done: 0 })).toMatchObject({ label: 'Reading with AI', from: 16, to: 80, secs: 20 });
     expect(aiStage({ status: 'Reading', stage: 'erp' })).toMatchObject({ label: 'Checking with the ERP', from: 90 });
     /* a PDF's reading (80 s a round): steady to 85% by 80 s, then still moving (never full) */
     expect(aiWithin(40, 80)).toBeCloseTo(0.425, 2);
     expect(aiWithin(80, 80)).toBeCloseTo(0.85, 2);
     expect(aiWithin(240, 80)).toBeGreaterThan(aiWithin(160, 80));
     expect(aiWithin(1000, 80)).toBeLessThan(0.99);
-    /* 30 Nov 2026 · paced by the file's real speed: 1 part took ~3 min, so a round is ~3 min, not 80 s */
-    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 8, parts_done: 4, elapsed: 190 }).secs).toBe(180);
   });
 
   it('the file sent on Submit names the temporary copy it was checked as', () => {

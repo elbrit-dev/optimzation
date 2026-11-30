@@ -1088,16 +1088,11 @@ export function aiStage(st) {
   const total = Math.max(1, Number(st?.parts_total) || 1);
   const done = Math.min(total, Math.max(0, Number(st?.parts_done) || 0));
   if (key !== 'read') return { key, label: step.label, from: step.at, to: step.to, secs: step.s, total, done };
-  /* reading: each part's share of the step; the parts being read now (up to four at a time) are the next stretch */
+  /* 30 Nov 2026 · READING, PART BY PART: each part is its own stretch of the bar (the parts read so far are full); the
+     part being read fills only part of its stretch (see JobProgress) — the number moves for real when a part is done */
   const share = (step.to - step.at) / total;
   const from = step.at + share * done;
-  const next = Math.min(total, done + 4);
-  /* 30 Nov 2026 · paced by this file's real speed: once a part is read, a round is as long as that took (a 2-part PDF
-     can take 3 minutes, not 80 s) */
-  const base = AI_ROUND_S[st?.kind] || AI_ROUND_S.text;
-  const el = Number(st?.elapsed) || 0;
-  const per = done && el ? Math.min(300, Math.max(base, (el - 10) / Math.ceil(done / 4))) : base;
-  return { key, label: step.label, from, to: step.at + share * next, secs: per, total, done };
+  return { key, label: total > 1 ? `Reading part ${Math.min(done + 1, total)} of ${total}` : step.label, from, to: Math.min(step.to, from + share), secs: AI_ROUND_S[st?.kind] || AI_ROUND_S.text, total, done, share };
 }
 /* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
 export const aiWithin = (dt, secs) => (dt < secs ? 0.85 * (dt / secs) : 0.85 + 0.13 * (1 - Math.exp(-(dt - secs) / (2 * secs))));
@@ -1113,14 +1108,22 @@ function JobProgress({ st, id = '' }) {
   if (id && !jobBar.has(id)) jobBar.set(id, own.current);
   const mark = id ? { current: jobBar.get(id) } : own;
   const sig = `${stage.key}|${stage.done}`;
-  if (mark.current.key !== sig) Object.assign(mark.current, { key: sig, since: now });
+  if (mark.current.key !== sig) {
+    /* the time the last part really took (measured here, part to part) paces the next one */
+    if (stage.key === 'read' && String(mark.current.key).startsWith('read|') && mark.current.since) mark.current.part = (now - mark.current.since) / 1000;
+    Object.assign(mark.current, { key: sig, since: now });
+  }
   const dt = (now - mark.current.since) / 1000;
-  const target = stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
+  const reading0 = stage.key === 'read';
+  /* the part being read: up to 75% of its stretch over the time a part takes, then it holds (the shine shows it is
+     working) — no 1-by-1 crawl; the other steps are short and move on their own pace */
+  const partSecs = Math.max(8, (mark.current.part || stage.secs || 10) * 0.9);
+  const target = reading0 ? stage.from + (stage.to - stage.from) * 0.75 * Math.min(1, dt / partSecs) : stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
   const pct = Math.round(mark.current.p);
   const reading = stage.key === 'read';
-  /* 30 Nov 2026 · past the expected time the bar doesn't look frozen: it shimmers and says it is still working */
-  const slow = dt > (stage.secs || 10) * 1.15;
+  /* 30 Nov 2026 · past the expected time it says so (the shine keeps moving) */
+  const slow = dt > (reading ? partSecs * 1.6 : (stage.secs || 10) * 1.5);
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
   const found = [...head.slice(0, 2), lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : ''].filter(Boolean).join(' · ');
@@ -1135,7 +1138,12 @@ function JobProgress({ st, id = '' }) {
         <span className="shrink-0 text-13 font-bold tabular-nums text-brand-text">{pct}%</span>
       </div>
       <div role="progressbar" aria-label="AI check" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%, ${stage.label}${slow ? ', still working' : ''}`} className="relative h-2 w-full overflow-hidden rounded-full bg-surface">
-        <div className={cx('h-full w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-out motion-reduce:transition-none', slow && 'animate-pulse')} style={{ transform: `scaleX(${mark.current.p / 100})` }} />
+        <div className="h-full w-full origin-left rounded-full bg-brand transition-transform duration-700 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${mark.current.p / 100})` }} />
+        {/* a light sweeping through the filled part: it is working, even while the number holds */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden rounded-full motion-reduce:hidden" style={{ width: `${mark.current.p}%` }}>
+          <div className="ai-shine absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
+        </div>
+        <style>{'@keyframes aiShine{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}.ai-shine{animation:aiShine 1.6s ease-in-out infinite}'}</style>
       </div>
       <div className="flex items-center gap-2 text-11 text-ds-muted">
         {/* the parts: read ones filled, the ones being read now pulsing */}
@@ -1150,9 +1158,7 @@ function JobProgress({ st, id = '' }) {
             />
           ))}
         </span>
-        <span className="tabular-nums">
-          Part {Math.min(stage.done + (reading || ['queued', 'prepare'].includes(stage.key) ? 1 : 0), stage.total) || 1} of {stage.total}
-        </span>
+        <span className="tabular-nums">{['queued', 'prepare', 'read'].includes(stage.key) ? `${stage.done} of ${stage.total} ${stage.total === 1 ? 'part' : 'parts'} read` : `All ${stage.total} read`}</span>
       </div>
       {found ? (
         <p className="min-w-0 truncate text-11 text-ds-muted">
