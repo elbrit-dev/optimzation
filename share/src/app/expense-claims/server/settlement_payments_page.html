@@ -62,6 +62,9 @@
       <ul class="sp-run-list" data-runlist></ul>
       <p class="sp-warn" data-runwarn hidden></p>
       <div class="sp-run-form">
+        <button class="sp-btn sp-block" data-stmt>Upload bank statement</button>
+        <input type="file" data-stmtfile accept=".xlsx,.xls" hidden>
+        <p class="sp-hint">Paid at the bank? Upload the ICICI detailed statement: each payment is found and filled in for review.</p>
         <label>Paid from<select data-bank></select></label>
         <label>Value date<input type="date" data-date></label>
         <label>UTR for the run<input data-utr placeholder="Bank reference of the bulk upload"></label>

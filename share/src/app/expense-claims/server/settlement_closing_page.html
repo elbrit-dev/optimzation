@@ -1,0 +1,95 @@
+<div id="sp" class="sp">
+  <header class="sp-head">
+    <div>
+      <nav class="sp-crumb"><a href="/app/dashboards">Dashboards</a><span>/</span>Settlement Closing</nav>
+      <h1>Settlement Closing</h1>
+      <p class="sp-lede" data-sub>Loading…</p>
+    </div>
+    <div class="sp-head-actions">
+      <label class="sp-search" style="min-width:0"><span>Month</span><input type="month" data-month aria-label="Month"></label>
+      <a class="sp-btn" href="/app/additional-salary?salary_component=Settlement%20Reimbursement" target="_blank">Additional salaries</a>
+      <button class="sp-btn sp-icon" data-reload title="Refresh" aria-label="Refresh">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="sp-summary" aria-label="Summary">
+    <div class="sp-figs">
+      <div class="sp-fig sp-fig-lead"><span>Approved · to close</span><b data-k="approved">–</b><small data-k="approved_sub"></small></div>
+      <div class="sp-fig"><span>In approval</span><b data-k="waiting">–</b><small data-k="waiting_sub"></small></div>
+      <div class="sp-fig"><span>Closed · in payroll</span><b data-k="closed">–</b><small data-k="closed_sub"></small></div>
+      <div class="sp-fig"><span>Rejected</span><b data-k="rejected">–</b><small data-k="rejected_sub"></small></div>
+    </div>
+  </section>
+
+  <div class="sp-main">
+    <section class="sp-panel sp-register">
+      <div class="sp-panel-head">
+        <div><h2>Employees</h2><p class="sp-note" data-regnote></p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="sp-btn" data-stage aria-label="Status">
+            <option value="">All statuses</option>
+            <option value="approved">Approved · to close</option>
+            <option value="waiting">In approval</option>
+            <option value="closed">Closed</option>
+            <option value="rejected">Rejected</option>
+            <option value="booked">Booked (bank)</option>
+          </select>
+          <select class="sp-btn" data-type aria-label="Type">
+            <option value="">All types</option>
+            <option value="Own">Own</option>
+            <option value="Doctor activity">Doctor activity</option>
+            <option value="Doctor service">Doctor service</option>
+          </select>
+          <select class="sp-btn" data-hq aria-label="HQ"><option value="">All HQs</option></select>
+          <label class="sp-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-q placeholder="Employee, ID or HQ" aria-label="Search"></label>
+        </div>
+      </div>
+      <div class="sp-scroll">
+        <table class="sp-table">
+          <thead>
+            <tr>
+              <th class="c"><input type="checkbox" data-all aria-label="Tick everyone shown"></th>
+              <th>Employee</th>
+              <th>HQ</th>
+              <th class="r">In approval</th>
+              <th class="r">Approved · to close</th>
+              <th class="r">Closed</th>
+              <th class="r">Rejected</th>
+              <th class="r">Bills</th>
+            </tr>
+          </thead>
+          <tbody data-rows><tr><td colspan="8" class="sp-empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside class="sp-panel sp-run" aria-label="Final closing">
+      <div class="sp-run-head">
+        <h2>Final closing</h2>
+        <b class="sp-run-total" data-runtotal>₹0.00</b>
+        <p class="sp-note" data-runinfo></p>
+      </div>
+      <div class="sp-run-form">
+        <p class="sp-hint" data-payroll></p>
+        <p class="sp-warn" data-runwarn hidden></p>
+      </div>
+      <div class="sp-run-actions">
+        <button class="sp-btn sp-primary sp-block" data-close disabled>Final closing</button>
+        <p class="sp-hint">Each employee's approved bills of the month become one Additional Salary, paid with the salary. Bills still in approval wait for a later closing.</p>
+      </div>
+    </aside>
+  </div>
+
+  <div class="sp-modal" data-modal hidden>
+    <div class="sp-dialog" role="dialog" aria-modal="true">
+      <h3 data-mtitle></h3>
+      <div data-mbody></div>
+      <div class="sp-mfoot">
+        <button class="sp-btn" data-mno>Cancel</button>
+        <button class="sp-btn sp-primary" data-myes>OK</button>
+      </div>
+    </div>
+  </div>
+</div>
