@@ -1124,11 +1124,13 @@ function JobProgress({ st, id = '' }) {
   const target = reading0
     ? 16 + 64 * ((stage.done + inflight * 0.85 * Math.min(1, tRead / partSecs)) / Math.max(1, stage.total))
     : stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
-  mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
+  /* eased: it catches up at most ~4% a second (a part read early speeds it up — no leap) */
+  const goal = Math.min(target, 99);
+  if (goal > mark.current.p) mark.current.p = Math.min(goal, mark.current.p + 2);
   const pct = Math.round(mark.current.p);
   const reading = stage.key === 'read';
   /* 30 Nov 2026 · past the expected time it says so (the shine keeps moving) */
-  const slow = reading ? tRead > partSecs * 1.5 : dt > (stage.secs || 10) * 1.5;
+  const slow = reading ? tRead > partSecs * 2 : dt > (stage.secs || 10) * 2;
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
   const found = [...head.slice(0, 2), lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : ''].filter(Boolean).join(' · ');

@@ -154,7 +154,9 @@ describe('The AI check on our server', () => {
     await waitFor(() => expect(screen.getByText('Reading with AI')).toBeTruthy(), { timeout: 4000 });
     expect(screen.getByText('2 of 4 parts read')).toBeTruthy();
     expect(screen.getByText(/FOCUS MEDISALES · 12 lines/)).toBeTruthy();
-    expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(48);
+    /* 30 Nov 2026 · eased: it climbs toward the parts read (no leap) */
+    const p1 = Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));
+    await waitFor(() => expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThan(p1), { timeout: 3000 });
     await waitFor(() => expect(got).not.toBeNull(), { timeout: 9000 });
     expect(got[0].reading).toBeUndefined();
     expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS' });
