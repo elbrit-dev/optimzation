@@ -177,10 +177,13 @@ describe('The AI check on our server', () => {
     expect(r).toMatchObject({ label: 'Reading with AI', from: 48, to: 80, secs: 80, total: 8, done: 4 });
     expect(aiStage({ status: 'Reading', stage: 'read', kind: 'image', parts_total: 1, parts_done: 0 })).toMatchObject({ from: 16, to: 80, secs: 20 });
     expect(aiStage({ status: 'Reading', stage: 'erp' })).toMatchObject({ label: 'Checking with the ERP', from: 90 });
-    /* a PDF's reading (80 s a round): about half-way at 40 s, 90% at 80 s, never full */
-    expect(aiWithin(40, 80)).toBeCloseTo(0.45, 2);
-    expect(aiWithin(80, 80)).toBeCloseTo(0.9, 2);
-    expect(aiWithin(400, 80)).toBeLessThan(0.99);
+    /* a PDF's reading (80 s a round): steady to 85% by 80 s, then still moving (never full) */
+    expect(aiWithin(40, 80)).toBeCloseTo(0.425, 2);
+    expect(aiWithin(80, 80)).toBeCloseTo(0.85, 2);
+    expect(aiWithin(240, 80)).toBeGreaterThan(aiWithin(160, 80));
+    expect(aiWithin(1000, 80)).toBeLessThan(0.99);
+    /* 30 Nov 2026 · paced by the file's real speed: 1 part took ~3 min, so a round is ~3 min, not 80 s */
+    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 8, parts_done: 4, elapsed: 190 }).secs).toBe(180);
   });
 
   it('the file sent on Submit names the temporary copy it was checked as', () => {

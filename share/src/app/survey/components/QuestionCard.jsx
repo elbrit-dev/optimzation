@@ -1092,10 +1092,15 @@ export function aiStage(st) {
   const share = (step.to - step.at) / total;
   const from = step.at + share * done;
   const next = Math.min(total, done + 4);
-  return { key, label: step.label, from, to: step.at + share * next, secs: AI_ROUND_S[st?.kind] || AI_ROUND_S.text, total, done };
+  /* 30 Nov 2026 · paced by this file's real speed: once a part is read, a round is as long as that took (a 2-part PDF
+     can take 3 minutes, not 80 s) */
+  const base = AI_ROUND_S[st?.kind] || AI_ROUND_S.text;
+  const el = Number(st?.elapsed) || 0;
+  const per = done && el ? Math.min(300, Math.max(base, (el - 10) / Math.ceil(done / 4))) : base;
+  return { key, label: step.label, from, to: step.at + share * next, secs: per, total, done };
 }
 /* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
-export const aiWithin = (dt, secs) => (dt < secs ? 0.9 * (dt / secs) : 0.9 + 0.08 * (1 - Math.exp(-(dt - secs) / secs)));
+export const aiWithin = (dt, secs) => (dt < secs ? 0.85 * (dt / secs) : 0.85 + 0.13 * (1 - Math.exp(-(dt - secs) / (2 * secs))));
 function JobProgress({ st, id = '' }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -1114,6 +1119,8 @@ function JobProgress({ st, id = '' }) {
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
   const pct = Math.round(mark.current.p);
   const reading = stage.key === 'read';
+  /* 30 Nov 2026 · past the expected time the bar doesn't look frozen: it shimmers and says it is still working */
+  const slow = dt > (stage.secs || 10) * 1.15;
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
   const found = [...head.slice(0, 2), lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : ''].filter(Boolean).join(' · ');
@@ -1123,11 +1130,12 @@ function JobProgress({ st, id = '' }) {
         <Icon name="spinner pi-spin" size="sm" className="shrink-0 text-brand-text" />
         <span className="min-w-0 flex-1 truncate text-12 font-semibold text-heading" aria-live="polite">
           {stage.label}
+          {slow ? <span className="font-normal text-ds-muted"> · taking longer than usual</span> : null}
         </span>
         <span className="shrink-0 text-13 font-bold tabular-nums text-brand-text">{pct}%</span>
       </div>
-      <div role="progressbar" aria-label="AI check" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%, ${stage.label}`} className="h-2 w-full overflow-hidden rounded-full bg-surface">
-        <div className="h-full w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${mark.current.p / 100})` }} />
+      <div role="progressbar" aria-label="AI check" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%, ${stage.label}${slow ? ', still working' : ''}`} className="relative h-2 w-full overflow-hidden rounded-full bg-surface">
+        <div className={cx('h-full w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-out motion-reduce:transition-none', slow && 'animate-pulse')} style={{ transform: `scaleX(${mark.current.p / 100})` }} />
       </div>
       <div className="flex items-center gap-2 text-11 text-ds-muted">
         {/* the parts: read ones filled, the ones being read now pulsing */}
@@ -1251,6 +1259,9 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
       if (!now.length) return;
       Promise.all(now.map((f) => Promise.resolve(api.aiJobStatus(f.job)).catch(() => null).then((st) => [f, st]))).then(async (got) => {
         if (gone) return;
+        /* 30 Nov 2026 · whatever happens below, the next check is set (an error used to stop them, and the bar froze) */
+        let again = true;
+        try {
         const done = {};
         const p = {};
         for (const [f, st] of got) {
@@ -1282,7 +1293,12 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
             }),
           );
         }
-        if (got.some(([f]) => !done[f.url])) timer = setTimeout(look, 2000);
+        again = got.some(([f]) => !done[f.url]);
+        } catch {
+          again = true;
+        } finally {
+          if (again && !gone) timer = setTimeout(look, 2000);
+        }
       });
     };
     look();
