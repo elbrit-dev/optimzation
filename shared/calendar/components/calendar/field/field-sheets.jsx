@@ -111,14 +111,14 @@ export function KpiSheet() {
   const daOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da);
   // the cab bills (SM / ZSM): their own claim, part of the month's TA
   const cab = cabTotals(useCabs(f.emp, f.month, !!f.canCab).claims);
-  // the own-car fuel lines (in no trip), part of the month's TA (30 Nov 2026). TA + DA is the
-  // dashboard's final for the month; the cab bills are a claim of their own, shown under it
+  // the own-car fuel lines (in no trip) and the cab claim: part of the month's TA, so
+  // TA + DA is the dashboard's final for the month (30 Nov 2026: it counts cab claims too)
   const own = ownLineTotals(mc);
-  const extra = (k) => own[k].total;
+  const extra = (k) => own[k].total + cab[k].total;
   const by = (pick, withOwn) => {
     const sumOf = (pred) => f.claimed.filter((x) => pred(x.claim.status)).reduce((s, x) => s + pick(x), 0);
     return {
-      total: f.claimed.reduce((s, x) => s + pick(x), 0) + (withOwn ? own.total : 0),
+      total: f.claimed.reduce((s, x) => s + pick(x), 0) + (withOwn ? own.total + cab.total : 0),
       // approved: trip by trip by the officer too (it read "Approved ₹0" while trips were approved)
       payroll: sumOf((s) => s === "okd" || s === "approved" || s === "paid") + (withOwn ? extra("approved") : 0),
       // in the claim, with the officer
@@ -149,8 +149,9 @@ export function KpiSheet() {
     ["Outstation", kindRow("tour")],
   ].filter(([, r]) => r.days > 0);
   const daysWorked = kinds.reduce((s, [, r]) => s + r.days, 0);
-  // the cab bills as a row of their own (no days)
+  // own car and cab bills as rows of their own (no days)
   if (own.count) kinds.push(["Own car", { days: null, ta: own.total, da: 0 }]);
+  if (cab.count) kinds.push(["Cab bills", { days: null, ta: cab.total, da: 0 }]);
 
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&>*]:shrink-0 gap-3">
@@ -214,12 +215,6 @@ export function KpiSheet() {
                 </div>
               ))}
             </div>
-          )}
-          {cab.count > 0 && (
-            <span className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-2.5 py-1.5 text-[12.5px] text-gray-600">
-              <span>Cab bills · own claim</span>
-              <b className="tabular-nums text-gray-900">{inr(cab.total)}</b>
-            </span>
           )}
           {noBill > 0 && (
             <span className="flex items-start gap-1 text-[11.5px] font-semibold leading-snug text-amber-700">
