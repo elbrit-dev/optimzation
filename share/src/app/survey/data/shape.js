@@ -357,6 +357,9 @@ export function aiIssues(f) {
       /* on a heading field: the file is wrong (only a new file solves it); otherwise the rep answers it */
       /* one red line per heading field: a field already not matching the ERP isn't counted again */
       if (k && out.some((x) => x.at.field === k)) return;
+      /* 30 Nov 2026 · a field the ERP checks (its own check decides it — e.g. a distributor found in Customers) isn't
+         judged again by an old "Name matches this record" rule */
+      if (k && erp[k] && erp[k].ok != null) return;
       add(`rule:${i}`, k ? { field: k } : { file: 1 }, text, false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
     });
   }
