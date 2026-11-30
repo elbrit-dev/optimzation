@@ -86,6 +86,7 @@ import {
 } from "@calendar/lib/field-expenses/trip-help";
 import { NonReportCard, NonReportDayRow, NonReportSheet } from "@calendar/components/calendar/field/field-nonreport";
 import { CabSheet, useCabActions } from "@calendar/components/calendar/field/field-cab";
+import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { BlockCard, CarCabCard, CarCabSheetV2, FieldBarSummary, HelpCard, HelpSheet, OwnCarSection, blocksOf, useCarCab, useFuelUpload } from "@calendar/components/calendar/field/field-cards";
 
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -692,9 +693,10 @@ const thisMonth = () => {
 };
 
 function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen, f }) {
-  // the own-car fuel lines (in no trip): part of the month's TA -- as the dashboard's final (30 Nov 2026)
+  // the own-car fuel lines (in no trip) and the cab claim: part of the month's TA -- as the dashboard's final (30 Nov 2026)
   const own = ownLineTotals(f.monthClaim?.claim || null);
-  const extra = (k) => own[k].total;
+  const cab = cabTotals(useCabs(f.emp, f.month, !!f.canCab).claims);
+  const extra = (k) => own[k].total + cab[k].total;
   // a trip in a claim at its lines in the ERP as they stand now (30 Nov 2026: office corrections), as the summary sheet
   const inErp = (x) => !!x.claim.lineTotals && x.claim.status !== "unclaimed" && x.claim.status !== "rejected";
   const amountOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.taFinal + x.claim.lineTotals.daFinal) : x.calc.total);
@@ -745,7 +747,7 @@ function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen, f }) {
         </span>
       </span>
       <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
-        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0) + own.total))}
+        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0) + own.total + cab.total))}
         {krow("DA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da), 0)))}
         {krow("Approved", inr(payroll), payroll ? undefined : "muted")}
         {krow("To claim", inr(toClaim), toClaim ? "hi" : "muted")}
