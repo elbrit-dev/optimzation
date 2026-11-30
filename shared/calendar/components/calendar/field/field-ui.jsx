@@ -692,7 +692,10 @@ const thisMonth = () => {
 };
 
 function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen }) {
-  const by = (pred) => claimed.filter((x) => pred(x.claim)).reduce((s, x) => s + x.calc.total, 0);
+  // a trip in a claim at its lines in the ERP as they stand now (30 Nov 2026: office corrections), as the summary sheet
+  const inErp = (x) => !!x.claim.lineTotals && x.claim.status !== "unclaimed" && x.claim.status !== "rejected";
+  const amountOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.taFinal + x.claim.lineTotals.daFinal) : x.calc.total);
+  const by = (pred) => claimed.filter((x) => pred(x.claim)).reduce((s, x) => s + amountOf(x), 0);
   // still to claim, or sent back by the officer to fix
   const toClaim = by((c) => c.status === "unclaimed" || c.status === "rejected");
   // approved: by the officer trip by trip ("okd", the claim still with them),
@@ -739,8 +742,8 @@ function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen }) {
         </span>
       </span>
       <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
-        {krow("TA", inr(claimed.reduce((s, x) => s + x.calc.ta, 0)))}
-        {krow("DA", inr(claimed.reduce((s, x) => s + x.calc.da, 0)))}
+        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0)))}
+        {krow("DA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da), 0)))}
         {krow("Approved", inr(payroll), payroll ? undefined : "muted")}
         {krow("To claim", inr(toClaim), toClaim ? "hi" : "muted")}
       </span>

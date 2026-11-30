@@ -15,6 +15,7 @@ import { ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
 import { TRAVEL_TYPES, dayLabel, inr, rangeLabel } from "@calendar/lib/field-expenses/field-days";
 import { FUEL_PRICE, MILEAGE_KM_PER_L, fuelCost } from "@calendar/lib/field-expenses/claim-rules";
+import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthName = (ym) => MONTH_LONG[Number(ym.slice(5, 7)) - 1];
@@ -101,19 +102,28 @@ export function KpiSheet() {
           ? "approved"
           : "sent";
   const notAdded = f.claimed.filter((x) => x.claim.status === "unclaimed" && x.calc.total > 0).length;
-  const by = (pick) => {
+  /* the month in full (30 Nov 2026): a trip in a claim counts at its lines in
+     the ERP as they stand now (an office correction, an added ticket), not the
+     phone's own figures; a trip still to claim (or sent back) at the planner's */
+  const inErp = (x) => !!x.claim.lineTotals && x.claim.status !== "unclaimed" && x.claim.status !== "rejected";
+  const taOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta);
+  const daOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da);
+  // the cab bills (SM / ZSM): their own claim, part of the month's TA
+  const cab = cabTotals(useCabs(f.emp, f.month, !!f.canCab).claims);
+  const by = (pick, cabPart) => {
     const sumOf = (pred) => f.claimed.filter((x) => pred(x.claim.status)).reduce((s, x) => s + pick(x), 0);
     return {
-      total: f.claimed.reduce((s, x) => s + pick(x), 0),
-      payroll: sumOf((s) => s === "approved" || s === "paid"),
-      // in the claim or with the officer (approved by them trip by trip, too)
-      submitted: sumOf((s) => s === "submitted" || s === "review" || s === "sent" || s === "okd"),
+      total: f.claimed.reduce((s, x) => s + pick(x), 0) + (cabPart ? cab.total : 0),
+      // approved: trip by trip by the officer too (it read "Approved ₹0" while trips were approved)
+      payroll: sumOf((s) => s === "okd" || s === "approved" || s === "paid") + (cabPart ? cab.approved.total : 0),
+      // in the claim, with the officer
+      submitted: sumOf((s) => s === "submitted" || s === "review" || s === "sent") + (cabPart ? cab.waiting.total : 0),
       // still to claim, or sent back to fix
-      toClaim: sumOf((s) => s === "unclaimed" || s === "rejected"),
+      toClaim: sumOf((s) => s === "unclaimed" || s === "rejected") + (cabPart ? cab.draft.total : 0),
     };
   };
-  const ta = by((x) => x.calc.ta);
-  const da = by((x) => x.calc.da);
+  const ta = by(taOf, true);
+  const da = by(daOf, false);
   const carTrips = f.claimed.filter((x) => x.calc.car).length;
   const nights = f.claimed.reduce((s, x) => s + x.calc.nights.length, 0);
   const withBill = f.claimed.reduce((s, x) => s + x.calc.nights.filter((n) => n.bill).length, 0);
@@ -124,8 +134,8 @@ export function KpiSheet() {
     const xs = f.claimed.filter((x) => (k === "hq" ? x.trip.kind === "hq" : k === "tour" ? x.trip.kind === "tour" : x.trip.kind !== "hq" && x.trip.kind !== "tour"));
     return {
       days: xs.reduce((s, x) => s + x.trip.days.filter((d) => d.payable).length, 0),
-      ta: xs.reduce((s, x) => s + x.calc.ta, 0),
-      da: xs.reduce((s, x) => s + x.calc.da, 0),
+      ta: xs.reduce((s, x) => s + taOf(x), 0),
+      da: xs.reduce((s, x) => s + daOf(x), 0),
     };
   };
   const kinds = [
@@ -134,6 +144,8 @@ export function KpiSheet() {
     ["Outstation", kindRow("tour")],
   ].filter(([, r]) => r.days > 0);
   const daysWorked = kinds.reduce((s, [, r]) => s + r.days, 0);
+  // the cab bills as a row of their own (no days)
+  if (cab.count) kinds.push(["Cab bills", { days: null, ta: cab.total, da: 0 }]);
 
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&>*]:shrink-0 gap-3">
@@ -190,7 +202,7 @@ export function KpiSheet() {
               {kinds.map(([label, r]) => (
                 <div key={label} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,.6fr)_repeat(3,minmax(0,1fr))] gap-1 border-t border-gray-100 px-2.5 py-1.5 text-[12.5px] tabular-nums text-gray-700">
                   <span className="truncate font-bold text-gray-900">{label}</span>
-                  <span className="text-right">{r.days}</span>
+                  <span className="text-right">{r.days ?? "—"}</span>
                   <span className="truncate text-right">{inr(r.ta)}</span>
                   <span className="truncate text-right">{inr(r.da)}</span>
                   <b className="truncate text-right text-gray-900">{inr(r.ta + r.da)}</b>
