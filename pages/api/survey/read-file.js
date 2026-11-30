@@ -23,6 +23,7 @@
 // for Survey Center ("couldn't read it") and the rep is not bothered.
 
 import { allowedErpHosts } from "../../../lib/erpServer";
+import { statementPieces } from "../../../lib/surveyAiJob";
 import { fileReaderOn, readFile, readFileParts, toJpeg, FILE_MODEL } from "../../../lib/fileReader";
 import { elbritPrompt, tagElbrit, withElbrit } from "../../../lib/elbritProducts";
 import { limiter } from "../../../lib/limit";
@@ -55,7 +56,7 @@ async function sheetParts(bytes, name) {
   return parts.slice(0, MAX_PARTS);
 }
 /* a PDF's text ("--- page N ---" between pages) -> one part per page */
-const textParts = (text) => (/^--- page \d+ ---/m.test(text) ? text.split(/^--- page \d+ ---\s*$/m).map((t) => t.trim()).filter(Boolean) : [text]).slice(0, MAX_PARTS).map((t) => ({ text: t }));
+const textParts = (text) => statementPieces(/^--- page \d+ ---/m.test(text) ? text.split(/^--- page \d+ ---\s*$/m).map((t) => t.trim()).filter(Boolean) : [text]).slice(0, MAX_PARTS).map((t) => ({ text: t }));
 const FILE_MAX = 20 * 1024 * 1024;
 const tokenHeader = (t) => (/^(token|bearer)\s/i.test(t) ? t : `token ${t}`);
 const env = (name) => (process.env[name] || "").trim();

@@ -1081,7 +1081,7 @@ const AI_STEPS = {
   match: { label: 'Matching Elbrit products', at: 82, to: 89, s: 4 },
   erp: { label: 'Checking with the ERP', at: 90, to: 97, s: 5 },
 };
-const AI_ROUND_S = { text: 80, image: 20 };
+const AI_ROUND_S = { text: 60, image: 20 };
 export function aiStage(st) {
   const key = st?.stage && AI_STEPS[st.stage] ? st.stage : !st || st.status === 'Queued' ? 'queued' : 'read';
   const step = AI_STEPS[key];
@@ -1092,7 +1092,7 @@ export function aiStage(st) {
      part being read fills only part of its stretch (see JobProgress) — the number moves for real when a part is done */
   const share = (step.to - step.at) / total;
   const from = step.at + share * done;
-  return { key, label: total > 1 ? `Reading part ${Math.min(done + 1, total)} of ${total}` : step.label, from, to: Math.min(step.to, from + share), secs: AI_ROUND_S[st?.kind] || AI_ROUND_S.text, total, done, share };
+  return { key, label: step.label, from, to: Math.min(step.to, from + share), secs: AI_ROUND_S[st?.kind] || AI_ROUND_S.text, total, done, share };
 }
 /* within a step: steady to 90% of its stretch over its expected time, then only a slow creep (never past it) */
 export const aiWithin = (dt, secs) => (dt < secs ? 0.85 * (dt / secs) : 0.85 + 0.13 * (1 - Math.exp(-(dt - secs) / (2 * secs))));
@@ -1109,21 +1109,26 @@ function JobProgress({ st, id = '' }) {
   const mark = id ? { current: jobBar.get(id) } : own;
   const sig = `${stage.key}|${stage.done}`;
   if (mark.current.key !== sig) {
-    /* the time the last part really took (measured here, part to part) paces the next one */
-    if (stage.key === 'read' && String(mark.current.key).startsWith('read|') && mark.current.since) mark.current.part = (now - mark.current.since) / 1000;
+    /* reading: when it started, and how long the first part took (the parts are read side by side, four at a time) */
+    if (stage.key === 'read' && !mark.current.readAt) mark.current.readAt = now;
+    if (stage.key === 'read' && stage.done > 0 && !mark.current.first && mark.current.readAt) mark.current.first = (now - mark.current.readAt) / 1000;
     Object.assign(mark.current, { key: sig, since: now });
   }
   const dt = (now - mark.current.since) / 1000;
   const reading0 = stage.key === 'read';
-  /* the part being read: up to 75% of its stretch over the time a part takes, then it holds (the shine shows it is
-     working) — no 1-by-1 crawl; the other steps are short and move on their own pace */
-  const partSecs = Math.max(8, (mark.current.part || stage.secs || 10) * 0.9);
-  const target = reading0 ? stage.from + (stage.to - stage.from) * 0.75 * Math.min(1, dt / partSecs) : stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
+  /* 30 Nov 2026 · READING, AS IT REALLY GOES: the parts out at once (up to four) fill steadily over the time a part takes
+     (the first one's real time, once one is done), up to 85% of theirs; every part read counts in full at once */
+  const tRead = mark.current.readAt ? (now - mark.current.readAt) / 1000 : dt;
+  const partSecs = Math.max(8, mark.current.first ? mark.current.first * 1.15 : stage.secs || 10);
+  const inflight = Math.min(4, Math.max(0, stage.total - stage.done));
+  const target = reading0
+    ? 16 + 64 * ((stage.done + inflight * 0.85 * Math.min(1, tRead / partSecs)) / Math.max(1, stage.total))
+    : stage.from + (stage.to - stage.from) * aiWithin(dt, stage.secs || 10);
   mark.current.p = Math.max(mark.current.p, Math.min(target, 99));
   const pct = Math.round(mark.current.p);
   const reading = stage.key === 'read';
   /* 30 Nov 2026 · past the expected time it says so (the shine keeps moving) */
-  const slow = dt > (reading ? partSecs * 1.6 : (stage.secs || 10) * 1.5);
+  const slow = reading ? tRead > partSecs * 1.5 : dt > (stage.secs || 10) * 1.5;
   const head = st?.found?.head && typeof st.found.head === 'object' ? Object.values(st.found.head).filter(Boolean) : [];
   const lines = Number(st?.found?.lines) || 0;
   const found = [...head.slice(0, 2), lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : ''].filter(Boolean).join(' · ');

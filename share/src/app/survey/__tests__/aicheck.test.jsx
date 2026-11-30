@@ -151,7 +151,7 @@ describe('The AI check on our server', () => {
     expect(ran).toEqual(['JOB-1']);
     rerender(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     /* the server's own step and what it found so far */
-    await waitFor(() => expect(screen.getByText('Reading part 3 of 4')).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByText('Reading with AI')).toBeTruthy(), { timeout: 4000 });
     expect(screen.getByText('2 of 4 parts read')).toBeTruthy();
     expect(screen.getByText(/FOCUS MEDISALES · 12 lines/)).toBeTruthy();
     expect(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(48);
@@ -175,8 +175,8 @@ describe('The AI check on our server', () => {
     expect(aiStage({ status: 'Reading', stage: 'prepare' })).toMatchObject({ key: 'prepare', from: 9, to: 15 });
     /* 30 Nov 2026 · part by part: the parts read are full; the one being read is its own stretch */
     const r = aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 8, parts_done: 4 });
-    expect(r).toMatchObject({ label: 'Reading part 5 of 8', from: 48, to: 56, secs: 80, total: 8, done: 4 });
-    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 2, parts_done: 1 })).toMatchObject({ label: 'Reading part 2 of 2', from: 48, to: 80 });
+    expect(r).toMatchObject({ label: 'Reading with AI', from: 48, to: 56, secs: 60, total: 8, done: 4 });
+    expect(aiStage({ status: 'Reading', stage: 'read', kind: 'text', parts_total: 2, parts_done: 1 })).toMatchObject({ label: 'Reading with AI', from: 48, to: 80 });
     expect(aiStage({ status: 'Reading', stage: 'read', kind: 'image', parts_total: 1, parts_done: 0 })).toMatchObject({ label: 'Reading with AI', from: 16, to: 80, secs: 20 });
     expect(aiStage({ status: 'Reading', stage: 'erp' })).toMatchObject({ label: 'Checking with the ERP', from: 90 });
     /* a PDF's reading (80 s a round): steady to 85% by 80 s, then still moving (never full) */
