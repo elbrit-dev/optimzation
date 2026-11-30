@@ -27,7 +27,7 @@ import {
 } from "./source";
 import {
   deriveClinics, deriveDoctor, deriveNotes, derivePharmacies, derivePobs,
-  deriveServices, deriveSupport, deriveVisits, eventOwnerIndex, normalizeRow,
+  deriveServices, deriveSupport, deriveVisits, eventOwnerIndex, seatDepartments, normalizeRow,
 } from "./derive";
 import { FEATURES } from "./features";
 import { resolveScopeFromOrg, scopeLeadCoverage, scopeRawRows } from "./scope";
@@ -169,7 +169,7 @@ export async function loadDoctorData(
   // Narrowed HERE, on the raw rows, so every total and every chart series below
   // is computed over the reader's own rows and nothing else.
   const { support: supportRaw, service: serviceRaw, pobs: pobRaw, visits: visitRaw } =
-    scopeRawRows(span, { support: supportAll, service: serviceAll, pobs: pobAll, visits: visitAll });
+    scopeRawRows(span, { support: supportAll, service: seatDepartments(serviceAll, org?.seats), pobs: pobAll, visits: visitAll });
 
   const visits = inFy(deriveVisits(visitRaw, employeeIndex(org)));
   const pobs = inFy(derivePobs(pobRaw, eventOwnerIndex(visits)));

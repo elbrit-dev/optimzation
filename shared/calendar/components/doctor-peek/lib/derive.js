@@ -251,13 +251,29 @@ export function deriveSupport(payload) {
 }
 
 /**
+ * A service's department is its SEAT's (`Role Profile.custom_department`), not
+ * the row's own `department` — imported rows carry the wrong one (a CND seat's
+ * service filed as Vasco). A seat with no single department (SM/ZSM hold
+ * several) or one the reader cannot see keeps the row's own.
+ */
+export function seatDepartments(rows, seats) {
+  if (!seats?.get) return rows ?? [];
+  return (rows ?? []).map((r) => {
+    const own = seats.get(r?.role_profile)?.department;
+    return own && own !== r.department ? { ...r, department: own } : r;
+  });
+}
+
+/**
  * Service: the one doctype that attributes itself.
  *
- * ERP files the same payment under two employees often enough that a naive sum
- * double-counts, so one date + amount is treated as one service.
+ * Same date + same amount under two seats is one cost split equally between two
+ * teams, so each team's share is kept. Only a true double entry — same seat,
+ * date, service and amount — is shown once.
  */
 export function deriveServices(rows) {
-  const mapped = (rows ?? [])
+  const seen = new Set();
+  return (rows ?? [])
     .map((r) => {
       const raw = r.service_date ?? r.date;
       const t = T(raw);
@@ -280,15 +296,13 @@ export function deriveServices(rows) {
       };
     })
     .filter(Boolean)
-    .sort((a, b) => b.t - a.t);
-
-  const seen = new Set();
-  return mapped.filter((r) => {
-    const key = r.d + "|" + r.amt;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    .sort((a, b) => b.t - a.t)
+    .filter((r) => {
+      const key = [r.roleId || r.by || "", r.d, r.kind, r.amt].join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /**
