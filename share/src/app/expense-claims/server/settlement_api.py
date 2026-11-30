@@ -142,6 +142,11 @@ DEFAULTS = {
     # above the limit: tagged to a Doctor Service (1, the switch on) -- or 0:
     # just the day the service was done, approved like a doctor activity
     "service_needs_record": 1,
+    # 30 Nov 2026 (the user): the CEO's approval books a bill as a Journal Entry
+    # only when Settlement Settings "Book a Journal Entry on the CEO's approval"
+    # is ON. OFF (now): the bill is just Verified, and is paid with the salary --
+    # the Settlement Closing dashboard turns it into an Additional Salary.
+    "book_on_approval": 0,
     "activity_account": "",
     "service_account": "",
     # who may ask for cash up front (seat levels)
@@ -195,6 +200,9 @@ def load_settings(dflt):
     sw = frappe.db.sql("select value from `tabSingles` where doctype = 'Settlement Settings' and field = 'doctor_service_needs_record'")
     if sw and str(sw[0][0] if sw[0][0] is not None else "").strip() != "":
         out["service_needs_record"] = frappe.utils.cint(sw[0][0])
+    bj = frappe.db.sql("select value from `tabSingles` where doctype = 'Settlement Settings' and field = 'book_journal_on_approval'")
+    if bj and str(bj[0][0] if bj[0][0] is not None else "").strip() != "":
+        out["book_on_approval"] = frappe.utils.cint(bj[0][0])
     if frappe.utils.flt(s.get("bill_max_amount")) > 0:
         out["max_amount"] = frappe.utils.flt(s.get("bill_max_amount"), 2)
     if frappe.utils.cint(s.get("bill_max_age_days")) > 0:
@@ -709,20 +717,30 @@ def finalize(d, by, cfg, book):
     if d.kind == "Bills":
         for b in d.bills or []:
             frappe.db.set_value("Settlement Expense", b.row, "status", "Verified")
-    if book and not booking_ready(cfg):
+    # 30 Nov 2026 (the user): a bill's Journal Entry only with the settings switch ON;
+    # OFF, the bill stays Verified and goes to payroll from the Settlement Closing
+    # dashboard. Cash advances are booked as before.
+    bills_booked = book and cfg.get("book_on_approval")
+    if (bills_booked or (book and d.kind != "Bills")) and not booking_ready(cfg):
         # never Verified without a booking: Accounts would never see it
         frappe.throw("Not approved: the accounts " + cfg["payable"] + " / " + cfg["advance"] + " are missing in the ERP -- tell IT.")
     if book:
         try:
             if d.kind == "Bills":
-                for b in d.bills or []:
-                    book_bill(d, b, cfg)
+                if bills_booked:
+                    for b in d.bills or []:
+                        book_bill(d, b, cfg)
             elif d.advance:
                 book_cash(d, cfg)
         except Exception as err:
             frappe.throw("Not approved: it could not be booked in the accounts (" + str(err)[:300] + "). Nothing was changed -- tell IT.")
-    notify(d.user, ("Your bill is approved -- it will be paid in the next payment run" if d.kind == "Bills" else "Your advance is approved -- it will be paid in the next payment run")
-           + " (" + frappe.utils.fmt_money(d.amount, currency="INR") + ")", d.name)
+    if d.kind == "Bills" and not bills_booked:
+        msg = "Your bill is approved -- it will be paid with your salary"
+    elif d.kind == "Bills":
+        msg = "Your bill is approved -- it will be paid in the next payment run"
+    else:
+        msg = "Your advance is approved -- it will be paid in the next payment run"
+    notify(d.user, msg + " (" + frappe.utils.fmt_money(d.amount, currency="INR") + ")", d.name)
 
 
 def make_batch(reqs, by, ceo_user):
@@ -1473,6 +1491,7 @@ elif action == "settings":
             tada.append({"kind": k["kind"], "words": k["words"]})
     frappe.response["message"] = {"own_kinds": own, "own_kind_words": own_words, "ta_da_kinds": tada, "activity_limit": BOOKING["activity_limit"],
                                   "service_needs_record": bool(BOOKING["service_needs_record"]), "max_amount": BILL_MAX_AMOUNT,
+                                  "paid_with_salary": not BOOKING.get("book_on_approval"),
                                   "max_age_days": BILL_MAX_AGE_DAYS, "bills_from": BILLS_FROM or None, "bills_to": BILLS_TO or None, "window_text": WINDOW_TEXT or None, "can_request_cash": bool(emp) and (str(lv).upper() in BOOKING["advance_levels"] or not FIELD),
                                   "level": lv, "field": FIELD, "ta_da_block": TA_DA_BLOCK, "all_kinds": every, "doctor_ready": {"activity": bool(BOOKING["activity_account"]), "service": bool(BOOKING["service_account"])}}
 

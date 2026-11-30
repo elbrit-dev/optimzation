@@ -1,0 +1,25 @@
+
+/* settlement-closing (30 Nov 2026): a bill in full -- approval trail, bill check, notes */
+.sc-pill{display:inline-block;font:500 11px var(--sans);padding:1px 7px;border-radius:999px;white-space:nowrap;vertical-align:1px}
+.sc-flagpill{color:var(--warn);background:#fff7e8}
+.sc-detail td{background:#fcfcfd;padding:4px 12px 14px;border-bottom:1px solid var(--rule)}
+.sc-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:18px;border:1px solid var(--rule2);border-radius:8px;background:var(--paper);padding:12px 14px}
+.sc-h{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.sc-trail{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.sc-step{display:flex;gap:8px;font-size:12.5px;align-items:flex-start}
+.sc-mark{width:18px;height:18px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--rule2);color:var(--ink3)}
+.sc-step.ok .sc-mark{background:#ecfdf3;color:var(--good)}
+.sc-step.no .sc-mark{background:#fef3f2;color:var(--brand-text)}
+.sc-step.now .sc-mark{background:#fff7e8;color:var(--warn)}
+.sc-step.skip .sc-mark{background:var(--rule2);color:var(--ink3)}
+.sc-step .sp-sub{display:block}
+.sc-note{font-style:italic}
+.sc-reason{margin:0 0 8px;font-size:12.5px;color:var(--ink2)}
+.sc-read{width:100%;border-collapse:collapse;font-size:12px}
+.sc-read td{padding:3px 6px 3px 0;border-bottom:1px solid var(--rule2)}
+.sc-read tr:first-child td{color:var(--ink3);font-size:11px}
+.sc-bad{color:var(--brand-text);font-weight:600}
+.sc-notes{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.sc-flag{color:var(--warn);font-weight:500}
+.sc-links{margin-top:10px;flex-wrap:wrap}
+@media (max-width:900px){.sc-grid{grid-template-columns:1fr}}

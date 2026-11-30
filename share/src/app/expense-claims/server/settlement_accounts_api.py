@@ -14,7 +14,10 @@
 #
 #   GET  action=due                         one row per employee: bills, advances, total, bank details;
 #                                           the bank accounts; payments of the last 30 days
-#   POST action=pay   employees=a,b, bank_account, date, utr [, utr_<EMPLOYEE>]
+#   POST action=pay   employees=a,b, bank_account, date, utr [, utr_<EMPLOYEE>, date_<EMPLOYEE>]
+#                                           (30 Nov 2026: per-employee value date + bank reference, filled
+#                                           from the uploaded ICICI statement; a bank reference already
+#                                           on a submitted entry is refused for that employee)
 #                                           after paying at the bank: per employee ONE Bank Entry
 #                                           (Journal Entry) for the bills -- Dr 2120 against each bill's
 #                                           Journal Entry, Cr the bank (ERPNext will not take a Payment
@@ -153,6 +156,12 @@ def bill_payments(payable, since):
     return out
 
 
+def ref_used(ref):
+    # a bank reference already on a submitted Bank Entry / Payment Entry
+    return bool(frappe.db.exists("Journal Entry", {"cheque_no": ref, "docstatus": 1})
+                or frappe.db.exists("Payment Entry", {"reference_no": ref, "docstatus": 1}))
+
+
 def notify(user, subject, doctype, name):
     try:
         frappe.get_doc({"doctype": "Notification Log", "for_user": user, "type": "Alert", "subject": subject,
@@ -206,9 +215,19 @@ if action == "due":
     for j in bill_payments(PAY["payable"], month_start):
         paid_month = paid_month + frappe.utils.flt(j["paid_amount"])
         paid_month_count = paid_month_count + 1
+    # the bank references already recorded (90 days): an uploaded statement's line
+    # that is one of these is shown as already recorded, never matched again
+    since90 = frappe.utils.add_days(frappe.utils.today(), -90)
+    used = []
+    for j in frappe.get_all("Journal Entry", filters=[["docstatus", "=", 1], ["cheque_no", "is", "set"], ["posting_date", ">=", since90]],
+                            pluck="cheque_no", limit_page_length=0):
+        used.append(j)
+    for p in frappe.get_all("Payment Entry", filters=[["docstatus", "=", 1], ["reference_no", "is", "set"], ["posting_date", ">=", since90]],
+                            pluck="reference_no", limit_page_length=0):
+        used.append(p)
     frappe.response["message"] = {"employees": rows, "banks": banks, "default_bank": PAY["bank"], "paid": paid,
                                   "paid_month": paid_month, "paid_month_count": paid_month_count, "today": frappe.utils.today(),
-                                  "user": frappe.get_fullname(me)}
+                                  "user": frappe.get_fullname(me), "used_refs": used}
 
 elif action == "pay":
     want = []
@@ -235,17 +254,35 @@ elif action == "pay":
     owe = owed(want, PAY, settled)
     for n in settled:
         frappe.db.set_value("Settlement Expense", n, "status", "Paid")
+    # 30 Nov 2026 (the user): each employee may carry their own value date and bank
+    # reference -- filled from the uploaded bank statement (date_<EMPLOYEE>, utr_<EMPLOYEE>)
+    dates = {}
+    refs = {}
     for e in want:
+        d = str(fd.get("date_" + e) or date)[:10]
+        if not (len(d) == 10 and d[4] == "-" and d[7] == "-") or d > frappe.utils.today():
+            frappe.throw("The payment date for " + e + " is not a valid past date.")
+        dates[e] = d
+        refs[e] = " ".join(str(fd.get("utr_" + e) or "").split())[:140] or common
         for c in (owe.get(e) or {}).get("claims") or []:
-            if date < c["date"]:
+            if d < c["date"]:
                 frappe.throw("The payment date is before " + c["name"] + " was approved (" + c["date"] + ") -- check the date.")
+    # a bank line already recorded (before this run) is never recorded again
+    already = []
+    for e in want:
+        if refs[e] and ref_used(refs[e]) and owe.get(e):
+            already.append(owe[e]["employee_name"] + " (" + refs[e][:60] + ")")
+            refs[e] = None
     done = []
     missing = []
     for e in want:
         x = owe.get(e)
         if not x:
             continue
-        utr = " ".join(str(fd.get("utr_" + e) or "").split())[:140] or common
+        if refs[e] is None:
+            continue
+        utr = refs[e]
+        date = dates[e]
         if not utr:
             missing.append(x["employee_name"])
             continue
@@ -273,9 +310,10 @@ elif action == "pay":
         if u:
             notify(u, "Paid to your bank: " + frappe.utils.fmt_money(camt + aamt, currency="INR") + " (ref " + utr + ")",
                    "Journal Entry" if crefs else "Payment Entry", made[0])
-    if missing and not done:
-        frappe.throw("Give the UTR of the payment for: " + ", ".join(missing))
-    frappe.response["message"] = {"paid": done, "missing_utr": missing}
+    if (missing or already) and not done:
+        frappe.throw(("Give the UTR of the payment for: " + ", ".join(missing) + ". " if missing else "")
+                     + ("Already recorded from that bank line: " + ", ".join(already) if already else ""))
+    frappe.response["message"] = {"paid": done, "missing_utr": missing, "already": already}
 
 else:
     frappe.throw("Unknown action.")
