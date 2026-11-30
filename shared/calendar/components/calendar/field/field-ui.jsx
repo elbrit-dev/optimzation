@@ -64,7 +64,7 @@ import {
 import { FUEL_PRICE, MILEAGE_KM_PER_L, carDayShares } from "@calendar/lib/field-expenses/claim-rules";
 import { PREVIEW, STATUS_LABEL, canRecall, isLocked, statusKey } from "@calendar/lib/field-expenses/trip-claims-store";
 import { readTripBill } from "@calendar/lib/field-expenses/bill-reader";
-import { addTripToMonth, addTripsToMonth, afterRecallErp, checkAndSendErp, monthWord, removeTripFromMonth, tripClaimRows } from "@calendar/lib/field-expenses/erp-claim";
+import { addTripToMonth, addTripsToMonth, afterRecallErp, checkAndSendErp, monthWord, ownLineTotals, removeTripFromMonth, tripClaimRows } from "@calendar/lib/field-expenses/erp-claim";
 import { CarRequestSheet, KpiSheet, RequestSheet } from "@calendar/components/calendar/field/field-sheets";
 import { BILL_NAME, BillChip, BillEditor, ChipButton, ManualBill, useBillPicker } from "@calendar/components/calendar/field/field-bills";
 import { BillTiles, BillViewer, useTripBillViewer } from "@calendar/components/calendar/field/field-bill-view";
@@ -233,7 +233,7 @@ export function FieldStrip() {
                 onOpen={() => (b.items.length === 1 ? (b.kind === "local" ? f.openLocal({ ids: [b.items[0].trip.id] }) : f.openTrip(b.items[0].trip.id)) : f.openLocal({ ids: b.items.map((x) => x.trip.id) }))}
               />
             ))}
-            <MonthCard month={m} closed={f.month < thisMonth()} stats={f.stats} claimed={f.claimed} pulledAt={f.data?.pulledAt} onOpen={f.openKpi} />
+            <MonthCard month={m} closed={f.month < thisMonth()} stats={f.stats} claimed={f.claimed} pulledAt={f.data?.pulledAt} onOpen={f.openKpi} f={f} />
           </div>
           {PREVIEW && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-amber-700">
@@ -691,17 +691,20 @@ const thisMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
 
-function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen }) {
+function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen, f }) {
+  // the own-car fuel lines (in no trip): part of the month's TA -- as the dashboard's final (30 Nov 2026)
+  const own = ownLineTotals(f.monthClaim?.claim || null);
+  const extra = (k) => own[k].total;
   // a trip in a claim at its lines in the ERP as they stand now (30 Nov 2026: office corrections), as the summary sheet
   const inErp = (x) => !!x.claim.lineTotals && x.claim.status !== "unclaimed" && x.claim.status !== "rejected";
   const amountOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.taFinal + x.claim.lineTotals.daFinal) : x.calc.total);
   const by = (pred) => claimed.filter((x) => pred(x.claim)).reduce((s, x) => s + amountOf(x), 0);
   // still to claim, or sent back by the officer to fix
-  const toClaim = by((c) => c.status === "unclaimed" || c.status === "rejected");
+  const toClaim = by((c) => c.status === "unclaimed" || c.status === "rejected") + extra("draft");
   // approved: by the officer trip by trip ("okd", the claim still with them),
   // the claim approved (waiting for the final check), or finalised -- it read
   // "Approved ₹0" while 3 of 4 trips were approved (20 Nov 2026)
-  const payroll = by((c) => c.status === "okd" || c.status === "approved" || c.status === "paid");
+  const payroll = by((c) => c.status === "okd" || c.status === "approved" || c.status === "paid") + extra("approved");
   // more to claim with stay / food bills (19 Nov 2026, as the dashboard's
   // "paid / max"): each outstation day still to claim pays 50 % without a
   // bill and up to its full outstation DA with one
@@ -742,7 +745,7 @@ function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen }) {
         </span>
       </span>
       <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
-        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0)))}
+        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0) + own.total))}
         {krow("DA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da), 0)))}
         {krow("Approved", inr(payroll), payroll ? undefined : "muted")}
         {krow("To claim", inr(toClaim), toClaim ? "hi" : "muted")}

@@ -48,6 +48,27 @@ const inTrip = (trip) => (date) => date >= trip.from && date <= trip.to;
 /* a line with a tag that is not a trip's ("Own car · 18–24 Oct · …", the office's own lines): never a
    trip's line -- a trip sent / recalled again keeps it (28 Nov 2026) */
 export const isOwnLine = (l) => !!String(l?.trip || "").trim() && !parseTripTag(l.trip);
+/* The month's own lines -- the own-car fuel ("Own car · 16–24 Oct · …"), in no trip -- added up
+   as the cab bills are: approved / with the officer / not sent (30 Nov 2026: the summary left out
+   Janardhanan's own car, Rs 18,857, and read Rs 61,747 against the ERP's Rs 80,604).
+   mc: loadMonthClaim's result. -> { count, total, approved, waiting, draft } */
+export function ownLineTotals(mc) {
+  const claims = mc ? mc.all || [{ status: mc.status, lines: mc.lines }] : [];
+  const out = { count: 0, total: 0, approved: { total: 0 }, waiting: { total: 0 }, draft: { total: 0 } };
+  for (const c of claims) {
+    for (const l of c.lines || []) {
+      if (!isOwnLine(l)) continue;
+      const a = Math.round(Number(l.adjusted ? l.final : l.amount) || 0);
+      const done = ["Approved", "Verified", "Paid"].includes(c.status);
+      const sent = c.status === "Waiting for Approval" || c.status === "In Review";
+      const at = done || (sent && l.decision === "Approved") ? "approved" : sent ? "waiting" : "draft";
+      out.count += 1;
+      out.total += a;
+      out[at].total += a;
+    }
+  }
+  return out;
+}
 /* A month-claim line that is this trip's: tagged with it, or dated inside it. A ticket
    dated the day before the trip (the overnight bus out) is outside its dates -- by date
    alone it stayed behind when the trip was taken out, and the officer approved a trip

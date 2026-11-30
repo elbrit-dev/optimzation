@@ -801,10 +801,13 @@ export async function fetchMyFieldClaim(conn, month) {
   } catch {
     return null;
   }
-  const c = (m.claims || [])[0];
+  // every TA/DA claim of the month (30 Nov 2026): it took the first the server listed, so an
+  // approved ₹72,279 claim showed the ₹6,244 of the month's other claim as its final
+  const all = m.claims || [];
+  const c = all.find((x) => x.custom_finalised_by) || all[0];
   if (!c) return null;
   const names = m.names || {};
-  const lines = (m.lines || []).filter((l) => l.parent === c.name);
+  const lines = m.lines || [];
   const adjustments = lines
     .filter((l) => Number(l.custom_adjusted))
     .map((l) => ({

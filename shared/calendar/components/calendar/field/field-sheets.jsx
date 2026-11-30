@@ -16,6 +16,7 @@ import { useFieldExpenses } from "@calendar/components/calendar/field/field-cont
 import { TRAVEL_TYPES, dayLabel, inr, rangeLabel } from "@calendar/lib/field-expenses/field-days";
 import { FUEL_PRICE, MILEAGE_KM_PER_L, fuelCost } from "@calendar/lib/field-expenses/claim-rules";
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
+import { ownLineTotals } from "@calendar/lib/field-expenses/erp-claim";
 
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthName = (ym) => MONTH_LONG[Number(ym.slice(5, 7)) - 1];
@@ -110,16 +111,20 @@ export function KpiSheet() {
   const daOf = (x) => (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da);
   // the cab bills (SM / ZSM): their own claim, part of the month's TA
   const cab = cabTotals(useCabs(f.emp, f.month, !!f.canCab).claims);
-  const by = (pick, cabPart) => {
+  // the own-car fuel lines (in no trip), part of the month's TA (30 Nov 2026). TA + DA is the
+  // dashboard's final for the month; the cab bills are a claim of their own, shown under it
+  const own = ownLineTotals(mc);
+  const extra = (k) => own[k].total;
+  const by = (pick, withOwn) => {
     const sumOf = (pred) => f.claimed.filter((x) => pred(x.claim.status)).reduce((s, x) => s + pick(x), 0);
     return {
-      total: f.claimed.reduce((s, x) => s + pick(x), 0) + (cabPart ? cab.total : 0),
+      total: f.claimed.reduce((s, x) => s + pick(x), 0) + (withOwn ? own.total : 0),
       // approved: trip by trip by the officer too (it read "Approved ₹0" while trips were approved)
-      payroll: sumOf((s) => s === "okd" || s === "approved" || s === "paid") + (cabPart ? cab.approved.total : 0),
+      payroll: sumOf((s) => s === "okd" || s === "approved" || s === "paid") + (withOwn ? extra("approved") : 0),
       // in the claim, with the officer
-      submitted: sumOf((s) => s === "submitted" || s === "review" || s === "sent") + (cabPart ? cab.waiting.total : 0),
+      submitted: sumOf((s) => s === "submitted" || s === "review" || s === "sent") + (withOwn ? extra("waiting") : 0),
       // still to claim, or sent back to fix
-      toClaim: sumOf((s) => s === "unclaimed" || s === "rejected") + (cabPart ? cab.draft.total : 0),
+      toClaim: sumOf((s) => s === "unclaimed" || s === "rejected") + (withOwn ? extra("draft") : 0),
     };
   };
   const ta = by(taOf, true);
@@ -145,7 +150,7 @@ export function KpiSheet() {
   ].filter(([, r]) => r.days > 0);
   const daysWorked = kinds.reduce((s, [, r]) => s + r.days, 0);
   // the cab bills as a row of their own (no days)
-  if (cab.count) kinds.push(["Cab bills", { days: null, ta: cab.total, da: 0 }]);
+  if (own.count) kinds.push(["Own car", { days: null, ta: own.total, da: 0 }]);
 
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&>*]:shrink-0 gap-3">
@@ -210,6 +215,12 @@ export function KpiSheet() {
               ))}
             </div>
           )}
+          {cab.count > 0 && (
+            <span className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-2.5 py-1.5 text-[12.5px] text-gray-600">
+              <span>Cab bills · own claim</span>
+              <b className="tabular-nums text-gray-900">{inr(cab.total)}</b>
+            </span>
+          )}
           {noBill > 0 && (
             <span className="flex items-start gap-1 text-[11.5px] font-semibold leading-snug text-amber-700">
               <Zap className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
@@ -218,7 +229,7 @@ export function KpiSheet() {
           )}
           <div className="grid grid-cols-3 gap-2 border-t border-gray-100 pt-3">
             <Stand label="Approved" value={ta.payroll + da.payroll} />
-            <Stand label="Submitted" value={ta.submitted + da.submitted} />
+            <Stand label="In approval" value={ta.submitted + da.submitted} />
             <Stand label="To claim" value={ta.toClaim + da.toClaim} hi />
           </div>
         </div>
@@ -243,22 +254,14 @@ export function KpiSheet() {
                         : "approved · final check pending"}
           </Pill>
         </span>
+        {/* the month in three figures (30 Nov 2026): it showed one of the month's claims, struck
+            through against another's total (₹72,279 → ₹6,244) */}
         {mc ? (
-          <span className="flex items-end justify-between gap-2">
-            <span className="text-[12.5px] text-gray-600">
-              {mc.lines.length} line{mc.lines.length === 1 ? "" : "s"} · {mc.name}
-            </span>
-            <b className="text-[18px] font-extrabold text-gray-900">
-              {mc.final != null && Math.round(mc.final) !== Math.round(mc.total) ? (
-                <>
-                  <s className="mr-1.5 text-[13px] font-semibold text-gray-400">{inr(mc.total)}</s>
-                  {inr(mc.final)}
-                </>
-              ) : (
-                inr(mc.total)
-              )}
-            </b>
-          </span>
+          <div className="grid grid-cols-3 gap-2">
+            <Stand label="TA / DA" value={ta.total + da.total} />
+            <Stand label="Approved" value={ta.payroll + da.payroll} />
+            <Stand label="In approval" value={ta.submitted + da.submitted} hi />
+          </div>
         ) : null}
         {/* what was changed -- by the reporting officer or on the final check --
             who changed it and why (20 Nov 2026: the officer's change sat under
@@ -281,9 +284,9 @@ export function KpiSheet() {
           {claimState === "sent"
             ? `With ${f.manager} for approval — every ${m} trip you submit joins this one claim. Recall a trip to change it.`
             : claimState === "approved"
-              ? `Approved by ${f.manager}. Accounts / the CEO do the final check — a line may be adjusted, with the reason shown here.`
+              ? `Approved by ${f.manager}. Final check by Accounts.`
               : claimState === "final"
-                ? `Finalised${mc?.finalisedBy ? ` by ${mc.finalisedBy}` : ""} — ${inr(mc?.final ?? mc?.total)} approved.`
+                ? `Finalised${mc?.finalisedBy ? ` by ${mc.finalisedBy}` : ""}.`
               : claimState === "open" && mc?.lines.length
                 ? `Saved but not sent — send it to ${f.manager}.${notAdded ? ` ${notAdded} trip${notAdded > 1 ? "s are" : " is"} not submitted yet.` : ""}`
                 : claimState === "rejected"
