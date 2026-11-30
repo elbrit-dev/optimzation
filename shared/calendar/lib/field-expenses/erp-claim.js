@@ -48,6 +48,15 @@ const inTrip = (trip) => (date) => date >= trip.from && date <= trip.to;
 /* a line with a tag that is not a trip's ("Own car · 18–24 Oct · …", the office's own lines): never a
    trip's line -- a trip sent / recalled again keeps it (28 Nov 2026) */
 export const isOwnLine = (l) => !!String(l?.trip || "").trim() && !parseTripTag(l.trip);
+/* A month-claim line that is this trip's: tagged with it, or dated inside it. A ticket
+   dated the day before the trip (the overnight bus out) is outside its dates -- by date
+   alone it stayed behind when the trip was taken out, and the officer approved a trip
+   of one ticket line with no DA (Ashok Ganesan, 5-6 Oct, 30 Nov 2026). */
+const ofTrip = (trip) => (l) => {
+  if (isOwnLine(l)) return false;
+  const t = parseTripTag(l.trip);
+  return (!!t && t.from === trip.from && t.to === trip.to) || inTrip(trip)(l.date);
+};
 
 /* Bills as claim rows, each with its ERP file, the last ones trimmed so the
    rows add up to `pay` (a cap). -> [{ date, type, sub, note, amount, bill, signed }] */
@@ -323,6 +332,8 @@ async function openForChange(m, conn, employee, month) {
     current = await m.fetchClaimByRemark(conn, employee, monthRemark(month));
     wasSent = true;
   }
+  // each line's trip tag (the GraphQL read has none): ofTrip matches a trip's lines by it
+  if (current && isOpen(current)) current = await m.withTripMarks(conn, current);
   return { current: isOpen(current) ? current : null, closed: current && !isOpen(current) ? current : null, wasSent };
 }
 
@@ -341,7 +352,7 @@ export async function addTripToMonth({ employee, month, trip, claim, calc, data 
   if (!rows.length) throw new Error("Nothing to claim on this trip.");
   const name = await m.retryOnConflict(async () => {
     const { current } = await openForChange(m, conn, employee, month);
-    const others = (current?.lines || []).filter((l) => !inTrip(trip)(l.date) || isOwnLine(l)).map(keep);
+    const others = (current?.lines || []).filter((l) => !ofTrip(trip)(l)).map(keep);
     // eslint-disable-next-line no-unused-vars
     const mine = rows.map(({ signed, file, proofFile, fromSent, ...r }) => ({ ...r, bill: r.bill || "" }));
     return writeMonth(m, conn, employee, month, current, [...others, ...mine]);
@@ -455,10 +466,10 @@ export async function addTripsToMonth({ employee, month, items, data }) {
   const rows = items.flatMap(({ trip, claim, calc }) => tripClaimRows(trip, claim, calc, data));
   if (!rows.length) throw new Error("Nothing to claim on these days.");
   if (rows.some((r) => r.bill)) throw new Error("A day with bills is claimed from its own card.");
-  const inAny = (date) => items.some(({ trip }) => inTrip(trip)(date));
+  const inAny = (l) => items.some(({ trip }) => ofTrip(trip)(l));
   const name = await m.retryOnConflict(async () => {
     const { current } = await openForChange(m, conn, employee, month);
-    const others = (current?.lines || []).filter((l) => !inAny(l.date)).map(keep);
+    const others = (current?.lines || []).filter((l) => !inAny(l)).map(keep);
     // eslint-disable-next-line no-unused-vars
     const mine = rows.map(({ signed, file, proofFile, ...r }) => ({ ...r, bill: "" }));
     return writeMonth(m, conn, employee, month, current, [...others, ...mine]);
@@ -540,7 +551,7 @@ export async function removeTripFromMonth({ employee, month, trip }) {
       if (closed) throw new Error(`Your ${monthWord(month)} claim is already approved — this trip can't be changed any more.`);
       return null;
     }
-    const left = current.lines.filter((l) => !inTrip(trip)(l.date) || isOwnLine(l)).map(keep);
+    const left = current.lines.filter((l) => !ofTrip(trip)(l)).map(keep);
     return writeMonth(m, conn, employee, month, current, left);
   });
   // what is left: its risk score again (any change to the lines clears it)
