@@ -302,13 +302,15 @@ async function main() {
     assert.equal(rows.length, 1, 'a 1 rupee gap must not spawn an Unassigned row');
   });
 
-  check('the same service filed under two employees counts once', () => {
+  check('a split between two seats keeps both shares; a same-seat double entry shows once', () => {
     const rows = derive.deriveServices([
       { name: 'A', service_date: '2025-07-19', service_amount: 10000, by: 'E01153', department: 'Vasco Karnataka - ELPL', role_profile: 'BE15-VASC-KA-MYS' },
       { name: 'B', service_date: '2025-07-19', service_amount: 10000, by: 'E00817', department: 'Vasco Karnataka - ELPL', role_profile: 'ABM2-VASC-KA-MYS' },
       { name: 'C', service_date: '2026-04-28', service_amount: 40000, by: 'E01153', department: 'Elbrit Mysore - ELPL', role_profile: 'BE8-ELBR-MY-MYS' },
+      { name: 'D', service_date: '2025-07-19', service_amount: 10000, by: 'E01153', department: 'Vasco Karnataka - ELPL', role_profile: 'BE15-VASC-KA-MYS' },
     ]);
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
+    assert.equal(rows.reduce((t, r) => t + r.amt, 0), 60000);
     assert.equal(rows[0].div, 'Elbrit');
     assert.equal(rows[0].role, 'BE');
   });

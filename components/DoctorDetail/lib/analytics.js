@@ -137,8 +137,10 @@ export function monthWindow(pools, range, at = now()) {
    * Anchored on the range instead, every period asks for exactly the months it
    * names. The end is clamped to `at`, so a financial year in progress shows
    * the months up to now rather than trailing empty columns for months that
-   * have not happened. 24 is a ceiling, not a target: it exists so that a wide
-   * custom range cannot render a pivot hundreds of columns wide.
+   * have not happened. The range is already held between the data floor
+   * (April 2024) and today, so every month it names is shown -- the old
+   * 24-month ceiling cut "Apr 24 - Nov 26" off at Mar 26. 120 only guards
+   * against a mangled date, never a real range.
    */
   const rangeEnd = Number.isFinite(range?.to) ? new Date(range.to) : at;
   const endAt = rangeEnd > at ? at : rangeEnd;
@@ -149,7 +151,7 @@ export function monthWindow(pools, range, at = now()) {
   const win = [];
   const cursor = new Date(startAt.getFullYear(), startAt.getMonth(), 1);
   const end = new Date(endAt.getFullYear(), endAt.getMonth(), 1);
-  while (cursor <= end && win.length < 24) {
+  while (cursor <= end && win.length < 120) {
     win.push({ y: cursor.getFullYear(), m: cursor.getMonth() });
     cursor.setMonth(cursor.getMonth() + 1);
   }
