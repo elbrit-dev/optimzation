@@ -55,9 +55,15 @@ export const isOwnLine = (l) => !!String(l?.trip || "").trim() && !parseTripTag(
 export function ownLineTotals(mc) {
   const claims = mc ? mc.all || [{ status: mc.status, lines: mc.lines }] : [];
   const out = { count: 0, total: 0, approved: { total: 0 }, waiting: { total: 0 }, draft: { total: 0 } };
+  // each ERP line once (30 Nov 2026): Janardhanan's Rs 18,857 of fuel read Rs 37,714 live --
+  // the same line reached here twice
+  const seen = new Set();
   for (const c of claims) {
     for (const l of c.lines || []) {
       if (!isOwnLine(l)) continue;
+      const key = l.id || `${l.date}|${l.type}|${l.amount}|${l.trip}|${l.note}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       const a = Math.round(Number(l.adjusted ? l.final : l.amount) || 0);
       const done = ["Approved", "Verified", "Paid"].includes(c.status);
       const sent = c.status === "Waiting for Approval" || c.status === "In Review";
