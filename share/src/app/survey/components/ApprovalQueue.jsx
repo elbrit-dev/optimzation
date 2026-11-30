@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Icon, cx, toneFill } from '@/design-system';
+import { Button, Icon, StatusPill, cx } from '@/design-system';
 import { reviewFile } from '../data/shape';
 import { AiCheck, ReadAnswer } from './QuestionCard';
 import { CircleBadge } from './RecordTabs';
@@ -159,36 +159,59 @@ function AnswerList({ it }) {
   );
 }
 
-function Item({ it, busy, onDecide, showRep = false, api = null }) {
+/* 30 Nov 2026 · ONE CARD, AS THE SURVEY'S LIST: the record's circle, its name, one line under it, a state pill and a
+   chevron; tap to open it right there (one open at a time) — the answers in full, the AI check, and (waiting) Return /
+   Approve. Waiting and History use the same card. */
+function Card({ it, on, onToggle, circle, line, pill, children }) {
+  return (
+    <li data-row={it.response} className={cx('flex scroll-mt-2 flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
+      <button
+        type="button"
+        aria-expanded={on}
+        onClick={onToggle}
+        className={cx('flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken', on && 'bg-sunken')}
+      >
+        {circle}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-14 font-semibold text-heading">{it.subject?.label || it.title}</span>
+          <span className="truncate text-12 tabular-nums text-ds-muted">{line}</span>
+        </span>
+        <StatusPill status={pill[0]} className="shrink-0">
+          {pill[1]}
+        </StatusPill>
+        <Icon name="chevron-down" size="var(--fs-12)" className={cx('shrink-0 text-ds-muted transition-transform', on && 'rotate-180')} />
+      </button>
+      {on ? <div className="flex flex-col gap-3 border-t border-line px-3 pb-3.5 pt-3">{children}</div> : null}
+    </li>
+  );
+}
+const recCircle = (it, tone) => (
+  <span
+    className={cx(
+      'relative flex size-10 shrink-0 items-center justify-center rounded-full border text-13 font-semibold',
+      tone === 'done' ? 'border-success bg-success-wash text-success' : tone === 'back' ? 'border-danger-border bg-danger-wash text-danger-text' : tone === 'clerk' ? 'border-warning bg-warning-wash text-warning-text' : 'border-line-strong bg-surface text-heading',
+    )}
+  >
+    {initials(it.subject?.label || it.title)}
+    {tone === 'done' ? <CircleBadge done /> : null}
+  </span>
+);
+
+function Item({ it, on, onToggle, busy, onDecide, showRep = false, api = null }) {
   const [ret, setRet] = useState(null); // the reason being typed, or null
   const clerk = it.ai?.state === 'clerk';
+  const line = [showRep ? it.rep : '', it.subject?.label ? it.title : '', whenText(it.submitted_on), it.overdue ? 'overdue' : ''].filter(Boolean).join(' · ');
+  const pill = clerk ? ['warning', 'Clerk'] : it.ai?.state === 'waiting' ? ['neutral', 'Reading'] : ['neutral', 'Waiting'];
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
-      <div className="flex items-center gap-2.5">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate text-15 font-semibold text-heading">{it.subject?.label || it.title}</b>
-          <span className="truncate text-12 text-ds-muted">
-            {showRep && it.rep ? `${it.rep} · ` : ''}
-            {it.subject?.label ? `${it.title} · ` : ''}
-            {whenText(it.submitted_on)}
-            {it.overdue ? ' · overdue' : ''}
-          </span>
-        </div>
-        <span
-          className={cx(
-            'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-11 font-semibold',
-            clerk ? 'bg-warning-wash text-warning-text' : 'bg-sunken text-ds-secondary',
-          )}
-        >
-          <span aria-hidden="true" className="size-1.5 rounded-full" style={{ backgroundColor: toneFill(clerk ? 'warning' : 'neutral') }} />
-          {clerk ? 'Clerk' : it.ai?.state === 'waiting' ? 'Reading' : 'Waiting'}
-        </span>
-      </div>
+    <Card it={it} on={on} onToggle={onToggle} circle={recCircle(it, clerk ? 'clerk' : '')} line={line} pill={pill}>
       {clerk && it.ai?.why ? (
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-13">
-          <span className="text-ds-muted">AI check</span>
-          <b className="font-medium text-heading [overflow-wrap:anywhere]">{it.ai.why}</b>
-        </div>
+        <p className="flex items-start gap-2 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
+          <Icon name="exclamation-triangle" size="var(--fs-12)" className="mt-0.5 shrink-0" />
+          <span className="[overflow-wrap:anywhere]">
+            <b className="font-semibold">AI check · </b>
+            {it.ai.why}
+          </span>
+        </p>
       ) : null}
       <AnswerList it={it} />
       <AiReview api={api} it={it} />
@@ -222,43 +245,34 @@ function Item({ it, busy, onDecide, showRep = false, api = null }) {
           </Button>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
 /* 29 Nov 2026 · History: an answer already decided — approved (by you, someone else, or the AI) or sent back */
-function DoneItem({ it, api = null }) {
-  const [open, setOpen] = useState(false);
+function DoneItem({ it, on, onToggle, api = null }) {
   const back = it.status === 'Returned';
-  const who = it.auto ? 'the AI (Clear)' : it.by_name || '';
+  const who = it.auto ? 'the AI' : it.by_name || '';
+  const line = [it.rep, it.subject?.label ? it.title : '', who ? `by ${who}` : '', whenText(it.at || it.submitted_on)].filter(Boolean).join(' · ');
+  const pill = back ? ['danger', 'Sent back'] : it.auto ? ['success', 'Approved · AI'] : ['success', 'Approved'];
+  const erp = it.erp && typeof it.erp === 'object' ? it.erp : null;
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex items-center gap-3 px-3 py-2.5 text-left">
-        <span className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-full border text-13 font-semibold', back ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-success bg-success-wash text-success')}>
-          {initials(it.subject?.label || it.title)}
-          <CircleBadge done={!back} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate text-14 font-semibold text-heading">{it.subject?.label || it.title}</b>
-          <span className="truncate text-12 text-ds-muted">
-            {[it.rep, it.subject?.label ? it.title : '', `${back ? 'Sent back' : 'Approved'}${who ? ` by ${who}` : ''}`, whenText(it.at || it.submitted_on)].filter(Boolean).join(' · ')}
-          </span>
-        </span>
-        <Icon name={open ? 'angle-up' : 'angle-down'} size="sm" className="shrink-0 text-ds-muted" />
-      </button>
-      {open ? (
-        <div className="flex flex-col gap-2 border-t border-line px-3 pb-3 pt-2">
-          {it.note ? (
-            <p className={cx('rounded-md px-2.5 py-1.5 text-12', back ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary')}>
-              <b className="font-semibold">{back ? 'Why it was sent back: ' : 'Note: '}</b>
-              {it.note}
-            </p>
-          ) : null}
-          {(it.answers || []).length ? <AnswerList it={it} /> : <span className="text-12 text-ds-muted">No answers to show.</span>}
-          <AiReview api={api} it={it} />
-        </div>
+    <Card it={it} on={on} onToggle={onToggle} circle={recCircle(it, back ? 'back' : 'done')} line={line} pill={pill}>
+      {it.note ? (
+        <p className={cx('rounded-lg px-3 py-2 text-12', back ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary')}>
+          <b className="font-semibold">{back ? 'Why it was sent back: ' : 'Note: '}</b>
+          {it.note}
+        </p>
       ) : null}
-    </div>
+      {erp ? (
+        <p className={cx('flex items-start gap-2 rounded-lg px-3 py-2 text-12', erp.status === 'done' ? 'bg-success-wash text-success' : 'bg-warning-wash text-warning-text')}>
+          <Icon name={erp.status === 'done' ? 'check-circle' : 'exclamation-triangle'} size="var(--fs-12)" className="mt-0.5 shrink-0" />
+          <span className="[overflow-wrap:anywhere]">{erp.status === 'done' ? `Updated in the ERP · ${erp.entry}` : `Not updated in the ERP · ${erp.error || ''}`}</span>
+        </p>
+      ) : null}
+      {(it.answers || []).length ? <AnswerList it={it} /> : <span className="text-12 text-ds-muted">No answers to show.</span>}
+      <AiReview api={api} it={it} />
+    </Card>
   );
 }
 
@@ -288,6 +302,8 @@ export function ApprovalQueue({ api, approvals }) {
   const [busy, setBusy] = useState({});
   const [who, setWho] = useState(null);
   const [note, setNote] = useState('');
+  const [openId, setOpenId] = useState(null);
+  const toggle = (id) => setOpenId((o) => (o === id ? null : id));
 
   /* one tab per team member: the most waiting first; those with nothing waiting (only approved) last, with a tick */
   const team = useMemo(() => {
@@ -303,8 +319,8 @@ export function ApprovalQueue({ api, approvals }) {
     ap.done.forEach((x) => add(x, false));
     return [...by.values()].sort((a, b) => (b.items.length ? 1 : 0) - (a.items.length ? 1 : 0) || b.items.length - a.items.length || a.name.localeCompare(b.name));
   }, [ap.items, ap.done]);
-  /* 29 Nov 2026 · circles: All first, then each team member (those still waiting first; done ones last, with a tick),
-     then History. who = 'all' | 'history' | a team member */
+  /* 29 Nov 2026 · circles: All first, then each team member (those still waiting first; done ones last, with a tick).
+     30 Nov 2026 · History is the pill beside the progress, as in the survey. who = 'all' | 'history' | a team member */
   const view = who === 'history' ? 'history' : who && team.some((t) => t.key === who) ? 'rep' : 'all';
   const cur = view === 'rep' ? team.find((t) => t.key === who) : null;
   const allItems = ap.items;
@@ -371,31 +387,35 @@ export function ApprovalQueue({ api, approvals }) {
           {ap.err}
         </p>
       ) : null}
-      {/* progress: approved of all, with the Approved count */}
+      {/* progress, as the survey's: "N of M done", the due-style pills, History */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2 text-13 font-medium text-body">
-          <span>
-            <b className="text-15 font-semibold text-heading">{approved}</b> of {total} answers done
+        <div className="flex items-center justify-between gap-2 text-13 font-medium text-ds-secondary">
+          <span className="whitespace-nowrap tabular-nums">
+            <span className="text-16 font-semibold text-heading">{approved}</span> of {total} approved
           </span>
-          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-13 font-medium text-success">
-            <Icon name="check" size="var(--fs-12)" />
-            Approved · {approved}
-          </span>
+          <button
+            type="button"
+            aria-pressed={view === 'history'}
+            aria-label={`History, ${ap.done.length} decided`}
+            onClick={() => {
+              setOpenId(null);
+              setWho(view === 'history' ? 'all' : 'history');
+            }}
+            className={cx('inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-13 font-medium transition-colors', view === 'history' ? 'bg-success text-on-brand' : 'bg-success-wash text-success')}
+          >
+            <Icon name="check" size="var(--fs-14)" />
+            History · {ap.done.length}
+          </button>
         </div>
-        <div className="flex h-1.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${approved} of ${total} approved`}>
+        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${approved} of ${total} approved`}>
           <span className="h-full rounded-full bg-success" style={{ width: `${pct}%`, minWidth: approved ? 6 : 0 }} />
         </div>
-        <div className="flex justify-between text-12 text-ds-muted">
-          <span>{ap.items.length} to approve</span>
-          <span>{pct}%</span>
-        </div>
       </div>
-      {byAi ? (
-        <p className="flex items-start gap-2 text-13 text-ds-muted">
+      {byAi && view !== 'history' ? (
+        <p className="flex items-start gap-2 text-12 text-ds-muted">
           <Icon name="verified" size="sm" className="mt-px shrink-0 text-brand-text" />
           <span>
-            {byAi} answer{byAi === 1 ? ' was' : 's were'} Clear and approved automatically.{' '}
-            {ap.items.length ? `${ap.items.length} need${ap.items.length === 1 ? 's' : ''} you, by employee.` : 'Nothing needs you right now.'}
+            {byAi} {byAi === 1 ? 'was' : 'were'} Clear and approved by the AI.
           </span>
         </p>
       ) : null}
@@ -405,7 +425,31 @@ export function ApprovalQueue({ api, approvals }) {
           {note}
         </p>
       ) : null}
-      {team.length || ap.done.length ? (
+      {view === 'history' ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" onClick={() => setWho('all')} aria-label={`To approve, ${allItems.length} waiting`} className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5">
+              <span className="relative">
+                <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-surface text-heading group-hover:bg-sunken">
+                  <Icon name="arrow-left" size="var(--fs-16)" />
+                </span>
+                <CircleBadge n={allItems.length} />
+              </span>
+              <span className="w-full truncate text-center text-11 leading-4 text-ds-secondary">To approve</span>
+            </button>
+            <span className="text-13 font-medium text-ds-muted">{ap.done.length} decided</span>
+          </div>
+          {ap.done.length ? (
+            <ul aria-label="Decided" className="flex flex-col gap-3">
+              {ap.done.map((it) => (
+                <DoneItem key={it.response} it={it} api={api} on={openId === it.response} onToggle={() => toggle(it.response)} />
+              ))}
+            </ul>
+          ) : (
+            <p className="py-8 text-center text-12 text-ds-muted">Nothing decided yet.</p>
+          )}
+        </div>
+      ) : team.length ? (
         <>
           <div role="tablist" aria-label="Who to approve" className="ds-scroll-x -mx-1 flex gap-1 px-1 pb-1">
             <Circle label="All" aria={`All, ${allItems.length} waiting`} on={view === 'all'} badge={allItems.length} onClick={() => setWho('all')}>
@@ -416,61 +460,31 @@ export function ApprovalQueue({ api, approvals }) {
                 {initials(t.name)}
               </Circle>
             ))}
-            <Circle label="History" aria={`History, ${ap.done.length} decided`} on={view === 'history'} onClick={() => setWho('history')}>
-              <Icon name="history" size="var(--fs-16)" />
-            </Circle>
           </div>
 
-          {view === 'rep' && cur ? (
-            <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full text-13 font-semibold text-white" style={{ backgroundColor: AV[String(cur.name || '').length % 3] }}>
-                {initials(cur.name)}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <b className="truncate text-15 font-semibold text-heading">{cur.name}</b>
-                <span className="text-13 text-ds-muted">{cur.items.length ? `${cur.items.length} waiting · ${cur.approved} approved` : `All ${cur.approved} approved`}</span>
-              </div>
-              {cur.items.length > 1 ? (
-                <Button type="default" size="sm" loading={busy.all === 'approve'} onClick={approveAll}>
-                  Approve all {cur.items.length}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {view === 'history' ? (
-            ap.done.length ? (
-              <div className="flex flex-col gap-3">
-                {ap.done.map((it) => (
-                  <DoneItem key={it.response} it={it} api={api} />
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-1.5 rounded-xl bg-surface px-4 py-6 text-center">
-                <Icon name="history" size="lg" className="text-ds-muted" />
-                <span className="text-15 font-semibold text-heading">Nothing decided yet</span>
-              </div>
-            )
-          ) : (view === 'rep' ? cur?.items : allItems)?.length ? (
-            <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-13 font-medium text-ds-muted">
+              {view === 'rep' && cur ? `${cur.name} · ` : ''}
+              {(view === 'rep' ? cur?.items : allItems)?.length || 0} to approve · tap one to check it
+            </p>
+            {view === 'rep' && cur && cur.items.length > 1 ? (
+              <Button type="default" size="sm" loading={busy.all === 'approve'} onClick={approveAll}>
+                Approve all {cur.items.length}
+              </Button>
+            ) : null}
+          </div>
+          {(view === 'rep' ? cur?.items : allItems)?.length ? (
+            <ul aria-label="To approve" className="flex flex-col gap-3">
               {(view === 'rep' ? cur.items : allItems).map((it) => (
-                <Item key={it.response} it={it} api={api} showRep={view === 'all'} busy={busy[it.response] || busy.all} onDecide={decide} />
+                <Item key={it.response} it={it} api={api} showRep={view === 'all'} busy={busy[it.response] || busy.all} onDecide={decide} on={openId === it.response} onToggle={() => toggle(it.response)} />
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="flex flex-col items-center gap-1.5 rounded-xl bg-surface px-4 py-6 text-center">
-              <Icon name="check-circle" size="lg" className="text-success" />
-              <span className="text-15 font-semibold text-heading">{view === 'rep' ? `Nothing waiting from ${first(cur?.name)}` : 'Nothing waiting'}</span>
-              <span className="text-13 text-ds-muted">Returned ones come back here when redone.</span>
-            </div>
+            <p className="py-8 text-center text-12 text-ds-muted">{view === 'rep' ? `Nothing waiting from ${first(cur?.name)}.` : 'Nothing waiting.'} Returned ones come back here when redone.</p>
           )}
         </>
       ) : (
-        <div className="flex flex-col items-center gap-1.5 rounded-xl bg-surface px-4 py-8 text-center">
-          <Icon name="check-circle" size="lg" className="text-success" />
-          <span className="text-14 font-semibold text-heading">Nothing to approve</span>
-          <span className="text-13 text-ds-muted">Answers from your team that need approval show up here.</span>
-        </div>
+        <p className="py-8 text-center text-12 text-ds-muted">Nothing to approve. Answers from your team that need approval show up here.</p>
       )}
       <p className="text-center text-12 text-ds-muted">Approve within {days} days. Returned answers go back to the employee with your reason.</p>
     </div>

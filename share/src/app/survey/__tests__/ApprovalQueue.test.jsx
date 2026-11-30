@@ -15,17 +15,20 @@ function setup() {
 const circles = () => within(screen.getByRole('tablist', { name: 'Who to approve' })).getAllByRole('tab').map((t) => t.getAttribute('aria-label'));
 
 describe('To approve', () => {
-  /* 29 Nov 2026 · circles as in the surveys: All · each team member (waiting first, done last with a tick) · History */
+  /* 29 Nov 2026 · circles as in the surveys: All · each team member (waiting first, done last with a tick);
+     30 Nov 2026 · History is the pill beside the progress; each answer is a card that opens on tap */
   it('shows the progress, what the AI approved, the circles and every waiting answer under All', async () => {
+    const user = userEvent.setup();
     setup();
     expect(await screen.findByRole('heading', { name: 'To approve' })).toBeTruthy();
     await waitFor(() => expect(circles()[0]).toBe('All, 2 waiting'));
     expect(circles()[1]).toMatch(/^Ravi.*, 2 waiting$/);
     expect(circles()[2]).toMatch(/^Meena.*, all done$/);
-    expect(circles().at(-1)).toMatch(/^History, \d+ decided$/);
-    expect(screen.getByText(/1 answer was Clear and approved automatically\. 2 need you, by employee\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^History, \d+ decided$/ })).toBeTruthy();
+    expect(screen.getByText(/1 was Clear and approved by the AI\./)).toBeTruthy();
     expect(screen.getByText('Ganga Pharma Agencies')).toBeTruthy();
     expect(screen.getByText('Clerk')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Ganga Pharma Agencies/ }));
     expect(screen.getByText('Invoice: Not met: total min')).toBeTruthy();
   });
 
@@ -33,6 +36,7 @@ describe('To approve', () => {
     const user = userEvent.setup();
     setup();
     await screen.findByText('Ganga Pharma Agencies');
+    await user.click(screen.getByRole('button', { name: /Ganga Pharma Agencies/ }));
     await user.click(screen.getAllByRole('button', { name: 'Return' })[0]);
     const send = screen.getByRole('button', { name: 'Send back' });
     expect(send.disabled).toBe(true);
@@ -51,17 +55,17 @@ describe('To approve', () => {
     await user.click(ravi);
     await user.click(await screen.findByRole('button', { name: 'Approve all 2' }));
     expect(await screen.findByText('Approved 2.')).toBeTruthy();
-    await waitFor(() => expect(screen.getByText('Nothing waiting from Ravi')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Nothing waiting from Ravi/)).toBeTruthy());
   });
 
   it('History lists what was decided, with who and why on tap', async () => {
     const user = userEvent.setup();
     setup();
     await screen.findByText('Ganga Pharma Agencies');
-    const tabsEls = within(screen.getByRole('tablist', { name: 'Who to approve' })).getAllByRole('tab');
-    await user.click(tabsEls[tabsEls.length - 1]);
-    const decided = await screen.findAllByText(/Approved by|Sent back/);
+    await user.click(screen.getByRole('button', { name: /^History, \d+ decided$/ }));
+    const decided = await screen.findAllByText(/^(Approved|Approved · AI|Sent back)$/);
     expect(decided.length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /^To approve, \d+ waiting$/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
@@ -84,6 +88,7 @@ describe('The AI check on the approval card', () => {
     const calls = [];
     const api = { approval: (a) => { calls.push(a.action); return Promise.resolve(a.action === 'reads' ? { reads: { q1: { [file.url]: read } } } : { items: [] }); } };
     render(<ApprovalQueue api={api} approvals={{ loaded: true, items: [it0], done: [], all: 0, err: '', reload: () => {} }} />);
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(it0.subject.label) }));
     const cell = await screen.findByTitle(/Edited by the rep · was:/);
     expect(cell.textContent).toBe('12');
     expect(screen.getAllByText('Edited by the rep').length).toBeGreaterThan(0);
@@ -99,6 +104,7 @@ describe('The AI check on the approval card', () => {
       answers: [{ id: 'g1', label: 'Prescriptions', type: 'repeat', fields: [{ id: 'rx', label: 'Prescription photo', type: 'file_upload' }], answer: [{ rx: [] }, { rx: [file] }] }] };
     const api = { approval: (a) => Promise.resolve(a.action === 'reads' ? { reads: { 'g1.rx': { [file.url]: read } } } : { items: [] }) };
     render(<ApprovalQueue api={api} approvals={{ loaded: true, items: [it0], done: [], all: 0, err: '', reload: () => {} }} />);
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(it0.subject.label) }));
     const cell = await screen.findByTitle(/Edited by the rep · was:/);
     expect(cell.textContent).toBe('30');
     expect(screen.getByText('Entry 2 · Prescription photo')).toBeTruthy();
@@ -114,7 +120,7 @@ describe('Answers on the approval card and in History', () => {
     const done = { response: 'SR-9', campaign: 'C1', title: 'Doctor location', rep: 'A K Singh', rep_id: 'E1', subject: { label: 'Dr A K Rai' }, submitted_on: '2026-11-29 10:00', status: 'Approved', by_name: 'Ravi', at: '2026-11-29 12:00', ai: {},
       answers: [{ id: 'q1', label: 'Clinic', type: 'map_location', answer: place }, { id: 'q2', label: 'Visiting timings', type: 'timings', answer: week }] };
     render(<ApprovalQueue api={{ approval: () => Promise.resolve({ items: [] }) }} approvals={{ loaded: true, items: [], done: [done], all: 0, err: '', reload: () => {} }} />);
-    await userEvent.click(screen.getByRole('tab', { name: /History/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^History, \d+ decided$/ }));
     await userEvent.click(screen.getByRole('button', { name: /Dr A K Rai/ }));
     expect(screen.getByText('Rai Clinic', { selector: 'p.text-14' })).toBeTruthy();
     expect(screen.getByText('Civil Lines, Ayodhya 224001')).toBeTruthy();
