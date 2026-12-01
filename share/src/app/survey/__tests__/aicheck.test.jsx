@@ -290,7 +290,8 @@ describe('No Elbrit product on the file', () => {
     render(<QuestionCard q={rx} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Not matched to Elbrit · 2')).toBeTruthy();
     expect(screen.queryByText('Replace file')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Elbrit product for Telma 40'), { target: { value: 'TELMIBRIT 40' } });
+    fireEvent.click(screen.getByLabelText('Elbrit product for Telma 40'));
+    fireEvent.click(await screen.findByRole('button', { name: 'TELMIBRIT 40' }));
     expect(got[0].ai.fields.rows[0].elbrit_product).toBe('TELMIBRIT 40');
     expect(got[0].ai.res['p:rows:0']).toBe('Elbrit · TELMIBRIT 40');
     const picked = [{ ...v[0], ai: { ...v[0].ai, fields: got[0].ai.fields, res: { 'p:rows:0': 'Elbrit · TELMIBRIT 40', 'p:rows:1': 'Not Elbrit' } } }];
@@ -320,9 +321,9 @@ describe('Lines the AI took out', () => {
 
 /* 1 Dec 2026 · a photo question takes several photos, one per tap */
 describe('Several photos on a photo question', () => {
-  it('a photo question saved with one photo still takes up to 10', async () => {
+  it('a photo question takes as many photos as needed (no limit)', async () => {
     const { fileRules } = await import('../data/shape');
-    expect(fileRules({ accept: 'image', camera: 1, max_files: 1 }).maxFiles).toBe(10);
+    expect(fileRules({ accept: 'image', camera: 1, max_files: 1 }).maxFiles).toBe(Infinity);
     expect(fileRules({ accept: 'pdf_image', max_files: 1 }).maxFiles).toBe(1);
   });
 });
@@ -531,7 +532,10 @@ describe('Answering many lines at once', () => {
     fireEvent.click(screen.getByLabelText('Tick Telma 40'));
     fireEvent.click(screen.getByLabelText('Tick Glimi M2'));
     expect(screen.getByText('2 ticked')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Elbrit product for the ticked lines'), { target: { value: 'TELMIBRIT 40' } });
+    fireEvent.click(screen.getByLabelText('Elbrit product for the ticked lines'));
+    fireEvent.change(await screen.findByLabelText('Search Elbrit products'), { target: { value: 'telmi' } });
+    expect(screen.queryByRole('button', { name: 'GLIMIBRIT M2' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'TELMIBRIT 40' }));
     expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('2/3 done')).toBeTruthy();

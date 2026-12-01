@@ -178,10 +178,10 @@ export const BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'sh', 'ps1
 
 export function fileRules(q) {
   const kind = FILE_KINDS[q.accept] ?? FILE_KINDS.pdf_image;
-  /* 1 Dec 2026 · a photo question takes several photos (one prescription each), added one at a time — surveys saved
-     with one photo included (the ERP allows the same) */
+  /* 1 Dec 2026 · a photo question takes as many photos as the rep needs (one prescription each), added one at a time —
+     no limit (the ERP allows the same) */
   const maxFiles = Number(q.max_files) || 1;
-  return { label: kind.label, exts: kind.exts, maxMb: Number(q.max_mb) || 5, maxFiles: q.camera ? Math.max(maxFiles, 10) : maxFiles };
+  return { label: kind.label, exts: kind.exts, maxMb: Number(q.max_mb) || 5, maxFiles: q.camera ? Infinity : maxFiles };
 }
 
 const ext = (name) => (String(name ?? '').includes('.') ? String(name).split('.').pop().toLowerCase() : '');

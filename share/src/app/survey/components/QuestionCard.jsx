@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Card, Dialog, Icon, ProgressBar, cx } from '@/design-system';
+import { Card, Dialog, Field, Icon, ProgressBar, Sheet, cx } from '@/design-system';
 import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
 import { dropFile, fileKey, keptFile } from '../data/localFiles';
@@ -1018,21 +1018,65 @@ function FilePhoto({ f, api, keyOf }) {
    Elbrit's products). One compact row per line; unanswered rows are marked in red. Tick several lines (or all) to answer
    them together; an answer shows with "change". */
 const ROW_LABEL = (r) => (r && typeof r === 'object' ? String(Object.entries(r).find(([c, x]) => c !== 'elbrit_product' && c !== 'unclear_why' && typeof x === 'string' && /[A-Za-z]/.test(x))?.[1] || 'A line') : 'A line');
-function ElbritSelect({ choices, label, onPick, className }) {
+/* 1 Dec 2026 · WHICH ELBRIT PRODUCT: a small "Elbrit…" button; the list opens as the app's own sheet (from the bottom
+   on a phone, centred on a desktop), with a search on top — it never spills out of the app like the browser's list did.
+   A tap on a product picks it and closes; Back or ✕ closes without picking. */
+function ElbritSelect({ choices, label, onPick, className, forWhat }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const t = q.trim().toLowerCase();
+  const list = t ? choices.filter((c) => c.toLowerCase().includes(t)) : choices;
   return (
-    <select
-      aria-label={label}
-      value=""
-      onChange={(e) => e.target.value && onPick(e.target.value)}
-      className={cx('h-7 min-w-0 rounded-md border border-brand bg-brand-tint-weak pl-2 pr-6 text-11 font-semibold text-brand-text', className)}
-    >
-      <option value="">Elbrit…</option>
-      {choices.map((c) => (
-        <option key={c} value={c}>
-          {c}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setQ('');
+          setOpen(true);
+        }}
+        className={cx('flex h-7 min-w-0 items-center justify-between gap-1 rounded-md border border-brand bg-brand-tint-weak pl-2 pr-1.5 text-11 font-semibold text-brand-text hover:bg-brand-tint', className)}
+      >
+        <span className="truncate">Elbrit…</span>
+        <Icon name="chevron-down" size="var(--fs-10)" className="shrink-0" />
+      </button>
+      <Sheet.Root open={open} onOpenChange={setOpen}>
+        <Sheet.Popup surface="app">
+          <Sheet.Header>
+            <Sheet.Title>Which Elbrit product?</Sheet.Title>
+            {forWhat ? <Sheet.Description>{forWhat}</Sheet.Description> : null}
+            <Sheet.Close />
+          </Sheet.Header>
+          <Sheet.Toolbar>
+            <Field size="lg" type="search" placeholder="Search Elbrit products…" value={q} onChange={setQ} aria-label="Search Elbrit products" prefix={<Icon name="search" size="sm" />} />
+          </Sheet.Toolbar>
+          <Sheet.Body>
+            {list.length ? (
+              <ul className="flex flex-col">
+                {list.map((c) => (
+                  <li key={c}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onPick(c);
+                      }}
+                      className="flex min-h-11 w-full items-center justify-between gap-2 border-b border-line-subtle py-2 text-left text-13 font-semibold text-heading hover:text-brand-text"
+                    >
+                      <span className="min-w-0 truncate">{c}</span>
+                      <Icon name="chevron-right" size="var(--fs-10)" className="shrink-0 text-ds-muted" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-10 text-center text-12 text-ds-muted">No Elbrit product matches “{q}”.</p>
+            )}
+          </Sheet.Body>
+        </Sheet.Popup>
+      </Sheet.Root>
+    </>
   );
 }
 function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
@@ -1056,7 +1100,7 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
           <button type="button" aria-label="Not Elbrit for the ticked lines" onClick={() => bulk(onNot)} className={btn}>
             Not Elbrit
           </button>
-          <ElbritSelect choices={choices} label="Elbrit product for the ticked lines" onPick={(name) => bulk((ids) => onPick(ids, name))} className="w-[96px]" />
+          <ElbritSelect choices={choices} label="Elbrit product for the ticked lines" forWhat={`For the ${picked.length} ticked ${picked.length === 1 ? 'line' : 'lines'}`} onPick={(name) => bulk((ids) => onPick(ids, name))} className="w-[96px]" />
           <button type="button" aria-label="Untick all" onClick={() => setSel([])} className="grid size-7 shrink-0 place-items-center rounded-md text-ds-muted hover:bg-surface">
             <Icon name="x" size="var(--fs-11)" />
           </button>
@@ -1110,7 +1154,7 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
                   <button type="button" onClick={() => onNot([r.i])} className={btn}>
                     Not Elbrit
                   </button>
-                  <ElbritSelect choices={choices} label={`Elbrit product for ${r.name}`} onPick={(name) => onPick([r.i], name)} className="w-[96px]" />
+                  <ElbritSelect choices={choices} label={`Elbrit product for ${r.name}`} forWhat={`For “${r.name}”${r.detail ? ` · ${r.detail}` : ''}`} onPick={(name) => onPick([r.i], name)} className="w-[96px]" />
                 </>
               )}
             </li>
@@ -1626,7 +1670,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
           <span className="flex min-w-0 flex-col">
             <span className="text-15 font-semibold text-heading">{q.camera ? (files.length ? 'Take another photo' : 'Take a photo') : files.length ? 'Add another file' : 'Attach a file'}</span>
             <span className="text-11 text-ds-muted">
-              {rules.label} · up to {rules.maxMb} MB{rules.maxFiles > 1 ? ` · up to ${rules.maxFiles} files` : ''}
+              {rules.label} · up to {rules.maxMb} MB{rules.maxFiles > 1 && Number.isFinite(rules.maxFiles) ? ` · up to ${rules.maxFiles} files` : rules.maxFiles > 1 ? ' · as many as you need' : ''}
             </span>
           </span>
         </button>
