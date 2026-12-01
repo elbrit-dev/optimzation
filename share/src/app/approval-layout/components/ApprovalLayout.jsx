@@ -1,0 +1,372 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { cx } from '@/design-system';
+import { PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
+import { DEFAULT_CHIPS, GROUP_BY, STATUS, SUB_BY, dayLabel, formatAmount } from '../data/shape';
+import { chainOf, groupItems, statusOf } from '../data/selectors';
+import { useApprovalLayout } from '../data/useApprovalLayout';
+import { ApprovalHeader } from './ApprovalHeader';
+import { ApprovingAs } from './ApprovingAs';
+import { CircleRow } from './CircleRow';
+import { ProgressBanner } from './ProgressBanner';
+import { StatusChips } from './StatusChips';
+import { GroupCard } from './GroupCard';
+import { SubGroupHeader } from './SubGroupHeader';
+import { ApprovalListRow } from './ApprovalListRow';
+import { ApproveBar } from './ApproveBar';
+import { DecisionSheet } from './DecisionSheet';
+import { DecisionFooter } from './DecisionFooter';
+import { AIChecks, DeckStats, PhotoStrip, ReasonSheet, SwipeActions, SwipeDeck, ViewSwitch } from './swipe/SwipeParts';
+import { UndoToast } from './UndoToast';
+import { AIRead } from './AIRead';
+import { reasonGroupsFor } from '../data/reasons';
+import { QuestionView } from './questions/QuestionViews';
+
+/* ApprovalLayout — the shared approver screen, top to bottom:
+
+     ApprovalHeader    back · title · month (optional)
+     ApprovingAs       who is deciding · View as another level
+     CircleRow         All ⌄ (By team / person / day) · one circle per group
+     ProgressBanner    done of total · needs you · bar or counts
+     StatusChips       All · Need you · In chain · AI flagged · Approved · Rejected
+     ViewSwitch        List | Cards (when `views` has both)
+     Cards:            SwipeDeck (what needs you, one card at a time) · SwipeActions ✕ ↶ ✓ · ReasonSheet
+     List:
+     GroupCard × n     a group, split by Type / Team / Person / Day,
+                       SubGroupHeader + ApprovalListRow under each slice
+     ApproveBar        pinned: done of total · Approve N, with the undo toast
+     DecisionSheet     one item: chain · the item's own content (slot) ·
+                       DecisionFooter (Reject · Edit and approve · Approve)
+
+   LAYOUT ONLY. It knows nothing about what is being approved and fetches
+   nothing: the items come in already shaped (data/shape.js), and each
+   decision goes out through onApprove / onEditApprove / onReject after the
+   undo window. What the sheet shows for an item is `renderDetail(item)`;
+   without one it lists the item's own facts. */
+
+/* an item as a swipe card (SwipeParts): the screen can pass its own `toCard`; by default it uses the item's fields */
+function defaultToCard(item) {
+  return {
+    id: item.id,
+    type: item.type?.name ? { label: item.type.name, icon: item.type.icon, color: item.type.color } : null,
+    title: item.title,
+    subtitle: [item.subtitle, item.person?.name && !String(item.subtitle || '').includes(item.person.name) ? `by ${item.person.name}` : '', item.day ? dayLabel(item.day) : ''].filter(Boolean).join(' · '),
+    amount: item.amount != null ? formatAmount(item.amount) : null,
+    score: item.score ?? null,
+    checks: item.checks ?? (item.note ? [{ ok: item.note.tone !== 'danger', text: item.note.text }] : []),
+    media: item.media ?? [],
+    questionCount: item.questionCount ?? 0,
+  };
+}
+
+/* the sheet's default body: the item's photos and map (tap to move), the AI checks, what the AI read, every fact and
+   a survey's answers. compact (inside a swipe card, which already shows the photos and checks): the rest only. */
+function SectionLabel({ children }) {
+  return <span className="text-10 font-bold uppercase tracking-wider text-ds-muted">{children}</span>;
+}
+
+function DefaultDetail({ item, showAmount, compact = false }) {
+  const [mi, setMi] = useState(0);
+  const rows = [
+    ['Raised by', item.person.name],
+    ['Team', item.team.name],
+    ['Type', item.type.name],
+    ['Day', dayLabel(item.day)],
+    showAmount && item.amount != null ? ['Amount', formatAmount(item.amount)] : null,
+    item.tag && item.tagLabel ? [item.tagLabel, item.tag] : null,
+    item.score ? ['AI score', `${item.score.value}%`] : null,
+    !item.checks && item.note ? ['Check', item.note.text] : null,
+  ].filter(Boolean);
+  /* inside a swipe card: three tight sections with hairlines between — what the AI read, the facts in two columns,
+     and a survey's answers as rows (no boxes inside boxes) */
+  if (compact) {
+    return (
+      <div className="flex flex-col divide-y divide-line-subtle">
+        {item.aiRead ? (
+          <div className="pb-3">
+            <AIRead read={item.aiRead} dense />
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-2 py-3">
+          <SectionLabel>Details</SectionLabel>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+            {rows.map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-11 text-ds-muted">{k}</dt>
+                <dd className="m-0 truncate text-13 font-semibold text-heading">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        {item.questions?.length ? (
+          <div className="flex flex-col gap-1 pt-3">
+            <SectionLabel>Answers · {item.questions.length}</SectionLabel>
+            <div className="flex flex-col">
+              {item.questions.map((q, i) => (
+                <QuestionView key={i} q={q} n={i + 1} dense />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {!compact && item.media?.length ? (
+        <div className="h-64 overflow-hidden rounded-lg">
+          <PhotoStrip media={item.media} index={mi} onIndex={setMi} score={item.score} />
+        </div>
+      ) : null}
+      {!compact && item.checks?.length ? (
+        <div className="flex flex-col gap-1.5 rounded-lg border border-line-subtle p-3">
+          <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">AI checks</span>
+          <AIChecks checks={item.checks} />
+        </div>
+      ) : null}
+      {/* what the AI read (from the photo, the bill, the map) */}
+      {item.aiRead ? <AIRead read={item.aiRead} /> : null}
+    <dl className="flex flex-col overflow-hidden rounded-lg border border-line-subtle text-12">
+      {rows.map(([k, v], i) => (
+        <div key={k} className={cx('flex justify-between gap-3 px-3 py-2', i && 'border-t border-line-subtle')}>
+          <dt className="text-ds-secondary">{k}</dt>
+          <dd className="m-0 text-right font-medium text-heading">{v}</dd>
+        </div>
+      ))}
+    </dl>
+      {/* a survey: every question, drawn by its type */}
+      {item.questions?.length ? (
+        <div className="flex flex-col gap-2">
+          <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">Answers · {item.questions.length}</span>
+          {item.questions.map((q, i) => (
+            <QuestionView key={i} q={q} n={i + 1} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ApprovalLayout({
+  title = 'Approvals',
+  items,
+  levels = [],
+  viewers = [],
+  viewerIndex,
+  onViewerChange,
+  groupBy = GROUP_BY,
+  subBy = SUB_BY,
+  chips = DEFAULT_CHIPS,
+  banner = 'bar',
+  showAmount = true,
+  month,
+  reasons = [],
+  editFields = [],
+  bulk = { label: 'Approve all' },
+  renderDetail,
+  undoMs = 5000,
+  bottomGap,
+  onBack,
+  onApprove,
+  onEditApprove,
+  onReject,
+  className,
+  /* 1 Dec 2026 · List | Cards under the status chips; Cards = the swipe deck of what needs you */
+  views = ['list', 'cards'],
+  defaultView = 'list',
+  toCard = defaultToCard,
+}) {
+  const s = useApprovalLayout({
+    items,
+    levels,
+    viewers,
+    viewerIndex,
+    onViewerChange,
+    groupByOptions: groupBy,
+    subByOptions: subBy,
+    undoMs,
+    onApprove,
+    onEditApprove,
+    onReject,
+  });
+  const rootRef = useRef(null);
+  const [barHeight, setBarHeight] = useState(0);
+  const barGap = bottomGap ?? 'var(--space-12)';
+  const [sheetStart, setSheetStart] = useState('decide');
+  const [view, setView] = useState(views.includes(defaultView) ? defaultView : views[0] || 'list');
+  const [reasonFor, setReasonFor] = useState(null);
+  /* the deck's size when Cards was opened (or the circle changed), so the line reads 2 of 12, 3 of 12 … */
+  const deckStart = useRef({ key: null, n: 0 });
+
+  const needIds = (list) => list.filter((it) => statusOf(it, s.viewerLevel) === STATUS.NEED).map((it) => it.id);
+  const open = (id, start = 'decide') => {
+    setSheetStart(start);
+    s.openItem(id);
+  };
+
+  const sheetStatus = s.sheetItem ? statusOf(s.sheetItem, s.viewerLevel) : null;
+  const scopeNeed = needIds(s.inScope);
+  const barAction = bulk
+    ? { label: bulk.label ?? 'Approve all', count: scopeNeed.length, onClick: () => s.approve(scopeNeed) }
+    : { label: 'Review', count: scopeNeed.length, onClick: () => s.setFilter('need') };
+
+  return (
+    <section ref={rootRef} className={cx('flex w-full flex-col gap-3', className)}>
+      <ApprovalHeader title={title} onBack={onBack} month={month} />
+      {viewers.length ? <ApprovingAs viewers={viewers} value={s.viewerIndex} onChange={s.setViewer} /> : null}
+
+      <CircleRow
+        groups={s.groups}
+        totalNeed={s.totals.need}
+        groupBy={s.groupBy}
+        groupByOptions={groupBy}
+        selected={s.group}
+        onSelect={s.setGroup}
+        onGroupBy={s.setGroupBy}
+      />
+
+      <ProgressBanner counts={s.scopeCounts} mode={banner} showAmount={showAmount} />
+      <StatusChips chips={chips} counts={s.scopeCounts} value={s.filter} onChange={s.setFilter} />
+      {views.length > 1 ? <ViewSwitch value={view} onChange={setView} /> : null}
+
+      {view === 'cards' ? (
+        (() => {
+          /* the deck: what needs you in the circle picked, oldest first; approve shows the Undo toast like the list */
+          const need = s.inScope.filter((it) => statusOf(it, s.viewerLevel) === STATUS.NEED);
+          const deck = need.map(toCard);
+          const front = deck[0];
+          /* no Approve-all bar here: the line above says where you are; the side tab says how many more */
+          return (
+            <div className="flex flex-col gap-2.5">
+              {(() => {
+                const key = `${s.group}|${s.viewerLevel}`;
+                if (deckStart.current.key !== key || need.length > deckStart.current.n) deckStart.current = { key, n: need.length };
+                return null;
+              })()}
+              <DeckStats
+                at={deckStart.current.n - need.length}
+                total={deckStart.current.n}
+                approved={s.scopeCounts.done}
+                rejected={s.scopeCounts.bad}
+                flagged={need.filter((it) => it.note?.tone === 'danger').length}
+                toast={s.toast ? <UndoToast text={s.toast.text ?? s.toast} onUndo={s.undo} /> : null}
+              />
+              <div className="flex h-[560px] flex-col pr-2">
+              <SwipeDeck
+                items={deck}
+                onApprove={(id) => s.approve([id])}
+                onReject={(id) => setReasonFor(id)}
+                renderDetail={(id) => {
+                  const it = need.find((x) => x.id === id);
+                  return it ? (renderDetail ? renderDetail(it) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
+                }}
+                actions={<SwipeActions canDecide={Boolean(front)} onReject={() => front && setReasonFor(front.id)} onApprove={() => front && s.approve([front.id])} />}
+                empty={{ text: `${s.scopeCounts.done} approved · ${s.scopeCounts.bad} rejected` }}
+              />
+              </div>
+            </div>
+          );
+        })()
+      ) : s.visibleGroups.length ? (
+        s.visibleGroups.map((g) => {
+          const isOpen = s.group !== 'all' || s.open.has(g.id);
+          const groupNeed = needIds(g.items);
+          return (
+            <GroupCard
+              key={g.id}
+              group={g}
+              groupBy={s.groupBy}
+              shownCount={g.shown.length}
+              open={isOpen}
+              onToggle={() => (s.group === 'all' ? s.toggleOpen(g.id) : s.setGroup('all'))}
+              subBy={s.subBy}
+              subs={s.subs}
+              onSubBy={s.setSubBy}
+              showAmount={showAmount}
+              approveAll={bulk ? { label: bulk.label ?? 'Approve all', count: groupNeed.length, onClick: () => s.approve(groupNeed) } : null}
+            >
+              {groupItems(g.shown, s.subBy, s.viewerLevel).map((sub) => {
+                const subNeed = needIds(sub.items);
+                return (
+                  <div key={sub.id}>
+                    <SubGroupHeader
+                      name={sub.name}
+                      count={sub.items.length}
+                      need={subNeed.length}
+                      amount={sub.counts.amount}
+                      showAmount={showAmount}
+                      onApprove={bulk ? () => s.approve(subNeed) : null}
+                    />
+                    {sub.items.map((it) => (
+                      <ApprovalListRow
+                        key={it.id}
+                        item={it}
+                        status={statusOf(it, s.viewerLevel)}
+                        levels={levels}
+                        showAmount={showAmount}
+                        onOpen={(id) => open(id)}
+                        onReject={(id) => open(id, 'reject')}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </GroupCard>
+          );
+        })
+      ) : (
+        <p className="py-10 text-center text-12 text-ds-muted">Nothing here for this status.</p>
+      )}
+
+      {view === 'cards' ? null : <PinnedBarSpacer height={barHeight} bottomGap={barGap} />}
+      {view === 'cards' ? null : (
+      <ApproveBar
+        anchorRef={rootRef}
+        bottomGap={barGap}
+        onHeight={setBarHeight}
+        counts={s.totals}
+        showAmount={showAmount}
+        action={barAction}
+        toast={s.toast}
+        onUndo={s.undo}
+      />
+      )}
+
+      <ReasonSheet
+        open={reasonFor != null}
+        groups={(() => {
+          const it = s.items.find((x) => x.id === reasonFor);
+          return reasonGroupsFor(it, typeof reasons === 'function' ? reasons(it) : reasons);
+        })()}
+        onPick={(r, meta) => {
+          s.reject(reasonFor, r, meta);
+          setReasonFor(null);
+        }}
+        onClose={() => setReasonFor(null)}
+      />
+
+      <DecisionSheet
+        item={s.sheetItem}
+        status={sheetStatus}
+        steps={s.sheetItem ? chainOf(s.sheetItem, levels, s.viewerLevel) : []}
+        onClose={s.closeSheet}
+        footer={
+          s.sheetItem ? (
+            <DecisionFooter
+              item={s.sheetItem}
+              reasonGroups={reasonGroupsFor(s.sheetItem, typeof reasons === 'function' ? reasons(s.sheetItem) : reasons)}
+              editFields={editFields}
+              startIn={sheetStart}
+              onApprove={() => s.approve([s.sheetItem.id])}
+              onEditApprove={editFields.length ? (values) => s.editAndApprove(s.sheetItem.id, values) : null}
+              onReject={(reason, meta) => s.reject(s.sheetItem.id, reason, meta)}
+            />
+          ) : null
+        }
+      >
+        {s.sheetItem ? (renderDetail ? renderDetail(s.sheetItem) : <DefaultDetail item={s.sheetItem} showAmount={showAmount} />) : null}
+      </DecisionSheet>
+    </section>
+  );
+}

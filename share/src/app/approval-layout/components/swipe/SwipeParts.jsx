@@ -1,0 +1,348 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Button, SegmentedControl, Sheet, cx } from '@/design-system';
+import { QMap } from '../questions/QuestionViews';
+import { ZoomPane } from './ZoomPane';
+import { ReasonPicker } from '../ReasonPicker';
+
+/* The SWIPE parts (the approval-layout artifact's second tab): the list slot of the approval layout swapped for a deck
+   of cards — swipe right to approve, left to reject (a reason first). Layout only: a screen passes its items in,
+   already shaped, and gets each decision back.
+
+   A SWIPE ITEM:
+     {
+       id,
+       type:   { label, icon, color },        e.g. { label: 'Prescription survey', icon: '℞', color: '#2563eb' }
+       title, subtitle,                       who it is about · where, by whom, when
+       score:  { value, low },                the AI's score (optional); low draws it red
+       checks: [{ ok, text }],                what the AI compared, as ticks and crosses
+       media:  [{ id, kind: 'photo' | 'map', label, src, alt, map }],   the photo and map answers
+       questionCount,                         for "All N questions"
+     } */
+
+/* ✓ / ✕ — what the AI compared */
+export function AIChecks({ checks = [] }) {
+  if (!checks.length) return null;
+  return (
+    <ul aria-label="AI checks" className="flex flex-col gap-1">
+      {checks.map((c, i) => (
+        <li key={i} className={cx('flex items-start gap-2 text-12 leading-snug', c.ok ? 'text-ds-secondary' : 'font-semibold text-danger-text')}>
+          <span
+            aria-hidden="true"
+            className={cx('mt-px grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-extrabold', c.ok ? 'bg-success-wash text-success' : 'bg-danger-wash text-danger-text')}
+          >
+            {c.ok ? '✓' : '✕'}
+          </span>
+          <span className="min-w-0">
+            <span className="sr-only">{c.ok ? 'Passed: ' : 'Failed: '}</span>
+            {c.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* Every photo and map answer of one item. Zoom in place (+ / − on the side, pinch, double tap); ‹ › at the bottom
+   go between the photos and the map. `index` is the screen's (local). */
+export function PhotoStrip({ media = [], index = 0, onIndex, score = null, className }) {
+  const n = media.length;
+  const k = n ? ((index % n) + n) % n : 0;
+  const m = media[k];
+  const nav = 'pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none text-white hover:bg-white/15';
+  return (
+    <div className={cx('relative h-full w-full overflow-hidden bg-[#111]', className)}>
+      <ZoomPane resetKey={m?.id ?? k}>
+        {m ? (
+          m.kind === 'map' ? (
+            <QMap {...(m.map || {})} className="absolute inset-0 h-full rounded-none" />
+          ) : m.src ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={m.src} alt={m.alt || m.label || 'Photo'} className="absolute inset-0 size-full object-contain" draggable={false} />
+          ) : (
+            <span className="absolute inset-0 grid place-items-center text-12 text-white/70">{m.label || 'Photo'}</span>
+          )
+        ) : (
+          <span className="absolute inset-0 grid place-items-center text-12 text-white/70">No photo</span>
+        )}
+      </ZoomPane>
+      {m ? (
+        <span className="pointer-events-none absolute left-2.5 top-2.5 z-[2] rounded-full bg-black/55 px-2 py-0.5 text-11 font-bold text-white">
+          {m.label || (m.kind === 'map' ? 'Map' : 'Photo')}
+        </span>
+      ) : null}
+      {score ? (
+        <span className={cx('pointer-events-none absolute right-2.5 top-2.5 z-[2] rounded-full px-2 py-0.5 text-12 font-bold', score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>
+          AI {score.value}%
+        </span>
+      ) : null}
+      {n > 1 && onIndex ? (
+        <div className="pointer-events-none absolute bottom-2 left-2.5 z-[3] flex items-center gap-0.5 rounded-full bg-black/55 px-0.5 backdrop-blur">
+          <button type="button" aria-label="Previous photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k - 1 + n) % n)} className={nav}>
+            ‹
+          </button>
+          <span className="px-0.5 text-11 font-semibold tabular-nums text-white">
+            {k + 1}/{n}
+          </span>
+          <button type="button" aria-label="Next photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k + 1) % n)} className={nav}>
+            ›
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* One item as a card: its evidence on top (PhotoStrip), what it is, the AI checks and — scrolling inside the card —
+   all its details (`detail`: what the AI read, every fact, a survey's answers). While dragged (dx) the APPROVE /
+   REJECT stamp fades in. Room at the bottom for the floating ✕ ✓. */
+export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null }) {
+  const t = item.type || {};
+  const pull = Math.min(1, Math.abs(dx) / 110);
+  return (
+    <article
+      aria-label={item.title}
+      className={cx('absolute inset-0 flex flex-col overflow-hidden rounded-[22px] bg-surface shadow-pop', !front && 'pointer-events-none opacity-80')}
+    >
+      {/* no photo or map answers: a slim band (the score, the stamps) instead of an empty photo area */}
+      <div className={cx('relative shrink-0', (item.media || []).length ? 'basis-[46%]' : 'h-16 bg-sunken')}>
+        {(item.media || []).length ? (
+          <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} />
+        ) : item.score ? (
+          <span className={cx('absolute right-2.5 top-[18px] rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
+        ) : null}
+        {front ? (
+          <>
+            <span aria-hidden="true" style={{ opacity: dx > 0 ? pull : 0 }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
+              APPROVE
+            </span>
+            <span aria-hidden="true" style={{ opacity: dx < 0 ? pull : 0 }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
+              REJECT
+            </span>
+          </>
+        ) : null}
+      </div>
+      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? 'overflow-y-auto overscroll-contain pb-24' : 'overflow-hidden pb-3')}>
+        {t.label ? (
+          <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
+            {t.icon ? `${t.icon} ` : ''}
+            {t.label}
+          </span>
+        ) : null}
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="min-w-0 text-18 font-bold leading-tight text-heading">{item.title}</h3>
+          {item.amount ? <b className="shrink-0 text-18 font-bold tabular-nums text-heading">{item.amount}</b> : null}
+        </div>
+        {item.subtitle ? <p className="text-13 text-ds-secondary">{item.subtitle}</p> : null}
+        <AIChecks checks={item.checks} />
+        {front && detail ? <div className="mt-2 border-t border-line-subtle pt-3">{detail}</div> : null}
+      </div>
+    </article>
+  );
+}
+
+/* ✕ and ✓ — the same decisions as the swipe, floating over the bottom of the card (Undo is in the toast) */
+export function SwipeActions({ onReject, onApprove, canDecide = true, className }) {
+  const round = 'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35';
+  return (
+    <div className={cx('pointer-events-none flex items-center justify-center gap-16', className)}>
+      <button type="button" aria-label="Reject" disabled={!canDecide} onClick={onReject} className={cx(round, 'text-24 font-extrabold text-danger-text')}>
+        ✕
+      </button>
+      <button type="button" aria-label="Approve" disabled={!canDecide} onClick={onApprove} className={cx(round, 'text-28 font-extrabold text-success')}>
+        ✓
+      </button>
+    </div>
+  );
+}
+
+/* Above the deck: which card of how many, and what has been done — ✓ approved, ✕ rejected, ⚑ flagged still to do.
+   After a decision the line becomes the Undo toast (`toast`) for a few seconds. */
+export function DeckStats({ at = 0, total = 0, approved = 0, rejected = 0, flagged = 0, toast = null }) {
+  /* the same height with or without the toast, so the deck never jumps under a finger */
+  if (toast) return <div className="flex min-h-12 flex-col justify-center">{toast}</div>;
+  return (
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-12 tabular-nums">
+      <span className="font-semibold text-heading">{total ? `${Math.min(at + 1, total)} of ${total}` : 'Nothing to swipe'}</span>
+      <span className="flex items-center gap-3 font-semibold">
+        <span className="text-success">✓ {approved} approved</span>
+        <span className="text-danger-text">✕ {rejected} rejected</span>
+        {flagged ? <span className="text-warning-text">⚑ {flagged} AI flagged</span> : null}
+      </span>
+    </div>
+  );
+}
+
+/* Cards to swipe, or a plain list to jump to one */
+export function ViewSwitch({ value = 'cards', onChange, hint }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <SegmentedControl
+        ariaLabel="View"
+        value={value}
+        onChange={onChange}
+        items={[
+          { id: 'list', label: 'List' },
+          { id: 'cards', label: 'Cards' },
+        ]}
+      />
+      <small className="text-right text-12 text-ds-muted">{hint ?? (value === 'cards' ? 'Swipe right to approve, left to reject' : 'Tap one to open its card')}</small>
+    </div>
+  );
+}
+
+/* Fills the list slot: one card at a time with the next one behind. Drag the front card right to approve (it flies
+   out), left to reject (it comes back and the screen asks why). Arrow keys do the same; a short tap stays a tap
+   (photos, "All questions"). Empty: "All caught up". */
+const SWIPE_AT = 100;
+/* renderDetail(id): the front card's details (they scroll inside the card); actions: the floating ✕ ✓ */
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, className }) {
+  const front = items[0] || null;
+  const next = items[1] || null;
+  const [dx, setDx] = useState(0);
+  const [anim, setAnim] = useState('');
+  const [mi, setMi] = useState(0);
+  const drag = useRef(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    setDx(0);
+    setAnim('');
+    setMi(0);
+  }, [front?.id]);
+  const decide = (dir) => {
+    if (!front) return;
+    if (dir > 0) {
+      setAnim('fly');
+      setDx(640);
+      setTimeout(() => onApprove?.(front.id), 260);
+    } else {
+      setAnim('snap');
+      setDx(0);
+      onReject?.(front.id);
+    }
+  };
+  const down = (e) => {
+    if (!front || e.button > 0) return;
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null };
+    moved.current = false;
+    setAnim('');
+  };
+  /* sideways moves drag the card; up-and-down ones scroll its details */
+  const move = (e) => {
+    if (!drag.current) return;
+    const d = e.clientX - drag.current.x;
+    const v = e.clientY - drag.current.y;
+    if (!drag.current.axis && (Math.abs(d) > 8 || Math.abs(v) > 8)) drag.current.axis = Math.abs(d) > Math.abs(v) ? 'x' : 'y';
+    if (drag.current.axis !== 'x') return;
+    if (!moved.current) {
+      moved.current = true;
+      e.currentTarget.setPointerCapture?.(drag.current.id);
+    }
+    setDx(d);
+  };
+  const up = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (Math.abs(dx) >= SWIPE_AT) decide(dx > 0 ? 1 : -1);
+    else {
+      setAnim('snap');
+      setDx(0);
+    }
+  };
+  return (
+    <div
+      className={cx('relative min-h-0 flex-1', className)}
+      tabIndex={front ? 0 : -1}
+      aria-label={front ? `${front.title}. Right arrow approves, left arrow rejects.` : 'Nothing left'}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') decide(1);
+        if (e.key === 'ArrowLeft') decide(-1);
+      }}
+    >
+      {front ? (
+        <>
+          {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
+          {next ? (
+            <div aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3">
+              <SwipeCard key={next.id} item={next} front={false} />
+            </div>
+          ) : null}
+          <div
+            key={front.id}
+            className={cx('absolute inset-0 touch-pan-y select-none', anim === 'fly' && 'transition-[transform,opacity] duration-300 ease-in', anim === 'snap' && 'transition-transform duration-200')}
+            style={{ transform: `translateX(${dx}px) rotate(${dx / 22}deg)`, opacity: anim === 'fly' ? 0 : 1 }}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+            onClickCapture={(e) => {
+              if (moved.current) {
+                e.stopPropagation();
+                e.preventDefault();
+                moved.current = false;
+              }
+            }}
+          >
+            <SwipeCard item={front} dx={dx} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} />
+          </div>
+          {/* how many are left, on the side of the deck */}
+          {items.length > 1 ? (
+            <span className="pointer-events-none absolute -right-2 top-14 z-[5] rounded-l-full bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums">
+              {items.length - 1} more
+            </span>
+          ) : null}
+          {/* the floating ✕ ✓, on a soft fade so the details under them stay readable */}
+          {actions ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actions}</div> : null}
+        </>
+      ) : (
+        <div className="absolute inset-0 grid place-items-center p-6 text-center">
+          <div className="flex flex-col items-center gap-1.5">
+            <h3 className="text-20 font-bold text-heading">{empty?.title ?? 'All caught up'}</h3>
+            {empty?.text ? <p className="text-14 text-ds-secondary">{empty.text}</p> : null}
+            {empty?.action ? (
+              <Button type="primary" size="lg" className="mt-2" onClick={empty.action.onClick}>
+                {empty.action.label}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Reject is final and needs a reason. The reasons come from the item (data/reasons.js), in groups: From the AI ·
+   A question is wrong · General. A tap on a reason rejects; Keep it closes. */
+export function ReasonSheet({ open, title = 'Why reject?', note, groups = [], onPick, onClose, keepLabel = 'Keep it' }) {
+  const [v, setV] = useState(null);
+  useEffect(() => {
+    if (open) setV(null);
+  }, [open]);
+  return (
+    <Sheet.Root open={Boolean(open)} onOpenChange={(o) => (o ? null : onClose?.())}>
+      <Sheet.Popup surface="app">
+        <Sheet.Header>
+          <Sheet.Title>{title}</Sheet.Title>
+          <Sheet.Description>{note ?? 'Rejecting is final and not sent back. They see the reason.'}</Sheet.Description>
+          <Sheet.Close />
+        </Sheet.Header>
+        <Sheet.Body>
+          <ReasonPicker
+            groups={groups}
+            value={v}
+            onChange={(r) => {
+              setV(r);
+              onPick?.(r.text, r.question ? { question: r.question } : undefined);
+            }}
+          />
+        </Sheet.Body>
+        <Sheet.Footer>
+          <Button type="default" size="lg" block onClick={onClose}>
+            {keepLabel}
+          </Button>
+        </Sheet.Footer>
+      </Sheet.Popup>
+    </Sheet.Root>
+  );
+}
