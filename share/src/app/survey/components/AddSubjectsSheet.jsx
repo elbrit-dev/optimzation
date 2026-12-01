@@ -19,6 +19,8 @@ export function AddSubjectsSheet({ open, onClose, survey, near = false, api, bus
   const t = targetOf(survey?.target, survey?.about);
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState(null);
+  /* 1 Dec 2026 · what the list is before anything is typed: the rep's own ("mine"), or their HQ's when none are mapped */
+  const [meta, setMeta] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [chosen, setChosen] = useState(() => new Set());
   const seq = useRef(0);
@@ -42,7 +44,11 @@ export function AddSubjectsSheet({ open, onClose, survey, near = false, api, bus
         : Promise.resolve({});
       where
         .then((pos) => api.getMySubjects(survey.campaign, query.trim(), pos))
-        .then((res) => id === seq.current && setRows(res.rows))
+        .then((res) => {
+          if (id !== seq.current) return;
+          setRows(res.rows);
+          setMeta(res.suggest ? { suggest: res.suggest, hq: String(res.hq || '').replace(/^HQ[-\s]*/i, '') } : null);
+        })
         .catch((e) => id === seq.current && setLoadError(e?.message || 'Could not load the list.'));
     }, query ? 250 : 0);
     return () => clearTimeout(timer);
@@ -87,6 +93,12 @@ export function AddSubjectsSheet({ open, onClose, survey, near = false, api, bus
               ))}
             </div>
           ) : rows.length ? (
+            <>
+            {!query.trim() && !near && meta?.suggest ? (
+              <p className="pt-2 text-11 font-semibold uppercase tracking-wide text-ds-muted">
+                {meta.suggest === 'hq' ? `${t.Many} in ${meta.hq || 'your HQ'} · none are mapped to you yet` : `Your ${t.many} · or search above`}
+              </p>
+            ) : null}
             <ul className="flex flex-col pt-1">
               {rows.map((r) => {
                 const added = r.state !== 'new';
@@ -122,8 +134,9 @@ export function AddSubjectsSheet({ open, onClose, survey, near = false, api, bus
                 );
               })}
             </ul>
+            </>
           ) : (
-            <p className="py-10 text-center text-12 text-ds-muted">{query ? `No ${t.one} matches “${query}”.` : near ? `No ${t.many} within 5 km of you.` : studio ? `Type a name, code or city to search the ERP.` : `No ${t.many} are linked to your territory.`}</p>
+            <p className="py-10 text-center text-12 text-ds-muted">{query ? `No ${t.one} matches “${query}”.` : near ? `No ${t.many} within 5 km of you.` : studio ? `None are mapped to you yet. Search by name, code or city above.` : `No ${t.many} are linked to your territory.`}</p>
           )}
         </Sheet.Body>
         <Sheet.Footer>
