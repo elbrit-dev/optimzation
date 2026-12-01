@@ -373,8 +373,15 @@ def shape(d):
         # the bill's Journal Entry: what of it was owed to the employee, and
         # what of that is still unpaid
         for b in d.bills or []:
-            se = frappe.db.get_value("Settlement Expense", b.row, ["journal_entry", "payable", "from_advance", "status"], as_dict=True)
-            if se and se.journal_entry and not live_je(se.journal_entry):
+            se = frappe.db.get_value("Settlement Expense", b.row, ["journal_entry", "payable", "from_advance", "status", "additional_salary"], as_dict=True)
+            if se and not (se.journal_entry and live_je(se.journal_entry)) and se.status in ["Verified", "Paid"]:
+                # 1 Dec 2026: verified, not booked -- paid with the salary after the
+                # Settlement Closing (Additional Salary)
+                sal = salary_state(se.additional_salary, d.employee)
+                booked = {"entry": "", "status": "Paid" if sal["paid"] else ("In salary" if sal["salary"] else "To close"),
+                          "due": 0, "advance": 0, "paid": frappe.utils.flt(d.amount) if sal["paid"] else 0, "with_salary": 1,
+                          "salary": sal["salary"], "payroll_date": sal["payroll_date"]}
+            elif se and se.journal_entry and not live_je(se.journal_entry):
                 # Accounts cancelled the booking: nothing is booked, nothing paid
                 booked = {"entry": "", "status": "Not booked", "due": 0, "advance": 0, "paid": 0}
             elif se and se.journal_entry:
@@ -853,7 +860,25 @@ def notify(user, subject, name):
 
 BILL_FIELDS = ["name", "employee", "bill_date", "title", "amount", "bill", "proof", "hand_note", "status", "settlement", "review_note",
                "journal_entry", "from_advance", "payable", "creation", "modified",
-               "settlement_type", "expense_kind", "doctor", "doctor_name", "doctor_service", "service_date"]
+               "settlement_type", "expense_kind", "doctor", "doctor_name", "doctor_service", "service_date", "additional_salary"]
+
+
+def salary_state(ads, employee):
+    # 1 Dec 2026 (the user): a bill verified with the switch off is paid WITH THE
+    # SALARY -- Settlement Closing makes its Additional Salary; paid once a
+    # submitted Salary Slip covers that payroll date.
+    #   -> {"salary": <Additional Salary or "">, "payroll_date": "", "paid": bool}
+    out = {"salary": "", "payroll_date": "", "paid": False}
+    if not ads:
+        return out
+    a = frappe.db.get_value("Additional Salary", ads, ["payroll_date", "docstatus"], as_dict=True)
+    if not a or a.docstatus != 1:
+        return out          # cancelled: back to waiting for the closing
+    out["salary"] = ads
+    out["payroll_date"] = str(a.payroll_date or "")
+    out["paid"] = bool(frappe.db.exists("Salary Slip", {"employee": employee, "docstatus": 1,
+                                                        "start_date": ["<=", a.payroll_date], "end_date": [">=", a.payroll_date]}))
+    return out
 
 
 def bill_out(b):
@@ -861,22 +886,33 @@ def bill_out(b):
     paid = 0
     entry = ""
     status = b.status or "Checking"
+    sal = None
     if b.journal_entry and live_je(b.journal_entry):
         entry = b.journal_entry
         paid = frappe.utils.flt(frappe.utils.flt(b.payable) - outstanding(b.journal_entry, b.employee), 2)
         # paid in full some other way than the payment page: Paid for the rep too
         if status == "Verified" and frappe.utils.flt(b.payable) > 0 and paid >= frappe.utils.flt(b.payable) - 0.005:
             status = "Paid"
-    elif b.journal_entry and status in ["Verified", "Paid"]:
-        # its booking was cancelled by Accounts: approved, but not booked any more
-        status = "Verified"
+    elif status in ["Verified", "Paid"]:
+        # verified and not booked (never, or its entry cancelled): paid WITH THE
+        # SALARY after the Settlement Closing (1 Dec 2026) -- Paid once the slip is;
+        # what the cash advance covered at the closing (from_advance) is not paid again
+        adv = frappe.utils.flt(b.from_advance)
+        sal = salary_state(b.get("additional_salary"), b.employee)
+        if adv >= frappe.utils.flt(b.amount) - 0.005:
+            status = "Paid"        # all of it out of the advance
+            paid = 0
+        else:
+            status = "Paid" if sal["paid"] else "Verified"
+            paid = frappe.utils.flt(frappe.utils.flt(b.amount) - adv, 2) if sal["paid"] else 0
     return {"name": b.name, "date": str(b.bill_date or ""), "title": b.title or "", "amount": frappe.utils.flt(b.amount),
             "bill": b.bill or "", "proof": b.proof or "", "hand_note": b.hand_note or "", "status": status,
             "settlement": b.settlement or "", "review": b.review_note or "", "entry": entry,
             "from_advance": frappe.utils.flt(b.from_advance), "payable": frappe.utils.flt(b.payable), "paid": paid,
             "type": b.get("settlement_type") or "Own", "kind": b.get("expense_kind") or "", "doctor": b.get("doctor") or "",
             "doctor_name": b.get("doctor_name") or "", "doctor_service": b.get("doctor_service") or "",
-            "service_date": str(b.get("service_date") or ""),
+            "service_date": str(b.get("service_date") or ""), "with_salary": 1 if sal is not None else 0,
+            "salary": sal["salary"] if sal else "", "payroll_date": sal["payroll_date"] if sal else "",
             "creation": str(b.creation), "modified": str(b.modified)}
 
 
@@ -1396,7 +1432,8 @@ elif action == "approve_many":
         d.save(ignore_permissions=True)
     for b in batches:
         close_batch(b, me)
-    frappe.response["message"] = {"approved": done, "batch": sb, "to_ceo": len(to_ceo), "skipped": skipped}
+    frappe.response["message"] = {"approved": done, "batch": sb, "to_ceo": len(to_ceo), "skipped": skipped,
+                                  "salary": not BOOKING.get("book_on_approval")}
 
 elif action == "reject_many":
     # 28 Nov 2026 (the user): the approver's ticked bills rejected in one go,
@@ -1469,7 +1506,7 @@ elif action == "decide_batch":
         n = n + 1
         total = total + frappe.utils.flt(d.amount)
     close_batch(name, me)
-    frappe.response["message"] = {"approved": n, "amount": total, "batch": name}
+    frappe.response["message"] = {"approved": n, "amount": total, "batch": name, "salary": not BOOKING.get("book_on_approval")}
 
 elif action == "settings":
     # what the app's forms need from Settlement Settings

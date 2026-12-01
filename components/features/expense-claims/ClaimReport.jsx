@@ -9,7 +9,7 @@ import { AskHelpSheet, HelpRequestsSheet, askHighlight, helpHighlight } from "./
 import { ChainTrack, MyRequestSheet, MyRequests, SendBar, serviceHeld, typeLine, waitingOn } from "./settlement";
 import { CSS, FONT_HREF, Highlights, IC, Icon, Note, Rail, Sheet, Spinner, billFile, btn, card, ell, tabNum, useFileUrl } from "./ui";
 import { BillSheet, CashSheet } from "./sheets";
-import { BILL_STATE, MON, WD, billState, dateOf, inr, ledger, monthKey, monthLabel, shortDate, weeksOf } from "./model";
+import { BILL_STATE, MON, WD, billState, dateOf, inr, ledger, monthKey, monthLabel, salaryWord, shortDate, weeksOf } from "./model";
 
 /* Expense claims -- the claims prototype's Settlements screen, in the app's
  * theme, on the settlement model (Miscellaneous, 27 Oct 2026):
@@ -154,7 +154,8 @@ function trackOf(e) {
   // a settlement bill rejected by an approver (28 Nov 2026): final -- add it again as a new bill
   else if (s === "Rejected" && e.claim.settlement) steps.push({ k: "Approval", v: "Rejected · add again as a new bill", note: l.review, at: "fail" });
   else if (s === "Rejected") steps.push({ k: "Reviewed by Accounts", v: "Not accepted", note: l.review, at: "fail" });
-  else if (s === "Verified") steps.push({ k: "Approved", v: "Paid next run", at: "done" });
+  // 1 Dec 2026: an approved bill not booked is paid with the salary
+  else if (s === "Verified") steps.push({ k: "Approved", v: l.withSalary ? "Done" : "Paid next run", at: "done" });
   if (s !== "Rejected") {
     steps.push({ k: "Verified", v: s === "Verified" ? "Counts" : "After approval", at: s === "Verified" ? "done" : "next" });
     const settled = e.claim.settlement ? !!l.paid : e.claim.docstatus === 1;
@@ -168,6 +169,7 @@ function trackOf(e) {
         ? l.fromAdvance > 0 && l.payable > 0 ? `${inr(l.fromAdvance)} advance · ${inr(l.payable)} to bank` : l.payable > 0 ? `Paid to bank` : `From advance`
         : l.paidAmount > 0 ? `${from}${inr(due)} still due`
           : l.fromAdvance > 0 ? `${from}${inr(due)} due` : "Paid next run"
+      : e.claim.settlement && l.withSalary ? (l.paid ? `Paid · ${salaryWord(l.payrollDate)}` : `With ${salaryWord(l.payrollDate).replace(/^N/, "n")}`)
       : null;
     steps.push({ k: "Settlement", v: how || (settled ? "Settled" : s === "Verified" ? "Settled later" : "After approval"), at: settled ? "done" : s === "Verified" ? "now" : "next" });
   }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { approveSettlements, decideSettlement, rejectSettlements, withdrawSettlement } from "./data/claimsApi";
-import { RISK, inr, shortDate } from "./model";
+import { RISK, inr, salaryWord, shortDate } from "./model";
 import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, card, ell, label, tabNum } from "./ui";
 
 /* Settlement approval (16 Nov 2026), the app's side: a request -- the rep's
@@ -18,8 +18,9 @@ import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, 
  *   SettleSheet    one request: bills (photo, AI score), chain, Approve /
  *                  Reject with a reason
  *
- * The CEO's approval makes it Verified -- nothing more for now (no Accounts
- * Task, no booking, 16 Nov 2026). */
+ * The CEO's approval makes it Verified (1 Dec 2026: no Journal Entry); Accounts
+ * then close the month in the ERP (Settlement Closing) and it is paid with the
+ * salary. A bill booked before that is paid from the bank, as before. */
 
 const STATUS = {
   waiting: { text: "In approval", fg: "#b54708", bg: "#fffaeb" },
@@ -151,10 +152,13 @@ export function CheckBadge({ b, small }) {
 }
 
 function StatusPill({ r }) {
-  // approved = booked in the accounts (17 Nov 2026): to be paid, or paid
-  const s = r.status === "approved" && r.booked
-    ? (r.booked.paid ? { text: "Paid", fg: "#067647", bg: "#ecfdf3" } : { text: "To be paid", fg: "#1d4ed8", bg: "#eef3fe" })
-    : STATUS[r.status] || STATUS.waiting;
+  // approved: paid; with the salary (1 Dec 2026) -- Verified until Accounts
+  // close the month, then the salary it rides in; booked earlier: to be paid
+  const b = r.status === "approved" ? r.booked : null;
+  const s = !b ? STATUS[r.status] || STATUS.waiting
+    : b.paid ? { text: "Paid", fg: "#067647", bg: "#ecfdf3" }
+    : b.withSalary ? (b.salary ? { text: salaryWord(b.payrollDate), fg: "#1d4ed8", bg: "#eef3fe" } : STATUS.approved)
+    : { text: "To be paid", fg: "#1d4ed8", bg: "#eef3fe" };
   return <span style={{ flex: "none", fontSize: 11.5, fontWeight: 700, padding: "3px 9px", borderRadius: 99, color: s.fg, background: s.bg, whiteSpace: "nowrap" }}>{s.text}</span>;
 }
 
@@ -274,8 +278,12 @@ function fourSteps(r) {
     ? { k: "Verified", v: ceo?.at ? `Verified · ${when(ceo.at)}` : "Verified", at: "done" }
     : atCeo ? { k: "Verified", v: `With the CEO${since(r)}`, at: "now" }
     : { k: "Verified", v: "After approval", at: "next" });
-  out.push(r.booked?.paid ? { k: "Settlement", v: "Paid", at: "done" }
-    : r.status === "approved" ? { k: "Settlement", v: "Paid next run", at: "now" }
+  // 1 Dec 2026: paid with the salary -- "Next salary" until Accounts close the
+  // month, then "Dec salary"; a bill booked before that: from the bank
+  const sal = r.booked?.withSalary;
+  out.push(r.booked?.paid ? { k: "Settlement", v: sal ? `Paid · ${salaryWord(r.booked.payrollDate)}` : "Paid", at: "done" }
+    : r.status === "approved" && sal ? { k: "Settlement", v: `With ${salaryWord(r.booked.payrollDate).replace(/^N/, "n")}`, at: "now" }
+    : r.status === "approved" ? { k: "Settlement", v: "To bank", at: "now" }
     : { k: "Settlement", v: "After verification", at: "next" });
   return out;
 }
@@ -317,7 +325,7 @@ export function MyRequestSheet({ conn, r, onClose, onChanged }) {
             </span>
           )}
           {r.status === "approved" && <span style={{ fontSize: 13, fontWeight: 600, color: "#067647", padding: "10px 12px", borderRadius: 12, background: "#ecfdf3" }}>
-            Approved{!r.booked ? "" : r.booked.paid ? " · paid" : " · paid next run"}
+            Approved{!r.booked ? "" : r.booked.paid ? " · paid" : r.booked.withSalary ? ` · with ${salaryWord(r.booked.payrollDate).replace(/^N/, "n")}` : " · to bank"}
           </span>}
           {/* 26 Nov 2026 (the user): four steps only -- Submitted, Approval,
               Verified, Settlement; not every approver in the chain */}
