@@ -335,14 +335,18 @@ export function aiIssues(f) {
   const orig = ai.orig && typeof ai.orig === 'object' ? ai.orig : fields;
   const blank = (x) => x == null || String(x).trim() === '';
   const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
-  /* 1 Dec 2026 · no Elbrit product found on the file: every line asks "Elbrit or not?" (pick the product, or Not Elbrit)
-     instead of asking for a new file */
-  if (el && el.lines && !el.elbrit) {
+  /* 1 Dec 2026 · THE LINES THE AI TOOK OUT (no Elbrit product matched them): each asks the rep "Not an Elbrit
+     product", or which Elbrit product it is (from the list) — only on reads that carry Elbrit's product list. A line
+     picked as Elbrit joins the Elbrit lines. */
+  if (el && Array.isArray(el.choices) && el.choices.length) {
     for (const [k, rows] of Object.entries(fields)) {
       if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
+      const wasRows = Array.isArray(orig[k]) ? orig[k] : rows;
       rows.forEach((r, i) => {
         if (!r || typeof r !== 'object') return;
-        add(`p:${k}:${i}`, { list: k, row: i, pick: 1 }, 'Elbrit or not?', Boolean(r.elbrit_product), ROW_NAME(r));
+        const w = wasRows[i] && typeof wasRows[i] === 'object' ? wasRows[i] : r;
+        if (w.elbrit_product) return;
+        add(`p:${k}:${i}`, { list: k, row: i, pick: 1 }, 'Elbrit or not?', Boolean(r.elbrit_product), ROW_NAME(w));
       });
     }
   }

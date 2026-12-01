@@ -281,16 +281,16 @@ describe('No Elbrit product on the file', () => {
   const rx = { ...file, id: 'q6', label: 'Prescription', accept: 'image', camera: 1 };
   const val = () => [{ url: '/private/files/p.jpg', name: 'p.jpg', size: 1, ai: { state: 'clerk', why: '', redo: 0, fields: none(), orig: none() } }];
 
-  it('every line asks; Submit waits until each is answered; the picks go with the file', async () => {
+  it('every line the AI took out asks; Submit waits until each is answered; the picks go with the file', async () => {
     const { aiIssues } = await import('../data/shape');
     const v = val();
     expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['p:rows:0', 'Elbrit or not?'], ['p:rows:1', 'Elbrit or not?']]);
     expect(answerProblem(rx, v)).toBe('Fix what’s in red on the file.');
     let got = null;
     render(<QuestionCard q={rx} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByText('No Elbrit product found · say for each line')).toBeTruthy();
+    expect(screen.getByText('Not matched to Elbrit · 2 lines')).toBeTruthy();
     expect(screen.queryByText('Replace file')).toBeNull();
-    fireEvent.change(screen.getAllByLabelText('Elbrit product')[0], { target: { value: 'TELMIBRIT 40' } });
+    fireEvent.change(screen.getByLabelText('Elbrit product for Telma 40'), { target: { value: 'TELMIBRIT 40' } });
     expect(got[0].ai.fields.rows[0].elbrit_product).toBe('TELMIBRIT 40');
     expect(got[0].ai.res['p:rows:0']).toBe('Elbrit · TELMIBRIT 40');
     const picked = [{ ...v[0], ai: { ...v[0].ai, fields: got[0].ai.fields, res: { 'p:rows:0': 'Elbrit · TELMIBRIT 40', 'p:rows:1': 'Not Elbrit' } } }];
@@ -298,6 +298,23 @@ describe('No Elbrit product on the file', () => {
     const c = aiCheck(picked[0]);
     expect(c.edits.rows).toEqual([[0, 'TELMIBRIT 40', 'elbrit_product', '', 'TELMIBRIT 40']]);
     expect(c.removed).toEqual(['Glimi M2']);
+  });
+});
+
+/* 1 Dec 2026 · a file with Elbrit lines and lines the AI took out: only the taken-out ones ask */
+describe('Lines the AI took out', () => {
+  it('only the removed lines ask; the Elbrit lines stay as they are; All not Elbrit answers the rest', async () => {
+    const { aiIssues } = await import('../data/shape');
+    const withList = () => ({ ...read(), elbrit_summary: { ...read().elbrit_summary, choices: ['TELMIBRIT 40', 'BRITVIT'] } });
+    const v = [{ url: '/private/files/s.pdf', name: 's.pdf', size: 9, ai: { state: 'clear', why: '', redo: 0, fields: withList(), orig: withList() } }];
+    expect(aiIssues(v[0]).map((i) => [i.id, i.name])).toEqual([['p:rows:2', 'Telma 40 Tab']]);
+    let got = null;
+    render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('Elbrit lines · 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Not matched to Elbrit · 1 line')).toBeTruthy();
+    fireEvent.click(screen.getByText('Not an Elbrit product'));
+    expect(got[0].ai.res['p:rows:2']).toBe('Not Elbrit');
+    expect(answerProblem(file, got)).toBeNull();
   });
 });
 
