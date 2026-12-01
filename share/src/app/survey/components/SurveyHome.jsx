@@ -6,7 +6,7 @@ import RingNav from '@/app/ring-nav/components/RingNav';
 import { useUnsavedGuard } from '@/app/secondary-entry/components/useUnsavedGuard';
 import { createSurveyApi } from '../api';
 import { surveysFromMyList, rowState } from '../data/shape';
-import { nextToDo, rowsOfTab } from './RecordTabs';
+import { nextSurveyToDo, nextToDo, rowsOfTab } from './RecordTabs';
 import { SURVEY_TILE_PREFIX, surveyTiles, withSurveyTiles } from '../data/tiles';
 import { DEFAULT_REFRESH_MS, useErpTiles } from '@/app/ring-nav/data/useErpTiles';
 import { SurveyScreen } from './SurveyScreen';
@@ -280,9 +280,18 @@ export function SurveyHome({
                     answersRef.current = answers;
                   }}
                   onSavedForLater={(saved) => {
-                    /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do */
+                    /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do — in this survey, or else
+                       the next survey that still has something to do */
                     const next = nextToDo(rowsView, { except: saved.response, after: saved.response });
-                    if (!next) return false;
+                    if (!next) {
+                      const ns = nextSurveyToDo(surveys, survey.campaign, (r) => rowState(r, drafts));
+                      if (!ns) return false;
+                      setDirty(false);
+                      say(`Saved for later. Next survey: ${ns.survey.title || 'the next one'}.`);
+                      setTab('todo');
+                      go({ campaign: ns.survey.campaign, response: ns.row.response });
+                      return true;
+                    }
                     setDirty(false);
                     say(`Saved for later. Next: ${next.subject?.label ?? 'the next one'}.`);
                     setTab('todo');

@@ -75,6 +75,18 @@ export function rowsOfTab(rows, tab) {
   return o.filter((r) => r.view !== 'done');
 }
 /* The first one still to answer (in the strip's order), other than `except`; after `after` when it can. */
+/* 1 Dec 2026 · the next SURVEY with something still to do (after this one in the list, then from the top; never an
+   announcement): { survey, row } — for Save for later when nothing is left in this one */
+export function nextSurveyToDo(surveys, campaign, viewOf) {
+  const list = (surveys || []).filter((s) => s && s.kind !== 'announcement');
+  const at = list.findIndex((s) => s.campaign === campaign);
+  const order = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))].filter((s) => s.campaign !== campaign);
+  for (const s of order) {
+    const row = nextToDo((s.rows || []).map((r) => ({ ...r, view: viewOf(r) })));
+    if (row) return { survey: s, row };
+  }
+  return null;
+}
 export function nextToDo(rows, { except, after } = {}) {
   const todo = stripOrder(rows).filter((r) => (r.view === 'new' || r.view === 'draft') && r.response !== except);
   if (!todo.length) return null;

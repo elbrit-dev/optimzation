@@ -6,7 +6,7 @@ import { Button, Icon, cx } from '@/design-system';
 import { createSurveyApi } from '../api';
 import { rowState, surveysFromMyList } from '../data/shape';
 import { SurveyScreen } from './SurveyScreen';
-import { nextToDo, rowsOfTab } from './RecordTabs';
+import { nextSurveyToDo, nextToDo, rowsOfTab } from './RecordTabs';
 import { SubjectForm } from './SubjectForm';
 import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } from './parts';
 import { ApprovalQueue } from './ApprovalQueue';
@@ -416,9 +416,20 @@ function OneSurveyPage({
                 answersRef.current = answers;
               }}
               onSavedForLater={(saved) => {
-                /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do */
+                /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do — in this survey, or else the
+                   next survey that still has something to do (any survey, not only doctors) */
                 const next = nextToDo(rowsView, { except: saved.response, after: saved.response });
-                if (!next) return false;
+                if (!next) {
+                  const ns = nextSurveyToDo(surveys, survey.campaign, (r) => rowState(r, drafts));
+                  if (!ns || typeof window === 'undefined') return false;
+                  setDirty(false);
+                  say(`Saved for later. Next survey: ${ns.survey.title || 'the next one'}.`);
+                  const href = `/survey/${encodeURIComponent(ns.survey.campaign)}?${ROW_PARAM}=${encodeURIComponent(ns.row.response)}`;
+                  const router = nextRouter();
+                  if (router) router.push(href).catch(() => window.location.assign(href));
+                  else window.location.assign(href);
+                  return true;
+                }
                 setDirty(false);
                 say(`Saved for later. Next: ${next.subject?.label ?? 'the next one'}.`);
                 setTab('todo');
