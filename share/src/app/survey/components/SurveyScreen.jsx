@@ -332,7 +332,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
               {tabRows.map((r) => {
                 const on = r.response === openResponse && !shut;
                 const ap = r.approval?.status;
-                const pill = ap === 'Approved' ? ['success', r.approval?.auto ? 'Approved · AI' : 'Approved'] : r.approval ? ['warning', 'Waiting approval'] : ['neutral', 'Submitted'];
+                const pill = ap === 'Approved' ? ['success', r.approval?.auto ? 'Approved · AI' : 'Approved'] : ap === 'Rejected' ? ['danger', 'Rejected'] : r.approval ? ['warning', 'Waiting approval'] : ['neutral', 'Submitted'];
                 return (
                   /* 28 Nov 2026 · each doctor its own card, with room between them */
                   <li key={r.response} className={cx('flex flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>

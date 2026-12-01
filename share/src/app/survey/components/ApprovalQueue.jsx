@@ -197,10 +197,57 @@ const recCircle = (it, tone) => (
   </span>
 );
 
+/* 1 Dec 2026 · EDIT AND APPROVE: the simple answers (text, a number, a choice, a date, a time, a rating) can be corrected
+   by the approver before approving; files, places, timings and groups stay as sent. Each change is kept (before /
+   after) and shows to the rep and the next approver. */
+const EDITABLE = ['short_answer', 'paragraph', 'number', 'multiple_choice', 'dropdown', 'date', 'time', 'linear_scale', 'rating', 'checkboxes'];
+const REJECT_REASONS = ['Wrong record', 'Photo or file unreadable', 'Answer does not match the photo', 'Duplicate answer'];
+const asText = (v) => (Array.isArray(v) ? v.join(', ') : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+function EditAnswers({ it, vals, setVals }) {
+  const list = (it.answers || []).filter((a) => a && EDITABLE.includes(a.type));
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-brand bg-brand-tint-weak p-3">
+      <p className="text-12 font-semibold text-brand-text">Correct what’s wrong, then approve. The rep sees each change.</p>
+      {list.map((a) => {
+        const v = vals[a.id] ?? asText(a.answer);
+        const num = ['number', 'linear_scale', 'rating'].includes(a.type);
+        return (
+          <label key={a.id} className="flex flex-col gap-1">
+            <span className="text-12 font-semibold text-ds-secondary [overflow-wrap:anywhere]">{fillLabel(a.label, it.subject)}</span>
+            {a.type === 'paragraph' ? (
+              <textarea rows={2} value={v} onChange={(e) => setVals((m) => ({ ...m, [a.id]: e.target.value }))} className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-14 text-heading" />
+            ) : (
+              <input
+                type={a.type === 'date' ? 'date' : a.type === 'time' ? 'time' : num ? 'number' : 'text'}
+                inputMode={num ? 'decimal' : undefined}
+                value={v}
+                onChange={(e) => setVals((m) => ({ ...m, [a.id]: e.target.value }))}
+                className={cx('h-11 w-full rounded-lg border bg-surface px-3 text-14 text-heading', v !== asText(a.answer) ? 'border-warning bg-warning-wash' : 'border-line-strong')}
+              />
+            )}
+            {v !== asText(a.answer) ? <span className="text-11 text-ds-muted">Was: {asText(a.answer) || '—'}</span> : null}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function Item({ it, on, onToggle, busy, onDecide, showRep = false, api = null }) {
-  const [ret, setRet] = useState(null); // the reason being typed, or null
+  /* 1 Dec 2026 · mode: null · 'return' (the rep redoes it) · 'reject' (final) · 'edit' (correct, then approve) */
+  const [mode, setMode] = useState(null);
+  const [ret, setRet] = useState('');
+  const [vals, setVals] = useState({});
+  const canEdit = (it.answers || []).some((a) => a && EDITABLE.includes(a.type));
+  const changed = (it.answers || []).filter((a) => a && EDITABLE.includes(a.type) && vals[a.id] != null && vals[a.id] !== asText(a.answer));
+  const open = (m) => {
+    setMode(m);
+    setRet('');
+    setVals({});
+  };
   const clerk = it.ai?.state === 'clerk';
-  const line = [showRep ? it.rep : '', it.subject?.label ? it.title : '', whenText(it.submitted_on), it.overdue ? 'overdue' : ''].filter(Boolean).join(' · ');
+  const lvl = Array.isArray(it.levels) && it.levels.length > 1 ? (it.level === 'verify' ? 'Verification' : `Level ${Number(it.level || 0) + 1} of ${it.levels.length}`) : '';
+  const line = [showRep ? it.rep : '', it.subject?.label ? it.title : '', lvl, whenText(it.submitted_on), it.overdue ? 'overdue' : ''].filter(Boolean).join(' · ');
   const pill = clerk ? ['warning', 'Clerk'] : it.ai?.state === 'waiting' ? ['neutral', 'Reading'] : ['neutral', 'Waiting'];
   return (
     <Card it={it} on={on} onToggle={onToggle} circle={recCircle(it, clerk ? 'clerk' : '')} line={line} pill={pill}>
@@ -213,34 +260,71 @@ function Item({ it, on, onToggle, busy, onDecide, showRep = false, api = null })
           </span>
         </p>
       ) : null}
-      <AnswerList it={it} />
+      {(it.edits || []).length ? (
+        <div className="flex flex-col gap-1 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
+          <b className="font-semibold">Changed by an approver</b>
+          {it.edits.map((e, i) => (
+            <span key={i} className="[overflow-wrap:anywhere]">
+              {e.label || 'An answer'}: {asText(e.before) || '—'} → <b className="font-semibold">{asText(e.after) || '—'}</b>
+              {e.by_name ? ` · ${e.by_name}` : ''}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {mode === 'edit' ? <EditAnswers it={it} vals={vals} setVals={setVals} /> : <AnswerList it={it} />}
       <AiReview api={api} it={it} />
-      {ret != null ? (
+      {mode === 'return' || mode === 'reject' ? (
         <div className="flex flex-col gap-2">
+          {mode === 'reject' ? (
+            <div className="flex flex-wrap gap-1.5" aria-label="Reasons">
+              {REJECT_REASONS.map((r) => (
+                <button key={r} type="button" aria-pressed={ret === r} onClick={() => setRet(r)} className={cx('h-8 rounded-full border px-3 text-12 font-medium', ret === r ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-line-strong bg-surface text-heading')}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <textarea
-            aria-label="Why are you returning it?"
+            aria-label={mode === 'reject' ? 'Why are you rejecting it?' : 'Why are you returning it?'}
             rows={2}
             value={ret}
-            autoFocus
-            placeholder="Why? The rep sees this and redoes it."
+            autoFocus={mode === 'return'}
+            placeholder={mode === 'reject' ? 'Or type the reason. The rep sees it. Rejecting is final.' : 'Why? The rep sees this and redoes it.'}
             onChange={(e) => setRet(e.target.value)}
             className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-14 text-heading"
           />
           <div className="flex gap-2">
-            <Button type="default" size="lg" block onClick={() => setRet(null)} disabled={Boolean(busy)}>
+            <Button type="default" size="lg" block onClick={() => open(null)} disabled={Boolean(busy)}>
               Cancel
             </Button>
-            <Button type="primary" size="lg" block danger loading={busy === 'return'} disabled={!ret.trim() || Boolean(busy)} onClick={() => onDecide(it, 'return', ret.trim())}>
-              Send back
+            <Button type="primary" size="lg" block danger loading={busy === mode} disabled={!ret.trim() || Boolean(busy)} onClick={() => onDecide(it, mode, ret.trim())}>
+              {mode === 'reject' ? 'Reject' : 'Send back'}
             </Button>
           </div>
         </div>
-      ) : (
+      ) : mode === 'edit' ? (
         <div className="flex gap-2">
-          <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={() => setRet('')}>
+          <Button type="default" size="lg" block onClick={() => open(null)} disabled={Boolean(busy)}>
+            Cancel
+          </Button>
+          <Button type="primary" size="lg" block loading={busy === 'edit_approve'} disabled={!changed.length || Boolean(busy)} onClick={() => onDecide(it, 'edit_approve', '', changed.map((a) => ({ id: a.id, answer: vals[a.id] })))}>
+            {changed.length ? `Approve with ${changed.length} change${changed.length === 1 ? '' : 's'}` : 'Change something first'}
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={() => open('return')}>
             Return
           </Button>
-          <Button type="primary" size="lg" block loading={busy === 'approve'} disabled={Boolean(busy)} onClick={() => onDecide(it, 'approve')}>
+          <Button type="default" size="lg" block danger disabled={Boolean(busy)} onClick={() => open('reject')}>
+            Reject
+          </Button>
+          {canEdit ? (
+            <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={() => open('edit')}>
+              Edit and approve
+            </Button>
+          ) : null}
+          <Button type="primary" size="lg" block className={canEdit ? '' : 'col-span-2'} loading={busy === 'approve'} disabled={Boolean(busy)} onClick={() => onDecide(it, 'approve')}>
             Approve
           </Button>
         </div>
@@ -251,16 +335,17 @@ function Item({ it, on, onToggle, busy, onDecide, showRep = false, api = null })
 
 /* 29 Nov 2026 · History: an answer already decided — approved (by you, someone else, or the AI) or sent back */
 function DoneItem({ it, on, onToggle, api = null }) {
-  const back = it.status === 'Returned';
+  const back = it.status === 'Returned' || it.status === 'Rejected';
+  const rejected = it.status === 'Rejected';
   const who = it.auto ? 'the AI' : it.by_name || '';
   const line = [it.rep, it.subject?.label ? it.title : '', who ? `by ${who}` : '', whenText(it.at || it.submitted_on)].filter(Boolean).join(' · ');
-  const pill = back ? ['danger', 'Sent back'] : it.auto ? ['success', 'Approved · AI'] : ['success', 'Approved'];
+  const pill = rejected ? ['danger', 'Rejected'] : back ? ['danger', 'Sent back'] : it.auto ? ['success', 'Approved · AI'] : ['success', 'Approved'];
   const erp = it.erp && typeof it.erp === 'object' ? it.erp : null;
   return (
     <Card it={it} on={on} onToggle={onToggle} circle={recCircle(it, back ? 'back' : 'done')} line={line} pill={pill}>
       {it.note ? (
         <p className={cx('rounded-lg px-3 py-2 text-12', back ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary')}>
-          <b className="font-semibold">{back ? 'Why it was sent back: ' : 'Note: '}</b>
+          <b className="font-semibold">{rejected ? 'Why it was rejected: ' : back ? 'Why it was sent back: ' : 'Note: '}</b>
           {it.note}
         </p>
       ) : null}
@@ -334,13 +419,28 @@ export function ApprovalQueue({ api, approvals }) {
     setNote(t);
     window.setTimeout(() => setNote(''), 4000);
   };
-  const decide = async (it, decision, reason) => {
+  const decide = async (it, decision, reason, answers) => {
     setBusy((b) => ({ ...b, [it.response]: decision }));
     try {
-      const r = await api.approval({ action: 'decide', response: it.response, decision, note: reason });
+      const r = await api.approval({ action: 'decide', response: it.response, decision, note: reason, ...(answers ? { answers: JSON.stringify(answers) } : {}) });
       /* 30 Nov 2026 · a secondary statement: what went into the ERP (or why not) */
       const e = r && r.erp;
-      say(decision !== 'approve' ? 'Sent back — the rep sees your reason.' : e && e.status === 'done' ? `Approved · updated in the ERP (${e.entry}).` : e ? `Approved · not updated in the ERP: ${e.error || 'see the answer'}` : 'Approved.');
+      const up = r && r.status === 'Pending'; /* 1 Dec 2026 · approved at a level that isn't the last: it goes up */
+      say(
+        decision === 'return'
+          ? 'Sent back — the rep sees your reason.'
+          : decision === 'reject'
+            ? 'Rejected — the rep sees your reason.'
+            : up
+              ? `Approved${decision === 'edit_approve' ? ' with your changes' : ''} · sent to the next approver.`
+              : e && e.status === 'done'
+                ? `Approved · updated in the ERP (${e.entry}).`
+                : e
+                  ? `Approved · not updated in the ERP: ${e.error || 'see the answer'}`
+                  : decision === 'edit_approve'
+                    ? 'Approved with your changes.'
+                    : 'Approved.',
+      );
       await ap.reload();
     } catch (e) {
       say(e?.message || 'Couldn’t save that. Try again.');
@@ -486,7 +586,7 @@ export function ApprovalQueue({ api, approvals }) {
       ) : (
         <p className="py-8 text-center text-12 text-ds-muted">Nothing to approve. Answers from your team that need approval show up here.</p>
       )}
-      <p className="text-center text-12 text-ds-muted">Approve within {days} days. Returned answers go back to the employee with your reason.</p>
+      <p className="text-center text-12 text-ds-muted">Approve within {days} days. Returned answers go back to the employee with your reason; rejecting is final.</p>
     </div>
   );
 }

@@ -47,6 +47,40 @@ describe('To approve', () => {
     expect(circles()[0]).toBe('All, 1 waiting');
   });
 
+  /* 1 Dec 2026 · Reject is final: a reason is needed (a ready one, or typed) */
+  it('Reject needs a reason; a ready reason fills it; then the answer leaves the queue', async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText('Ganga Pharma Agencies');
+    await user.click(screen.getByRole('button', { name: /Ganga Pharma Agencies/ }));
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    const go = screen.getAllByRole('button', { name: 'Reject' }).at(-1);
+    expect(go.disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Duplicate answer' }));
+    expect(screen.getByRole('textbox', { name: 'Why are you rejecting it?' }).value).toBe('Duplicate answer');
+    await user.click(screen.getAllByRole('button', { name: 'Reject' }).at(-1));
+    expect(await screen.findByText('Rejected — the rep sees your reason.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Ganga Pharma Agencies')).toBeNull());
+  });
+
+  /* 1 Dec 2026 · Edit and approve: correct an answer, then approve; nothing changed, nothing to approve */
+  it('Edit and approve saves the corrected answer with the approval', async () => {
+    const user = userEvent.setup();
+    const { api } = setup();
+    await screen.findByText('Shree Medicos');
+    await user.click(screen.getByRole('button', { name: /Shree Medicos/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit and approve' }));
+    expect(screen.getByRole('button', { name: 'Change something first' }).disabled).toBe(true);
+    const box = screen.getByLabelText('Units in stock');
+    await user.clear(box);
+    await user.type(box, '15');
+    expect(screen.getByText('Was: 12')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Approve with 1 change' }));
+    expect(await screen.findByText('Approved with your changes.')).toBeTruthy();
+    const done = await api.approval({ action: 'list', which: 'done' });
+    expect(done.items.find((x) => x.subject.label === 'Shree Medicos').answers[0].answer).toBe('15');
+  });
+
   it('a team member’s circle shows only theirs; Approve all approves them', async () => {
     const user = userEvent.setup();
     setup();

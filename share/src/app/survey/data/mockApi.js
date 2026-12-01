@@ -202,18 +202,27 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     },
 
     /* 26 Nov 2026 · Survey Studio approvals, played in memory */
-    async approval({ action, which, response, decision, note, responses }) {
+    async approval({ action, which, response, decision, note, responses, answers }) {
       await wait(150);
       if (action === 'reads') return { reads: {} }; /* 29 Nov 2026 · the AI reads of an answer's files (none in the demo) */
       if (action === 'decide' || action === 'approve_all') {
         const names = action === 'decide' ? [response] : JSON.parse(responses || '[]');
         if (action === 'decide' && decision === 'return' && !String(note || '').trim()) throw new Error('Please say why it is returned (the rep sees this note).');
+        if (action === 'decide' && decision === 'reject' && !String(note || '').trim()) throw new Error('Please say why it is rejected (the rep sees this reason).');
         let n = 0;
         approvals.forEach((x) => {
           if (names.includes(x.response) && x.status === 'Pending') {
-            x.status = action === 'decide' && decision === 'return' ? 'Returned' : 'Approved';
+            x.status = action === 'decide' && decision === 'return' ? 'Returned' : action === 'decide' && decision === 'reject' ? 'Rejected' : 'Approved';
             x.by_name = 'You';
             x.note = note || '';
+            /* 1 Dec 2026 · Edit and approve: the corrections go into the answers */
+            if (decision === 'edit_approve' && answers) {
+              const ch = JSON.parse(answers);
+              x.answers = (x.answers || []).map((a) => {
+                const c = ch.find((y) => y.id === a.id);
+                return c ? { ...a, answer: c.answer } : a;
+              });
+            }
             n += 1;
           }
         });

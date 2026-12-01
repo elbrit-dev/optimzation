@@ -439,10 +439,29 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         </p>
       ) : null}
       {row.state === 'done' && row.approval && !inList ? (
-        <p role="note" className={`flex items-center gap-2 rounded-lg px-3 py-2 text-12 ${row.approval.status === 'Approved' ? 'bg-success-wash text-success' : 'bg-sunken text-ds-secondary'}`}>
-          <Icon name={row.approval.status === 'Approved' ? 'verified' : 'clock'} size="sm" className="shrink-0" />
-          {row.approval.status === 'Approved' ? `Approved${row.approval.auto ? ' by the AI (Clear)' : row.approval.by_name ? ` by ${row.approval.by_name}` : ''}.` : 'Waiting for approval.'}
-        </p>
+        <div className="flex flex-col gap-1.5">
+          <p role="note" className={`flex items-start gap-2 rounded-lg px-3 py-2 text-12 ${row.approval.status === 'Approved' ? 'bg-success-wash text-success' : row.approval.status === 'Rejected' ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary'}`}>
+            <Icon name={row.approval.status === 'Approved' ? 'verified' : row.approval.status === 'Rejected' ? 'times-circle' : 'clock'} size="sm" className="mt-px shrink-0" />
+            <span>
+              {row.approval.status === 'Approved'
+                ? `Approved${row.approval.auto ? ' by the AI (Clear)' : row.approval.by_name ? ` by ${row.approval.by_name}` : ''}.`
+                : row.approval.status === 'Rejected'
+                  ? `Rejected${row.approval.by_name ? ` by ${row.approval.by_name}` : ''}${row.approval.note ? ` — “${row.approval.note}”` : ''}. It doesn’t count.`
+                  : 'Waiting for approval.'}
+            </span>
+          </p>
+          {/* 1 Dec 2026 · what an approver corrected */}
+          {(row.approval.edits || []).length ? (
+            <p role="note" className="flex flex-col gap-0.5 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
+              <b className="font-semibold">Changed by your approver</b>
+              {row.approval.edits.map((e, i) => (
+                <span key={i}>
+                  {e.label || 'An answer'}: {Array.isArray(e.before) ? e.before.join(', ') : String(e.before ?? '—')} → {Array.isArray(e.after) ? e.after.join(', ') : String(e.after ?? '—')}
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {row.state === 'done' && !inList ? (
         <p role="note" className="flex items-center gap-2 rounded-lg bg-success-wash px-3 py-2 text-12 text-success">
