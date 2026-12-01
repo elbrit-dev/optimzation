@@ -279,6 +279,16 @@ export function SurveyHome({
                   onAnswersChange={(answers) => {
                     answersRef.current = answers;
                   }}
+                  onSavedForLater={(saved) => {
+                    /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do */
+                    const next = nextToDo(rowsView, { except: saved.response, after: saved.response });
+                    if (!next) return false;
+                    setDirty(false);
+                    say(`Saved for later. Next: ${next.subject?.label ?? 'the next one'}.`);
+                    setTab('todo');
+                    go({ campaign: survey.campaign, response: next.response });
+                    return true;
+                  }}
                   onSubmitted={(sent) => {
                     /* straight on to the next one still to do; none left → the Submitted list */
                     const next = nextToDo(rowsView, { except: sent.response, after: sent.response });

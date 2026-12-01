@@ -69,7 +69,7 @@ export function useBottomNavGap(gap) {
   return nav ? `calc(${nav}px + ${gap})` : gap;
 }
 
-export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft, onSubmitted, onDirtyChange, onAnswersChange, onSwitchRow, inList = false }) {
+export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft, onSubmitted, onSavedForLater, onDirtyChange, onAnswersChange, onSwitchRow, inList = false }) {
   /* The questions with this record's values in their {#fields} (data/view.js). */
   const questions = useMemo(() => filledQuestions(survey, row), [survey, row]);
   const rootRef = useRef(null);
@@ -310,6 +310,9 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
      the page sees it as saved before it is asked to go back */
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
+  /* 1 Dec 2026 · Save for later goes on to the next one still to do (the page decides); none left → back, as before */
+  const onLaterRef = useRef(onSavedForLater);
+  onLaterRef.current = onSavedForLater;
   const saveForLater = () => {
     const now = JSON.stringify(answers);
     savedRef.current = now;
@@ -317,7 +320,9 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     setBaseline(now);
     touchedRef.current = false;
     onDirtyRef.current?.(false);
-    setTimeout(() => onBackRef.current?.(), 0);
+    setTimeout(() => {
+      if (!onLaterRef.current?.(row)) onBackRef.current?.();
+    }, 0);
   };
   /* why Submit is grey while a file is on its way (the rest is the list above Submit) */
   const whyNot = uploading ? 'Wait — a file is still uploading.' : aiBusy ? 'Wait — the AI is still checking the file.' : '';

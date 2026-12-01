@@ -133,6 +133,20 @@ describe('SurveyPage — one page per survey', () => {
     expect(saved.some((d) => d && d[prabhu])).toBe(true);
   });
 
+  /* 1 Dec 2026 · Save for later keeps the answers and goes on to the next one to do (not back home) */
+  it('Save for later keeps the answers and opens the next one to do', async () => {
+    const user = userEvent.setup();
+    const { onBack } = setup();
+    await waitFor(() => expect(pickedTag()).toBe('Dr. Joseph Prabhu'));
+    await user.click(await screen.findByRole('radio', { name: 'Ticagrelor' }));
+    await user.click(screen.getByRole('button', { name: 'Save for later' }));
+    expect(await screen.findByText(/^Saved for later\. Next: /)).toBeTruthy();
+    await waitFor(() => expect(pickedTag()).not.toBe('Dr. Joseph Prabhu'));
+    expect(onBack).not.toHaveBeenCalled();
+    await user.click(within(doctorTags()).getByRole('tab', { name: /Joseph/ }));
+    expect(await screen.findByRole('radio', { name: 'Ticagrelor', checked: true })).toBeTruthy();
+  });
+
   it('moving to another doctor keeps the unsent answers as a draft', async () => {
     const user = userEvent.setup();
     setup();
