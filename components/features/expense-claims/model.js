@@ -115,6 +115,13 @@ export function totals(claims, keep = () => true) {
 /* Money that has cleared: verified (paid with next month's salary) or paid. */
 export const CLEARED = new Set(["Verified", "Paid"]);
 
+/* A settlement bill paid with the salary (1 Dec 2026): "Dec salary" once
+   Accounts closed the month (its payroll date), else "Next salary". */
+export const salaryWord = (payrollDate) => {
+  const m = /^\d{4}-(\d{2})/.exec(payrollDate || "");
+  return m ? `${MON[+m[1] - 1]} salary` : "Next salary";
+};
+
 /* The settlement ledger (Settlements screen, home Settle bar), Miscellaneous
  * only: cash paid to the employee (Employee Advance) and the bills on their
  * running claims, in date order --
@@ -175,8 +182,10 @@ export function ledger(claims, advances = [], cashAdvances = null) {
   const openLines = open ? open.lines : [];
   const unused = sum(advances.filter((a) => !a.waiting && a.docstatus === 1), (a) => a.left);
   // a booked settlement bill is already off the advances in the ERP (23 Nov
-  // 2026): only the verified bills not booked yet come off here
-  const inHand = unused - sum(openLines.filter((l) => l.state === "Verified" && !l.booked), (l) => l.amount);
+  // 2026): only the verified bills not booked yet come off here -- and not one
+  // already paid with the salary (1 Dec 2026), as in the walk above
+  // -- and what the cash advance covered at the Settlement Closing is already off it
+  const inHand = unused - sum(openLines.filter((l) => l.state === "Verified" && !l.booked && !l.paid), (l) => l.amount - (l.fromAdvance || 0));
   const owedClosed = sum(running, (c) => c.owed || 0);
   return {
     entries: ev,
@@ -222,7 +231,9 @@ export function billState(claim, line) {
     if (line?.state === "Checked" && line.review) return { tone: "#b42318", icon: "x", text: "Not a valid bill", where: line.review };
     const st = BILL_STATE[line?.state] || BILL_STATE.Checking;
     // a settlement bill Accounts paid (in full, or part of it)
-    const pay = line?.state === "Verified" ? (line.paid ? "paid" : line.paidAmount > 0 ? "part paid" : "") : "";
+    // 1 Dec 2026: one paid with the salary says which ("with Dec salary")
+    const pay = line?.state === "Verified" ? (line.paid ? "paid" : line.paidAmount > 0 ? "part paid"
+      : line.withSalary ? `with ${salaryWord(line.payrollDate).replace(/^N/, "n")}` : "") : "";
     return { tone: st.tone, icon: st.icon, text: st.text, where: line?.state === "Rejected" && line.review ? line.review : pay || st.sub };
   }
   const s = line?.ai?.score;

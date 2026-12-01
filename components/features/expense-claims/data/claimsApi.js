@@ -1090,6 +1090,11 @@ export function shapeSettlement(r) {
       claim: r.booked.claim || "", entry: r.booked.entry || "", advance: r.booked.advance || "",
       paid: /^paid$/i.test(r.booked.status || "") || (r.booked.advance && num0(r.booked.paid) > 0),
       amountPaid: num0(r.booked.paid),
+      // 1 Dec 2026: verified, not booked -- paid with the salary once Accounts
+      // close the month (salary = its Additional Salary, payrollDate = which salary)
+      withSalary: !!r.booked.with_salary,
+      salary: r.booked.salary || "",
+      payrollDate: r.booked.payroll_date || "",
     } : null,
     user: r.user,
     kind: r.kind === "Cash" ? "cash" : "bills",
@@ -1206,7 +1211,7 @@ export async function fetchSettlementQueue(conn) {
    reach the CEO go to him as ONE batch. -> { approved, toCeo, batch, skipped } */
 export async function approveSettlements(conn, ids) {
   const m = (await settleCall(conn, "POST", { action: "approve_many", names: ids.join(",") })).message || {};
-  return { approved: m.approved || 0, toCeo: m.to_ceo || 0, batch: m.batch || "", skipped: m.skipped || [] };
+  return { approved: m.approved || 0, toCeo: m.to_ceo || 0, batch: m.batch || "", skipped: m.skipped || [], salary: !!m.salary };
 }
 /* Reject several at once with one reason (28 Nov 2026): final -- the bills
    cannot be sent again. -> { rejected, skipped } */
@@ -1229,7 +1234,7 @@ export async function fetchCeoBatches(conn) {
 /* The CEO approves what still waits in a batch -> { approved, amount } */
 export async function approveCeoBatch(conn, id) {
   const m = (await settleCall(conn, "POST", { action: "decide_batch", name: id })).message || {};
-  return { approved: m.approved || 0, amount: num0(m.amount) };
+  return { approved: m.approved || 0, amount: num0(m.amount), salary: !!m.salary };
 }
 /* decision: "Approve" | "Reject" (a reason needed -- the requester sees it) */
 export async function decideSettlement(conn, id, decision, note) {
@@ -1460,6 +1465,10 @@ export function settlementClaim(bills, employee) {
       paid: b.status === "Paid",
       booked: !!b.entry,
       entry: b.entry || "",
+      // 1 Dec 2026: verified, not booked -- paid with the salary after the closing
+      withSalary: !!b.with_salary,
+      salary: b.salary || "",
+      payrollDate: b.payroll_date || "",
       fromAdvance: num(b.from_advance),
       payable: num(b.payable),
       paidAmount: num(b.paid),

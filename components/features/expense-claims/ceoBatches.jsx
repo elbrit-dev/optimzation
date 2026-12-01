@@ -3,8 +3,8 @@
 /* The CEO's batches (18 Nov 2026, management: the chain ends with the CEO,
  * who decides on BATCHES). The approver right before him -- the GM; the SM
  * where no GM is above -- sends the bills they approve as one batch per
- * send. His approval is final: the bills are booked in the ledger and
- * Accounts pays them with no further approval.
+ * send. His approval is final: the bills are Verified and (1 Dec 2026) paid
+ * with the salary once Accounts close the month in the ERP.
  *
  * How the CEO decides (18 Nov 2026, the user: "full at once, many batches at
  * once, a single batch, specific things in it, reject where needed"):
@@ -20,6 +20,9 @@ import { approveCeoBatch, approveSettlements, rejectSettlements } from "./data/c
 import { inr, shortDate } from "./model";
 import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, card, ell, label, tabNum } from "./ui";
 import { CheckBadge, DupTag, HELD_NOTE, TypeInfo, kindWord, serviceHeld } from "./settlement";
+
+// how the approved bills are paid (1 Dec 2026): with the salary, or booked for Accounts
+const paidHow = (m) => (m && m.salary ? " — with salary" : " — booked; Accounts pays them");
 
 const when = (s) => {
   const d = new Date(String(s || "").replace(" ", "T"));
@@ -75,7 +78,7 @@ export function CeoBatches({ conn, data, desk, onDone, onError, onChanged }) {
     try {
       const m = await approveSettlements(conn, chosenReqs.filter((r) => !serviceHeld(r)).map((r) => r.id));
       setSel(new Set());
-      onDone?.(`Approved ${plural(m.approved, "bill")} in ${plural(chosen.length, "batch")}`.replace("batchs", "batches") + ` · ${inr(sum(chosenReqs))} — booked; Accounts pays them`
+      onDone?.(`Approved ${plural(m.approved, "bill")} in ${plural(chosen.length, "batch")}`.replace("batchs", "batches") + ` · ${inr(sum(chosenReqs))}${paidHow(m)}`
         + (m.skipped.length ? ` (${m.skipped.length} no longer waited on you)` : ""));
     } catch (e) {
       onError?.(e.message);
@@ -279,7 +282,7 @@ function BatchSheet({ conn, batch, desk, onClose, onDone, onError }) {
       const m = await approveSettlements(conn, rs.map((r) => r.id));
       const skip = new Set(m.skipped);
       const next = reqs.map((r) => (picked.has(r.id) && !skip.has(r.id) ? { ...r, status: "approved" } : r));
-      after(next, `Approved ${plural(m.approved, "bill")} · ${inr(sum(rs.filter((r) => !skip.has(r.id))))} — booked; Accounts pays them.`);
+      after(next, `Approved ${plural(m.approved, "bill")} · ${inr(sum(rs.filter((r) => !skip.has(r.id))))}${paidHow(m)}`);
     } catch (e) {
       setError(e.message);
       onError?.(e.message);
@@ -292,7 +295,7 @@ function BatchSheet({ conn, batch, desk, onClose, onDone, onError }) {
     setBusy("Approving…");
     try {
       const m = await approveCeoBatch(conn, batch.id);
-      onDone(`Approved ${plural(m.approved, "bill")} · ${inr(m.amount)} — booked; Accounts pays them`);
+      onDone(`Approved ${plural(m.approved, "bill")} · ${inr(m.amount)}${paidHow(m)}`);
     } catch (e) {
       setError(e.message);
       onError?.(e.message);
@@ -421,7 +424,7 @@ function BatchSheet({ conn, batch, desk, onClose, onDone, onError }) {
                               );
                             })()}
                             {gone && <span style={{ fontSize: 12, fontWeight: 600, color: "#b42318" }}>Rejected: {r.note}</span>}
-                            {ok && <span style={{ fontSize: 12, fontWeight: 600, color: "#067647" }}>Approved — booked for Accounts</span>}
+                            {ok && <span style={{ fontSize: 12, fontWeight: 600, color: "#067647" }}>Approved</span>}
                           </span>
                           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
                             <b style={{ fontSize: 14, ...tabNum }}>{inr(r.amount)}</b>
