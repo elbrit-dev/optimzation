@@ -1100,7 +1100,6 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
           <button type="button" aria-label="Not Elbrit for the ticked lines" onClick={() => bulk(onNot)} className={btn}>
             Not Elbrit
           </button>
-          <ElbritSelect choices={choices} label="Elbrit product for the ticked lines" forWhat={`For the ${picked.length} ticked ${picked.length === 1 ? 'line' : 'lines'}`} onPick={(name) => bulk((ids) => onPick(ids, name))} className="w-[96px]" />
           <button type="button" aria-label="Untick all" onClick={() => setSel([])} className="grid size-7 shrink-0 place-items-center rounded-md text-ds-muted hover:bg-surface">
             <Icon name="x" size="var(--fs-11)" />
           </button>

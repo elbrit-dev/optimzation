@@ -517,7 +517,8 @@ describe('Why Submit is grey', () => {
 
 /* 1 Dec 2026 · several lines answered at once: tick them (or all), then Not Elbrit or an Elbrit product */
 describe('Answering many lines at once', () => {
-  it('ticks lines and answers them together', async () => {
+  /* 1 Dec 2026 · ticked lines can only be marked Not Elbrit together; an Elbrit product is picked line by line */
+  it('ticks lines and marks them Not Elbrit together; products are picked one line at a time', async () => {
     const many = () => ({
       rows: [
         { medicines: 'Telma 40', tablet: '10', elbrit_product: null },
@@ -532,12 +533,17 @@ describe('Answering many lines at once', () => {
     fireEvent.click(screen.getByLabelText('Tick Telma 40'));
     fireEvent.click(screen.getByLabelText('Tick Glimi M2'));
     expect(screen.getByText('2 ticked')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Elbrit product for the ticked lines'));
+    expect(screen.queryByLabelText('Elbrit product for the ticked lines')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Elbrit product for Telma 40'));
     fireEvent.change(await screen.findByLabelText('Search Elbrit products'), { target: { value: 'telmi' } });
     expect(screen.queryByRole('button', { name: 'GLIMIBRIT M2' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'TELMIBRIT 40' }));
+    rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    fireEvent.click(screen.getByLabelText('Elbrit product for Glimi M2'));
+    fireEvent.click(await screen.findByRole('button', { name: 'TELMIBRIT 40' }));
     expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    fireEvent.click(screen.getByLabelText('Untick all'));
     expect(screen.getByText('2/3 done')).toBeTruthy();
     fireEvent.click(screen.getAllByLabelText('Tick all lines')[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Not Elbrit for the ticked lines' }));
