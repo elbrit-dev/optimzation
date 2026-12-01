@@ -156,12 +156,14 @@ describe('SurveyPage — one page per survey', () => {
     expect(saved.some((d) => d && d[prabhu])).toBe(false);
   });
 
-  it('Submit is grey until everything needed is answered; no Take action outside the AI results', async () => {
+  /* 1 Dec 2026 · why Submit is grey: each question still left, listed above it in plain words (no Take action) */
+  it('Submit is grey until everything needed is answered; the list above it says what is left', async () => {
     setup();
     await waitFor(() => expect(pickedTag()).toBe('Dr. Joseph Prabhu'));
     expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /^Take action/ })).toBeNull();
-    expect(screen.getByText(/required questions? left$/)).toBeTruthy();
+    expect(screen.getByText(/^To submit, finish (this|these \d+):$/)).toBeTruthy();
+    expect(screen.getAllByText(/^(Answer this question|Choose|Enter|Fill)/).length).toBeGreaterThan(0);
   });
 
   it('Submit sends and shows the next one still to do', async () => {
