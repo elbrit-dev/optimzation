@@ -288,7 +288,7 @@ describe('No Elbrit product on the file', () => {
     expect(answerProblem(rx, v)).toBe('Choose Elbrit or not for 2 items.');
     let got = null;
     render(<QuestionCard q={rx} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByText('Not matched to Elbrit · 2 lines')).toBeTruthy();
+    expect(screen.getByText('Not matched to Elbrit · 2')).toBeTruthy();
     expect(screen.queryByText('Replace file')).toBeNull();
     fireEvent.change(screen.getByLabelText('Elbrit product for Telma 40'), { target: { value: 'TELMIBRIT 40' } });
     expect(got[0].ai.fields.rows[0].elbrit_product).toBe('TELMIBRIT 40');
@@ -311,8 +311,8 @@ describe('Lines the AI took out', () => {
     let got = null;
     render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Elbrit lines · 2 of 3')).toBeTruthy();
-    expect(screen.getByText('Not matched to Elbrit · 1 line')).toBeTruthy();
-    fireEvent.click(screen.getByText('Not an Elbrit product'));
+    expect(screen.getByText('Not matched to Elbrit · 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Not Elbrit' }));
     expect(got[0].ai.res['p:rows:2']).toBe('Not Elbrit');
     expect(answerProblem(file, got)).toBeNull();
   });
@@ -511,5 +511,34 @@ describe('Why Submit is grey', () => {
     expect(screen.getByText('Choose Elbrit or not for 1 item.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Take action/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true);
+  });
+});
+
+/* 1 Dec 2026 · several lines answered at once: tick them (or all), then Not Elbrit or an Elbrit product */
+describe('Answering many lines at once', () => {
+  it('ticks lines and answers them together', async () => {
+    const many = () => ({
+      rows: [
+        { medicines: 'Telma 40', tablet: '10', elbrit_product: null },
+        { medicines: 'Glimi M2', tablet: '15', elbrit_product: null },
+        { medicines: 'Pan 40', tablet: '5', elbrit_product: null },
+      ],
+      elbrit_summary: { lines: 3, elbrit: 0, others: 3, items: [], choices: ['TELMIBRIT 40', 'GLIMIBRIT M2'] },
+    });
+    const v = [{ url: '/private/files/m.jpg', name: 'm.jpg', size: 1, ai: { state: 'clear', why: '', redo: 0, fields: many(), orig: many() } }];
+    let got = null;
+    const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    fireEvent.click(screen.getByLabelText('Tick Telma 40'));
+    fireEvent.click(screen.getByLabelText('Tick Glimi M2'));
+    expect(screen.getByText('2 ticked')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Elbrit product for the ticked lines'), { target: { value: 'TELMIBRIT 40' } });
+    expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
+    rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('2/3 done')).toBeTruthy();
+    fireEvent.click(screen.getAllByLabelText('Tick all lines')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Not Elbrit for the ticked lines' }));
+    expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual([null, null, null]);
+    expect(Object.values(got[0].ai.res)).toEqual(['Not Elbrit', 'Not Elbrit', 'Not Elbrit']);
+    expect(answerProblem(file, got)).toBeNull();
   });
 });
