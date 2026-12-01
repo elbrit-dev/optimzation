@@ -256,8 +256,11 @@ export function answerProblem(q, v, answers) {
   /* 28 Nov 2026 · Submit waits for the AI check; a check that didn't finish needs a reason (or a new file) */
   if (q.type === 'file_upload' && q.ai?.schema && v.some(aiReading)) return 'Wait for the AI check on the file.';
   /* 29 Nov 2026 · the AI check's issues, each solved on its spot */
-  const open = q.type === 'file_upload' ? v.reduce((n, f) => n + aiOpen(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f).length, 0) : 0;
-  if (open) return 'Fix what’s in red on the file.';
+  /* 1 Dec 2026 · said in plain words: what is left on the file, and what to do */
+  if (q.type === 'file_upload') {
+    const left = v.flatMap((f) => aiIssues(f?.ai ? f : aiUnchecked(q, f) ? { ...f, ai: { failed: 1 } } : f)).filter((i) => !i.solved);
+    if (left.length) return aiFixText(left);
+  }
   /* 28 Nov 2026 · the AI check flagged something on a file: say why */
 
   /* 28 Nov 2026 · pharmacy mapping: which distributor serves the pharmacy */
@@ -420,6 +423,22 @@ export function aiRemoved(f) {
     });
   }
   return out;
+}
+/* 1 Dec 2026 · WHAT IS LEFT ON A FILE, in plain words (for people who aren't used to apps): what to do, and how many */
+export function aiFixText(left) {
+  if (!left.length) return '';
+  const file = left.find((i) => i.at?.file);
+  if (file) {
+    if (file.id === 'file:failed') return 'The file couldn’t be checked. Upload it again.';
+    if (/not matching/i.test(file.text)) return 'This looks like the wrong file. Upload the right one.';
+    return 'The file isn’t clear. Upload a clearer photo.';
+  }
+  const pick = left.filter((i) => i.at?.pick).length;
+  const boxes = left.filter((i) => i.at?.col != null).length;
+  const parts = [];
+  if (pick) parts.push(`Choose Elbrit or not for ${pick} ${pick === 1 ? 'item' : 'items'}`);
+  if (boxes) parts.push(`Fill ${boxes} empty ${boxes === 1 ? 'box' : 'boxes'} in the table`);
+  return parts.length ? `${parts.join(', and ')}.` : 'Something on the file still needs you.';
 }
 export function aiOpen(f) {
   const seen = new Set();

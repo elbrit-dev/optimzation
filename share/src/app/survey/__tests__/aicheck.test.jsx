@@ -83,13 +83,13 @@ describe('Submit waits for the AI check', () => {
     expect(answerProblem(file, reading)).toBe('Wait for the AI check on the file.');
     const stale = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, reading: Date.now() - 10 * 60 * 1000 }];
     expect(aiWaiting([file], { q5: stale })).toBe(0);
-    expect(answerProblem(file, stale)).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, stale)).toBe('The file couldn’t be checked. Upload it again.');
     const failed = [{ url: '/private/files/r.pdf', name: 'r.pdf', size: 1, ai: { failed: 1 } }];
-    expect(answerProblem(file, failed)).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, failed)).toBe('The file couldn’t be checked. Upload it again.');
     /* 29 Nov 2026 · a check that didn't finish (or a file that couldn't be read) is fixed only by a new file */
-    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October' } } }])).toBe('Fix what’s in red on the file.');
-    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, reason: 'Statement for October' } }])).toBe('Fix what’s in red on the file.');
-    expect(answerProblem(file, [{ ...failed[0], ai: { unreadable: 1, why: 'Blurry' } }])).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, res: { 'file:failed': 'Statement for October' } } }])).toBe('The file couldn’t be checked. Upload it again.');
+    expect(answerProblem(file, [{ ...failed[0], ai: { failed: 1, reason: 'Statement for October' } }])).toBe('The file couldn’t be checked. Upload it again.');
+    expect(answerProblem(file, [{ ...failed[0], ai: { unreadable: 1, why: 'Blurry' } }])).toBe('The file isn’t clear. Upload a clearer photo.');
     render(<QuestionCard q={file} index={0} value={failed} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Couldn’t check this file')).toBeTruthy();
     expect(screen.getByText('Replace file')).toBeTruthy();
@@ -126,7 +126,7 @@ describe('A file saved while it was being read', () => {
     render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
     await waitFor(() => expect(got).not.toBeNull());
     expect(got[0].ai).toEqual({ failed: 1 });
-    expect(answerProblem(file, got)).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, got)).toBe('The file couldn’t be checked. Upload it again.');
   });
 });
 
@@ -285,7 +285,7 @@ describe('No Elbrit product on the file', () => {
     const { aiIssues } = await import('../data/shape');
     const v = val();
     expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['p:rows:0', 'Elbrit or not?'], ['p:rows:1', 'Elbrit or not?']]);
-    expect(answerProblem(rx, v)).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(rx, v)).toBe('Choose Elbrit or not for 2 items.');
     let got = null;
     render(<QuestionCard q={rx} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByText('Not matched to Elbrit · 2 lines')).toBeTruthy();
@@ -344,7 +344,7 @@ describe('Blank cells in the table', () => {
     /* one stop per line: both blank cells are red, the line counts once */
     const { aiOpen } = await import('../data/shape');
     expect(aiOpen(v()[0]).map((i) => i.id)).toEqual(['c:rows:0:sales_qty']);
-    expect(answerProblem(file, v())).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, v())).toBe('Fill 2 empty boxes in the table.');
   });
 
   it('the blank cells are red; typed in they are solved and yellow; the approver sees them as edited', () => {
@@ -357,7 +357,7 @@ describe('Blank cells in the table', () => {
     fireEvent.change(box, { target: { value: '12' } });
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
     expect(screen.getByLabelText('Sales qty, line 1').className).toMatch(/bg-warning-wash/);
-    expect(answerProblem(file, got)).toBe('Fix what’s in red on the file.');
+    expect(answerProblem(file, got)).toBe('Fill 1 empty box in the table.');
     expect(screen.getByLabelText('Sales value, line 1').className).toMatch(/border-dashed/);
     expect(aiCheck(got[0]).edits.rows).toEqual([[0, 'VEINEX', 'sales_qty', '', '12']]);
   });
@@ -494,5 +494,22 @@ describe('Review fixes', () => {
     expect(m('Sai Medicals', 'Sri Sai Ram Medicals')).toBe(false);
     expect(m('S Medicals', 'Sai Medicals')).toBe(false);
     expect(m('M/s. BUDDHA MEDICAL AGENCIES PVT LTD', 'Buddha Medical Agencies (Ayodhya)')).toBe(true);
+  });
+});
+
+/* 1 Dec 2026 · no Take action: why Submit is grey is listed above it, in plain words; a tap goes to the question */
+describe('Why Submit is grey', () => {
+  it('lists each question still left with what to do; no Take action', async () => {
+    const { SubjectForm } = await import('../components/SubjectForm');
+    const rows = () => ({ rows: [{ medicines: 'Telma 40', tablet: '10', elbrit_product: null }], elbrit_summary: { lines: 1, elbrit: 0, others: 1, items: [], choices: ['TELMIBRIT 40'] } });
+    const survey = { name: 'S-2', title: 'Rx', questions: [{ id: 'q1', type: 'short_answer', label: 'Clinic name', required: 1 }, { ...file, id: 'q2', label: 'Prescription photo' }] };
+    const row = { response: 'SR-10', state: 'todo', subject: { label: 'Dr A K Rai', code: '79147' } };
+    const draft = { q2: [{ url: '/private/files/p.jpg', name: 'p.jpg', size: 1, ai: { state: 'clear', why: '', redo: 0, fields: rows(), orig: rows() } }] };
+    render(<SubjectForm survey={survey} row={row} rows={[row]} me={{}} draft={draft} api={{}} onBack={() => {}} onDraft={() => {}} />);
+    expect(screen.getByText('To submit, finish these 2:')).toBeTruthy();
+    expect(screen.getByText('Answer this question.')).toBeTruthy();
+    expect(screen.getByText('Choose Elbrit or not for 1 item.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Take action/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true);
   });
 });

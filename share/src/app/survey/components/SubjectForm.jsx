@@ -5,7 +5,6 @@ import { Button, Card, Icon, cx } from '@/design-system';
 import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, shortDate, shortName, toPayload, withErp } from '../data/shape';
 import { dropFile, fileKey, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
-import { scroller } from './parts';
 import { SubjectCard } from './SubjectCard';
 import { AiLandCtx, QuestionCard } from './QuestionCard';
 import { SurveyView } from './SurveyView';
@@ -126,7 +125,6 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   /* 26 Nov 2026 · Survey Studio: "Show from ERP" cards are read, not answered — not counted or numbered */
   const answerable = useMemo(() => questions.filter((q) => q.type !== 'erp_info'), [questions]);
   const answered = answerable.filter((q) => isAnswered(q, answers[q.id])).length;
-  const required = answerable.filter((q) => q.required);
   /* sections: a question with a section title starts one; each shows how many of its questions are answered */
   const sections = useMemo(() => {
     const out = {};
@@ -148,7 +146,6 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     });
     return m;
   }, [answerable]);
-  const requiredLeft = required.filter((q) => !isAnswered(q, answers[q.id])).length;
 
   /* Count uploads in flight, so Submit waits for them. */
   /* 23 Nov 2026: a question with an AI schema — the file is read right after it
@@ -274,9 +271,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   });
   /* 29 Nov 2026 · Take action is for the AI results only (each red row or field on a checked file); anything else
      left to answer just keeps Submit grey, with a line saying what is left */
-  const nIssues = targets.length;
   const nLeft = Object.entries(problems).filter(([, pr]) => !/^Wait for the AI check/.test(pr)).length;
-  const lastPos = useRef(-1);
   const [focusQ, setFocusQ] = useState(null);
   const spotOf = (t) => {
     const card = rootRef.current?.querySelector(`[data-question="${t.q}"]`);
@@ -284,36 +279,32 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     if (t.issue) return card.querySelector(`[data-issue="${t.issue.replace(/"/g, '\\"')}"]`) || card;
     return card.querySelector('[data-need]') || card.querySelector('.border-danger-border') || card.querySelector('[role="alert"]') || card;
   };
-  const takeAction = () => {
-    if (!nIssues) return;
+  /* 1 Dec 2026 · NO TAKE ACTION: what is left is listed above Submit, in plain words; a tap on a line goes to that
+     question (on a file, to its first thing still red) and shows every red mark from then on */
+  const goTo = (qid) => {
     setTried(true);
     setTimeout(() => {
-      const sc = scroller(rootRef.current);
-      const base = sc ? sc.scrollTop - sc.getBoundingClientRect().top : 0;
-      const spots = targets.map((t) => ({ t, el: spotOf(t) })).filter((x) => x.el).map((x) => ({ ...x, pos: x.el.getBoundingClientRect().top + base }));
-      spots.sort((x, y) => x.pos - y.pos);
-      const next = spots.find((x) => x.pos > lastPos.current + 2) || spots[0];
-      if (!next) return;
-      lastPos.current = next.pos;
-      setFocusQ(next.t.q);
-      next.el.scrollIntoView?.({ behavior: 'smooth', block: 'center', inline: 'center' });
+      const t = targets.find((x) => x.q === qid) || { q: qid };
+      const el = spotOf(t);
+      if (!el) return;
+      setFocusQ(qid);
+      el.scrollIntoView?.({ behavior: 'smooth', block: 'center', inline: 'center' });
       /* a blank cell in the table: the cursor goes in it, ready to type */
-      const box = next.el.tagName === 'INPUT' ? next.el : next.el.querySelector?.('input');
-      if (box && /\|c:/.test(next.t.issue || '')) setTimeout(() => box.focus?.({ preventScroll: true }), 400);
-      setTimeout(() => setFocusQ((f) => (f === next.t.q ? null : f)), 2200);
+      const box = el.tagName === 'INPUT' ? el : el.querySelector?.('input');
+      if (box && /\|c:/.test(t.issue || '')) setTimeout(() => box.focus?.({ preventScroll: true }), 400);
+      setTimeout(() => setFocusQ((f) => (f === qid ? null : f)), 2200);
     }, 60);
   };
-  /* while the rep is up in the form, a small "2 left · Next ↓" follows them (once they have used Take action) */
+  /* each question still stopping Submit: its number, its name, and what to do */
+  const plain = (pr) => {
+    const s = String(pr || '').replace(/^Please /, '').replace(/ to continue\.?$/, '.').trim();
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  const todo = questions
+    .filter((q) => problems[q.id] && !/^Wait for the AI check/.test(problems[q.id]))
+    .map((q) => ({ q: q.id, num: numberOf[q.id] != null ? numberOf[q.id] + 1 : null, label: String(q.label || 'A question').trim(), why: plain(problems[q.id]) }));
+  const [allTodo, setAllTodo] = useState(false);
   const barRef = useRef(null);
-  const [barSeen, setBarSeen] = useState(true);
-  useEffect(() => {
-    const el = barRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
-    const io = new IntersectionObserver(([e]) => setBarSeen(e.isIntersecting));
-    io.observe(el);
-    return () => io.disconnect();
-  }, [editable]);
-  const pillGap = useBottomNavGap('12px');
 
   /* 1 Dec 2026 · SAVE FOR LATER: the answers are kept on this phone and the form closes (no "Leave this form?") —
      the page sees it as saved before it is asked to go back */
@@ -328,18 +319,8 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
     onDirtyRef.current?.(false);
     setTimeout(() => onBackRef.current?.(), 0);
   };
-  /* why Submit is grey, in one line (and what to do) */
-  const whyNot = uploading
-    ? 'Wait — a file is still uploading.'
-    : aiBusy
-      ? 'Wait — the AI is still checking the file.'
-      : nIssues
-        ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} in red to fix — tap Take action.`
-        : nLeft
-          ? requiredLeft
-            ? `Answer ${requiredLeft} more required question${requiredLeft === 1 ? '' : 's'} to submit.`
-            : `${nLeft} answer${nLeft === 1 ? '' : 's'} still need${nLeft === 1 ? 's' : ''} fixing.`
-          : '';
+  /* why Submit is grey while a file is on its way (the rest is the list above Submit) */
+  const whyNot = uploading ? 'Wait — a file is still uploading.' : aiBusy ? 'Wait — the AI is still checking the file.' : '';
 
   useEffect(() => {
     tidyFiles().catch(() => {});
@@ -509,11 +490,37 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   <span>{error}</span>
                 </p>
               ) : null}
-              {/* 1 Dec 2026 · Take action only when something on a file is in red: it goes to each one in turn */}
-              {nIssues ? (
-                <Button type="default" danger size="lg" block icon={<Icon name="arrow-down" size="sm" />} onClick={takeAction}>
-                  Take action · {nIssues} to fix
-                </Button>
+              {/* 1 Dec 2026 · why Submit is grey: each question still left, in plain words — a tap goes there */}
+              {!whyNot && todo.length ? (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-12 font-semibold text-heading">
+                    To submit, finish {todo.length === 1 ? 'this' : `these ${todo.length}`}:
+                  </p>
+                  <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line">
+                    {(allTodo ? todo : todo.slice(0, 3)).map((t) => (
+                      <li key={t.q}>
+                        <button type="button" onClick={() => goTo(t.q)} className="flex min-h-11 w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-surface-muted">
+                          <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-danger-wash text-11 font-bold text-danger-text">
+                            {t.num ?? '!'}
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-12 font-semibold text-heading">{t.label}</span>
+                            <span className="text-11 text-danger-text">{t.why}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-0.5 text-11 font-semibold text-brand-text">
+                            Go
+                            <Icon name="chevron-right" size="var(--fs-10)" />
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {todo.length > 3 && !allTodo ? (
+                    <button type="button" onClick={() => setAllTodo(true)} className="self-start text-11 font-semibold text-brand-text">
+                      Show {todo.length - 3} more
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
               <div className="grid grid-cols-2 gap-2">
                 <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={saveForLater}>
@@ -523,23 +530,14 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   Submit
                 </Button>
               </div>
-              <p className={cx('flex items-center justify-center gap-1.5 text-center text-11', whyNot ? 'text-ds-secondary' : 'text-ds-muted')}>
-                {whyNot ? <Icon name="info-circle" size="var(--fs-11)" className="shrink-0" /> : null}
-                <span>{whyNot || 'Ready to send. You can’t change it after.'}</span>
-              </p>
+              {whyNot || !todo.length ? (
+                <p className={cx('flex items-center justify-center gap-1.5 text-center text-11', whyNot ? 'text-ds-secondary' : 'text-ds-muted')}>
+                  {whyNot ? <Icon name="info-circle" size="var(--fs-11)" className="shrink-0" /> : null}
+                  <span>{whyNot || 'Ready to send. You can’t change it after.'}</span>
+                </p>
+              ) : null}
             </Card>
         </div>
-      ) : null}
-      {editable && nIssues && tried && !barSeen ? (
-        <button
-          type="button"
-          onClick={takeAction}
-          style={{ bottom: pillGap }}
-          className="fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-danger px-4 py-2 text-13 font-semibold text-on-brand shadow-pop"
-        >
-          Next to fix
-          <Icon name="arrow-down" size="var(--fs-12)" />
-        </button>
       ) : null}
     </div>
     </AiLandCtx.Provider>

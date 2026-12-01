@@ -756,7 +756,7 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
             </span>
           ) : null
         ) : issues.length ? (
-          <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? 'Fix what’s in red' : 'All fixed'}</span>
+          <span className={cx('normal-case tracking-normal', open ? 'text-danger-text' : 'text-success')}>{open ? `${open} left to fix` : 'All fixed'}</span>
         ) : ai.state === 'clear' ? (
           <span className="flex items-center gap-1 normal-case tracking-normal text-success">
             <Icon name="check-circle" size="var(--fs-10)" />
