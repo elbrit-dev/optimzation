@@ -1062,12 +1062,12 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 border-b border-line px-2 py-1.5">
+        <div className="flex items-center gap-1.5 border-b border-line px-2 py-1">
           {!disabled && rows.length > 1 ? (
             <input type="checkbox" aria-label="Tick all lines" checked={false} onChange={() => setSel(rows.map((r) => r.i))} className="size-4 shrink-0 cursor-pointer accent-brand" />
           ) : null}
           <span className="min-w-0 flex-1 truncate text-10 font-semibold uppercase tracking-wide text-ds-muted">Not matched to Elbrit · {rows.length}</span>
-          <span className={cx('shrink-0 text-10 font-semibold', done === rows.length ? 'text-success' : 'text-ds-muted')}>
+          <span className={cx('shrink-0 text-10 font-semibold', done === rows.length ? 'text-success' : 'text-danger-text')}>
             {done}/{rows.length} done
           </span>
         </div>
@@ -1076,16 +1076,16 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
         {rows.map((r) => {
           const red = !r.answer && !disabled;
           return (
-            <li key={r.i} data-issue={!r.answer ? r.issueKey : undefined} className={cx('relative flex min-h-9 items-center gap-1.5 px-2 py-1', red ? 'bg-danger-wash' : '', sel.includes(r.i) ? 'bg-brand-tint-weak' : '')}>
+            <li key={r.i} data-issue={!r.answer ? r.issueKey : undefined} className={cx('relative flex items-center gap-1.5 py-1 pl-2.5 pr-1.5', sel.includes(r.i) ? 'bg-brand-tint-weak' : '')}>
+              {/* still to answer: a thin red edge (no red fill — the row stays light) */}
               {red ? <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[3px] rounded-r bg-danger-text" /> : null}
               {!disabled && rows.length > 1 ? (
                 <input type="checkbox" aria-label={`Tick ${r.name}`} checked={sel.includes(r.i)} onChange={() => toggle(r.i)} className="size-4 shrink-0 cursor-pointer accent-brand" />
               ) : null}
-              <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                <span className="truncate text-12 font-semibold text-heading" title={r.name}>
-                  {r.name}
-                </span>
-                {r.detail ? <span className="truncate text-10 text-ds-muted">{r.detail}</span> : null}
+              {/* the name and its values on one line */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5" title={r.detail ? `${r.name} · ${r.detail}` : r.name}>
+                <span className="truncate text-12 font-semibold text-heading">{r.name}</span>
+                {r.detail ? <span className="min-w-0 truncate text-10 text-ds-muted">{r.detail}</span> : null}
               </span>
               {r.answer ? (
                 <span className="flex min-w-0 shrink items-center gap-1.5 text-11 font-semibold">

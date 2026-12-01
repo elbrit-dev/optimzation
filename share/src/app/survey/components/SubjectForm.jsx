@@ -492,31 +492,23 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
               ) : null}
               {/* 1 Dec 2026 · why Submit is grey: each question still left, in plain words — a tap goes there */}
               {!whyNot && todo.length ? (
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-12 font-semibold text-heading">
-                    To submit, finish {todo.length === 1 ? 'this' : `these ${todo.length}`}:
-                  </p>
-                  <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line">
+                /* one short line per thing left: the question, then what to do; the whole line goes there */
+                <div className="flex flex-col rounded-md bg-danger-wash px-2.5 py-1.5">
+                  <p className="text-11 font-semibold text-danger-text">To submit, finish {todo.length === 1 ? 'this' : `these ${todo.length}`}:</p>
+                  <ul className="flex flex-col">
                     {(allTodo ? todo : todo.slice(0, 3)).map((t) => (
                       <li key={t.q}>
-                        <button type="button" onClick={() => goTo(t.q)} className="flex min-h-11 w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-surface-muted">
-                          <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-danger-wash text-11 font-bold text-danger-text">
-                            {t.num ?? '!'}
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate text-12 font-semibold text-heading">{t.label}</span>
-                            <span className="text-11 text-danger-text">{t.why}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-0.5 text-11 font-semibold text-brand-text">
-                            Go
-                            <Icon name="chevron-right" size="var(--fs-10)" />
-                          </span>
+                        <button type="button" onClick={() => goTo(t.q)} className="-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-1.5 rounded px-1 py-1 text-left text-12 hover:bg-surface/60">
+                          {t.num != null ? <span className="shrink-0 tabular-nums text-10 font-bold text-danger-text">{t.num}.</span> : null}
+                          <span className="max-w-[45%] shrink-0 truncate font-semibold text-heading">{t.label}</span>
+                          <span className="min-w-0 flex-1 truncate text-ds-secondary">{t.why}</span>
+                          <Icon name="chevron-right" size="var(--fs-10)" className="shrink-0 text-brand-text" />
                         </button>
                       </li>
                     ))}
                   </ul>
                   {todo.length > 3 && !allTodo ? (
-                    <button type="button" onClick={() => setAllTodo(true)} className="self-start text-11 font-semibold text-brand-text">
+                    <button type="button" onClick={() => setAllTodo(true)} className="self-start py-0.5 text-11 font-semibold text-brand-text">
                       Show {todo.length - 3} more
                     </button>
                   ) : null}
