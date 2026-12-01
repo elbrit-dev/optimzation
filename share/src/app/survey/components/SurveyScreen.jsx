@@ -35,7 +35,7 @@ const TAB_TONE = {
   all: ['border-line bg-surface text-ds-secondary hover:border-line-strong', 'border-heading bg-heading text-on-brand'],
 };
 
-export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged, tab = 'todo', onTab, form = null, openResponse = null, notice: outerNotice = null }) {
+export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged, tab = 'todo', onTab, form = null, openResponse = null, notice: outerNotice = null, allSignal = 0 }) {
   const t = targetOf(survey.target, survey.about);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -49,6 +49,12 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
   useEffect(() => {
     if (tab !== 'todo') setAllMode(false);
   }, [tab]);
+  /* 1 Dec 2026 · Save for later on the last one: the All list, every card closed */
+  useEffect(() => {
+    if (!allSignal) return;
+    setAllMode(true);
+    setShut(true);
+  }, [allSignal]);
   /* a card tapped in the list comes to the top; opening "All" itself keeps the circles in view */
   const seenRef = useRef(null);
   useEffect(() => {

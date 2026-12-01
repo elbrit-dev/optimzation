@@ -6,7 +6,7 @@ import RingNav from '@/app/ring-nav/components/RingNav';
 import { useUnsavedGuard } from '@/app/secondary-entry/components/useUnsavedGuard';
 import { createSurveyApi } from '../api';
 import { surveysFromMyList, rowState } from '../data/shape';
-import { nextSurveyToDo, nextToDo, rowsOfTab } from './RecordTabs';
+import { nextToDo, rowsOfTab } from './RecordTabs';
 import { SURVEY_TILE_PREFIX, surveyTiles, withSurveyTiles } from '../data/tiles';
 import { DEFAULT_REFRESH_MS, useErpTiles } from '@/app/ring-nav/data/useErpTiles';
 import { SurveyScreen } from './SurveyScreen';
@@ -71,6 +71,8 @@ export function SurveyHome({
   className,
 }) {
   const [tab, setTab] = useState('todo');
+  /* 1 Dec 2026 · bumped to show the All list (Save for later on the last one) */
+  const [allSignal, setAllSignal] = useState(0);
   const [notice, setNotice] = useState(null);
   const noticeTimer = useRef(null);
   const say = useCallback((text) => {
@@ -252,6 +254,7 @@ export function SurveyHome({
             notice={notice}
             onChanged={load}
             openResponse={row ? row.response : null}
+            allSignal={allSignal}
             onTab={(k) => {
               if (k === tab) return;
               keepUnsent();
@@ -280,16 +283,14 @@ export function SurveyHome({
                     answersRef.current = answers;
                   }}
                   onSavedForLater={(saved) => {
-                    /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do — in this survey, or else
-                       the next survey that still has something to do */
-                    const next = nextToDo(rowsView, { except: saved.response, after: saved.response });
+                    /* 1 Dec 2026 · kept on this phone; on to the next one after it still to do (any survey). The last one:
+                       this survey's All list, every card closed — never another survey, never home */
+                    const next = nextToDo(rowsView, { except: saved.response, after: saved.response, wrap: false });
                     if (!next) {
-                      const ns = nextSurveyToDo(surveys, survey.campaign, (r) => rowState(r, drafts));
-                      if (!ns) return false;
                       setDirty(false);
-                      say(`Saved for later. Next survey: ${ns.survey.title || 'the next one'}.`);
+                      say('Saved for later.');
                       setTab('todo');
-                      go({ campaign: ns.survey.campaign, response: ns.row.response });
+                      setAllSignal((n) => n + 1);
                       return true;
                     }
                     setDirty(false);

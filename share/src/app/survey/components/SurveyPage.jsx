@@ -6,7 +6,7 @@ import { Button, Icon, cx } from '@/design-system';
 import { createSurveyApi } from '../api';
 import { rowState, surveysFromMyList } from '../data/shape';
 import { SurveyScreen } from './SurveyScreen';
-import { nextSurveyToDo, nextToDo, rowsOfTab } from './RecordTabs';
+import { nextToDo, rowsOfTab } from './RecordTabs';
 import { SubjectForm } from './SubjectForm';
 import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } from './parts';
 import { ApprovalQueue } from './ApprovalQueue';
@@ -148,6 +148,8 @@ function OneSurveyPage({
   const [tab, setTab] = useState('todo');
   /* the doctor / record picked (null: the tab's first) */
   const [picked, setPicked] = useState(null);
+  /* 1 Dec 2026 · bumped to show the All list (Save for later on the last one) */
+  const [allSignal, setAllSignal] = useState(0);
   const [drafts, setDrafts] = useState({});
   const [dirty, setDirty] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -397,6 +399,7 @@ function OneSurveyPage({
         onTab={changeTab}
         notice={notice}
         openResponse={row?.response ?? null}
+        allSignal={allSignal}
         onOpenRow={pick}
         onChanged={load}
         form={
@@ -416,18 +419,15 @@ function OneSurveyPage({
                 answersRef.current = answers;
               }}
               onSavedForLater={(saved) => {
-                /* 1 Dec 2026 · kept on this phone; straight on to the next one still to do — in this survey, or else the
-                   next survey that still has something to do (any survey, not only doctors) */
-                const next = nextToDo(rowsView, { except: saved.response, after: saved.response });
+                /* 1 Dec 2026 · kept on this phone; on to the next one after it still to do (any survey). The last one:
+                   this survey's All list, every card closed — never another survey, never home */
+                const next = nextToDo(rowsView, { except: saved.response, after: saved.response, wrap: false });
                 if (!next) {
-                  const ns = nextSurveyToDo(surveys, survey.campaign, (r) => rowState(r, drafts));
-                  if (!ns || typeof window === 'undefined') return false;
                   setDirty(false);
-                  say(`Saved for later. Next survey: ${ns.survey.title || 'the next one'}.`);
-                  const href = `/survey/${encodeURIComponent(ns.survey.campaign)}?${ROW_PARAM}=${encodeURIComponent(ns.row.response)}`;
-                  const router = nextRouter();
-                  if (router) router.push(href).catch(() => window.location.assign(href));
-                  else window.location.assign(href);
+                  say('Saved for later.');
+                  setTab('todo');
+                  setAllSignal((n) => n + 1);
+                  toTop();
                   return true;
                 }
                 setDirty(false);

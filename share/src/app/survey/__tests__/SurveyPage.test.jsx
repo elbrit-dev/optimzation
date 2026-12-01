@@ -147,6 +147,20 @@ describe('SurveyPage — one page per survey', () => {
     expect(await screen.findByRole('radio', { name: 'Ticagrelor', checked: true })).toBeTruthy();
   });
 
+  /* 1 Dec 2026 · on the last one, Save for later shows this survey's All list (no other survey, not home) */
+  it('Save for later on the last one shows the All list', async () => {
+    const user = userEvent.setup();
+    const { onBack } = setup();
+    await waitFor(() => expect(pickedTag()).toBe('Dr. Joseph Prabhu'));
+    for (let i = 0; i < 8 && !screen.queryByText(/to do · tap one to answer it here$/); i += 1) {
+      await user.click(await screen.findByRole('button', { name: 'Save for later' }));
+      await waitFor(() => expect(screen.getAllByText(/^Saved for later/).length).toBeGreaterThan(0));
+    }
+    expect(screen.getByText(/to do · tap one to answer it here$/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^All .* as a list/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
   it('moving to another doctor keeps the unsent answers as a draft', async () => {
     const user = userEvent.setup();
     setup();
