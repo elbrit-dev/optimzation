@@ -1,10 +1,10 @@
 'use client';
 
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Card, Icon, ProgressBar, cx } from '@/design-system';
+import { Card, Dialog, Icon, ProgressBar, cx } from '@/design-system';
 import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation } from './MapLocation';
-import { dropFile, fileKey } from '../data/localFiles';
+import { dropFile, fileKey, keptFile } from '../data/localFiles';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
  * read-only for a sent or missed response.
@@ -942,6 +942,78 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
   );
 }
 
+/* 1 Dec 2026 · THE PHOTO OF AN UPLOADED FILE: small on the question; a tap shows it bigger (Back or ✕ closes it).
+   It comes from this phone (the copy just taken, or the one kept until Submit), else from the ERP as the person.
+   A PDF, or a photo that can't be had, keeps its icon. */
+const IMG_RX = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
+const photoOf = new Map(); /* file address → a picture address on this phone, kept while the app is open */
+function FilePhoto({ f, api, keyOf }) {
+  const isImg = IMG_RX.test(f.name || f.url || '');
+  const [src, setSrc] = useState(() => photoOf.get(f.url) || null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!isImg || !f.url) return undefined;
+    if (photoOf.has(f.url)) {
+      setSrc(photoOf.get(f.url));
+      return undefined;
+    }
+    let gone = false;
+    (async () => {
+      let blob = await keptFile(keyOf).catch(() => null);
+      if (!blob && typeof api?.fileBlob === 'function') blob = await api.fileBlob(f.url).catch(() => null);
+      if (!blob || gone || typeof URL?.createObjectURL !== 'function') return;
+      const u = URL.createObjectURL(blob);
+      photoOf.set(f.url, u);
+      setSrc(u);
+    })();
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.url]);
+  if (!src) {
+    return (
+      <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-md bg-sunken text-brand-text">
+        <Icon name={/\.pdf$/i.test(f.name || '') ? 'file-pdf' : 'image'} size="sm" />
+      </span>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`See the photo ${f.name || ''}`.trim()}
+        className="relative size-11 shrink-0 overflow-hidden rounded-md border border-line bg-sunken hover:border-brand"
+      >
+        {/* a picture on this phone (blob:), not one Next can resize */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="" className="size-full object-cover" />
+        <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid size-4 place-items-center rounded bg-surface/90 text-heading">
+          <Icon name="search-plus" size="var(--fs-8)" />
+        </span>
+      </button>
+      <Dialog.Root open={open} onOpenChange={setOpen} backName="photo">
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Viewport className="p-3">
+            <Dialog.Popup className="gap-2 p-2">
+              <div className="flex items-center gap-2 pl-1">
+                <Dialog.Title className="min-w-0 flex-1 truncate text-12 font-semibold text-heading">{f.name || 'Photo'}</Dialog.Title>
+                <Dialog.Close aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-md text-ds-muted hover:bg-sunken">
+                  <Icon name="times" size="sm" />
+                </Dialog.Close>
+              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={src} alt={f.name || 'Photo'} className="max-h-[70dvh] w-full rounded-md bg-sunken object-contain" />
+            </Dialog.Popup>
+          </Dialog.Viewport>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
 /* 1 Dec 2026 · THE LINES THE AI TOOK OUT, each one to answer: "Not Elbrit", or which Elbrit product (the full list of
    Elbrit's products). One compact row per line; unanswered rows are marked in red. Tick several lines (or all) to answer
    them together; an answer shows with "change". */
@@ -1497,6 +1569,12 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
       onUpload(file, (p) => setUps((u) => u.map((x) => (x.id === id ? { ...x, progress: p } : x))), q)
         .then((res) => {
           setUps((u) => u.filter((x) => x.id !== id));
+          /* the photo just taken shows at once (a preview never stops the upload) */
+          try {
+            if ((IMG_RX.test(file.name || '') || /^image\//.test(file.type || '')) && typeof URL.createObjectURL === 'function') photoOf.set(res.file_url, URL.createObjectURL(file));
+          } catch {
+            /* no preview */
+          }
           if (res.read && res.read.readable === false) setUnread((m) => ({ ...m, [res.file_url]: res.read.reason || 'The file could not be read.' }));
           /* 28 Nov 2026 · while the AI reads it, the file says so (Submit waits; Save for later doesn't) */
           const added = { url: res.file_url, name: res.file_name, size: res.file_size, ...(res.job ? { job: res.job, reading: Date.now() } : res.aiSkipped ? { ai: { skipped: 1 } } : res.reading && typeof res.reading.then === 'function' ? { reading: Date.now() } : {}) };
@@ -1590,9 +1668,11 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
       {files.map((f) => (
         <div key={f.url} className={cx('flex flex-col gap-1 rounded-lg border px-3 py-2 text-12', unread[f.url] && !f.ai ? 'border-warning bg-warning-wash' : 'border-line bg-surface')}>
           <div className="flex items-center gap-2">
-            <Icon name={/\.pdf$/i.test(f.name) ? 'file-pdf' : 'image'} size="sm" className="text-brand-text" />
-            <span className="min-w-0 flex-1 truncate font-semibold text-heading">{f.name}</span>
-            <span className="shrink-0 tabular-nums text-ds-muted">{sizeText(f.size || 0)}</span>
+            <FilePhoto f={f} api={api} keyOf={fileKey(response, q.id, f.url)} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-semibold text-heading">{f.name}</span>
+              <span className="tabular-nums text-11 text-ds-muted">{sizeText(f.size || 0)}</span>
+            </span>
             {/* 29 Nov 2026 · a one-file question: a small "replace" beside the ✕ (no big button above the file) */}
             {rules.maxFiles === 1 && !disabled && !busy ? (
               <button

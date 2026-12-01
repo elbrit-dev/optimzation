@@ -542,3 +542,22 @@ describe('Answering many lines at once', () => {
     expect(answerProblem(file, got)).toBeNull();
   });
 });
+
+/* 1 Dec 2026 · an uploaded photo is shown small on the question; a tap shows it bigger */
+describe('Photo of an uploaded file', () => {
+  it('shows the photo small and bigger on a tap', async () => {
+    const was = URL.createObjectURL;
+    URL.createObjectURL = () => 'blob:photo-1';
+    try {
+      const photo = { id: 'q7', type: 'file_upload', label: 'Prescription photo', accept: 'image', camera: 1 };
+      const api = { fileBlob: () => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' })) };
+      render(<QuestionCard q={photo} index={0} value={[{ url: '/private/files/rx-1.jpg', name: 'rx-1.jpg', size: 1 }]} onChange={() => {}} onUpload={() => Promise.resolve({})} api={api} response="SR-1" />);
+      const thumb = await screen.findByRole('button', { name: 'See the photo rx-1.jpg' });
+      expect(thumb.querySelector('img').getAttribute('src')).toBe('blob:photo-1');
+      fireEvent.click(thumb);
+      expect((await screen.findByRole('img', { name: 'rx-1.jpg' })).getAttribute('src')).toBe('blob:photo-1');
+    } finally {
+      URL.createObjectURL = was;
+    }
+  });
+});

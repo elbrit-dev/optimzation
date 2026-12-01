@@ -321,5 +321,9 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
       await call(100);
       return { name: name || 'Attachment' };
     },
+    /* 1 Dec 2026 · the photo of an uploaded file: nothing stored here (the phone's own copy is shown) */
+    async fileBlob() {
+      return null;
+    },
   };
 }

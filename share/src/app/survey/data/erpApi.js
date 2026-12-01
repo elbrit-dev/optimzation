@@ -332,5 +332,17 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       return { name: name || 'Attachment' };
     },
+
+    /* 1 Dec 2026 · a file the rep uploaded (a PRIVATE file), fetched as the person so its photo can be shown small on
+       the question and bigger on a tap. Null when it can't be had (another site, gone, no access). */
+    async fileBlob(url) {
+      needAuth();
+      const base = await origin();
+      const href = new URL(String(url || ''), `${base}/`);
+      if (href.origin !== base) return null;
+      const res = await doFetch(href.toString(), { headers: { Authorization: auth } }).catch(() => null);
+      if (!res || !res.ok) return null;
+      return res.blob();
+    },
   };
 }
