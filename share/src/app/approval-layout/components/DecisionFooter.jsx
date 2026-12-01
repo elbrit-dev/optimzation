@@ -13,7 +13,8 @@ import { ReasonPicker } from './ReasonPicker';
 
    Starts in `reject` when the row's quick Reject opened the sheet. */
 /* reasonGroups: the item's reasons in groups (data/reasons.js); `reasons` (a flat list) still works */
-export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel = 'Approve', onApprove, onEditApprove, onReject }) {
+/* onEditStart: the screen edits the item itself (the layout's `editor`) — Edit and approve just opens it */
+export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel = 'Approve', onApprove, onEditApprove, onEditStart = null, onReject }) {
   const [mode, setMode] = useState(startIn);
   const [pick, setPick] = useState(null);
   const [values, setValues] = useState({});
@@ -83,14 +84,14 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
 
   /* never wider than its box: Reject | Edit and approve on one line, Approve full width under them
      (no edit: Reject and Approve side by side) */
-  const canEdit = Boolean(editFields.length && onEditApprove);
+  const canEdit = Boolean((editFields.length && onEditApprove) || onEditStart);
   return (
     <div className={canEdit ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-[auto_minmax(0,1fr)] gap-2'}>
       <Button type="default" danger size="lg" block={canEdit} onClick={() => setMode('reject')}>
         Reject
       </Button>
       {canEdit ? (
-        <Button type="default" size="lg" block onClick={() => setMode('edit')}>
+        <Button type="default" size="lg" block onClick={() => (onEditStart ? onEditStart() : setMode('edit'))}>
           Edit and approve
         </Button>
       ) : null}

@@ -29,7 +29,7 @@ export function DecisionSheet({ item, status, steps, onClose, footer, children }
               <Sheet.Close />
             </Sheet.Header>
             <Sheet.Body className="flex flex-col gap-3">
-              <ApprovalChain steps={steps} />
+              {steps.length > 1 ? <ApprovalChain steps={steps} /> : null}
               {item.reason && status === STATUS.BAD ? (
                 <p className="rounded-lg bg-danger-wash px-3 py-2 text-12 text-danger-text">Reason: {item.reason}</p>
               ) : null}

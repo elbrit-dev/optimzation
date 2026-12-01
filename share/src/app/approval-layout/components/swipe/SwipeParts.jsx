@@ -55,7 +55,9 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
     <div className={cx('relative h-full w-full overflow-hidden bg-[#111]', className)}>
       <ZoomPane resetKey={m?.id ?? k}>
         {m ? (
-          m.kind === 'map' ? (
+          m.node ? (
+            <div className="absolute inset-0">{m.node}</div>
+          ) : m.kind === 'map' ? (
             <QMap {...(m.map || {})} className="absolute inset-0 h-full rounded-none" />
           ) : m.src ? (
             // eslint-disable-next-line @next/next/no-img-element

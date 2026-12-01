@@ -22,13 +22,13 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     {
       response: 'SR-MOCK-A1', campaign: 'SC-2026-0040', title: 'Distributor stock check', rep: 'Ravi Kumar', rep_id: 'E-R1', submitted_on: '2026-11-25 10:12', waited: 1, days: 3, overdue: 0,
       subject: { doctype: 'Customer', name: 'Ganga Pharma Agencies', label: 'Ganga Pharma Agencies', code: 'D-2041', hq: 'Lucknow' },
-      status: 'Pending', ai: { state: 'clerk', why: 'Invoice: Not met: total min' }, approver: 'You',
+      status: 'Pending', ai: { state: 'clerk', why: 'Invoice: Not met: total min' }, approver: 'You', rep_hq: 'Lucknow', can_edit: 1,
       answers: [{ id: 'q1', label: 'Units in stock', type: 'number', answer: 38 }, { id: 'q2', label: 'Any expiry within 90 days?', type: 'multiple_choice', answer: 'No' }],
     },
     {
       response: 'SR-MOCK-A2', campaign: 'SC-2026-0040', title: 'Distributor stock check', rep: 'Ravi Kumar', rep_id: 'E-R1', submitted_on: '2026-11-25 09:40', waited: 1, days: 3, overdue: 0,
       subject: { doctype: 'Customer', name: 'Shree Medicos', label: 'Shree Medicos', code: 'D-2050', hq: 'Lucknow' },
-      status: 'Pending', ai: { state: 'none' }, approver: 'You', answers: [{ id: 'q1', label: 'Units in stock', type: 'number', answer: 12 }],
+      status: 'Pending', ai: { state: 'none' }, approver: 'You', rep_hq: 'Lucknow', can_edit: 1, answers: [{ id: 'q1', label: 'Units in stock', type: 'number', answer: 12 }],
     },
     {
       response: 'SR-MOCK-A3', campaign: 'SC-2026-0040', title: 'Distributor stock check', rep: 'Meena S', rep_id: 'E-M1', submitted_on: '2026-11-24 16:05', waited: 2, days: 3, overdue: 0,
@@ -228,7 +228,9 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
         });
         return { ok: 1, approved: n };
       }
-      return { items: approvals.filter((x) => (which === 'done' ? x.status !== 'Pending' : x.status === 'Pending')), all: 0 };
+      /* 1 Dec 2026 · with each survey's questions (the approver's editor needs their options) */
+      const forms = { 'SC-2026-0040': [{ id: 'q1', label: 'Units in stock', type: 'number' }, { id: 'q2', label: 'Any expiry within 90 days?', type: 'multiple_choice', options: ['Yes', 'No'] }] };
+      return { items: approvals.filter((x) => (which === 'done' ? x.status !== 'Pending' : x.status === 'Pending')), all: 0, forms };
     },
 
     async testLogin({ password }) {

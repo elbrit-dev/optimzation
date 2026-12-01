@@ -1,7 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { cx } from '@/design-system';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Icon, cx } from '@/design-system';
 import { PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { DEFAULT_CHIPS, GROUP_BY, STATUS, SUB_BY, dayLabel, formatAmount } from '../data/shape';
 import { chainOf, groupItems, statusOf } from '../data/selectors';
@@ -176,6 +176,10 @@ export function ApprovalLayout({
   views = ['list', 'cards'],
   defaultView = 'list',
   toCard = defaultToCard,
+  /* 1 Dec 2026 · the screen's own editor for Edit and approve (anything the item has, not only a few fields):
+       { can(item) → bool, init(item) → value, render({ item, value, onChange }) → node, changed(item, value) → bool }
+     Edit and approve swaps the sheet's content for render(); Save and approve sends onEditApprove(id, value). */
+  editor = null,
 }) {
   const s = useApprovalLayout({
     items,
@@ -206,6 +210,11 @@ export function ApprovalLayout({
   };
 
   const sheetStatus = s.sheetItem ? statusOf(s.sheetItem, s.viewerLevel) : null;
+  const [editing, setEditing] = useState(null); // { id, value }
+  const sheetId = s.sheetItem?.id ?? null;
+  useEffect(() => setEditing(null), [sheetId]);
+  const isEditing = Boolean(editor && editing && editing.id === sheetId && s.sheetItem);
+  const canEditor = Boolean(editor && s.sheetItem && (editor.can ? editor.can(s.sheetItem) : true));
   const scopeNeed = needIds(s.inScope);
   const barAction = bulk
     ? { label: bulk.label ?? 'Approve all', count: scopeNeed.length, onClick: () => s.approve(scopeNeed) }
@@ -213,7 +222,7 @@ export function ApprovalLayout({
 
   return (
     <section ref={rootRef} className={cx('flex w-full flex-col gap-3', className)}>
-      <ApprovalHeader title={title} onBack={onBack} month={month} />
+      {title ? <ApprovalHeader title={title} onBack={onBack} month={month} /> : null}
       {viewers.length ? <ApprovingAs viewers={viewers} value={s.viewerIndex} onChange={s.setViewer} /> : null}
 
       <CircleRow
@@ -352,7 +361,27 @@ export function ApprovalLayout({
         steps={s.sheetItem ? chainOf(s.sheetItem, levels, s.viewerLevel) : []}
         onClose={s.closeSheet}
         footer={
-          s.sheetItem ? (
+          isEditing ? (
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+              <Button type="default" size="lg" onClick={() => setEditing(null)}>
+                Back
+              </Button>
+              <Button
+                type="primary"
+                size="lg"
+                block
+                icon={<Icon name="check" />}
+                disabled={editor.changed ? !editor.changed(s.sheetItem, editing.value) : false}
+                onClick={() => {
+                  const v = editing.value;
+                  setEditing(null);
+                  s.editAndApprove(s.sheetItem.id, v);
+                }}
+              >
+                Save and approve
+              </Button>
+            </div>
+          ) : s.sheetItem ? (
             <DecisionFooter
               item={s.sheetItem}
               reasonGroups={reasonGroupsFor(s.sheetItem, typeof reasons === 'function' ? reasons(s.sheetItem) : reasons)}
@@ -360,12 +389,19 @@ export function ApprovalLayout({
               startIn={sheetStart}
               onApprove={() => s.approve([s.sheetItem.id])}
               onEditApprove={editFields.length ? (values) => s.editAndApprove(s.sheetItem.id, values) : null}
+              onEditStart={canEditor ? () => setEditing({ id: s.sheetItem.id, value: editor.init ? editor.init(s.sheetItem) : null }) : null}
               onReject={(reason, meta) => s.reject(s.sheetItem.id, reason, meta)}
             />
           ) : null
         }
       >
-        {s.sheetItem ? (renderDetail ? renderDetail(s.sheetItem) : <DefaultDetail item={s.sheetItem} showAmount={showAmount} />) : null}
+        {isEditing
+          ? editor.render({ item: s.sheetItem, value: editing.value, onChange: (fn) => setEditing((e) => (e ? { ...e, value: typeof fn === 'function' ? fn(e.value) : fn } : e)) })
+          : s.sheetItem
+            ? renderDetail
+              ? renderDetail(s.sheetItem)
+              : <DefaultDetail item={s.sheetItem} showAmount={showAmount} />
+            : null}
       </DecisionSheet>
     </section>
   );
