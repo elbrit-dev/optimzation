@@ -315,6 +315,32 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   }, [editable]);
   const pillGap = useBottomNavGap('12px');
 
+  /* 1 Dec 2026 · SAVE FOR LATER: the answers are kept on this phone and the form closes (no "Leave this form?") —
+     the page sees it as saved before it is asked to go back */
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  const saveForLater = () => {
+    const now = JSON.stringify(answers);
+    savedRef.current = now;
+    onDraftRef.current?.(answers);
+    setBaseline(now);
+    touchedRef.current = false;
+    onDirtyRef.current?.(false);
+    setTimeout(() => onBackRef.current?.(), 0);
+  };
+  /* why Submit is grey, in one line (and what to do) */
+  const whyNot = uploading
+    ? 'Wait — a file is still uploading.'
+    : aiBusy
+      ? 'Wait — the AI is still checking the file.'
+      : nIssues
+        ? `${nIssues} ${nIssues === 1 ? 'thing' : 'things'} in red to fix — tap Take action.`
+        : nLeft
+          ? requiredLeft
+            ? `Answer ${requiredLeft} more required question${requiredLeft === 1 ? '' : 's'} to submit.`
+            : `${nLeft} answer${nLeft === 1 ? '' : 's'} still need${nLeft === 1 ? 's' : ''} fixing.`
+          : '';
+
   useEffect(() => {
     tidyFiles().catch(() => {});
   }, []);
@@ -483,26 +509,23 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   <span>{error}</span>
                 </p>
               ) : null}
-              <div className={cx('grid gap-2', nIssues ? 'grid-cols-2' : 'grid-cols-1')}>
-                {nIssues ? (
-                  <Button type="primary" danger size="lg" block onClick={takeAction}>
-                    Take action
-                  </Button>
-                ) : null}
+              {/* 1 Dec 2026 · Take action only when something on a file is in red: it goes to each one in turn */}
+              {nIssues ? (
+                <Button type="default" danger size="lg" block icon={<Icon name="arrow-down" size="sm" />} onClick={takeAction}>
+                  Take action · {nIssues} to fix
+                </Button>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={saveForLater}>
+                  Save for later
+                </Button>
                 <Button type="primary" size="lg" block loading={busy === 'submit'} disabled={Boolean(busy) || uploading > 0 || aiBusy > 0 || nLeft > 0} onClick={submit}>
-                  {uploading ? 'Uploading…' : aiBusy ? 'Checking the file…' : 'Submit'}
+                  Submit
                 </Button>
               </div>
-              <p className="text-center text-11 text-ds-muted">
-                {aiBusy
-                  ? 'The AI is checking the file. Submit opens when it is done.'
-                  : nIssues
-                    ? 'Fix what’s in red'
-                    : nLeft
-                      ? requiredLeft
-                        ? `${requiredLeft} required question${requiredLeft === 1 ? '' : 's'} left`
-                        : `${nLeft} question${nLeft === 1 ? '' : 's'} to complete`
-                    : 'Ready to send. You can’t change it after.'}
+              <p className={cx('flex items-center justify-center gap-1.5 text-center text-11', whyNot ? 'text-ds-secondary' : 'text-ds-muted')}>
+                {whyNot ? <Icon name="info-circle" size="var(--fs-11)" className="shrink-0" /> : null}
+                <span>{whyNot || 'Ready to send. You can’t change it after.'}</span>
               </p>
             </Card>
         </div>

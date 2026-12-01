@@ -217,18 +217,17 @@ describe('Fields mapped to the ERP', () => {
     expect(answerProblem(file, mapped(true))).toBeNull();
   });
 
-  it('a name that does not match says "Not matching"; the only way out is Replace file', async () => {
+  /* 1 Dec 2026 · the details at the top are shown as read: no "Not matching", and they never stop Submit */
+  it('a name that does not match is just shown as read — no mismatch, Submit goes ahead', async () => {
     const { aiIssues } = await import('../data/shape');
     const v = mapped(false);
-    expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
-    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
-    v[0].ai.res = { 'erp:distributor_name': 'Same, spelled differently' };
-    expect(answerProblem(file, v)).toBe('Fix what’s in red on the file.');
+    expect(aiIssues(v[0])).toEqual([]);
+    expect(answerProblem(file, v)).toBeNull();
     render(<QuestionCard q={file} index={0} value={v} onChange={() => {}} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByText('Not matching')).toBeTruthy();
-    expect(screen.getByText('Replace file')).toBeTruthy();
-    expect(screen.queryByText('Same, spelled differently')).toBeNull();
-    expect(screen.queryByText('Other…')).toBeNull();
+    expect(screen.getByText('Sri Sai Pharma')).toBeTruthy();
+    expect(screen.queryByText('Not matching')).toBeNull();
+    expect(screen.queryByText('Replace file')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Distributor name' })).toBeNull();
   });
 });
 
@@ -243,25 +242,71 @@ describe('The mapping is live', () => {
     const f = live.q5[0];
     expect(f.ai.lock).toEqual(['distributor_name', 'period']);
     expect(f.ai.erp.distributor_name.ok).toBe(true);
-    expect(aiIssues(f).map((i) => [i.text, i.detail])).toEqual([['Date not matching', 'File: “01/10/2026 to 31/10/2026” · ERP: “Nov 2026”']]);
+    /* 1 Dec 2026 · compared (for the approver), never an issue for the rep */
+    expect(f.ai.erp.period.ok).toBe(false);
+    expect(aiIssues(f)).toEqual([]);
     const renamed = withErp([q], { q5: old }, { name: 'Sri Buddha Pharma', due: '2026-12-11' });
     expect(renamed.q5[0].ai.erp.distributor_name).toMatchObject({ ok: false, erp: 'Sri Buddha Pharma' });
     expect((await import('../data/shape')).erpNameMatch('Buddha Medicals', 'Buddha Medical Agencies')).toBe(true);
-    /* the "dated" rule not met as well: still one "Date not matching", on the field */
+    /* a "dated" rule not met on the date at the top: not the rep's to fix either */
     const both = { ...f, ai: { ...f.ai, state: 'clerk', why: 'Not met: Statement is dated last month' } };
-    expect(aiIssues(both).map((i) => [i.text, i.at.field || 'file'])).toEqual([['Date not matching', 'period']]);
+    expect(aiIssues(both)).toEqual([]);
     expect(erpNameMatch('Dr. A.K. Gupta MBBS', 'Ajay Kumar Gupta')).toBe(true);
     expect(erpMonthMatch('November-2026', '2026-12-11', 'month_prev')).toEqual({ erp: 'Nov 2026', ok: true });
     expect(erpMonthMatch('Jan 2027', '2027-01-05', 'month_prev')).toEqual({ erp: 'Dec 2026', ok: false });
   });
 });
 
-describe('One red line per heading field', () => {
-  it('the older "Name matches this record" rule does not count the same name twice', async () => {
+describe('Heading fields never stop Submit', () => {
+  it('a name rule not met on the name at the top is no issue; a rule about the whole file still is', async () => {
     const { aiIssues } = await import('../data/shape');
     const f = { url: '/private/files/d.pdf', name: 'd.pdf', size: 1, ai: { state: 'clerk', why: "Not met: Name matches this record, Distributor name matches the record's name in the ERP", fields: { distributor_name: 'FOCUS MEDISALES', statement_month: 'Oct 2026' }, orig: { distributor_name: 'FOCUS MEDISALES', statement_month: 'Oct 2026' },
       erp: { distributor_name: { src: 'name', erp: 'Buddha Medical Agencies', ok: false, label: "Distributor name matches the record's name in the ERP" } } } };
-    expect(aiIssues(f).map((i) => [i.id, i.text])).toEqual([['erp:distributor_name', 'Not matching']]);
+    expect(aiIssues(f)).toEqual([]);
+    const unreadable = { ...f, ai: { ...f.ai, erp: {}, why: 'Not met: Readable' } };
+    expect(aiIssues(unreadable).map((i) => [i.text, i.at.file ? 'file' : 'field'])).toEqual([['Couldn’t read this file', 'file']]);
+  });
+});
+
+/* 1 Dec 2026 · no Elbrit product found: each line asks Elbrit (pick the product) or not */
+describe('No Elbrit product on the file', () => {
+  const none = () => ({
+    doctor_name: 'Dr A K Rai',
+    rows: [
+      { medicines: 'Telma 40', tablet: '10', elbrit_product: null },
+      { medicines: 'Glimi M2', tablet: '15', elbrit_product: null },
+    ],
+    elbrit_summary: { lines: 2, elbrit: 0, others: 2, found: false, items: [], choices: ['TELMIBRIT 40', 'GLIMIBRIT M2'] },
+  });
+  const rx = { ...file, id: 'q6', label: 'Prescription', accept: 'image', camera: 1 };
+  const val = () => [{ url: '/private/files/p.jpg', name: 'p.jpg', size: 1, ai: { state: 'clerk', why: '', redo: 0, fields: none(), orig: none() } }];
+
+  it('every line asks; Submit waits until each is answered; the picks go with the file', async () => {
+    const { aiIssues } = await import('../data/shape');
+    const v = val();
+    expect(aiIssues(v[0]).map((i) => [i.id, i.text])).toEqual([['p:rows:0', 'Elbrit or not?'], ['p:rows:1', 'Elbrit or not?']]);
+    expect(answerProblem(rx, v)).toBe('Fix what’s in red on the file.');
+    let got = null;
+    render(<QuestionCard q={rx} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    expect(screen.getByText('No Elbrit product found · say for each line')).toBeTruthy();
+    expect(screen.queryByText('Replace file')).toBeNull();
+    fireEvent.change(screen.getAllByLabelText('Elbrit product')[0], { target: { value: 'TELMIBRIT 40' } });
+    expect(got[0].ai.fields.rows[0].elbrit_product).toBe('TELMIBRIT 40');
+    expect(got[0].ai.res['p:rows:0']).toBe('Elbrit · TELMIBRIT 40');
+    const picked = [{ ...v[0], ai: { ...v[0].ai, fields: got[0].ai.fields, res: { 'p:rows:0': 'Elbrit · TELMIBRIT 40', 'p:rows:1': 'Not Elbrit' } } }];
+    expect(answerProblem(rx, picked)).toBeNull();
+    const c = aiCheck(picked[0]);
+    expect(c.edits.rows).toEqual([[0, 'TELMIBRIT 40', 'elbrit_product', '', 'TELMIBRIT 40']]);
+    expect(c.removed).toEqual(['Glimi M2']);
+  });
+});
+
+/* 1 Dec 2026 · a photo question takes several photos, one per tap */
+describe('Several photos on a photo question', () => {
+  it('a photo question saved with one photo still takes up to 10', async () => {
+    const { fileRules } = await import('../data/shape');
+    expect(fileRules({ accept: 'image', camera: 1, max_files: 1 }).maxFiles).toBe(10);
+    expect(fileRules({ accept: 'pdf_image', max_files: 1 }).maxFiles).toBe(1);
   });
 });
 

@@ -178,7 +178,10 @@ export const BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'sh', 'ps1
 
 export function fileRules(q) {
   const kind = FILE_KINDS[q.accept] ?? FILE_KINDS.pdf_image;
-  return { label: kind.label, exts: kind.exts, maxMb: Number(q.max_mb) || 5, maxFiles: Number(q.max_files) || 1 };
+  /* 1 Dec 2026 · a photo question takes several photos (one prescription each), added one at a time — surveys saved
+     with one photo included (the ERP allows the same) */
+  const maxFiles = Number(q.max_files) || 1;
+  return { label: kind.label, exts: kind.exts, maxMb: Number(q.max_mb) || 5, maxFiles: q.camera ? Math.max(maxFiles, 10) : maxFiles };
 }
 
 const ext = (name) => (String(name ?? '').includes('.') ? String(name).split('.').pop().toLowerCase() : '');
@@ -332,15 +335,26 @@ export function aiIssues(f) {
   const orig = ai.orig && typeof ai.orig === 'object' ? ai.orig : fields;
   const blank = (x) => x == null || String(x).trim() === '';
   const el = fields.elbrit_summary && typeof fields.elbrit_summary === 'object' ? fields.elbrit_summary : null;
-  if (el && el.lines && !el.elbrit) add('file:noelbrit', { file: 1 }, 'No Elbrit product on this file', false, '', { replace: true, detail: `No Elbrit medicine found (${el.lines} ${el.lines === 1 ? 'line' : 'lines'} read)` });
+  /* 1 Dec 2026 · no Elbrit product found on the file: every line asks "Elbrit or not?" (pick the product, or Not Elbrit)
+     instead of asking for a new file */
+  if (el && el.lines && !el.elbrit) {
+    for (const [k, rows] of Object.entries(fields)) {
+      if (AI_HIDDEN(k) || !Array.isArray(rows)) continue;
+      rows.forEach((r, i) => {
+        if (!r || typeof r !== 'object') return;
+        add(`p:${k}:${i}`, { list: k, row: i, pick: 1 }, 'Elbrit or not?', Boolean(r.elbrit_product), ROW_NAME(r));
+      });
+    }
+  }
   /* 29 Nov 2026 · fields the survey checks against the ERP (the record's name or code, the statement month): one that
      doesn't match is an issue on that field — the file's value beside the ERP's; it can't be edited, only explained */
   const erp = ai.erp && typeof ai.erp === 'object' ? ai.erp : {};
   const erpLabels = new Set();
+  /* 1 Dec 2026 · the details at the top of the file are shown as read: no "Not matching", no "Not on the file" — the rep
+     can't change them and they never stop Submit (the ERP's comparison stays with the read, for the approver) */
   Object.entries(erp).forEach(([k, e]) => {
     if (!e || typeof e !== 'object') return;
     if (e.label) erpLabels.add(String(e.label).trim());
-    if (e.ok === false) add(`erp:${k}`, { field: k }, /month/.test(e.src || '') ? 'Date not matching' : e.src === 'code' ? 'Code not matching' : 'Not matching', false, '', { src: e.src, replace: true, detail: `File: “${String(fields[k] ?? '').trim()}” · ERP: “${e.erp || '—'}”` });
   });
   /* the rules not met, each on the field it is about */
   const keys = Object.keys(fields).filter((k) => !AI_HIDDEN(k) && !Array.isArray(fields[k]));
@@ -360,14 +374,14 @@ export function aiIssues(f) {
       /* 30 Nov 2026 · a field the ERP checks (its own check decides it — e.g. a distributor found in Customers) isn't
          judged again by an old "Name matches this record" rule */
       if (k && erp[k] && erp[k].ok != null) return;
-      add(`rule:${i}`, k ? { field: k } : { file: 1 }, text, false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
+      /* 1 Dec 2026 · a rule about a detail at the top (its name, its date) is not the rep's to fix */
+      if (k) return;
+      add(`rule:${i}`, { file: 1 }, text, false, '', { replace: true, detail: m ? `Not met: ${rule}` : rule });
     });
   }
   /* a value the survey checks against the ERP that the AI didn't find: the file is wrong (others just show "Not on
      the file") */
-  keys.forEach((k) => {
-    if (blank(orig[k]) && erp[k]) add(`f:${k}`, { field: k }, 'Not on the file', false, '', { replace: true });
-  });
+  /* 1 Dec 2026 · a detail the AI didn't find is just shown as "Not on the file" (no issue) */
   /* 29 Nov 2026 · lines that aren't Elbrit are removed (aiRemoved lists them for the rep and the approver) — not an issue */
   /* 29 Nov 2026 · a value the AI left blank on a line (an Elbrit line, when the lines are matched to Elbrit's products):
      red on its cell until the rep types it in — the rate is left out, it is worked out from value ÷ qty */
@@ -603,7 +617,8 @@ export function aiEdits(f) {
         const o = old[i] && typeof old[i] === 'object' ? old[i] : {};
         const name = r.elbrit_product || Object.values(r).find((x) => typeof x === 'string' && /[A-Za-z]/.test(x)) || '';
         for (const c of Object.keys(r)) {
-          if (c === 'elbrit_product') continue;
+          /* 1 Dec 2026 · a product the rep picked for a line (no Elbrit product was found) is kept as an edit */
+          if (c === 'elbrit_product' && !(o.elbrit_product == null && r.elbrit_product)) continue;
           const a = o[c] == null ? '' : String(o[c]), b = r[c] == null ? '' : String(r[c]);
           if (a !== b) rows.push([i, String(name), c, a, b]);
         }

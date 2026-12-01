@@ -815,17 +815,25 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
         /* 29 Nov 2026 · every line is shown, always (no folding: a line fixed never jumps out of view); Take action
            scrolls the table to the line */
         /* 29 Nov 2026 · a line that isn't an Elbrit product is removed (named under the table) */
-        const shown = all.map((_, i) => i).filter((i) => all[i] && typeof all[i] === 'object' && (!el || all[i].elbrit_product)).slice(0, 300);
-        const removed = el ? all.filter((r) => r && !r.elbrit_product) : [];
+        /* 1 Dec 2026 · no Elbrit product found on the file (`pick`): every line stays, its first cell asks Elbrit or not */
+        const pick = Boolean(el && el.lines && !el.elbrit);
+        const choices = pick && Array.isArray(el.choices) ? [...el.choices].map(String).sort((a, b) => a.localeCompare(b)) : [];
+        const pickIssue = (i) => byId[`p:${k}:${i}`];
+        const shown = all.map((_, i) => i).filter((i) => all[i] && typeof all[i] === 'object' && (!el || pick || all[i].elbrit_product)).slice(0, 300);
+        const removed = el && !pick ? all.filter((r) => r && !r.elbrit_product) : [];
         const elCount = el ? all.filter((r) => r && r.elbrit_product).length : 0;
         return (
           <div key={k} className="flex flex-col gap-1">
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
-              {el ? `Elbrit lines · ${elCount} of ${all.filter(Boolean).length}${el.value != null ? ` · ${inr(el.value)}` : ''}` : `${all.filter(Boolean).length} ${all.filter(Boolean).length === 1 ? 'line' : 'lines'} read`}
+              {pick
+                ? `No Elbrit product found · say for each line`
+                : el
+                  ? `Elbrit lines · ${elCount} of ${all.filter(Boolean).length}${el.value != null ? ` · ${inr(el.value)}` : ''}`
+                  : `${all.filter(Boolean).length} ${all.filter(Boolean).length === 1 ? 'line' : 'lines'} read`}
             </span>
             <StickyGrid
               label={el ? 'Elbrit lines' : 'Lines read'}
-              widths={[colWidth(el ? 'Elbrit product' : '#', el ? shown.map((i) => all[i].elbrit_product) : [String(all.length)], true), ...cols.map((c) => colWidth(readWord(c), shown.map((i) => all[i][c])))]}
+              widths={[pick ? 176 : colWidth(el ? 'Elbrit product' : '#', el ? shown.map((i) => all[i].elbrit_product) : [String(all.length)], true), ...cols.map((c) => colWidth(readWord(c), shown.map((i) => all[i][c])))]}
               head={
                 <tr>
                   <th className="sticky left-0 z-10 truncate border-b border-r border-line bg-sunken px-2 py-1 text-left font-medium text-ds-muted">{el ? 'Elbrit product' : '#'}</th>
@@ -839,7 +847,7 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
             >
                 <tbody>
                   {shown.map((i) => {
-                    const ri = rowIssue(i);
+                    const ri = pick ? pickIssue(i) : rowIssue(i);
                     const bad = ri && !ri.solved;
                     const done = ri && ri.solved;
                     const line = blankRows.includes(i);
@@ -847,7 +855,27 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                       <Fragment key={i}>
                         <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad || line ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
                           <td title={el ? all[i].elbrit_product || undefined : undefined} className={cx('sticky left-0 z-10 truncate border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
-                            {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
+                            {pick ? (
+                              <PickCell
+                                value={all[i].elbrit_product}
+                                res={ri?.res}
+                                choices={choices}
+                                disabled={disabled}
+                                onPick={(name) =>
+                                  onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, elbrit_product: name } : r)) }, res: { ...(a.res || {}), [`p:${k}:${i}`]: `Elbrit · ${name}` } }))
+                                }
+                                onNot={() =>
+                                  onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, elbrit_product: null } : r)) }, res: { ...(a.res || {}), [`p:${k}:${i}`]: 'Not Elbrit' } }))
+                                }
+                                onClear={() =>
+                                  onPatch((a) => ({ ...a, fields: { ...a.fields, [k]: a.fields[k].map((r, j) => (j === i ? { ...r, elbrit_product: null } : r)) }, res: { ...(a.res || {}), [`p:${k}:${i}`]: '' } }))
+                                }
+                              />
+                            ) : el ? (
+                              all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—')
+                            ) : (
+                              i + 1
+                            )}
                           </td>
                           {cols.map((c) => {
                             const ci = cellIssue(i, c);
@@ -877,7 +905,7 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                             );
                           })}
                         </tr>
-                        {bad ? (
+                        {bad && !pick ? (
                           <tr className="bg-danger-wash">
                             <td colSpan={cols.length + 1} className="px-2 pb-2">
                               <div className="sticky left-2 max-w-[300px]">
@@ -908,6 +936,44 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
         );
       })}
     </div>
+  );
+}
+
+/* 1 Dec 2026 · ELBRIT OR NOT, for a line on a file where no Elbrit product was found: "Not Elbrit", or "Elbrit" and the
+   product from the full list of Elbrit's products. Once answered it shows the answer, with "change". */
+function PickCell({ value, res, choices, disabled, onPick, onNot, onClear }) {
+  if (value || res === 'Not Elbrit') {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cx('min-w-0 truncate', value ? 'text-heading' : 'font-medium text-ds-muted')}>{value || 'Not Elbrit'}</span>
+        {disabled ? null : (
+          <button type="button" onClick={onClear} className="shrink-0 text-10 font-medium text-ds-muted underline">
+            change
+          </button>
+        )}
+      </span>
+    );
+  }
+  if (disabled) return <span className="font-medium text-ds-muted">—</span>;
+  return (
+    <span className="flex items-center gap-1">
+      <button type="button" onClick={onNot} className="h-7 shrink-0 rounded-full border border-line-strong bg-surface px-2 text-10 font-semibold text-heading hover:border-brand">
+        Not Elbrit
+      </button>
+      <select
+        aria-label="Elbrit product"
+        value=""
+        onChange={(e) => e.target.value && onPick(e.target.value)}
+        className="h-7 min-w-0 flex-1 rounded-full border border-brand bg-brand-tint-weak px-2 text-10 font-semibold text-brand-text"
+      >
+        <option value="">Elbrit ▾</option>
+        {choices.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 
@@ -1421,7 +1487,7 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
         className="hidden"
         accept={q.camera ? 'image/*' : rules.exts.length ? rules.exts.map((e) => `.${e}`).join(',') : undefined}
         capture={q.camera ? 'environment' : undefined}
-        multiple={room > 1}
+        multiple={!q.camera && room > 1}
         aria-label={q.label}
         onChange={(e) => {
           const replace = replaceRef.current;
