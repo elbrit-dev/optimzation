@@ -165,14 +165,15 @@ function PhotoPop({ src, name }) {
   );
 }
 
-function FileBlock({ api, f, where, read, response }) {
-  const photos = usePhotos(api, IMG_RX.test(f.name || f.url) ? [{ url: f.url, response }] : []);
+/* 2 Dec 2026 · `inCard`: on a card the photo is already on top — here only what the AI read (one photo per card) */
+function FileBlock({ api, f, where, read, response, inCard = false }) {
+  const photos = usePhotos(api, !inCard && IMG_RX.test(f.name || f.url) ? [{ url: f.url, response }] : []);
   const src = photos.get(f.url);
   const shown = reviewFile(f, read) || null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {where ? <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">{where}</span> : null}
-      {src ? (
+      {inCard ? null : src ? (
         <PhotoPop src={src} name={f.name || 'Photo'} />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
@@ -217,7 +218,7 @@ function SurveyDetail({ api, item, compact = false }) {
             Loading what the AI read…
           </p>
         ) : (
-          files.map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} />)
+          files.map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />)
         )
       ) : null}
       {qs.length ? (
