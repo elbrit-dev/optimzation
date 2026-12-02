@@ -42,7 +42,7 @@ function NotVisitedCard({ r, onOpen }) {
       </div>
 
       <div>
-        <div className="text-18 font-semibold text-heading">{r.last ? `Last visited ${day(r.last)}` : 'No visit in 12 months'}</div>
+        <div className="text-18 font-semibold text-heading">{r.last ? `Last visited ${day(r.last)}` : 'No visit in 3+ months'}</div>
         <div className="text-11 text-ds-secondary">
           {r.vacant
             ? 'the seat has no one in it'
@@ -177,7 +177,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={PILL[shownDoc.kind]}>{label(shownDoc.kind)}</StatusPill>
                     <span className="text-12 text-ds-secondary">
-                      Not visited in {monthShort(months[mi])} · {shownDoc.last ? `last visited ${day(shownDoc.last)}` : 'no visit in 12 months'}
+                      Not visited in {monthShort(months[mi])} · {shownDoc.last ? `last visited ${day(shownDoc.last)}` : 'no visit in 3+ months'}
                     </span>
                   </div>
                   <div>

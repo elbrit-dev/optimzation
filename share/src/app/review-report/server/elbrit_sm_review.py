@@ -92,7 +92,7 @@ WHOLE_SALES_PROFILES = ["IT", "CEO"]   # User.role_profile_name
 WHOLE_SALES_SEATS = ["Admin"]          # Employee.custom_role_profile (the CEO's)
 CHUNK = 500
 BASELINE_MONTHS = 3
-ENTRY_DUE_DAY = 13      # as Ring Nav's ENTRY_DUE_DAY
+ENTRY_DUE_DAY = 8       # the review's own; Ring Nav's is 13
 ALL_PARTS = ["tree", "sales", "secondary", "doctors", "service", "effort", "products"]
 MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
                "August", "September", "October", "November", "December"]
@@ -875,7 +875,7 @@ else:
     #   rows     [s, doctor, planned, missed, lastVisit]  only the unvisited:
     #            planned = plans for the month (none done), missed = those on
     #            days already gone, lastVisit = the holder's last done visit
-    #            in the 12 months before (null: none)
+    #            in the 3 months before (null: none — "3+ months")
     if "coverage" in parts:
         cm = form.get("month") or ""
         if not valid_month(cm) or mi.get(cm) is None:
@@ -907,23 +907,41 @@ else:
                 seat_of_emp[h.get("name")] = s
                 if h.get("user_id"):
                     users_of[str(h.get("user_id")).lower()] = h.get("name")
+        # Who a participant row is, in Python (PERSON without its Employee
+        # join): the Employee named, else the Employee whose login is named,
+        # else the plan's owner.
+        emp_by_user = {}
+        for e in frappe.get_all("Employee", fields=["name", "user_id"], limit_page_length=0):
+            if e.get("user_id"):
+                emp_by_user[str(e.get("user_id")).lower()] = e.get("name")
+        # ONE scan: the month (done / planned / missed) and the 3 months
+        # before it (the last done visit) — "not visited in 3+ months" needs
+        # no more history than that.
         for part in chunks(cov_emps):
             users = [u for u in users_of if users_of[u] in part]
             q = {"emps": part, "users": users or ["-"],
                  "a": first_day(cm) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
-                 "ya": first_day(add_months(cm, -12)) + " 00:00:00",
-                 "ya_end": first_day(cm) + " 00:00:00", "today": today + " 00:00:00"}
+                 "ya": first_day(add_months(cm, -3)) + " 00:00:00", "today": today + " 00:00:00"}
             for r in frappe.db.sql("""
-                SELECT """ + PERSON + """ AS emp, e.custom_doctor AS doc,
-                       SUM(CASE WHEN """ + DONE + """ THEN 1 ELSE 0 END) AS done,
-                       COUNT(*) AS planned,
-                       SUM(CASE WHEN p.custom_visit_time IS NULL AND e.starts_on < %(today)s THEN 1 ELSE 0 END) AS missed,
-                       MAX(CASE WHEN """ + DONE + """ THEN DATE(e.starts_on) END) AS last
-                """ + JOINS + """
-                WHERE """ + VISIT + """ AND """ + MINE + """ AND e.custom_doctor IS NOT NULL
-                GROUP BY emp, e.custom_doctor
+                SELECT p.reference_doctype AS rt, p.reference_docname AS rn, e.custom_employee_id AS own,
+                       e.custom_doctor AS doc,
+                       SUM(CASE WHEN e.starts_on >= %(a)s AND """ + DONE + """ THEN 1 ELSE 0 END) AS done,
+                       SUM(CASE WHEN e.starts_on >= %(a)s THEN 1 ELSE 0 END) AS planned,
+                       SUM(CASE WHEN e.starts_on >= %(a)s AND p.custom_visit_time IS NULL
+                                 AND e.starts_on < %(today)s THEN 1 ELSE 0 END) AS missed,
+                       MAX(CASE WHEN e.starts_on < %(a)s AND """ + DONE + """ THEN DATE(e.starts_on) END) AS last
+                FROM `tabEvent` e
+                INNER JOIN `tabEvent Participants` p ON p.parent = e.name AND p.parenttype = 'Event'
+                WHERE e.event_category = 'Doctor Visit plan' AND e.starts_on BETWEEN %(ya)s AND %(b)s
+                  AND e.custom_doctor IS NOT NULL AND """ + MINE + """
+                GROUP BY p.reference_doctype, p.reference_docname, e.custom_employee_id, e.custom_doctor
             """, q, as_dict=True):
-                s = seat_of_emp.get(r.get("emp"))
+                who = None
+                if r.get("rt") == "Employee" and r.get("rn"):
+                    who = r.get("rn")
+                elif r.get("rt") == "User" and r.get("rn"):
+                    who = emp_by_user.get(str(r.get("rn")).lower())
+                s = seat_of_emp.get(who or r.get("own"))
                 if not s:
                     continue
                 k = s + "|" + str(r.get("doc"))
@@ -932,20 +950,10 @@ else:
                 c[1] = c[1] + int(r.get("planned") or 0)
                 c[2] = c[2] + int(r.get("missed") or 0)
                 seen[k] = c
-            for r in frappe.db.sql("""
-                SELECT """ + PERSON + """ AS emp, e.custom_doctor AS doc, MAX(DATE(e.starts_on)) AS last
-                """ + JOINS + """
-                WHERE e.event_category = 'Doctor Visit plan' AND e.starts_on >= %(ya)s AND e.starts_on < %(ya_end)s
-                  AND """ + MINE + """ AND """ + DONE + """ AND e.custom_doctor IS NOT NULL
-                GROUP BY emp, e.custom_doctor
-            """, q, as_dict=True):
-                s = seat_of_emp.get(r.get("emp"))
-                if not s or not r.get("last"):
-                    continue
-                k = s + "|" + str(r.get("doc"))
-                d = str(r.get("last"))[:10]
-                if k not in last_seen or d > last_seen[k]:
-                    last_seen[k] = d
+                if r.get("last"):
+                    d = str(r.get("last"))[:10]
+                    if k not in last_seen or d > last_seen[k]:
+                        last_seen[k] = d
         cov_ids = []
         cov_i = {}
         crow = []

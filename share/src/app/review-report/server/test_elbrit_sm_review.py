@@ -70,14 +70,14 @@ class FakeDB:
         if "SELECT DISTINCT role_profile_list AS s, parent AS d" in q:
             return [D(s="BE1-TEST-A", d="DR-1"), D(s="BE1-TEST-A", d="DR-2"), D(s="BE1-TEST-A", d="DR-3"),
                     D(s="BE2-TEST-B", d="DR-4"), D(s="BE3-TEST-C", d="DR-1"), D(s="BE9-OTHER", d="DR-9")]
-        if "%(ya_end)s" in q:
-            return [D(emp="E3", doc="DR-2", last=datetime.date(2026, 7, 10)), D(emp="E3", doc="DR-3", last=datetime.date(2026, 5, 1)),
-                    D(emp="E5", doc="DR-1", last=datetime.date(2026, 6, 1)), D(emp="E-OUTSIDER", doc="DR-4", last=datetime.date(2026, 7, 1))]
-        if "e.custom_doctor AS doc" in q and "%(today)s" in q:
+        if "p.reference_doctype AS rt" in q:
             assert values["a"] == "2026-08-01 00:00:00" and values["b"].startswith("2026-08-31")
-            return [D(emp="E3", doc="DR-1", done=1, planned=1, missed=0, last=datetime.date(2026, 8, 4)),
-                    D(emp="E3", doc="DR-2", done=0, planned=2, missed=1, last=None),
-                    D(emp="E-OUTSIDER", doc="DR-4", done=3, planned=3, missed=0, last=None)]
+            assert values["ya"] == "2026-05-01 00:00:00"
+            return [D(rt="Employee", rn="E3", own="E3", doc="DR-1", done=1, planned=1, missed=0, last=None),
+                    D(rt="Employee", rn="E3", own="E3", doc="DR-2", done=0, planned=2, missed=1, last=datetime.date(2026, 7, 10)),
+                    D(rt="User", rn="BE1@Example.test", own="E1", doc="DR-3", done=0, planned=0, missed=0, last=datetime.date(2026, 5, 1)),
+                    D(rt=None, rn=None, own="E5", doc="DR-1", done=0, planned=0, missed=0, last=datetime.date(2026, 6, 1)),
+                    D(rt="Employee", rn="E-OUTSIDER", own="E3", doc="DR-4", done=3, planned=3, missed=0, last=None)]
         if "e.custom_doctor AS doc" in q and "MIN(DATE_FORMAT" not in q:
             assert "e.custom_doctor IN %(ids)s" in q
             return [D(doc="DR-1", who="E3", m="2026-08", n=2, d="2026-08-20"), D(doc="DR-1", who="E2", m="2026-08", n=1, d="2026-08-21"),
@@ -219,7 +219,7 @@ check(a["meta"]["draftLines"]["secondary"] == {"2026-09": 4}, "draft lines count
 sq = [q for q, v in db.queries if "`tabSecondary Data Table`" in q and "SUM(" in q][0]
 sv = [v for q, v in db.queries if "`tabSecondary Data Table`" in q and "SUM(" in q][0]
 check("NOT IN ('', 'Draft')" in sq and "sde.date < %(open)s" in sq, "drafts left out by default, open months only")
-check(a["meta"]["open"] == "2026-09" and sv["open"] == "2026-09-01", "on the 9th last month is still open")
+check(a["meta"]["open"] == "2026-10" and sv["open"] == "2026-10-01", "due on the 8th: on the 9th last month is closed")
 
 d = a["doctors"]
 check(d["from"] == "2026-01" and len(d["rows"]) == 3, "support read from 3 months before April")
