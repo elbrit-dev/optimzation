@@ -4,7 +4,7 @@ import { Fragment, createContext, useContext, useEffect, useRef, useState } from
 import { Card, Dialog, Field, Icon, ProgressBar, Sheet, cx } from '@/design-system';
 import { JOB_WAIT_MS, reviewFile, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation, loadMaps } from './MapLocation';
-import { PhotoPop, usePhotos } from './ReadMedia';
+import { PhotoThumb, usePhotos } from './ReadMedia';
 import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
 import { dropFile, fileKey, keptFile } from '../data/localFiles';
 
@@ -2220,8 +2220,8 @@ function FileRead({ api, f, response, qid, aiOn = false }) {
   const checked = Boolean(c || read);
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {src ? (
-        <PhotoPop src={src} name={f.name || 'Photo'} />
+      {isImg ? (
+        <PhotoThumb src={src} name={f.name || 'Photo'} size={f.size ? sizeText(f.size) : ''} loading={Boolean(f.url) && !src && photos.has(f.url)} />
       ) : (
         <p className="flex items-center gap-2 rounded-lg bg-sunken px-3 py-2.5 text-13">
           <Icon name={/\.pdf$/i.test(f.name || f.url || '') ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />

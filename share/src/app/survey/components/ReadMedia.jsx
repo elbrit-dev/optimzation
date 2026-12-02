@@ -85,3 +85,81 @@ export function PhotoPop({ src, name }) {
   );
 }
 
+
+/* 2 Dec 2026 · History: a small photo row — the picture as a thumbnail, its name and size, "Tap to view" — and a
+   tap opens it FULL SCREEN, the way a phone shows a photo: dark, a back arrow and the name on top, pinch / drag /
+   double tap to zoom. While the picture loads the thumbnail shimmers; a file that can't be shown stays a plain row. */
+export function PhotoThumb({ src, name = 'Photo', size = '', loading = false }) {
+  const [open, setOpen] = useState(false);
+  const can = Boolean(src);
+  const body = (
+    <>
+      <span className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-sunken">
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" className="size-full object-cover" />
+        ) : loading ? (
+          <span aria-hidden="true" className="absolute inset-0 animate-pulse bg-line" />
+        ) : (
+          <Icon name="image" className="text-brand-text" />
+        )}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-13 font-semibold text-heading">{name}</span>
+        <span className="text-12 text-ds-muted">
+          {[size, can ? 'Tap to view' : loading ? 'Loading the photo…' : ''].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+      {can ? <Icon name="angle-right" className="shrink-0 text-ds-muted" /> : null}
+    </>
+  );
+  return (
+    <>
+      {can ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`See the photo ${name}`}
+          className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface p-2 text-left transition-[background-color,transform] duration-150 hover:bg-sunken active:scale-[0.99]"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface p-2">{body}</div>
+      )}
+      {can ? <PhotoViewer open={open} onOpenChange={setOpen} src={src} name={name} size={size} /> : null}
+    </>
+  );
+}
+
+export function PhotoViewer({ open, onOpenChange, src, name = 'Photo', size = '' }) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange} backName="photo">
+      <Dialog.Portal>
+        <Dialog.Backdrop className="bg-black" />
+        <Dialog.Viewport className="p-0">
+          <Dialog.Popup className="h-dvh max-h-none w-screen max-w-none gap-0 rounded-none bg-[#0b0f1a] p-0 text-white shadow-none">
+            <div className="flex shrink-0 items-center gap-1 px-2 pb-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top, 0px))' }}>
+              <Dialog.Close aria-label="Back" className="grid size-11 shrink-0 place-items-center rounded-full text-white transition-colors hover:bg-white/10">
+                <Icon name="arrow-left" />
+              </Dialog.Close>
+              <div className="min-w-0 flex-1">
+                <Dialog.Title className="truncate text-15 font-semibold text-white">{name}</Dialog.Title>
+                {size ? <p className="text-12 text-white/60">{size}</p> : null}
+              </div>
+            </div>
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+              <ZoomPane resetKey={src}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src} alt={name} className="absolute inset-0 size-full object-contain" draggable={false} />
+              </ZoomPane>
+            </div>
+            <p className="shrink-0 pt-3 text-center text-12 text-white/55" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom, 0px))' }}>
+              Pinch or double tap to zoom · drag to move
+            </p>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

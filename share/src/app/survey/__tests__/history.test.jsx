@@ -42,6 +42,17 @@ describe('History: a sent answer, as a card', () => {
     expect(a.approvalFile).not.toHaveBeenCalled();
   });
 
+  it('the photo is a small thumbnail; a tap shows it full screen with Back and its name', async () => {
+    const v = [{ url: '/private/files/thumb.jpg', name: 'thumb.jpg', size: 45056 }];
+    render(<QuestionCard q={file} index={0} value={v} readOnly flat api={api()} response="SR-7" />);
+    const thumb = await screen.findByRole('button', { name: 'See the photo thumb.jpg' });
+    expect(thumb.textContent).toMatch(/44 KB · Tap to view/);
+    thumb.click();
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg.textContent).toMatch(/thumb\.jpg/);
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+
   it('a clean photo (sent without a check): AI clear once the kept read is back', async () => {
     const v = [{ url: '/private/files/ok.jpg', name: 'ok.jpg', size: 10 }];
     render(<QuestionCard q={file} index={0} value={v} readOnly flat api={api()} response="SR-2" />);
