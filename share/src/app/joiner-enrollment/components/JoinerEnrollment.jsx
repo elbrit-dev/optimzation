@@ -523,7 +523,7 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
             <StatusPill status="approved">Submitted</StatusPill>
             <h2 className="m-0 text-[length:var(--fs-14)] font-semibold text-heading">Thank you — your details are with HR</h2>
             <p className="m-0 text-[length:var(--fs-12)] text-body">
-              Sent {answer.submitted_on ? formatDate(answer.submitted_on) : 'just now'}. HR will contact you if anything else is needed before {formatDate(answer.date_of_joining)}.
+              Sent {answer.submitted_on ? formatDate(answer.submitted_on) : 'just now'}.
             </p>
             <div className="flex flex-wrap gap-2">
               {onDone ? <Button type="primary" onClick={() => onDone()}>Continue</Button> : null}
@@ -959,6 +959,13 @@ function TagsField({ label, value, choices, placeholder, error, onChange, onBlur
     setDraft('');
   };
   const left = choices.filter((c) => !has(c));
+  /* "Others": a box for a language not in the list (null while closed). */
+  const [other, setOther] = useState(null);
+  const addOther = () => {
+    if (!other?.trim()) return;
+    add(...other.split(/[,;]/));
+    setOther(null);
+  };
   return (
     <div className="flex flex-col gap-2 sm:col-span-2">
       <label htmlFor={id} className="ds-field-label">{label}</label>
@@ -995,13 +1002,33 @@ function TagsField({ label, value, choices, placeholder, error, onChange, onBlur
           onBlur={() => { if (draft.trim()) add(draft); onBlur?.(); }}
         />
       </div>
-      {left.length ? (
-        <div className="flex flex-wrap gap-2" aria-label="Common languages">
-          {left.map((c) => (
-            <button key={c} type="button" style={S.suggest} onClick={() => add(c)}>
-              <Icon name="plus" size="sm" /> {c}
-            </button>
-          ))}
+      <div className="flex flex-wrap gap-2" aria-label="Common languages">
+        {left.map((c) => (
+          <button key={c} type="button" style={S.suggest} onClick={() => add(c)}>
+            <Icon name="plus" size="sm" /> {c}
+          </button>
+        ))}
+        {other === null ? (
+          <button type="button" style={S.suggest} onClick={() => setOther('')}>
+            <Icon name="plus" size="sm" /> Others
+          </button>
+        ) : null}
+      </div>
+      {other !== null ? (
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <Field
+              label="Other language"
+              value={other}
+              placeholder="Type the language"
+              autoFocus
+              autoComplete="off"
+              onChange={(v) => setOther(v)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } }}
+            />
+          </div>
+          <Button type="primary" size="sm" disabled={!other.trim()} onClick={addOther}>Add</Button>
+          <Button type="text" size="sm" onClick={() => setOther(null)}>Cancel</Button>
         </div>
       ) : null}
       {error ? <span className="ds-field-hint ds-field-hint--error">{error}</span> : null}

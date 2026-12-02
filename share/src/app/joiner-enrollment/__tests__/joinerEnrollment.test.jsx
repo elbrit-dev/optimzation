@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { erpMessage, createErpClient, createMockClient } from '../data/client';
 import { familyMembers, fieldError, fromServer, FIELD, progress, splitTags, toPayload, validate } from '../data/fields';
 import { mockAnswer } from '../data/mockData';
@@ -85,7 +85,7 @@ describe('fields', () => {
     const form = fromServer(a);
     const check = () => validate(form, a.documents, { submit: true });
     expect(check()).toEqual({});
-    for (const name of ['custom_birth_place', 'custom_number_of_children', 'passport_number']) expect(FIELD[name]).toBeUndefined();
+    for (const name of ['custom_birth_place', 'custom_number_of_children']) expect(FIELD[name]).toBeUndefined();
 
     form.values.custom_religion = '';
     expect(check().custom_religion).toMatch(/required/);
@@ -396,7 +396,7 @@ describe('<JoinerEnrollment>', () => {
 });
 
 describe('removed parts', () => {
-  it('no longer has the widow pension nominee or the Form 11 / Form 2 / passport uploads', () => {
+  it('no longer has the widow pension nominee or the Form 11 / Form 2 uploads (the passport is optional)', () => {
     const payload = toPayload(fromServer(mockAnswer('submitted')));
     expect(payload.eps_widow_nominees).toBeUndefined();
     const errors = validate(fromServer(mockAnswer('new')), {}, { submit: true });
@@ -568,5 +568,52 @@ describe('abbreviations, document view and e-signature', () => {
     expect(blob.type).toBe('application/pdf');
     expect(fetchImpl.mock.calls[0][0]).toBe('https://erp.test/private/files/enroll-passbook-a.pdf');
     expect(fetchImpl.mock.calls[0][1].headers.Authorization).toMatch(/key:secret/);
+  });
+});
+
+describe('passport, other languages, emergency mobile', () => {
+  it('asks for the passport, optional, and checks its dates', () => {
+    const v = { date_of_issue: '2020-05-01' };
+    expect(fieldError(FIELD.passport_number, '', { submit: true })).toBeNull();
+    expect(fieldError(FIELD.valid_upto, '', { submit: true })).toBeNull();
+    expect(fieldError(FIELD.passport_number, 'a1234567')).toBeNull();
+    expect(fieldError(FIELD.passport_number, '1234567')).toMatch(/1 letter and 7 digits/);
+    expect(fieldError(FIELD.valid_upto, '2019-01-01', { values: v })).toMatch(/after the date of issue/);
+    expect(fieldError(FIELD.valid_upto, '2030-04-30', { values: v })).toBeNull();
+    expect(fieldError(FIELD.date_of_issue, '2999-01-01')).toMatch(/future/);
+    const a = mockAnswer('submitted');
+    expect(validate(fromServer(a), a.documents, { submit: true })).toEqual({}); // no passport needed
+  });
+
+  it('shows the passport on Personal details and as an optional document', async () => {
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 0);
+    expect(screen.getByLabelText(/^Passport number/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Passport date of issue/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Passport date of expiry/)).toBeTruthy();
+    cleanup();
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    expect(screen.getByText('Passport (optional)')).toBeTruthy();
+  });
+
+  it('calls the emergency contact number a mobile number', async () => {
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 1);
+    const emergency = within(screen.getByRole('region', { name: 'Emergency contact' }));
+    expect(emergency.getByLabelText('Mobile number')).toBeTruthy();
+    expect(screen.queryByLabelText('Telephone')).toBeNull();
+  });
+
+  it('adds a language that is not in the list through Others', async () => {
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Others' }));
+    fireEvent.change(screen.getByLabelText('Other language'), { target: { value: 'sourashtra' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('button', { name: 'Remove Sourashtra' })).toBeTruthy();
+    expect(screen.queryByLabelText('Other language')).toBeNull();
+  });
+
+  it('no longer says HR will contact the joiner', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    expect(await screen.findByText(/^Sent /)).toBeTruthy();
+    expect(screen.queryByText(/HR will contact you/)).toBeNull();
   });
 });

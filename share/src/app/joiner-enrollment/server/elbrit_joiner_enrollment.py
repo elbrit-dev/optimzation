@@ -91,7 +91,7 @@ FIELDS = [
     "blood_group", "marital_status", "custom_identification_mark",
     "custom_religion", "custom_position_applied_for", "custom_total_experience",
     "cell_number", "fsl_whatsapp_number", "personal_email",
-    "custom_driving_licence_number",
+    "custom_driving_licence_number", "passport_number", "date_of_issue", "valid_upto",
     "bank_ac_no", "bank_name", "custom_bank_branch", "custom_bank_account_type", "ifsc_code",
     "provident_fund_account",
     "fsl_current_address_line1", "fsl_current_address_line2", "custom_current_location", "fsl_current_city",
@@ -124,7 +124,7 @@ OPTIONAL = [
     "custom_current_district", "fsl_current_state", "fsl_current_pincode", "custom_local_contact_number",
     "fsl_permanent_address_line1", "fsl_permanent_address_line2", "custom_permanent_location", "fsl_permanent_city",
     "custom_permanent_district", "fsl_permanent_state", "fsl_permanent_pincode", "custom_permanent_contact_number",
-    "provident_fund_account",
+    "provident_fund_account", "passport_number", "date_of_issue", "valid_upto",
 ]
 REQUIRED_WHEN = [
     ["custom_spouse_name", "marital_status", ["Married"]],
@@ -183,7 +183,7 @@ def rows_of(t, emp, enr):
     return emp.get(t[1]) or []
 
 
-DOC_KINDS = ["photo", "passbook", "driving_licence", "signature"]
+DOC_KINDS = ["photo", "passbook", "driving_licence", "passport", "signature"]
 DOCS_REQUIRED = [["photo", "Photo"], ["driving_licence", "Driving licence"], ["passbook", "Bank passbook / cancelled cheque"]]
 
 

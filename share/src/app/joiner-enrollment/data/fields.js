@@ -111,9 +111,13 @@ export const SECTIONS = [
   },
   {
     id: 'ids',
-    title: 'Driving licence',
+    title: 'Driving licence and passport',
     fields: [
       f('custom_driving_licence_number', 'Driving licence number', { upper: true }),
+      /* Passport: optional; Employee's own passport fields. */
+      f('passport_number', 'Passport number', { required: false, upper: true, pattern: 'passport', hint: 'Only if you have a passport.' }),
+      f('date_of_issue', 'Passport date of issue', { required: false, type: 'date', notFuture: true }),
+      f('valid_upto', 'Passport date of expiry', { required: false, type: 'date', after: 'date_of_issue' }),
     ],
   },
   {
@@ -159,7 +163,7 @@ export const SECTIONS = [
     fields: [
       f('person_to_be_contacted', 'Name', { required: true }),
       f('relation', 'Relationship', { required: true, placeholder: 'Father, spouse…' }),
-      f('emergency_phone_number', 'Telephone', { required: true, type: 'tel', pattern: 'mobile' }),
+      f('emergency_phone_number', 'Mobile number', { required: true, type: 'tel', pattern: 'mobile', autoComplete: 'off' }),
     ],
   },
   /* EPF Form 11 — the parts not asked elsewhere (bank is above; the UAN comes from the payslips). */
@@ -287,6 +291,7 @@ export const DOCUMENTS = [
   { kind: 'photo', label: 'Passport-size photo', noun: 'passport-size photo', accept: '.jpg,.jpeg,.png', multiple: false, required: true, hint: 'JPG or PNG, plain background.' },
   { kind: 'passbook', label: 'Bank passbook or cancelled cheque', noun: 'bank passbook or cancelled cheque', accept: '.pdf,.jpg,.jpeg,.png', multiple: false, required: true, hint: 'The page with your name, account number and IFSC.' },
   { kind: 'driving_licence', label: 'Driving licence', noun: 'driving licence', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: true, hint: 'Front and back. PDF, JPG or PNG.' },
+  { kind: 'passport', label: 'Passport', noun: 'passport', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: false, hint: 'The photo page and the address page. PDF, JPG or PNG.' },
 ];
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -310,6 +315,7 @@ const PATTERNS = {
   age: [/^\d{1,3}$/, 'Enter an age in years.'],
   count: [/^\d{1,2}$/, 'Enter a number.'],
   aadhaar: [/^[2-9]\d{11}$/, 'Aadhaar number is 12 digits.'],
+  passport: [/^[A-Z][0-9]{7}$/, 'Passport number is 1 letter and 7 digits — e.g. A1234567.'],
   percent: [/^(100(\.0+)?|\d{1,2}(\.\d{1,2})?)$/, 'Enter a share from 0 to 100.'],
 };
 
@@ -345,6 +351,8 @@ export function fieldError(field, value, { submit = false, values = {} } = {}) {
     const age = ageOn(v);
     if (!(age >= 18 && age <= 70)) return 'Check your date of birth.';
   }
+  if (field.notFuture && v > new Date().toISOString().slice(0, 10)) return `${field.label} can’t be in the future.`;
+  if (field.after && clean(values[field.after]) && v <= clean(values[field.after])) return 'Date of expiry must be after the date of issue.';
   return null;
 }
 

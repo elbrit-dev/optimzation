@@ -10,7 +10,7 @@ const OPTIONS = {
 };
 
 const EMPTY_DOCS = {
-  photo: [], passbook: [], driving_licence: [], signature: [],
+  photo: [], passbook: [], driving_licence: [], passport: [], signature: [],
 };
 
 const base = {
