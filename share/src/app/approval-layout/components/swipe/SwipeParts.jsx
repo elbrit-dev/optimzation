@@ -196,7 +196,9 @@ export function DeckStats({ at = 0, total = 0, approved = 0, rejected = 0, flagg
 /* Cards to swipe, or a plain list to jump to one */
 export function ViewSwitch({ value = 'cards', onChange, hint }) {
   return (
+    /* 2 Dec 2026 · the switch on the right, its hint on the left */
     <div className="flex items-center justify-between gap-2">
+      <small className="min-w-0 text-left text-12 text-ds-muted">{hint ?? (value === 'cards' ? 'Swipe right to approve, left to reject' : 'Tap one to open its card')}</small>
       <SegmentedControl
         ariaLabel="View"
         value={value}
@@ -206,7 +208,6 @@ export function ViewSwitch({ value = 'cards', onChange, hint }) {
           { id: 'cards', label: 'Cards', icon: 'pi pi-clone' },
         ]}
       />
-      <small className="text-right text-12 text-ds-muted">{hint ?? (value === 'cards' ? 'Swipe right to approve, left to reject' : 'Tap one to open its card')}</small>
     </div>
   );
 }
