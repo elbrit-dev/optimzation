@@ -1359,7 +1359,7 @@ function SignaturePad({ saved, error, onSave, onView }) {
           <div className="flex flex-wrap justify-end gap-2">
             {saved ? <Button type="text" size="sm" disabled={state.busy} onClick={() => setRedo(false)}>Cancel</Button> : null}
             <Button type="default" size="sm" icon={<Icon name="eraser" />} disabled={!inked || state.busy} onClick={reset}>Clear</Button>
-            <Button type="primary" size="sm" icon={<Icon name="check" />} disabled={!inked} loading={state.busy} onClick={save}>Save signature</Button>
+            <Button type="primary" size="sm" icon={<Icon name="check" />} disabled={!inked} loading={state.busy} onClick={save}>{state.busy ? 'Saving signature…' : 'Save signature'}</Button>
           </div>
         </>
       ) : (
