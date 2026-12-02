@@ -1,0 +1,433 @@
+/* THE CONTRACT between the Joiner Enrollment screen and the ERP's
+ * elbrit_joiner_enrollment server script (server/elbrit_joiner_enrollment.py).
+ * Follows Elbrit's paper "Employee Enrollment Form" (all parts the joiner
+ * fills in; "For office use only" stays with HR). Every field name here is an
+ * Employee field (or a row field of one of its tables) the script whitelists —
+ * keep the two lists in step. Pure: no React, no network. */
+
+/* One field. `type` picks the control (text | email | tel | date | select);
+   `options` names a list in the server's answer.options, `choices` is a fixed
+   list (Yes / No). Every field is required on submit unless it says
+   `required: false`; `when(values)` makes it required only when it applies
+   (previous PF number when earlier an EPF member, …) — the server script
+   mirrors this. `onlyWhen: true` also hides the field (and saves it empty)
+   while `when` is false: spouse details show only for "Married".
+   `fromApplication: true` fields are never shown or required: they come from
+   the job application (UAN from payslips, current address from the Aadhaar)
+   and are saved as they are. */
+const f = (name, label, extra = {}) => ({ name, label, type: 'text', required: true, ...extra });
+
+export const YES = (name) => (values) => values?.[name] === 'Yes';
+const married = (values) => values?.marital_status === 'Married';
+const earlierMember = (values) => YES('custom_epf_earlier_member')(values) || YES('custom_eps_earlier_member')(values);
+
+/* Whether a field must be filled in, given the other answers. */
+export const isRequired = (field, values) => (field.when ? Boolean(field.when(values)) : field.required !== false);
+
+/* Whether a field is on the form at all, given the other answers. */
+export const isShown = (field, values) => !field.onlyWhen || Boolean(field.when(values));
+
+export const YES_NO = ['Yes', 'No'];
+
+/* Addresses: the current one uses the fsl_current_* / custom_current_* fields,
+   the permanent one the matching permanent fields. `part` pairs them up for
+   "Same as current address". */
+const ADDRESS = [
+  ['door', 'address_line1', 'Door no. / building', { required: true, autoComplete: 'address-line1' }],
+  ['street', 'address_line2', 'Street', { autoComplete: 'address-line2' }],
+  ['location', 'location', 'Location / area'],
+  ['city', 'city', 'City / Town', { required: true, autoComplete: 'address-level2' }],
+  ['district', 'district', 'District'],
+  ['state', 'state', 'State', { required: true, autoComplete: 'address-level1' }],
+  ['pincode', 'pincode', 'Pincode', { required: true, inputMode: 'numeric', pattern: 'pincode', autoComplete: 'postal-code' }],
+  ['contact', 'contact_number', 'Contact number at this address', { type: 'tel', pattern: 'phone' }],
+];
+const addressName = (which, key) => {
+  if (key === 'location' || key === 'district') return `custom_${which}_${key}`;
+  if (key === 'contact_number') return which === 'current' ? 'custom_local_contact_number' : 'custom_permanent_contact_number';
+  return `fsl_${which}_${key}`;
+};
+const address = (which) => ADDRESS.map(([part, key, label, extra]) => f(addressName(which, key), label, { ...extra, part }));
+/* The current address comes from the candidate's Aadhaar (careers portal): not shown or asked. */
+const fromApplication = (field) => ({ ...field, required: false, fromApplication: true });
+export const ADDRESS_PAIRS = ADDRESS.map(([part, key]) => ({ part, current: addressName('current', key), permanent: addressName('permanent', key) }));
+
+const parent = (who, label) => [
+  f(`custom_${who}_name`, `${label}'s name`),
+  f(`custom_${who}_age`, `${label}'s age`, { inputMode: 'numeric', pattern: 'age' }),
+  f(`custom_${who}_occupation`, `${label}'s occupation`),
+  f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO }),
+];
+
+export const SECTIONS = [
+  {
+    id: 'personal',
+    title: 'Personal details',
+    fields: [
+      f('first_name', 'First name', { required: true, autoComplete: 'given-name' }),
+      f('last_name', 'Last name', { autoComplete: 'family-name' }),
+      f('date_of_birth', 'Date of birth', { required: true, type: 'date', autoComplete: 'bday', adult: true }),
+      f('gender', 'Gender', { required: true, type: 'select', options: 'gender' }),
+      f('blood_group', 'Blood group', { type: 'select', options: 'blood_group' }),
+      f('marital_status', 'Marital status', { type: 'select', options: 'marital_status' }),
+      f('custom_identification_mark', 'Identification mark', { placeholder: 'A mole on the left cheek…' }),
+      f('custom_religion', 'Religion'),
+      f('custom_position_applied_for', 'Position applied for'),
+      f('custom_total_experience', 'Total experience (years)', { inputMode: 'decimal', pattern: 'years', hint: 'Enter 0 if this is your first job.' }),
+    ],
+  },
+  {
+    id: 'contact',
+    title: 'Contact',
+    fields: [
+      f('cell_number', 'Mobile number', { required: true, type: 'tel', pattern: 'mobile', autoComplete: 'tel-national' }),
+      f('fsl_whatsapp_number', 'WhatsApp number', { type: 'tel', pattern: 'mobile', hint: 'Same as your mobile? Enter it again.' }),
+      f('personal_email', 'Personal email', { required: true, type: 'email', pattern: 'email', autoComplete: 'email' }),
+    ],
+  },
+  {
+    id: 'ids',
+    title: 'Driving licence',
+    fields: [
+      f('custom_driving_licence_number', 'Driving licence number', { upper: true }),
+    ],
+  },
+  {
+    id: 'bank',
+    title: 'Bank account and EPF',
+    hint: 'Your salary is paid into this account.',
+    fields: [
+      f('bank_ac_no', 'Account number', { required: true, inputMode: 'numeric', pattern: 'account' }),
+      f('bank_name', 'Bank name', { required: true }),
+      f('custom_bank_branch', 'Branch'),
+      f('custom_bank_account_type', 'Account type', { type: 'select', options: 'bank_account_type' }),
+      f('ifsc_code', 'IFSC code', { required: true, pattern: 'ifsc', upper: true, placeholder: 'SBIN0001234' }),
+      /* Read off the candidate's payslips by the careers portal. */
+      fromApplication(f('provident_fund_account', 'UAN', { inputMode: 'numeric', pattern: 'uan' })),
+    ],
+  },
+  { id: 'current', title: 'Local (current) address', fields: address('current').map(fromApplication) },
+  /* The permanent address is the Aadhaar address too: not shown or asked (see fromServer). */
+  { id: 'permanent', title: 'Permanent address', fields: address('permanent').map(fromApplication) },
+  {
+    id: 'family',
+    title: 'Family details',
+    fields: [
+      ...parent('father', 'Father'),
+      ...parent('mother', 'Mother'),
+      f('custom_spouse_name', "Spouse's name", { when: married, onlyWhen: true }),
+      f('custom_spouse_age', "Spouse's age", { inputMode: 'numeric', pattern: 'age', when: married, onlyWhen: true }),
+      f('custom_spouse_occupation', "Spouse's occupation", { when: married, onlyWhen: true }),
+      f('custom_marriage_date', 'Marriage date', { type: 'date', when: married, onlyWhen: true }),
+    ],
+  },
+  {
+    id: 'other',
+    title: 'Other information',
+    fields: [
+      f('custom_languages_known', 'Languages known', { placeholder: 'Tamil, English…' }),
+    ],
+  },
+  {
+    id: 'emergency',
+    title: 'Emergency contact',
+    fields: [
+      f('person_to_be_contacted', 'Name', { required: true }),
+      f('relation', 'Relationship', { required: true, placeholder: 'Father, spouse…' }),
+      f('emergency_phone_number', 'Telephone', { required: true, type: 'tel', pattern: 'mobile' }),
+    ],
+  },
+  /* EPF Form 11 — the parts not asked elsewhere (bank is above; the UAN comes from the payslips). */
+  {
+    id: 'epf',
+    title: 'EPF declaration (Form 11)',
+    hint: 'Your bank details above are part of this form too.',
+    fields: [
+      f('custom_epf_earlier_member', 'Were you earlier a member of the EPF Scheme, 1952?', { type: 'select', choices: YES_NO }),
+      f('custom_eps_earlier_member', 'Were you earlier a member of the Employees’ Pension Scheme, 1995?', { type: 'select', choices: YES_NO }),
+      f('custom_previous_pf_number', 'Previous PF account number', { upper: true, hint: 'If yes to either question above.', when: earlierMember }),
+      f('custom_previous_exit_date', 'Date of exit from previous job', { type: 'date', hint: 'If yes to either question above.', when: earlierMember }),
+      f('custom_international_worker', 'Are you an international worker?', { type: 'select', choices: YES_NO }),
+      f('custom_country_of_origin', 'Country of origin', { hint: 'If you are an international worker.', when: YES('custom_international_worker') }),
+    ],
+  },
+  /* EPF Form 2 — the two "no family" certificates; the nominee lists are TABLES. */
+  {
+    id: 'nomination',
+    title: 'EPF nomination (Form 2)',
+    hint: 'Who receives your PF and pension in the event of your death.',
+    fields: [
+      f('custom_epf_no_family', 'I have no family as defined in para 2(g) of the EPF Scheme', { type: 'select', choices: YES_NO }),
+      f('custom_eps_no_family', 'I have no family as defined in para 2(vii) of the Pension Scheme', { type: 'select', choices: YES_NO }),
+    ],
+  },
+];
+
+export const FIELDS = SECTIONS.flatMap((s) => s.fields);
+const FIELD = Object.fromEntries(FIELDS.map((x) => [x.name, x]));
+export const SECTION = Object.fromEntries(SECTIONS.map((s) => [s.id, s]));
+
+/* Repeating rows. `key` is the payload / answer key, `min` how many filled
+   rows a submit needs (a number, or a function of the form), `minError` what
+   to say when there are fewer, `gate` a switch that must be on for the table
+   to count. Every column of a filled row is required unless it says otherwise. */
+const minRows = (t, form) => (typeof t.min === 'function' ? t.min(form) : t.min ?? 0);
+export { minRows };
+export const TABLES = [
+  {
+    key: 'education',
+    title: 'Educational background',
+    hint: 'Graduation, PG and diplomas — highest first.',
+    addLabel: 'Add another qualification',
+    min: 1,
+    minError: 'Add at least one qualification.',
+    fields: [
+      f('qualification', 'Graduation / PG / diploma', { required: true, placeholder: 'B.Pharm, M.Sc…' }),
+      f('maj_opt_subj', 'Specialization'),
+      f('class_per', 'Grade attained', { placeholder: 'First class, 78%…' }),
+      f('school_univ', 'University and city', { required: true }),
+      f('year_of_passing', 'Year of completion', { inputMode: 'numeric', pattern: 'year' }),
+    ],
+  },
+  {
+    key: 'experience',
+    title: 'Previous experience',
+    hint: 'Most recent job first.',
+    addLabel: 'Add another job',
+    min: 1,
+    minError: 'Add your previous job, or choose "No" above.',
+    gate: 'hasExperience',
+    fields: [
+      f('designation', 'Post held', { required: true }),
+      f('custom_department', 'Department / function'),
+      f('company_name', 'Company (name and size)', { required: true }),
+      f('address', 'City'),
+      f('total_experience', 'Tenure (years / months)', { placeholder: '2 years 3 months' }),
+    ],
+  },
+  {
+    key: 'epf_nominees',
+    title: 'Part A (EPF) — nominees',
+    hint: 'Who receives your PF. Shares must add up to 100%.',
+    addLabel: 'Add another nominee',
+    min: 1,
+    minError: 'Add at least one nominee.',
+    fields: [
+      f('nominee_name', 'Name of nominee', { required: true }),
+      f('address', 'Address'),
+      f('relationship', 'Relationship with you', { placeholder: 'Spouse, mother…' }),
+      f('date_of_birth', 'Date of birth', { type: 'date' }),
+      f('share_percent', 'Share of PF (%)', { inputMode: 'decimal', pattern: 'percent', placeholder: '100' }),
+      f('guardian', 'Guardian if the nominee is a minor', { hint: 'Name, relationship and address — if the nominee is under 18.', when: (row) => ageOn(row?.date_of_birth) < 18 }),
+    ],
+  },
+  {
+    key: 'eps_family',
+    title: 'Part B (EPS) — family members',
+    hint: 'Family members eligible for widow / children pension.',
+    addLabel: 'Add another family member',
+    min: (form) => (YES('custom_eps_no_family')(form.values) ? 0 : 1),
+    minError: 'Add your family members, or choose "Yes" for no family above.',
+    fields: [
+      f('member_name', 'Name of family member', { required: true }),
+      f('address', 'Address'),
+      f('date_of_birth', 'Date of birth', { type: 'date' }),
+      f('relationship', 'Relationship with you'),
+    ],
+  },
+];
+export const TABLE = Object.fromEntries(TABLES.map((t) => [t.key, t]));
+/* Older names, kept for callers that use them. */
+export const EDU_FIELDS = TABLE.education.fields;
+export const EXP_FIELDS = TABLE.experience.fields;
+
+/* Documents. `required`: true, false, or 'experience' (only with previous experience). */
+export const DOCUMENTS = [
+  { kind: 'photo', label: 'Passport-size photo', noun: 'passport-size photo', accept: '.jpg,.jpeg,.png', multiple: false, required: true, hint: 'JPG or PNG, plain background.' },
+  { kind: 'passbook', label: 'Bank passbook or cancelled cheque', noun: 'bank passbook or cancelled cheque', accept: '.pdf,.jpg,.jpeg,.png', multiple: false, required: true, hint: 'The page with your name, account number and IFSC.' },
+  { kind: 'driving_licence', label: 'Driving licence', noun: 'driving licence', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: true, hint: 'Front and back. PDF, JPG or PNG.' },
+];
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+export const DECLARATION = 'I declare that the information given in this form is, to the best of my knowledge, correct. I understand that giving false information will make my application unacceptable and may lead to my dismissal.';
+
+const PATTERNS = {
+  mobile: [/^(\+?91[\s-]?)?[6-9]\d{9}$/, 'Enter a 10-digit mobile number.'],
+  phone: [/^\+?[\d\s()-]{6,20}$/, 'Enter a phone number.'],
+  email: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email address.'],
+  pincode: [/^[1-9]\d{5}$/, 'Enter a 6-digit pincode.'],
+  pan: [/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN is 5 letters, 4 digits, 1 letter — e.g. ABCDE1234F.'],
+  ifsc: [/^[A-Z]{4}0[A-Z0-9]{6}$/, 'IFSC is 11 characters — e.g. SBIN0001234.'],
+  account: [/^\d{9,18}$/, 'Account number is 9 to 18 digits.'],
+  uan: [/^\d{12}$/, 'UAN is 12 digits.'],
+  year: [/^(19|20)\d{2}$/, 'Enter a year, e.g. 2021.'],
+  years: [/^\d{1,2}(\.\d{1,2})?$/, 'Enter years, e.g. 2 or 1.5.'],
+  age: [/^\d{1,3}$/, 'Enter an age in years.'],
+  count: [/^\d{1,2}$/, 'Enter a number.'],
+  aadhaar: [/^[2-9]\d{11}$/, 'Aadhaar number is 12 digits.'],
+  percent: [/^(100(\.0+)?|\d{1,2}(\.\d{1,2})?)$/, 'Enter a share from 0 to 100.'],
+};
+
+const clean = (v) => (v == null ? '' : String(v).trim());
+const strip = (v) => clean(v).replace(/[\s-]/g, '');
+
+/* A value as it is checked and sent: trimmed; codes upper-cased; phone and
+   account numbers without spaces or dashes. */
+export function normalizeValue(field, value) {
+  const v = clean(value);
+  if (!v) return '';
+  if (field?.upper) return v.toUpperCase().replace(/\s/g, '');
+  if (['mobile', 'account', 'uan', 'pincode', 'aadhaar'].includes(field?.pattern)) return strip(v);
+  return v;
+}
+
+/* Whole years between an ISO date and today (or `now`). NaN if it isn't a date. */
+export function ageOn(iso, now = new Date()) {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return NaN;
+  let age = now.getFullYear() - d.getFullYear();
+  if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) age -= 1;
+  return age;
+}
+
+/* One field's error, or null. `required` is only enforced for a submit. */
+export function fieldError(field, value, { submit = false, values = {} } = {}) {
+  const v = normalizeValue(field, value);
+  if (!v) return submit && isRequired(field, values) ? `${field.label} is required.` : null;
+  const p = PATTERNS[field.pattern];
+  if (p && !p[0].test(v)) return p[1];
+  if (field.adult) { // the joiner's own date of birth — not a nominee's or family member's
+    const age = ageOn(v);
+    if (!(age >= 18 && age <= 70)) return 'Check your date of birth.';
+  }
+  return null;
+}
+
+/* ---- the form state ---- */
+
+export const emptyRow = (key) => Object.fromEntries(TABLE[key].fields.map((x) => [x.name, '']));
+export const emptyEducation = () => emptyRow('education');
+export const emptyExperience = () => emptyRow('experience');
+
+const rowFilled = (row, fields) => fields.some((x) => clean(row[x.name]));
+function pickStrings(row, fields) {
+  return Object.fromEntries(fields.map((x) => [x.name, clean(row?.[x.name])]));
+}
+
+/* The server's answer → the form's state. */
+export function fromServer(answer) {
+  const values = {};
+  for (const x of FIELDS) values[x.name] = clean(answer?.values?.[x.name]);
+  /* The permanent address follows the current (Aadhaar) one, unless HR has entered a different one. */
+  const sameAddress = Boolean(values.fsl_current_address_line1)
+    && (!values.fsl_permanent_address_line1 || ADDRESS_PAIRS.every((p) => values[p.permanent] === values[p.current]));
+  const tables = {};
+  for (const t of TABLES) {
+    const rows = (answer?.[t.key] ?? []).map((r) => ({ ...emptyRow(t.key), ...pickStrings(r, t.fields) }));
+    tables[t.key] = rows.length ? rows : [emptyRow(t.key)];
+  }
+  return {
+    values,
+    sameAddress,
+    hasExperience: (answer?.experience ?? []).length > 0,
+    declaration: Boolean(answer?.declaration),
+    ...tables,
+  };
+}
+
+/* The form's state → the save payload:
+   { values, declaration, education, experience, epf_nominees, eps_family }. */
+export function toPayload(form) {
+  const values = {};
+  for (const x of FIELDS) values[x.name] = isShown(x, form.values) ? normalizeValue(x, form.values[x.name]) : '';
+  if (form.sameAddress) {
+    for (const p of ADDRESS_PAIRS) values[p.permanent] = values[p.current];
+  }
+  const payload = { values, declaration: Boolean(form.declaration) };
+  for (const t of TABLES) {
+    const on = !t.gate || form[t.gate];
+    payload[t.key] = on
+      ? (form[t.key] ?? [])
+        .filter((r) => rowFilled(r, t.fields))
+        .map((r) => Object.fromEntries(t.fields.map((x) => [x.name, normalizeValue(x, r[x.name])])))
+      : [];
+  }
+  return payload;
+}
+
+export const documentRequired = (doc, form) => doc.required === true || (doc.required === 'experience' && Boolean(form.hasExperience));
+
+/* Every error in the form, keyed by "<field>", "<table>.<i>.<field>",
+   "doc.<kind>", "declaration" or a table key ("education").
+   A draft save only reports malformed values; a submit adds missing ones. */
+export function validate(form, documents = {}, { submit = false } = {}) {
+  const errors = {};
+  const payload = toPayload(form);
+  for (const x of FIELDS) {
+    if (form.sameAddress && SECTION.permanent.fields.includes(x)) continue;
+    if (!isShown(x, form.values) || x.fromApplication) continue; // fromApplication: not on the form, so nothing to fix
+    const e = fieldError(x, form.values[x.name], { submit, values: form.values });
+    if (e) errors[x.name] = e;
+  }
+  for (const t of TABLES) {
+    if (t.gate && !form[t.gate]) continue;
+    (form[t.key] ?? []).forEach((r, i) => {
+      const filled = rowFilled(r, t.fields);
+      for (const x of t.fields) {
+        const e = fieldError(x, r[x.name], { submit: submit && filled, values: r });
+        if (e) errors[`${t.key}.${i}.${x.name}`] = e;
+      }
+    });
+    if (submit && payload[t.key].length < minRows(t, form)) errors[t.key] = t.minError;
+  }
+  /* Form 2 Part A: nominee shares add up to 100% (once any share is given). */
+  const shares = payload.epf_nominees.map((r) => Number(r.share_percent)).filter((s) => s > 0); // ERP keeps an empty share as 0
+  if (submit && shares.length && Math.abs(shares.reduce((sum, s) => sum + Number(s), 0) - 100) > 0.01) {
+    errors.epf_nominees = 'Nominee shares must add up to 100%.';
+  }
+  if (submit) {
+    for (const d of DOCUMENTS) {
+      if (documentRequired(d, form) && !(documents[d.kind]?.length)) errors[`doc.${d.kind}`] = `Upload your ${d.noun ?? d.label}.`;
+    }
+    if (!form.declaration) errors.declaration = 'Please tick the declaration to submit.';
+  }
+  return errors;
+}
+
+/* Which part of the form an error key belongs to — to say where the problems are. */
+export function sectionOf(key) {
+  if (key.startsWith('doc.')) return 'documents';
+  if (key === 'declaration') return 'declaration';
+  const table = TABLES.find((t) => key === t.key || key.startsWith(`${t.key}.`));
+  if (table) return table.key;
+  return SECTIONS.find((s) => s.fields.some((x) => x.name === key))?.id ?? null;
+}
+
+export function partTitle(id) {
+  if (id === 'documents') return 'Documents';
+  if (id === 'declaration') return 'Declaration';
+  return TABLE[id]?.title ?? SECTION[id]?.title ?? null;
+}
+
+/* Parts done of all, for the progress line. Only parts that ask for something
+   count; a part is done when none of its required entries is missing or wrong. */
+export function progress(form, documents = {}) {
+  const errors = validate(form, documents, { submit: true });
+  const ids = [
+    ...SECTIONS.filter((s) => s.fields.some((x) => isRequired(x, form.values)) && !(s.sameAs && form.sameAddress)).map((s) => s.id),
+    ...TABLES.filter((t) => minRows(t, form) && (!t.gate || form[t.gate])).map((t) => t.key),
+    'documents',
+    'declaration',
+  ];
+  const bad = new Set(Object.keys(errors).map(sectionOf));
+  return { done: ids.filter((id) => !bad.has(id)).length, total: ids.length };
+}
+
+export { FIELD };
+
+/* "2026-12-15" → "15 Dec 2026". */
+export function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}

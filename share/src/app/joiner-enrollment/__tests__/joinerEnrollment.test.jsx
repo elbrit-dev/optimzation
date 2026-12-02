@@ -1,0 +1,388 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { erpMessage, createErpClient, createMockClient } from '../data/client';
+import { fieldError, fromServer, FIELD, progress, toPayload, validate } from '../data/fields';
+import { mockAnswer } from '../data/mockData';
+
+vi.mock('@/app/graphql-playground/constants', () => ({
+  getEndpointConfigFromUrlKeyAsync: async () => ({ endpointUrl: 'https://erp.test/api/method/graphql' }),
+}));
+
+const { JoinerEnrollment } = await import('../components/JoinerEnrollment');
+
+/* The welcome screen comes first; its button opens the form. */
+const openForm = async () => fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
+
+describe('fields', () => {
+  it('checks Indian formats and normalises them', () => {
+    expect(fieldError(FIELD.ifsc_code, 'sbin0001234')).toBeNull();
+    expect(fieldError(FIELD.ifsc_code, 'SBIN1001234')).toMatch(/IFSC/);
+    expect(fieldError(FIELD.cell_number, '+91 98765-43210')).toBeNull();
+    expect(fieldError(FIELD.cell_number, '12345')).toMatch(/mobile/);
+    expect(fieldError(FIELD.fsl_current_pincode, '060001')).toMatch(/pincode/);
+  });
+
+  it('only demands required fields on submit', () => {
+    expect(fieldError(FIELD.bank_name, '', { submit: false })).toBeNull();
+    expect(fieldError(FIELD.bank_name, '', { submit: true })).toMatch(/required/);
+  });
+
+  it('copies the current address to permanent when they are the same', () => {
+    const form = fromServer(mockAnswer('partial'));
+    expect(form.sameAddress).toBe(true);
+    form.values.fsl_current_city = 'Madurai';
+    const payload = toPayload(form);
+    expect(payload.values.fsl_permanent_city).toBe('Madurai');
+  });
+
+  it('sends upper-case codes, digits-only numbers, and no empty rows', () => {
+    const form = fromServer(mockAnswer('new'));
+    form.values.ifsc_code = ' sbin0001234 ';
+    form.values.cell_number = '98765 43210';
+    form.experience = [{ company_name: 'X', designation: 'Y', total_experience: '' }];
+    const payload = toPayload(form);
+    expect(payload.values.ifsc_code).toBe('SBIN0001234');
+    expect(payload.values.cell_number).toBe('9876543210');
+    expect(payload.education).toEqual([]);
+    expect(payload.experience).toEqual([]); // hasExperience is off
+  });
+
+  it('no longer asks for Aadhaar, PAN, payslips or an experience letter', () => {
+    const form = fromServer(mockAnswer('partial'));
+    const errors = validate(form, {}, { submit: true });
+    for (const kind of ['aadhaar', 'pan', 'payslip', 'experience_letter']) expect(errors[`doc.${kind}`]).toBeUndefined();
+    expect(FIELD.pan_number).toBeUndefined();
+    expect(FIELD.custom_aadhaar_number).toBeUndefined();
+  });
+
+  it('needs the declaration ticked to submit', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    form.declaration = false;
+    expect(Object.keys(validate(form, a.documents, { submit: true }))).toEqual(['declaration']);
+    expect(validate(form, a.documents, { submit: false })).toEqual({});
+  });
+
+  it('sends the extra tables and family answers from the PDF form', () => {
+    const payload = toPayload(fromServer(mockAnswer('submitted')));
+    expect(payload.siblings).toBeUndefined(); // brothers / sisters are no longer asked
+    expect(payload.values.custom_father_dependent).toBe('Yes');
+    expect(payload.declaration).toBe(true);
+  });
+
+  it('collects Form 11 and Form 2: EPF history and nominees', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    const payload = toPayload(form);
+    expect(payload.values.custom_epf_earlier_member).toBe('Yes');
+    expect(payload.epf_nominees[0]).toMatchObject({ nominee_name: 'S Lakshmi', share_percent: '100' });
+    expect(payload.eps_family[0].member_name).toBe('S Lakshmi');
+
+  });
+
+  it('requires every field, and the conditional ones only when they apply', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    const check = () => validate(form, a.documents, { submit: true });
+    expect(check()).toEqual({});
+    for (const name of ['custom_birth_place', 'custom_number_of_children', 'passport_number']) expect(FIELD[name]).toBeUndefined();
+
+    form.values.custom_religion = '';
+    expect(check().custom_religion).toMatch(/required/);
+    form.values.custom_religion = 'Hindu';
+
+    form.values.marital_status = 'Married'; // single → married: spouse details now needed
+    expect(Object.keys(check())).toEqual(expect.arrayContaining(['custom_spouse_name', 'custom_marriage_date']));
+    form.values.marital_status = 'Single';
+
+    form.values.custom_epf_earlier_member = 'No';
+    form.values.custom_eps_earlier_member = 'No';
+    form.values.provident_fund_account = '';
+    form.values.custom_previous_pf_number = '';
+    expect(check()).toEqual({}); // a first job needs no UAN or previous PF number
+  });
+
+  it('no longer asks for nationality or references', () => {
+    expect(FIELD.custom_nationality).toBeUndefined();
+    const payload = toPayload(fromServer(mockAnswer('submitted')));
+    expect(payload.references).toBeUndefined();
+    expect('custom_nationality' in payload.values).toBe(false);
+  });
+
+  it('shows and saves spouse details only when married', () => {
+    const form = fromServer(mockAnswer('submitted'));
+    form.values.marital_status = 'Married';
+    form.values.custom_spouse_name = 'R Devi';
+    expect(toPayload(form).values.custom_spouse_name).toBe('R Devi');
+    form.values.marital_status = 'Divorced';
+    expect(toPayload(form).values.custom_spouse_name).toBe(''); // hidden, so cleared
+    expect(validate(form, {}, { submit: true }).custom_spouse_name).toBeUndefined();
+  });
+
+  it('hides the spouse fields on screen unless married', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'new', delay: 0 })} />);
+    await openForm();
+    expect(await screen.findByText(/parts complete/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Spouse's name/i)).toBeNull();
+    expect(screen.queryByText(/^References$/)).toBeNull();
+    expect(screen.queryByLabelText(/Nationality/i)).toBeNull();
+  });
+
+  it('asks for a guardian only when the nominee is a minor', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    form.epf_nominees[0].date_of_birth = '2015-06-01';
+    expect(validate(form, a.documents, { submit: true })['epf_nominees.0.guardian']).toMatch(/required/);
+    form.epf_nominees[0].guardian = 'R Kumar, father, Chennai';
+    expect(validate(form, a.documents, { submit: true })).toEqual({});
+  });
+
+  it('needs PF nominee shares to add up to 100%', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    form.epf_nominees = [
+      { ...form.epf_nominees[0], share_percent: '60' },
+      { nominee_name: 'R Kumar', address: 'Chennai', relationship: 'Father', date_of_birth: '1968-05-01', share_percent: '30', guardian: '' },
+    ];
+    expect(validate(form, a.documents, { submit: true }).epf_nominees).toMatch(/100%/);
+    form.epf_nominees[1].share_percent = '40';
+    expect(validate(form, a.documents, { submit: true })).toEqual({});
+  });
+
+  it('a complete submission has no errors and every section done', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    expect(validate(form, a.documents, { submit: true })).toEqual({});
+    const p = progress(form, a.documents);
+    expect(p.done).toBe(p.total);
+  });
+});
+
+describe('ERP client', () => {
+  it('reads frappe.throw text out of _server_messages', () => {
+    const json = { exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message: 'Please fill in: <b>PAN</b>' })]) };
+    expect(erpMessage(json, 417)).toBe('Please fill in: PAN');
+  });
+
+  it('calls the server script as the user, with the save as form data', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { ok: 1 } }) }));
+    const client = createErpClient({ endpointUrl: 'https://erp.test/api/method/graphql', token: 'k:s', fetchImpl });
+    await client.save({ values: { first_name: 'A' } }, { submit: true });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://erp.test/api/method/elbrit_joiner_enrollment');
+    expect(init.headers.Authorization).toBe('token k:s');
+    const body = new URLSearchParams(init.body);
+    expect(body.get('action')).toBe('save');
+    expect(body.get('submit')).toBe('1');
+    expect(JSON.parse(body.get('data')).values.first_name).toBe('A');
+  });
+});
+
+describe('<JoinerEnrollment>', () => {
+  it('welcomes the joiner first, and the button opens the form', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    expect(await screen.findByRole('heading', { name: /Welcome to Elbrit, Arun/ })).toBeTruthy();
+    expect(screen.queryByText(/Joining on/)).toBeNull(); // no joining-date chip or intro text on the welcome screen
+    expect(screen.queryByText(/glad you’re joining us/)).toBeNull();
+    expect(screen.getByText(/\d+ of \d+ parts already done/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull(); // the form isn't open yet
+    await openForm();
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /Welcome to Elbrit/ })).toBeNull();
+  });
+
+  it('can skip the welcome screen', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} showWelcome={false} />);
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
+  });
+
+  it('shows the form to an upcoming joiner', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    await openForm();
+    expect(await screen.findByText(/parts complete/)).toBeTruthy();
+    expect(screen.getByText(/joining 15 Dec 2026/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy();
+  });
+
+  it('does not ask again for what we already know (application and HR)', async () => {
+    const { unmount } = render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    await openForm();
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(screen.queryByText(/so we haven’t asked for them again/)).toBeNull(); // no intro sentences
+    expect(screen.queryByRole('button', { name: 'Save progress' })).toBeNull(); // Next and Back save the draft
+    expect(screen.queryByLabelText('Personal email')).toBeNull(); // from the application → hidden
+    expect(screen.queryByLabelText('Mobile number')).toBeNull();
+    expect(screen.queryByText('Educational background')).toBeNull();
+    expect(screen.queryByLabelText('First name')).toBeNull(); // entered by HR → hidden
+    // "Date of birth" also labels the nominee / family rows; the joiner's own one is the extra one.
+    const personal = () => within(screen.getByRole('region', { name: 'Personal details' }));
+    expect(personal().queryByLabelText('Date of birth')).toBeNull();
+    expect(screen.getByLabelText('WhatsApp number')).toBeTruthy(); // not known yet → still asked
+    expect(screen.queryByText('Previous experience')).toBeNull(); // from the application → hidden
+    // The current address and the UAN come from the application (Aadhaar, payslips): never asked.
+    expect(screen.queryByRole('region', { name: 'Local (current) address' })).toBeNull();
+    expect(screen.queryByLabelText('UAN')).toBeNull();
+    unmount();
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'new', delay: 0 })} />);
+    await openForm();
+    await screen.findByText(/parts complete/);
+    expect(screen.queryByLabelText('First name')).toBeNull();
+    expect(screen.getByLabelText('Personal email')).toBeTruthy();
+    expect(personal().getByLabelText('Date of birth')).toBeTruthy(); // known but empty → still asked
+  });
+
+  it('still shows a prefilled field whose value needs fixing', async () => {
+    const client = createMockClient({ scenario: 'partial', delay: 0 });
+    const load = client.load.bind(client);
+    client.load = async () => { const a = await load(); a.values.cell_number = '12345'; return a; };
+    render(<JoinerEnrollment client={client} />);
+    await openForm();
+    expect(await screen.findByLabelText('Mobile number')).toBeTruthy();
+    expect(screen.queryByLabelText('Personal email')).toBeNull();
+  });
+
+  it('shows nothing to an existing employee', async () => {
+    const onStatus = vi.fn();
+    const { container } = render(<JoinerEnrollment client={createMockClient({ scenario: 'not-eligible', delay: 0 })} onStatus={onStatus} />);
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ eligible: false, needed: false, missing: [] }));
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('shows nothing when no field is missing', async () => {
+    const onStatus = vi.fn();
+    const { container } = render(<JoinerEnrollment client={createMockClient({ scenario: 'complete', delay: 0 })} onStatus={onStatus} />);
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ eligible: true, needed: false, missing: [] }));
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('says so when no employee is linked to the login', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'no-employee', delay: 0 })} />);
+    expect(await screen.findByText(/couldn’t find your employee record/)).toBeTruthy();
+  });
+
+  it('refuses to submit an incomplete form and says where', async () => {
+    const client = createMockClient({ scenario: 'new', delay: 0 });
+    const save = vi.spyOn(client, 'save');
+    render(<JoinerEnrollment client={client} />);
+    await openForm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText(/Please check: /)).toBeTruthy(); // step 1 isn't complete
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('submits a complete form and shows the thank-you card', async () => {
+    const answer = mockAnswer('submitted');
+    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const onSubmitted = vi.fn();
+    render(<JoinerEnrollment client={client} onSubmitted={onSubmitted} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    // 1 Personal → 2 Bank & family → 3 EPF → 4 Documents → 5 Declaration, waiting for each step.
+    for (const arrived of ['Bank name', /Were you earlier a member of the EPF Scheme/]) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByLabelText(arrived);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText(/Up to 5 MB each/);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ employee: answer.employee, live: false }));
+    expect(await screen.findByText(/your details are with HR/)).toBeTruthy();
+  });
+
+  it('goes through the five steps with Next and Back', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    const steps = screen.getByRole('list', { name: 'Enrollment steps' });
+    const current = () => within(steps).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'step').textContent;
+    expect(within(steps).getAllByRole('button')).toHaveLength(5);
+    expect(current()).toMatch(/Personal details/);
+    expect(screen.getByLabelText('Religion')).toBeTruthy(); // step 1: personal, contact, driving licence
+    expect(screen.queryByLabelText('Bank name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByLabelText('Bank name')).toBeTruthy(); // step 2: bank, family, emergency contact
+    expect(current()).toMatch(/Bank & family/);
+    expect(screen.getByLabelText("Father's name")).toBeTruthy();
+    expect(screen.queryByLabelText('Religion')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByLabelText(/Were you earlier a member of the EPF Scheme/)).toBeTruthy(); // step 3: EPF
+    expect(screen.getByText('Part A (EPF) — nominees')).toBeTruthy();
+    expect(current()).toMatch(/EPF/);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByLabelText('Bank name')).toBeTruthy();
+  });
+
+  it('goes back from the first step to the welcome screen, keeping what was typed', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    await openForm();
+    fireEvent.change(await screen.findByLabelText('Religion'), { target: { value: 'Christian' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: /Welcome to Elbrit/ })).toBeTruthy();
+    await openForm();
+    expect((await screen.findByLabelText('Religion')).value).toBe('Christian'); // saved as a draft on the way out
+  });
+
+  it('shows the Elbrit logo', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    expect(await screen.findByAltText('Elbrit Life Sciences')).toBeTruthy();
+  });
+
+  it('asks for neither address: both come from the Aadhaar', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    await openForm();
+    await screen.findByRole('button', { name: 'Next' });
+    expect(screen.queryByText('Permanent address')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Same as current address' })).toBeNull();
+    expect(screen.queryByLabelText('Door no. / building')).toBeNull();
+    expect(screen.queryByText('I have worked before', { selector: 'label' })).toBeNull(); // experience came from the application
+  });
+
+  it('saves the Aadhaar address as the permanent one too, unless HR entered another', () => {
+    const form = fromServer(mockAnswer('partial'));
+    form.values.fsl_permanent_address_line1 = '';
+    form.values.fsl_permanent_city = '';
+    const fresh = fromServer({ ...mockAnswer('partial'), values: form.values });
+    expect(toPayload(fresh).values.fsl_permanent_city).toBe('Chennai');
+    const hr = mockAnswer('partial');
+    hr.values = { ...hr.values, fsl_permanent_address_line1: '7', fsl_permanent_city: 'Madurai' };
+    expect(toPayload(fromServer(hr)).values.fsl_permanent_city).toBe('Madurai');
+    expect(validate(fromServer(hr), {}, { submit: true }).fsl_permanent_pincode).toBeUndefined();
+  });
+
+  it('labels its switches with visible text that also flips them', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'new', delay: 0 })} />);
+    await openForm();
+    const worked = await screen.findByRole('switch', { name: 'I have worked before' });
+    expect(worked.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByText('I have worked before', { selector: 'label' }));
+    expect(worked.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('names missing documents properly', () => {
+    const form = fromServer(mockAnswer('new'));
+    expect(validate(form, {}, { submit: true })['doc.passbook']).toBe('Upload your bank passbook or cancelled cheque.');
+  });
+
+  it('asks for a token when not signed in', () => {
+    render(<JoinerEnrollment />);
+    expect(screen.getByText('Not signed in')).toBeTruthy();
+  });
+});
+
+describe('removed parts', () => {
+  it('no longer has the widow pension nominee or the Form 11 / Form 2 / passport uploads', () => {
+    const payload = toPayload(fromServer(mockAnswer('submitted')));
+    expect(payload.eps_widow_nominees).toBeUndefined();
+    const errors = validate(fromServer(mockAnswer('new')), {}, { submit: true });
+    for (const kind of ['form_11', 'form_2', 'passport']) expect(errors[`doc.${kind}`]).toBeUndefined();
+  });
+
+  it('still saves the current address and UAN from the application, without asking for them', () => {
+    const form = fromServer(mockAnswer('partial'));
+    form.values.fsl_current_pincode = '';
+    form.values.provident_fund_account = '';
+    const errors = validate(form, {}, { submit: true });
+    expect(errors.fsl_current_pincode).toBeUndefined();
+    expect(errors.provident_fund_account).toBeUndefined();
+    expect(toPayload(fromServer(mockAnswer('partial'))).values.fsl_current_city).toBe('Chennai');
+  });
+});

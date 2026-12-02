@@ -29,6 +29,8 @@ import { DeviceCheck } from './app/device-check/components/DeviceCheck.jsx';
 import { deviceCheckMeta } from './app/device-check/plasmic.meta.js';
 import { LeaveApproval } from './app/leave-approval/components/LeaveApproval.jsx';
 import { leaveApprovalMeta } from './app/leave-approval/plasmic.meta.js';
+import { JoinerEnrollment } from './app/joiner-enrollment/components/JoinerEnrollment.jsx';
+import { joinerEnrollmentMeta } from './app/joiner-enrollment/plasmic.meta.js';
 import { SurveyHome } from './app/survey/components/SurveyHome.jsx';
 import { SurveyPage } from './app/survey/components/SurveyPage.jsx';
 import { surveyHomeMeta, surveyPageMeta } from './app/survey/plasmic.meta.js';
@@ -692,6 +694,7 @@ export function registerElbritCoreComponents(loader) {
   loader.registerComponent(DoctorServiceApproval, doctorServiceApprovalMeta);
   loader.registerComponent(DoctorServiceAllocation, doctorServiceAllocationMeta);
   loader.registerComponent(LeaveApproval, leaveApprovalMeta);
+  loader.registerComponent(JoinerEnrollment, joinerEnrollmentMeta);
   loader.registerComponent(SurveyHome, surveyHomeMeta);
   loader.registerComponent(SurveyPage, surveyPageMeta);
   loader.registerComponent(RingNav, ringNavMeta);

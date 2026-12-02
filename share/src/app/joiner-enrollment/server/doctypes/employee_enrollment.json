@@ -1,0 +1,431 @@
+{
+ "doctype": "DocType",
+ "name": "Employee Enrollment",
+ "module": "HR",
+ "custom": 1,
+ "autoname": "field:employee",
+ "naming_rule": "By fieldname",
+ "title_field": "employee_name",
+ "show_title_field_in_link": 1,
+ "search_fields": "employee_name,status",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "description": "The joiner's answers to Elbrit's Employee Enrollment Form that Employee has no field for. One per Employee, named after it. Written by the elbrit_joiner_enrollment server script.",
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "idx": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Employee name",
+   "fetch_from": "employee.employee_name",
+   "read_only": 1,
+   "in_list_view": 1,
+   "idx": 2
+  },
+  {
+   "fieldname": "col_status",
+   "fieldtype": "Column Break",
+   "idx": 3
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nSubmitted",
+   "default": "Draft",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "idx": 4
+  },
+  {
+   "fieldname": "date_of_joining",
+   "fieldtype": "Date",
+   "label": "Date of joining",
+   "fetch_from": "employee.date_of_joining",
+   "read_only": 1,
+   "in_list_view": 1,
+   "idx": 5
+  },
+  {
+   "fieldname": "submitted_on",
+   "fieldtype": "Datetime",
+   "label": "Submitted on",
+   "read_only": 1,
+   "idx": 6
+  },
+  {
+   "fieldname": "personal_section",
+   "fieldtype": "Section Break",
+   "label": "Personal details",
+   "idx": 7
+  },
+  {
+   "fieldname": "identification_mark",
+   "fieldtype": "Small Text",
+   "label": "Identification Mark",
+   "idx": 8
+  },
+  {
+   "fieldname": "religion",
+   "fieldtype": "Data",
+   "label": "Religion",
+   "idx": 9
+  },
+  {
+   "fieldname": "col_personal",
+   "fieldtype": "Column Break",
+   "idx": 10
+  },
+  {
+   "fieldname": "position_applied_for",
+   "fieldtype": "Data",
+   "label": "Position Applied For",
+   "idx": 11
+  },
+  {
+   "fieldname": "total_experience",
+   "fieldtype": "Data",
+   "label": "Total Experience (years)",
+   "idx": 12
+  },
+  {
+   "fieldname": "driving_licence_number",
+   "fieldtype": "Data",
+   "label": "Driving Licence Number",
+   "idx": 13
+  },
+  {
+   "fieldname": "bank_section",
+   "fieldtype": "Section Break",
+   "label": "Bank and address extras",
+   "description": "The account number, bank name and IFSC are on the Employee; both addresses are on the Employee (fsl_ fields).",
+   "idx": 14
+  },
+  {
+   "fieldname": "bank_branch",
+   "fieldtype": "Data",
+   "label": "Bank Branch",
+   "idx": 15
+  },
+  {
+   "fieldname": "bank_account_type",
+   "fieldtype": "Select",
+   "label": "Bank Account Type",
+   "options": "\nSavings\nCurrent\nSalary",
+   "idx": 16
+  },
+  {
+   "fieldname": "col_bank",
+   "fieldtype": "Column Break",
+   "idx": 17
+  },
+  {
+   "fieldname": "current_location",
+   "fieldtype": "Data",
+   "label": "Current Address – Location",
+   "idx": 18
+  },
+  {
+   "fieldname": "current_district",
+   "fieldtype": "Data",
+   "label": "Current Address – District",
+   "idx": 19
+  },
+  {
+   "fieldname": "local_contact_number",
+   "fieldtype": "Data",
+   "label": "Local Contact Number",
+   "options": "Phone",
+   "idx": 20
+  },
+  {
+   "fieldname": "col_bank2",
+   "fieldtype": "Column Break",
+   "idx": 21
+  },
+  {
+   "fieldname": "permanent_location",
+   "fieldtype": "Data",
+   "label": "Permanent Address – Location",
+   "idx": 22
+  },
+  {
+   "fieldname": "permanent_district",
+   "fieldtype": "Data",
+   "label": "Permanent Address – District",
+   "idx": 23
+  },
+  {
+   "fieldname": "permanent_contact_number",
+   "fieldtype": "Data",
+   "label": "Permanent Contact Number",
+   "options": "Phone",
+   "idx": 24
+  },
+  {
+   "fieldname": "family_section",
+   "fieldtype": "Section Break",
+   "label": "Family details",
+   "idx": 25
+  },
+  {
+   "fieldname": "father_name",
+   "fieldtype": "Data",
+   "label": "Father's Name",
+   "idx": 26
+  },
+  {
+   "fieldname": "father_age",
+   "fieldtype": "Int",
+   "label": "Father's Age",
+   "idx": 27
+  },
+  {
+   "fieldname": "father_occupation",
+   "fieldtype": "Small Text",
+   "label": "Father's Occupation",
+   "idx": 28
+  },
+  {
+   "fieldname": "father_dependent",
+   "fieldtype": "Check",
+   "label": "Father Dependent",
+   "idx": 29
+  },
+  {
+   "fieldname": "col_family",
+   "fieldtype": "Column Break",
+   "idx": 30
+  },
+  {
+   "fieldname": "mother_name",
+   "fieldtype": "Data",
+   "label": "Mother's Name",
+   "idx": 31
+  },
+  {
+   "fieldname": "mother_age",
+   "fieldtype": "Int",
+   "label": "Mother's Age",
+   "idx": 32
+  },
+  {
+   "fieldname": "mother_occupation",
+   "fieldtype": "Small Text",
+   "label": "Mother's Occupation",
+   "idx": 33
+  },
+  {
+   "fieldname": "mother_dependent",
+   "fieldtype": "Check",
+   "label": "Mother Dependent",
+   "idx": 34
+  },
+  {
+   "fieldname": "col_family2",
+   "fieldtype": "Column Break",
+   "idx": 35
+  },
+  {
+   "fieldname": "spouse_name",
+   "fieldtype": "Data",
+   "label": "Spouse's Name",
+   "idx": 36
+  },
+  {
+   "fieldname": "spouse_age",
+   "fieldtype": "Int",
+   "label": "Spouse's Age",
+   "idx": 37
+  },
+  {
+   "fieldname": "spouse_occupation",
+   "fieldtype": "Small Text",
+   "label": "Spouse's Occupation",
+   "idx": 38
+  },
+  {
+   "fieldname": "marriage_date",
+   "fieldtype": "Date",
+   "label": "Marriage Date",
+   "idx": 39
+  },
+  {
+   "fieldname": "other_section",
+   "fieldtype": "Section Break",
+   "label": "Other information",
+   "idx": 40
+  },
+  {
+   "fieldname": "languages_known",
+   "fieldtype": "Small Text",
+   "label": "Languages Known",
+   "idx": 41
+  },
+  {
+   "fieldname": "epf_section",
+   "fieldtype": "Section Break",
+   "label": "EPF Form 11 (declaration)",
+   "idx": 42
+  },
+  {
+   "fieldname": "epf_earlier_member",
+   "fieldtype": "Check",
+   "label": "Earlier a member of EPF Scheme, 1952",
+   "idx": 43
+  },
+  {
+   "fieldname": "eps_earlier_member",
+   "fieldtype": "Check",
+   "label": "Earlier a member of EPS, 1995",
+   "idx": 44
+  },
+  {
+   "fieldname": "previous_pf_number",
+   "fieldtype": "Data",
+   "label": "Previous PF account number",
+   "depends_on": "eval:doc.epf_earlier_member || doc.eps_earlier_member",
+   "idx": 45
+  },
+  {
+   "fieldname": "previous_exit_date",
+   "fieldtype": "Date",
+   "label": "Date of exit from previous employment",
+   "depends_on": "eval:doc.epf_earlier_member || doc.eps_earlier_member",
+   "idx": 46
+  },
+  {
+   "fieldname": "col_epf",
+   "fieldtype": "Column Break",
+   "idx": 47
+  },
+  {
+   "fieldname": "international_worker",
+   "fieldtype": "Check",
+   "label": "International worker",
+   "idx": 48
+  },
+  {
+   "fieldname": "country_of_origin",
+   "fieldtype": "Data",
+   "label": "Country of origin",
+   "depends_on": "international_worker",
+   "idx": 49
+  },
+  {
+   "fieldname": "nomination_section",
+   "fieldtype": "Section Break",
+   "label": "EPF Form 2 (nomination)",
+   "idx": 50
+  },
+  {
+   "fieldname": "epf_no_family",
+   "fieldtype": "Check",
+   "label": "No family as defined in EPF Scheme para 2(g)",
+   "idx": 51
+  },
+  {
+   "fieldname": "epf_nominees",
+   "fieldtype": "Table",
+   "label": "Part A (EPF) nominees",
+   "options": "Employee EPF Nominee",
+   "idx": 52
+  },
+  {
+   "fieldname": "eps_no_family",
+   "fieldtype": "Check",
+   "label": "No family as defined in EPS para 2(vii)",
+   "idx": 53
+  },
+  {
+   "fieldname": "eps_family",
+   "fieldtype": "Table",
+   "label": "Part B (EPS) family members eligible for pension",
+   "options": "Employee EPS Family Member",
+   "idx": 54
+  },
+  {
+   "fieldname": "declaration_section",
+   "fieldtype": "Section Break",
+   "label": "Declaration",
+   "idx": 55
+  },
+  {
+   "fieldname": "declaration_accepted",
+   "fieldtype": "Check",
+   "label": "Declaration Accepted",
+   "read_only": 1,
+   "description": "The joiner declared that the information in the enrollment form is correct, and that giving false information may lead to dismissal.",
+   "idx": 56
+  },
+  {
+   "fieldname": "declaration_date",
+   "fieldtype": "Date",
+   "label": "Declaration Date",
+   "read_only": 1,
+   "idx": 57
+  },
+  {
+   "fieldname": "known_fields",
+   "fieldtype": "Long Text",
+   "label": "Fields filled before the joiner",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "Set by the Joiner Enrollment form the first time the joiner saves; those fields are not shown to the joiner.",
+   "idx": 58
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "HR Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "HR User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ]
+}

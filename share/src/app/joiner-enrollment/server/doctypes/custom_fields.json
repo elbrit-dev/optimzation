@@ -1,0 +1,11 @@
+[
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee External Work History",
+  "fieldname": "custom_department",
+  "label": "Department",
+  "fieldtype": "Data",
+  "insert_after": "designation",
+  "in_list_view": 1
+ }
+]
