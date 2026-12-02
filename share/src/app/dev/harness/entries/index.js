@@ -12,8 +12,9 @@ import { doctorServiceFormHarness } from './doctorServiceForm';
 import { leaveApprovalHarness } from './leaveApproval';
 import { approvalLayoutHarness } from './approvalLayout';
 import { joinerEnrollmentHarness } from './joinerEnrollment';
+import { surveyApproveHarness, surveyHomeHarness } from './survey';
 
-export const HARNESS_ENTRIES = [visitHarness, secondaryEntryHarness, secondaryApprovalHarness, doctorSupportEntryHarness, doctorSupportApprovalHarness, doctorServiceEntryHarness, doctorServiceApprovalHarness, doctorServiceFormHarness, leaveApprovalHarness, ringNavHarness, reviewReportHarness, approvalLayoutHarness, joinerEnrollmentHarness];
+export const HARNESS_ENTRIES = [visitHarness, secondaryEntryHarness, secondaryApprovalHarness, doctorSupportEntryHarness, doctorSupportApprovalHarness, doctorServiceEntryHarness, doctorServiceApprovalHarness, doctorServiceFormHarness, leaveApprovalHarness, ringNavHarness, reviewReportHarness, approvalLayoutHarness, joinerEnrollmentHarness, surveyHomeHarness, surveyApproveHarness];
 
 export function harnessEntry(id) {
   return HARNESS_ENTRIES.find((e) => e.id === id) ?? null;
