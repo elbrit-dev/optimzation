@@ -83,6 +83,17 @@ nominee is under 18. Tables: at least one qualification, one EPF nominee, and
 EPS family members unless "no family" is chosen. A filled table row needs every
 column.
 
+**Easier controls** (data/fields.js marks them; components/JoinerEnrollment.jsx draws them):
+Religion and account type are fixed lists (account type: Savings or Salary only).
+Languages known are chips (`type: 'tags'`), typed or picked from common ones, saved
+as "Tamil, English". Bank name is a searchable list of Indian banks (`type: 'combo'`;
+another name can be typed). A valid IFSC is looked up in Razorpay's public IFSC
+directory (`lookupIfsc`, only the code is sent) and fills the bank name and branch.
+Father, mother and spouse each get their own block (`group`). EPF nominees and EPS
+family members are picked from the father / mother / spouse named in Family details
+(`familyMembers`), which fills the relationship and address (the Aadhaar address);
+"Someone else" lets the joiner type another name.
+
 The screen is red and white: it re-points the design system's brand tokens to
 Elbrit red for itself only (components/JoinerEnrollment.jsx THEME).
 

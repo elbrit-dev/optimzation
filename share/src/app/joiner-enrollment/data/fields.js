@@ -5,7 +5,9 @@
  * Employee field (or a row field of one of its tables) the script whitelists —
  * keep the two lists in step. Pure: no React, no network. */
 
-/* One field. `type` picks the control (text | email | tel | date | select);
+/* One field. `type` picks the control (text | email | tel | date | select |
+   tags — a list typed or picked as chips, saved as "Tamil, English" |
+   combo — a text box with a searchable list of `choices`);
    `options` names a list in the server's answer.options, `choices` is a fixed
    list (Yes / No). Every field is required on submit unless it says
    `required: false`; `when(values)` makes it required only when it applies
@@ -52,12 +54,34 @@ const address = (which) => ADDRESS.map(([part, key, label, extra]) => f(addressN
 const fromApplication = (field) => ({ ...field, required: false, fromApplication: true });
 export const ADDRESS_PAIRS = ADDRESS.map(([part, key]) => ({ part, current: addressName('current', key), permanent: addressName('permanent', key) }));
 
+/* Family details are shown in one block per person (`group`), where each field
+   goes by its `short` label; errors still use the full one. */
 const parent = (who, label) => [
-  f(`custom_${who}_name`, `${label}'s name`),
-  f(`custom_${who}_age`, `${label}'s age`, { inputMode: 'numeric', pattern: 'age' }),
-  f(`custom_${who}_occupation`, `${label}'s occupation`),
-  f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO }),
+  f(`custom_${who}_name`, `${label}'s name`, { group: who, short: 'Name' }),
+  f(`custom_${who}_age`, `${label}'s age`, { inputMode: 'numeric', pattern: 'age', group: who, short: 'Age' }),
+  f(`custom_${who}_occupation`, `${label}'s occupation`, { group: who, short: 'Occupation' }),
+  f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO, group: who, short: 'Dependent on you?' }),
 ];
+export const GROUPS = { father: 'Father', mother: 'Mother', spouse: 'Spouse' };
+
+export const RELIGIONS = ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Parsi', 'Other'];
+export const LANGUAGES = ['Tamil', 'English', 'Hindi', 'Telugu', 'Kannada', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Odia', 'Punjabi', 'Urdu'];
+export const ACCOUNT_TYPES = ['Savings', 'Salary'];
+/* Banks in India, for the searchable Bank name list (any other name can be typed). */
+export const BANKS = [
+  'State Bank of India', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra Bank', 'Punjab National Bank',
+  'Bank of Baroda', 'Canara Bank', 'Union Bank of India', 'Indian Bank', 'Indian Overseas Bank', 'Bank of India',
+  'Central Bank of India', 'UCO Bank', 'Bank of Maharashtra', 'Punjab & Sind Bank', 'IDBI Bank', 'IndusInd Bank',
+  'Yes Bank', 'IDFC First Bank', 'Federal Bank', 'South Indian Bank', 'Karur Vysya Bank', 'City Union Bank',
+  'Tamilnad Mercantile Bank', 'Karnataka Bank', 'CSB Bank', 'Dhanlaxmi Bank', 'RBL Bank', 'Bandhan Bank', 'DCB Bank',
+  'Jammu & Kashmir Bank', 'Standard Chartered Bank', 'HSBC', 'Citibank', 'DBS Bank', 'AU Small Finance Bank',
+  'Equitas Small Finance Bank', 'Ujjivan Small Finance Bank', 'Airtel Payments Bank', 'India Post Payments Bank',
+  'Paytm Payments Bank', 'Fino Payments Bank',
+];
+
+/* "Tamil, English" <-> ['Tamil', 'English']. */
+export const splitTags = (v) => [...new Set(String(v ?? '').split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))];
+export const joinTags = (list) => list.join(', ');
 
 export const SECTIONS = [
   {
@@ -71,7 +95,7 @@ export const SECTIONS = [
       f('blood_group', 'Blood group', { type: 'select', options: 'blood_group' }),
       f('marital_status', 'Marital status', { type: 'select', options: 'marital_status' }),
       f('custom_identification_mark', 'Identification mark', { placeholder: 'A mole on the left cheek…' }),
-      f('custom_religion', 'Religion'),
+      f('custom_religion', 'Religion', { type: 'select', choices: RELIGIONS }),
       f('custom_position_applied_for', 'Position applied for'),
       f('custom_total_experience', 'Total experience (years)', { inputMode: 'decimal', pattern: 'years', hint: 'Enter 0 if this is your first job.' }),
     ],
@@ -98,10 +122,11 @@ export const SECTIONS = [
     hint: 'Your salary is paid into this account.',
     fields: [
       f('bank_ac_no', 'Account number', { required: true, inputMode: 'numeric', pattern: 'account' }),
-      f('bank_name', 'Bank name', { required: true }),
+      /* A valid IFSC looks up the bank and branch (components/JoinerEnrollment.jsx lookupIfsc). */
+      f('ifsc_code', 'IFSC code', { required: true, pattern: 'ifsc', upper: true, placeholder: 'SBIN0001234', lookup: 'ifsc', hint: 'Bank and branch fill in from the IFSC.' }),
+      f('bank_name', 'Bank name', { required: true, type: 'combo', choices: BANKS, placeholder: 'Search your bank…' }),
       f('custom_bank_branch', 'Branch'),
-      f('custom_bank_account_type', 'Account type', { type: 'select', options: 'bank_account_type' }),
-      f('ifsc_code', 'IFSC code', { required: true, pattern: 'ifsc', upper: true, placeholder: 'SBIN0001234' }),
+      f('custom_bank_account_type', 'Account type', { type: 'select', choices: ACCOUNT_TYPES }),
       /* Read off the candidate's payslips by the careers portal. */
       fromApplication(f('provident_fund_account', 'UAN', { inputMode: 'numeric', pattern: 'uan' })),
     ],
@@ -115,17 +140,17 @@ export const SECTIONS = [
     fields: [
       ...parent('father', 'Father'),
       ...parent('mother', 'Mother'),
-      f('custom_spouse_name', "Spouse's name", { when: married, onlyWhen: true }),
-      f('custom_spouse_age', "Spouse's age", { inputMode: 'numeric', pattern: 'age', when: married, onlyWhen: true }),
-      f('custom_spouse_occupation', "Spouse's occupation", { when: married, onlyWhen: true }),
-      f('custom_marriage_date', 'Marriage date', { type: 'date', when: married, onlyWhen: true }),
+      f('custom_spouse_name', "Spouse's name", { when: married, onlyWhen: true, group: 'spouse', short: 'Name' }),
+      f('custom_spouse_age', "Spouse's age", { inputMode: 'numeric', pattern: 'age', when: married, onlyWhen: true, group: 'spouse', short: 'Age' }),
+      f('custom_spouse_occupation', "Spouse's occupation", { when: married, onlyWhen: true, group: 'spouse', short: 'Occupation' }),
+      f('custom_marriage_date', 'Marriage date', { type: 'date', when: married, onlyWhen: true, group: 'spouse' }),
     ],
   },
   {
     id: 'other',
     title: 'Other information',
     fields: [
-      f('custom_languages_known', 'Languages known', { placeholder: 'Tamil, English…' }),
+      f('custom_languages_known', 'Languages known', { type: 'tags', choices: LANGUAGES, placeholder: 'Type a language, press Enter' }),
     ],
   },
   {
@@ -213,7 +238,7 @@ export const TABLES = [
     min: 1,
     minError: 'Add at least one nominee.',
     fields: [
-      f('nominee_name', 'Name of nominee', { required: true }),
+      f('nominee_name', 'Name of nominee', { required: true, family: true }),
       f('address', 'Address'),
       f('relationship', 'Relationship with you', { placeholder: 'Spouse, mother…' }),
       f('date_of_birth', 'Date of birth', { type: 'date' }),
@@ -229,7 +254,7 @@ export const TABLES = [
     min: (form) => (YES('custom_eps_no_family')(form.values) ? 0 : 1),
     minError: 'Add your family members, or choose "Yes" for no family above.',
     fields: [
-      f('member_name', 'Name of family member', { required: true }),
+      f('member_name', 'Name of family member', { required: true, family: true }),
       f('address', 'Address'),
       f('date_of_birth', 'Date of birth', { type: 'date' }),
       f('relationship', 'Relationship with you'),
@@ -237,6 +262,22 @@ export const TABLES = [
   },
 ];
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.key, t]));
+
+/* The family members named in Family details, to pick as an EPF nominee / EPS
+   family member (a `family: true` column). Picking one fills the row's
+   relationship and address too (the joiner's current address, from the Aadhaar). */
+export function familyMembers(values = {}) {
+  const v = (n) => clean(values[n]);
+  const pin = v('fsl_current_pincode');
+  const home = [v('fsl_current_address_line1'), v('fsl_current_address_line2'), v('custom_current_location'), v('fsl_current_city'), v('custom_current_district'), v('fsl_current_state')]
+    .filter((x, i, all) => x && all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i) // city and district are often the same
+    .join(', ') + (pin ? ` - ${pin}` : '');
+  const people = [['father', 'Father'], ['mother', 'Mother']];
+  if (married(values)) people.push(['spouse', 'Spouse']);
+  return people
+    .filter(([who]) => v(`custom_${who}_name`))
+    .map(([who, relationship]) => ({ key: who, name: v(`custom_${who}_name`), relationship, address: home, age: v(`custom_${who}_age`) }));
+}
 /* Older names, kept for callers that use them. */
 export const EDU_FIELDS = TABLE.education.fields;
 export const EXP_FIELDS = TABLE.experience.fields;

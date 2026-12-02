@@ -6,8 +6,9 @@ import { getEndpointConfigFromUrlKeyAsync } from '@/app/graphql-playground/const
 import { PinnedBar, PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { createErpClient, createMockClient } from '../data/client';
 import {
-  DECLARATION, DOCUMENTS, SECTION, TABLE,
-  ageOn, documentRequired, emptyRow, formatDate, isRequired, isShown, fromServer, partTitle, progress, sectionOf, toPayload, validate,
+  BANKS, DECLARATION, DOCUMENTS, GROUPS, SECTION, TABLE,
+  ageOn, documentRequired, emptyRow, familyMembers, formatDate, isRequired, isShown, fromServer, joinTags, partTitle, progress,
+  sectionOf, splitTags, toPayload, validate,
 } from '../data/fields';
 
 /* JoinerEnrollment — Elbrit's Employee Enrollment Form for UPCOMING NEW
@@ -233,6 +234,34 @@ const S = {
     fontSize: 'var(--fs-28)', fontWeight: 600,
   },
   headline: { margin: 0, fontSize: 'var(--fs-24)', lineHeight: 1.25, fontWeight: 600, '--je-delay': '550ms' },
+  /* Form controls: family blocks, language chips, the bank list. */
+  blockHead: { display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottom: '1px solid var(--border-subtle)' },
+  blockIcon: {
+    display: 'flex', width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 9999,
+    backgroundColor: 'var(--brand-tint-strong)', color: 'var(--brand-fill)', flex: 'none',
+  },
+  chip: {
+    display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 6px 4px 10px', borderRadius: 9999,
+    backgroundColor: 'var(--brand-tint-strong)', color: 'var(--brand-text, var(--elbrit-red))', fontSize: 'var(--fs-12)', fontWeight: 600,
+  },
+  chipX: {
+    display: 'flex', width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 9999,
+    border: 0, background: 'none', color: 'inherit', cursor: 'pointer', padding: 0,
+  },
+  suggest: {
+    display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 9999, cursor: 'pointer',
+    border: '1px dashed var(--border-subtle)', background: 'var(--surface-card, #fff)', color: 'var(--ds-text-secondary, #4a5568)', fontSize: 'var(--fs-12)',
+  },
+  tagBox: {
+    display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minHeight: 44, padding: '6px 10px', borderRadius: 10,
+    backgroundColor: 'var(--surface-card, #fff)', boxShadow: 'var(--ds-shadow-field)', cursor: 'text',
+  },
+  tagInput: { flex: '1 1 120px', minWidth: 120, border: 0, outline: 0, background: 'transparent', fontSize: 'var(--fs-14)', padding: '4px 0' },
+  listbox: {
+    position: 'absolute', zIndex: 40, left: 0, right: 0, marginTop: 4, maxHeight: 248, overflowY: 'auto', padding: 4, listStyle: 'none',
+    backgroundColor: 'var(--surface-card, #fff)', borderRadius: 10, boxShadow: '0 12px 32px rgb(15 23 42 / .16), 0 0 0 1px var(--border-subtle)',
+  },
+  option: { padding: '10px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 'var(--fs-14)' },
 };
 
 /* The first thing a signed-in joiner sees: a big animated welcome, their
@@ -386,8 +415,33 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
     setDirty(true);
     setMessage(null);
   }, []);
-  const setValue = (name, v) => change((f) => ({ ...f, values: { ...f.values, [name]: v } }));
+  const ifscEdited = useRef(false);
+  const setValue = (name, v) => {
+    if (name === 'ifsc_code') ifscEdited.current = true;
+    change((f) => ({ ...f, values: { ...f.values, [name]: v } }));
+  };
   const setRow = (list, i, name, v) => change((f) => ({ ...f, [list]: f[list].map((r, j) => (j === i ? { ...r, [name]: v } : r)) }));
+  const patchRow = (list, i, patch) => change((f) => ({ ...f, [list]: f[list].map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+  const family = useMemo(() => familyMembers(form.values), [form.values]);
+
+  /* A valid IFSC typed by the joiner fills in the bank name and branch. */
+  const [ifsc, setIfsc] = useState(null); // { tone, text } shown under the IFSC field
+  const ifscCode = String(form.values.ifsc_code ?? '').toUpperCase().replace(/\s/g, '');
+  useEffect(() => {
+    if (!ifscEdited.current) return undefined;
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) { setIfsc(null); return undefined; }
+    let live = true;
+    setIfsc({ tone: 'muted', text: 'Looking up the branch…' });
+    (client.lookupIfsc ?? lookupIfsc)(ifscCode).then((r) => {
+      if (!live) return;
+      if (!r) { setIfsc({ tone: 'danger', text: 'No bank branch has this IFSC. Check it, or enter the bank and branch yourself.' }); return; }
+      setIfsc({ tone: 'ok', text: `${r.bank} · ${r.branch}` });
+      change((f) => ({ ...f, values: { ...f.values, bank_name: r.bank, custom_bank_branch: r.branch } }));
+    }).catch(() => {
+      if (live) setIfsc({ tone: 'muted', text: 'Couldn’t look up this IFSC just now. Enter the bank and branch yourself.' });
+    });
+    return () => { live = false; };
+  }, [ifscCode, client, change]);
   const addRow = (list) => change((f) => ({ ...f, [list]: [...f[list], emptyRow(list)] }));
   const removeRow = (list, i) => change((f) => {
     const next = f[list].filter((_, j) => j !== i);
@@ -463,22 +517,41 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
     error: shown(field.name),
     onChange: (v) => setValue(field.name, v),
     onBlur: () => touch(field.name),
+    ...(field.lookup === 'ifsc' && ifsc ? { status: ifsc } : {}),
   });
 
   const section = (id) => {
     const s = SECTION[id];
     const fields = s.fields.filter((x) => !hidden.has(x.name) && !x.fromApplication && isShown(x, form.values));
     if (!fields.length) return null; // everything here came from the application (e.g. both addresses, from the Aadhaar)
+    /* Fields with a `group` (father, mother, spouse) sit together in their own block. */
+    const loose = fields.filter((x) => !x.group);
+    const groups = [...new Set(fields.filter((x) => x.group).map((x) => x.group))];
     return (
       <section key={id} aria-labelledby={`je-${id}`} className="flex flex-col gap-2">
         <SectionLabel id={`je-${id}`}>{s.title}</SectionLabel>
-        <Card padding="app">
-          {/* Two columns where the screen is wide enough; one on a phone. */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {s.hint ? <p className="m-0 text-[length:var(--fs-12)] text-ds-muted sm:col-span-2">{s.hint}</p> : null}
-            {fields.map((field) => <FormField key={field.name} {...fieldProps(field)} />)}
-          </div>
-        </Card>
+        {loose.length ? (
+          <Card padding="app">
+            {/* Two columns where the screen is wide enough; one on a phone. */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {s.hint ? <p className="m-0 text-[length:var(--fs-12)] text-ds-muted sm:col-span-2">{s.hint}</p> : null}
+              {loose.map((field) => <FormField key={field.name} {...fieldProps(field)} />)}
+            </div>
+          </Card>
+        ) : null}
+        {groups.map((g) => (
+          <Card key={g} padding="app" role="group" aria-labelledby={`je-${id}-${g}`}>
+            <div className="flex flex-col gap-3">
+              <div style={S.blockHead}>
+                <span aria-hidden="true" style={S.blockIcon}><Icon name="user" /></span>
+                <span id={`je-${id}-${g}`} className="text-heading" style={{ fontSize: 'var(--fs-14)', fontWeight: 600 }}>{GROUPS[g] ?? g}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {fields.filter((x) => x.group === g).map((field) => <FormField key={field.name} {...fieldProps(field)} />)}
+              </div>
+            </div>
+          </Card>
+        ))}
       </section>
     );
   };
@@ -498,6 +571,8 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
         rowError={(i, name) => shown(`${key}.${i}.${name}`)}
         onTouch={(i, name) => touch(`${key}.${i}.${name}`)}
         onChange={(i, name, v) => setRow(key, i, name, v)}
+        onPatch={(i, patch) => patchRow(key, i, patch)}
+        family={family}
         onAdd={() => addRow(key)}
         onRemove={(i) => removeRow(key, i)}
         addLabel={t.addLabel}
@@ -774,8 +849,15 @@ function SwitchRow({ label, checked, onChange }) {
 
 /* A field is marked "(optional)" only when it can always be left empty;
    one required only in some cases (`when`) says so in its hint instead. */
-function FormField({ field, required, value, options, error, onChange, onBlur }) {
-  const label = required || field.when ? field.label : `${field.label} (optional)`;
+function FormField({ field, required, value, options, error, status, onChange, onBlur }) {
+  const text = field.short ?? field.label;
+  const label = required || field.when ? text : `${text} (optional)`;
+  if (field.type === 'tags') {
+    return <TagsField label={label} value={value} choices={field.choices ?? []} placeholder={field.placeholder} error={error} onChange={onChange} onBlur={onBlur} />;
+  }
+  if (field.type === 'combo') {
+    return <ComboField label={label} value={value} choices={field.choices ?? []} placeholder={field.placeholder} hint={field.hint} error={error} onChange={onChange} onBlur={onBlur} />;
+  }
   if (field.type === 'select') {
     return (
       <Select
@@ -786,12 +868,14 @@ function FormField({ field, required, value, options, error, onChange, onBlur })
         error={error}
         onChange={(v) => onChange(v)}
         onBlur={onBlur}
+        aria-label={field.short ? field.label : undefined}
       />
     );
   }
   /* Date of birth shows the age it works out to (the paper form's "Age"). */
   const age = field.adult && value ? ageOn(value) : NaN;
-  const hint = Number.isFinite(age) && age > 0 && age < 120 ? `Age: ${age}` : field.hint;
+  /* The IFSC shows its lookup (bank · branch, or not found) as its hint. */
+  const hint = Number.isFinite(age) && age > 0 && age < 120 ? `Age: ${age}` : status?.text ?? field.hint;
   return (
     <Field
       label={label}
@@ -801,15 +885,206 @@ function FormField({ field, required, value, options, error, onChange, onBlur })
       inputMode={field.inputMode}
       autoComplete={field.autoComplete ?? 'off'}
       autoCapitalize={field.upper ? 'characters' : undefined}
+      suffix={status?.tone === 'ok' ? <Icon name="check-circle" style={{ color: 'var(--approved-fill, #16a34a)' }} /> : null}
       hint={hint}
-      error={error}
+      error={error ?? (status?.tone === 'danger' ? status.text : undefined)}
       onChange={(v) => onChange(v)}
       onBlur={onBlur}
+      aria-label={field.short ? field.label : undefined}
     />
   );
 }
 
-function RowsSection({ id, title, hint, rows, fields, error, rowError, onTouch, onChange, onAdd, onRemove, addLabel }) {
+/* Looks an IFSC up (Razorpay's public IFSC directory — only the bank code is
+   sent): { bank, branch }, or null when no branch has it. The bank is named as
+   in BANKS where it is one of them. */
+const titleCase = (s) => String(s ?? '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+export async function lookupIfsc(code) {
+  const res = await fetch(`https://ifsc.razorpay.com/${encodeURIComponent(code)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`IFSC lookup failed (${res.status})`);
+  const r = await res.json();
+  const bank = BANKS.find((b) => b.toLowerCase() === String(r.BANK).toLowerCase()) ?? r.BANK;
+  const branch = titleCase(r.BRANCH);
+  const city = titleCase(r.CITY);
+  return { bank, branch: city && !branch.toLowerCase().includes(city.toLowerCase()) ? `${branch}, ${city}` : branch };
+}
+
+/* A list typed or picked as chips ("Tamil, English"): Enter or comma adds what
+   is typed, × removes a chip, the dashed chips below add a common one. */
+function TagsField({ label, value, choices, placeholder, error, onChange, onBlur }) {
+  const id = useId();
+  const [draft, setDraft] = useState('');
+  const tags = splitTags(value);
+  const has = (t) => tags.some((x) => x.toLowerCase() === t.toLowerCase());
+  const set = (list) => onChange(joinTags(list));
+  const add = (...raw) => {
+    const next = [...tags];
+    for (const r of raw) {
+      const t = titleCase(r.trim());
+      if (t && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
+    }
+    if (next.length !== tags.length) set(next);
+    setDraft('');
+  };
+  const left = choices.filter((c) => !has(c));
+  return (
+    <div className="flex flex-col gap-2 sm:col-span-2">
+      <label htmlFor={id} className="ds-field-label">{label}</label>
+      <div
+        style={{ ...S.tagBox, ...(error ? { boxShadow: '0 0 0 1.5px var(--danger-text, #b91c1c)' } : null) }}
+        onClick={() => document.getElementById(id)?.focus()}
+      >
+        {tags.map((t) => (
+          <span key={t} style={S.chip}>
+            {t}
+            <button type="button" style={S.chipX} aria-label={`Remove ${t}`} onClick={(e) => { e.stopPropagation(); set(tags.filter((x) => x !== t)); }}>
+              <Icon name="times" size="sm" />
+            </button>
+          </span>
+        ))}
+        <input
+          id={id}
+          value={draft}
+          placeholder={tags.length ? '' : placeholder}
+          autoComplete="off"
+          aria-invalid={error ? true : undefined}
+          style={S.tagInput}
+          onChange={(e) => {
+            const parts = e.target.value.split(/[,;]/);
+            if (parts.length > 1) {
+              add(...parts.slice(0, -1));
+              setDraft(parts[parts.length - 1]);
+            } else setDraft(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); add(draft); }
+            if (e.key === 'Backspace' && !draft && tags.length) set(tags.slice(0, -1));
+          }}
+          onBlur={() => { if (draft.trim()) add(draft); onBlur?.(); }}
+        />
+      </div>
+      {left.length ? (
+        <div className="flex flex-wrap gap-2" aria-label="Common languages">
+          {left.map((c) => (
+            <button key={c} type="button" style={S.suggest} onClick={() => add(c)}>
+              <Icon name="plus" size="sm" /> {c}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {error ? <span className="ds-field-hint ds-field-hint--error">{error}</span> : null}
+    </div>
+  );
+}
+
+/* A text box with a searchable list (the bank name): typing filters the list,
+   ↑ ↓ Enter pick from it, and a name not on it can still be typed. */
+function ComboField({ label, value, choices, placeholder, hint, error, onChange, onBlur }) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const q = String(value ?? '').trim().toLowerCase();
+  const exact = choices.some((c) => c.toLowerCase() === q);
+  const list = q && !exact ? choices.filter((c) => c.toLowerCase().includes(q)) : choices;
+  const pick = (c) => { onChange(c); setOpen(false); };
+  return (
+    <div style={{ position: 'relative' }}>
+      <Field
+        label={label}
+        value={value ?? ''}
+        placeholder={placeholder}
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={open && list.length > 0}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && list[active] ? `${listId}-${active}` : undefined}
+        suffix={<Icon name="chevron-down" />}
+        hint={open ? undefined : hint}
+        error={open ? undefined : error}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onChange={(v) => { onChange(v); setOpen(true); setActive(0); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, list.length - 1)); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+          if (e.key === 'Enter' && open && list[active]) { e.preventDefault(); pick(list[active]); }
+          if (e.key === 'Escape') setOpen(false);
+        }}
+        onBlur={() => { setOpen(false); onBlur?.(); }}
+      />
+      {open && list.length ? (
+        <ul id={listId} role="listbox" aria-label={label} style={S.listbox}>
+          {list.map((c, i) => (
+            <li
+              key={c}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={c.toLowerCase() === q}
+              style={{ ...S.option, ...(i === active ? { backgroundColor: 'var(--brand-tint-strong)' } : null), ...(c.toLowerCase() === q ? { fontWeight: 600 } : null) }}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(c); }}
+            >
+              {c}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/* A nominee / family-member name: picked from the family named in Family
+   details (which fills relationship and address too), or "Someone else" typed in. */
+const OTHER = '__other';
+function FamilyNameField({ field, required, row, family, error, onPatch, onBlur }) {
+  const name = row[field.name] ?? '';
+  const match = family.find((m) => m.name === name);
+  const other = !match && Boolean(row._other || name);
+  if (!family.length) {
+    return (
+      <Field
+        label={required ? field.label : `${field.label} (optional)`}
+        value={name}
+        hint="Add your family in Family details (step 2) to pick them here."
+        error={error}
+        onChange={(v) => onPatch({ [field.name]: v })}
+        onBlur={onBlur}
+      />
+    );
+  }
+  const options = [
+    ...family.map((m) => ({ value: m.key, label: `${m.name} (${m.relationship})` })),
+    { value: OTHER, label: 'Someone else' },
+  ];
+  const fromFamily = family.some((m) => m.relationship === row.relationship);
+  return (
+    <div className="flex flex-col gap-2">
+      <Select
+        label={field.label}
+        options={options}
+        value={match ? match.key : other ? OTHER : ''}
+        placeholder="Choose a family member…"
+        error={other ? undefined : error}
+        onBlur={onBlur}
+        onChange={(k) => {
+          if (k === OTHER) {
+            onPatch({ [field.name]: '', _other: true, ...(fromFamily ? { relationship: '', address: '' } : null) });
+            return;
+          }
+          const m = family.find((x) => x.key === k);
+          if (m) onPatch({ [field.name]: m.name, _other: false, relationship: m.relationship, ...(m.address ? { address: m.address } : null) });
+        }}
+      />
+      {other ? (
+        <Field label="Name" value={name} error={error} autoComplete="off" onChange={(v) => onPatch({ [field.name]: v, _other: true })} onBlur={onBlur} />
+      ) : null}
+    </div>
+  );
+}
+
+function RowsSection({ id, title, hint, rows, fields, error, rowError, onTouch, onChange, onPatch, family = [], onAdd, onRemove, addLabel }) {
   return (
     <section aria-labelledby={title ? `je-${id}` : undefined} aria-label={title ? undefined : partTitle(id)} className="flex flex-col gap-2">
       {title ? <SectionLabel id={`je-${id}`}>{title}</SectionLabel> : null}
@@ -823,7 +1098,18 @@ function RowsSection({ id, title, hint, rows, fields, error, rowError, onTouch, 
                 <Button type="text" size="sm" danger icon={<Icon name="trash" />} onClick={() => onRemove(i)}>Remove</Button>
               </div>
             ) : null}
-            {fields.map((field) => (
+            {fields.map((field) => (field.family ? (
+              <FamilyNameField
+                key={field.name}
+                field={field}
+                required={isRequired(field, row)}
+                row={row}
+                family={family}
+                error={rowError(i, field.name)}
+                onPatch={(patch) => onPatch(i, patch)}
+                onBlur={() => onTouch(i, field.name)}
+              />
+            ) : (
               <FormField
                 key={field.name}
                 field={field}
@@ -833,7 +1119,7 @@ function RowsSection({ id, title, hint, rows, fields, error, rowError, onTouch, 
                 onChange={(v) => onChange(i, field.name, v)}
                 onBlur={() => onTouch(i, field.name)}
               />
-            ))}
+            )))}
           </div>
         </Card>
       ))}

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { erpMessage, createErpClient, createMockClient } from '../data/client';
-import { fieldError, fromServer, FIELD, progress, toPayload, validate } from '../data/fields';
+import { familyMembers, fieldError, fromServer, FIELD, progress, splitTags, toPayload, validate } from '../data/fields';
 import { mockAnswer } from '../data/mockData';
 
 vi.mock('@/app/graphql-playground/constants', () => ({
@@ -411,5 +411,82 @@ describe('removed parts', () => {
     expect(errors.fsl_current_pincode).toBeUndefined();
     expect(errors.provident_fund_account).toBeUndefined();
     expect(toPayload(fromServer(mockAnswer('partial'))).values.fsl_current_city).toBe('Chennai');
+  });
+});
+
+describe('easier controls', () => {
+  it('offers fixed lists for religion and account type (Savings or Salary only)', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    const religion = screen.getByLabelText('Religion');
+    expect(religion.tagName).toBe('SELECT');
+    expect([...religion.options].map((o) => o.value)).toContain('Christian');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const type = await screen.findByLabelText('Account type');
+    expect([...type.options].map((o) => o.value).filter(Boolean)).toEqual(['Savings', 'Salary']);
+  });
+
+  it('keeps languages as chips and saves them as one list', async () => {
+    expect(splitTags('Tamil, English;tamil , ')).toEqual(['Tamil', 'English', 'tamil']);
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    expect(screen.getByRole('button', { name: 'Remove Tamil' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Hindi/ }));
+    expect(screen.getByRole('button', { name: 'Remove Hindi' })).toBeTruthy();
+    const input = screen.getByLabelText('Languages known');
+    fireEvent.change(input, { target: { value: 'kannada' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Remove Kannada' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove English' }));
+    expect(screen.queryByRole('button', { name: 'Remove English' })).toBeNull();
+  });
+
+  it('searches the bank list, and a valid IFSC fills the bank and branch', async () => {
+    const lookupIfsc = vi.fn(async () => ({ bank: 'HDFC Bank', branch: 'Anna Nagar, Chennai' }));
+    const client = { ...createMockClient({ scenario: 'submitted', delay: 0 }), lookupIfsc };
+    render(<JoinerEnrollment client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const bank = await screen.findByRole('combobox', { name: 'Bank name' });
+    fireEvent.change(bank, { target: { value: 'karur' } });
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Karur Vysya Bank' }));
+    expect(bank.value).toBe('Karur Vysya Bank');
+    fireEvent.change(screen.getByLabelText('IFSC code'), { target: { value: 'hdfc0001234' } });
+    await waitFor(() => expect(lookupIfsc).toHaveBeenCalledWith('HDFC0001234'));
+    await waitFor(() => expect(screen.getByLabelText('Branch').value).toBe('Anna Nagar, Chennai'));
+    expect(screen.getByRole('combobox', { name: 'Bank name' }).value).toBe('HDFC Bank');
+  });
+
+  it('shows father, mother and spouse each in their own block', async () => {
+    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    render(<JoinerEnrollment client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    for (const who of ['Father', 'Mother', 'Spouse']) expect(await screen.findByRole('group', { name: who })).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Father' })).getByLabelText("Father's name").value).toBe('R Kumar');
+  });
+
+  it('picks EPF nominees from the family, filling relationship and address', () => {
+    const values = { ...fromServer(mockAnswer('submitted')).values, marital_status: 'Married', custom_spouse_name: 'P Devi' };
+    const family = familyMembers(values);
+    expect(family.map((m) => `${m.name}/${m.relationship}`)).toEqual(['R Kumar/Father', 'S Lakshmi/Mother', 'P Devi/Spouse']);
+    expect(familyMembers({ ...values, marital_status: 'Single' }).map((m) => m.key)).toEqual(['father', 'mother']);
+  });
+
+  it('fills a nominee row when a family member is chosen', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Bank name');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const pick = await screen.findByLabelText('Name of nominee');
+    expect(pick.tagName).toBe('SELECT');
+    expect(pick.value).toBe('mother'); // the saved nominee, S Lakshmi
+    fireEvent.change(pick, { target: { value: 'father' } });
+    const part = screen.getByRole('region', { name: 'Part A (EPF) — nominees' });
+    expect(within(part).getByLabelText(/Relationship with you/).value).toBe('Father');
+    fireEvent.change(pick, { target: { value: '__other' } });
+    expect(within(part).getByLabelText('Name').value).toBe('');
   });
 });
