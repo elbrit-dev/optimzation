@@ -2210,7 +2210,7 @@ function useKeptRead(api, response, qid, url, want) {
 
 function FileRead({ api, f, response, qid, aiOn = false }) {
   const isImg = /\.(png|jpe?g|webp|gif|heic|heif)(\?|$)/i.test(f.name || f.url || '');
-  const photos = usePhotos(api, isImg && f.url ? [{ url: f.url, response }] : []);
+  const photos = usePhotos(api, isImg && f.url ? [{ url: f.url, response, mine: true }] : []);
   const src = f.url ? photos.get(f.url) : null;
   const c = f.check && typeof f.check === 'object' ? f.check : null;
   const read = useKeptRead(api, response, qid, f.url, aiOn || Boolean(c));

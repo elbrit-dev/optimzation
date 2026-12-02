@@ -337,6 +337,18 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
        the question and bigger on a tap. Null when it can't be had (another site, gone, no access). */
     /* 2 Dec 2026 · an answer's photo / file for its approver (private to the rep's answer, so read through
        survey_approval, which checks the approver may see it) */
+    /* 2 Dec 2026 · a photo / file in the rep's OWN sent answer, for History (survey_my_file checks the answer is theirs
+       and the file is in it) — the app is another site, so the /private/files/ address can't be read directly */
+    async myFile(response, url) {
+      needAuth();
+      const base = await origin();
+      const href = new URL('/api/method/survey_my_file', `${base}/`);
+      href.searchParams.set('response', String(response || ''));
+      href.searchParams.set('url', String(url || ''));
+      const res = await doFetch(href.toString(), { headers: { Authorization: auth } }).catch(() => null);
+      if (!res || !res.ok) return null;
+      return res.blob();
+    },
     async approvalFile(response, url) {
       needAuth();
       const base = await origin();

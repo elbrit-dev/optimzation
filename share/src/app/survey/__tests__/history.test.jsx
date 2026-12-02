@@ -33,6 +33,15 @@ describe('History: a sent answer, as a card', () => {
     expect(await screen.findByText('Dr A Kumar')).toBeTruthy();
   });
 
+  it("the app can't read the ERP's private file directly: the rep's own photo comes through survey_my_file", async () => {
+    const a = api({ fileBlob: vi.fn(async () => null), myFile: vi.fn(async () => new Blob(['x'], { type: 'image/jpeg' })), approvalFile: vi.fn(async () => null) });
+    const v = [{ url: '/private/files/mine.jpg', name: 'mine.jpg', size: 10 }];
+    render(<QuestionCard q={file} index={0} value={v} readOnly flat api={a} response="SR-9" />);
+    expect(await screen.findByRole('button', { name: 'See the photo mine.jpg' })).toBeTruthy();
+    expect(a.myFile).toHaveBeenCalledWith('SR-9', '/private/files/mine.jpg');
+    expect(a.approvalFile).not.toHaveBeenCalled();
+  });
+
   it('a clean photo (sent without a check): AI clear once the kept read is back', async () => {
     const v = [{ url: '/private/files/ok.jpg', name: 'ok.jpg', size: 10 }];
     render(<QuestionCard q={file} index={0} value={v} readOnly flat api={api()} response="SR-2" />);

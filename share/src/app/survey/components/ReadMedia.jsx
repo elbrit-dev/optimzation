@@ -15,6 +15,8 @@ export function usePhotos(api, list) {
   const [, bump] = useState(0);
   const urls = list.map((x) => (typeof x === 'string' ? x : x.url));
   const respOf = Object.fromEntries(list.filter((x) => x && typeof x === 'object').map((x) => [x.url, x.response]));
+  /* `mine`: the rep's own answer (History) — read through survey_my_file; else as the answer's approver */
+  const mineOf = Object.fromEntries(list.filter((x) => x && typeof x === 'object').map((x) => [x.url, Boolean(x.mine)]));
   const key = urls.join('|');
   useEffect(() => {
     if (typeof api?.fileBlob !== 'function' || typeof URL?.createObjectURL !== 'function') return undefined;
@@ -24,7 +26,11 @@ export function usePhotos(api, list) {
     want.forEach((u) =>
       Promise.resolve(api.fileBlob(u))
         .catch(() => null)
-        .then((b) => b || (respOf[u] && typeof api.approvalFile === 'function' ? Promise.resolve(api.approvalFile(respOf[u], u)).catch(() => null) : null))
+        .then((b) => {
+          if (b || !respOf[u]) return b;
+          const via = mineOf[u] ? api.myFile : api.approvalFile;
+          return typeof via === 'function' ? Promise.resolve(via.call(api, respOf[u], u)).catch(() => null) : null;
+        })
         .then((b) => {
           if (!b) return photoOf.delete(u);
           photoOf.set(u, URL.createObjectURL(b));
