@@ -1,37 +1,38 @@
 'use client';
 
-import { Card, StackedBar } from '@/design-system';
 import { formatAmount } from '../data/shape';
+import s from './look.module.css';
 
-/* Progress for what the circles have picked: done of total, what still needs
-   you, and either one bar (approved · needs you · rejected · the rest) or the
-   same as three plain counts. */
+/* Progress for what the circles have picked. 2 Dec 2026 · as the settlement
+   approvals artifact: a blue banner — "N of M approved" and what needs you —
+   over one bar (approved green · needs you amber · rejected red · the rest);
+   the bar's parts grow into place. `mode="counts"` shows three plain counts. */
 export function ProgressBanner({ counts, mode = 'bar', showAmount = false }) {
-  const rest = Math.max(0, counts.all - counts.done - counts.need - counts.bad);
+  const all = counts.all || 0;
+  const rest = Math.max(0, all - counts.done - counts.need - counts.bad);
+  const pct = (x) => (all ? `${(x / all) * 100}%` : '0%');
+  const note = counts.need
+    ? `${counts.need} need you${showAmount && counts.needAmount ? ` · ${formatAmount(counts.needAmount)}` : ''}`
+    : counts.chain
+      ? `${counts.chain} still with managers below`
+      : 'Nothing waiting on you';
   return (
-    <Card padding="app" className="flex flex-col gap-2" role="region" aria-label="Progress">
-      <div className="flex items-baseline justify-between gap-2">
-        <strong className="text-14 font-semibold tabular-nums text-brand-text">
-          {counts.done} of {counts.all} approved
+    <div className={s.banner} role="region" aria-label="Progress">
+      <div className={s.bannerT}>
+        <strong className="tabular-nums">
+          {counts.done} of {all} approved
         </strong>
-        <span className="text-right text-12 tabular-nums text-ds-secondary">
-          {counts.need
-            ? `${counts.need} need you${showAmount && counts.needAmount ? ` · ${formatAmount(counts.needAmount)}` : ''}`
-            : 'Nothing waiting on you'}
-        </span>
+        <span className="tabular-nums">{note}</span>
       </div>
       {mode === 'bar' ? (
-        <StackedBar
-          size="md"
-          segments={[
-            { key: 'done', label: 'Approved', tone: 'success', value: counts.done },
-            { key: 'need', label: 'Needs you', tone: 'warning', value: counts.need },
-            { key: 'bad', label: 'Rejected', tone: 'danger', value: counts.bad },
-            { key: 'rest', label: 'Elsewhere in the chain', tone: 'neutral', value: rest },
-          ]}
-        />
+        <div className={s.bar} aria-hidden="true">
+          <i className={s.segOk} style={{ width: pct(counts.done) }} />
+          <i className={s.segYou} style={{ width: pct(counts.need) }} />
+          <i className={s.segBad} style={{ width: pct(counts.bad) }} />
+          <i className={s.segRest} style={{ width: pct(rest), opacity: 0.35 }} />
+        </div>
       ) : (
-        <div className="flex gap-4 text-12 text-ds-secondary">
+        <div className="mt-2 flex gap-4 text-12 text-ds-secondary">
           <span>
             <b className="tabular-nums text-heading">{counts.done}</b> approved
           </span>
@@ -43,6 +44,6 @@ export function ProgressBanner({ counts, mode = 'bar', showAmount = false }) {
           </span>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

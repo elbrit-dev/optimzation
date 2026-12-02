@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Button, Field, Icon } from '@/design-system';
+import { Field, Icon, cx } from '@/design-system';
 import { ReasonPicker } from './ReasonPicker';
+import L from './look.module.css';
 
 /* The same three actions at every level: Reject, Edit and approve, Approve.
    No send back — a rejection is final, so it always asks why first.
@@ -33,12 +34,12 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
         <p className="text-12 text-ds-secondary">Pick the reason. They see it. Rejecting is final: it is not sent back.</p>
         <ReasonPicker groups={groups} value={pick} onChange={setPick} />
         <div className="flex gap-2">
-          <Button type="default" size="lg" onClick={() => setMode('decide')}>
+          <button type="button" className={cx(L.sbtn, L.sGhost)} onClick={() => setMode('decide')}>
             Back
-          </Button>
-          <Button type="primary" danger size="lg" block disabled={!finalReason} onClick={() => (pick?.question ? onReject(finalReason, { question: pick.question }) : onReject(finalReason))}>
+          </button>
+          <button type="button" className={cx(L.sbtn, L.sDanger, 'flex-1')} disabled={!finalReason} onClick={() => (pick?.question ? onReject(finalReason, { question: pick.question }) : onReject(finalReason))}>
             Reject
-          </Button>
+          </button>
         </div>
       </div>
     );
@@ -60,23 +61,22 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
           />
         ))}
         <div className="flex gap-2">
-          <Button type="default" size="lg" onClick={() => setMode('decide')}>
+          <button type="button" className={cx(L.sbtn, L.sGhost)} onClick={() => setMode('decide')}>
             Back
-          </Button>
-          <Button
-            type="primary"
-            size="lg"
-            block
+          </button>
+          <button
+            type="button"
+            className={cx(L.sbtn, L.sPrimary, 'flex-1')}
             disabled={!changed}
-            icon={<Icon name="check" />}
             onClick={() =>
               onEditApprove(
                 Object.fromEntries(editFields.map((f) => [f.key, f.type === 'number' ? Number(values[f.key]) : values[f.key]])),
               )
             }
           >
+            <Icon name="check" />
             Save and approve
-          </Button>
+          </button>
         </div>
       </div>
     );
@@ -87,17 +87,18 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
   const canEdit = Boolean((editFields.length && onEditApprove) || onEditStart);
   return (
     <div className={canEdit ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-[auto_minmax(0,1fr)] gap-2'}>
-      <Button type="default" danger size="lg" block={canEdit} onClick={() => setMode('reject')}>
+      <button type="button" className={cx(L.sbtn, L.sDanger)} onClick={() => setMode('reject')}>
         Reject
-      </Button>
+      </button>
       {canEdit ? (
-        <Button type="default" size="lg" block onClick={() => (onEditStart ? onEditStart() : setMode('edit'))}>
+        <button type="button" className={cx(L.sbtn, L.sDefault)} onClick={() => (onEditStart ? onEditStart() : setMode('edit'))}>
           Edit and approve
-        </Button>
+        </button>
       ) : null}
-      <Button type="primary" size="lg" block className={canEdit ? 'col-span-2' : ''} icon={<Icon name="check" />} onClick={onApprove}>
+      <button type="button" className={cx(L.sbtn, L.sPrimary, canEdit ? 'col-span-2' : '')} onClick={onApprove}>
+        <Icon name="check" />
         {approveLabel}
-      </Button>
+      </button>
     </div>
   );
 }

@@ -1,26 +1,29 @@
 'use client';
 
-import { StatusPill } from '@/design-system';
+import { Icon, cx } from '@/design-system';
+import s from './look.module.css';
 
 /* Where the item sits in the chain and whose turn it is: one pill per level
-   up to the one that ends it. Approved there in green, waiting there in
-   amber (with "you" when that is the viewer), rejected there in red, not yet
-   reached in grey. */
-
-const TONE = { done: 'approved', now: 'pending', bad: 'rejected', wait: 'draft' };
+   up to the one that ends it — approved there green with a tick, waiting there
+   amber with a dot ("· you" when it is the viewer), rejected there red with a
+   cross, not yet reached grey — joined by short lines. 2 Dec 2026 · as the
+   settlement approvals artifact's chain line. */
 const MARK = { done: 'Approved', now: 'Waiting', bad: 'Rejected', wait: 'Not yet' };
+const CLS = { done: s.csDone, now: s.csNow, bad: s.csBad, wait: null };
+const ICON = { done: 'check', now: 'circle-fill', bad: 'times', wait: null };
 
 export function ApprovalChain({ steps }) {
   return (
-    <ol aria-label="Approval chain" className="flex flex-wrap items-center gap-1.5 rounded-lg bg-sunken px-2.5 py-2">
-      {steps.map((s, i) => (
-        <li key={s.key} className="flex items-center gap-1.5">
-          {i ? <span className="h-px w-2 bg-line-strong" aria-hidden="true" /> : null}
-          <StatusPill status={TONE[s.state]} showDot={s.state !== 'wait'} title={`${s.name}: ${MARK[s.state]}`}>
-            {s.key}
-            {s.state === 'now' && s.you ? ' · you' : ''}
-            {s.final && s.state === 'wait' ? ' · final' : ''}
-          </StatusPill>
+    <ol aria-label="Approval chain" className={s.chainline}>
+      {steps.map((st, i) => (
+        <li key={st.key}>
+          {i ? <span className={s.link} aria-hidden="true" /> : null}
+          <span className={cx(s.cs, CLS[st.state])} title={`${st.name}: ${MARK[st.state]}`}>
+            {ICON[st.state] ? <Icon name={ICON[st.state]} size="sm" /> : null}
+            {st.key}
+            {st.state === 'now' && st.you ? ' · you' : ''}
+            {st.final && st.state === 'wait' ? ' · final' : ''}
+          </span>
         </li>
       ))}
     </ol>

@@ -1,117 +1,130 @@
 'use client';
 
-import { useState } from 'react';
-import { Avatar, CountBadge, Icon, Popover, cx } from '@/design-system';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Icon, Popover, cx } from '@/design-system';
 import { ALL_LABELS, GROUP_ICONS, GROUP_LABELS, dayNumber } from '../data/shape';
 import { MenuList } from './MenuList';
+import s from './look.module.css';
+import { avStyle, initialsOf, reducedMotion } from './look';
 
 /* Who needs you, at a glance: one circle per team, person or day, each with
    how many wait on you; tap one to narrow everything under it.
 
-   The first circle is ALL. It is drawn as the three groupings stacked, the one
-   in use in front with the total — and it is also where the grouping is
-   changed: tapping it opens By team / By person / By day. A one-grouping
-   screen gets a plain "All" circle and no menu.
-
-   Scrolls sideways like ChipRow (`.ds-scroll-x`); the half circle at the edge
-   is what says "swipe". */
-
-function GroupFace({ group, by }) {
-  if (by === 'day') {
-    return (
-      <span
-        className="ds-avatar text-14 font-bold"
-        style={{ width: 'var(--ds-avatar-lg)', height: 'var(--ds-avatar-lg)', backgroundColor: 'var(--elbrit-blue)' }}
-        aria-hidden="true"
-      >
-        {dayNumber(group.id)}
-      </span>
-    );
-  }
-  return <Avatar name={group.name} size="lg" aria-hidden="true" />;
-}
-
-function Pile({ groupBy, options, total }) {
-  const behind = options.filter((k) => k !== groupBy);
-  return (
-    <span className="relative block h-12 w-16" aria-hidden="true">
-      {behind.map((k, i) => (
-        <span
-          key={k}
-          className="absolute top-2 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-sunken text-ds-muted"
-          style={{ left: i * 12 }}
-        >
-          <Icon name={GROUP_ICONS[k]} size="sm" />
-        </span>
-      ))}
-      <span className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center rounded-full bg-brand-fill text-on-brand shadow-hairline">
-        <Icon name={GROUP_ICONS[groupBy]} />
-      </span>
-      <CountBadge value={total} tone="brand" className="absolute -right-1 -top-1" />
-    </span>
-  );
-}
+   2 Dec 2026 · as the settlement approvals artifact draws it: the first circle
+   is ALL — the three groupings as a pile of 3D bubbles, the one in use in front
+   (blue when ALL is picked) with the total. Tap it to pick ALL, tap again for
+   By team / By person / By day; on a change the chosen bubble arcs up and over
+   to the front and the old one dips behind (a spring). The picked circle gets a
+   brand ring and a line under it. */
 
 function needText(n) {
   return n ? `${n} need you` : 'all clear';
 }
+function statusOf(c) {
+  if (c.need) return [s.stNeed, `${c.need} need you`];
+  if (c.chain) return [s.stWait, `${c.chain} with team`];
+  return [s.stOk, 'all approved'];
+}
 
-export function CircleRow({ groups, totalNeed, groupBy, groupByOptions, selected, onSelect, onGroupBy }) {
+/* the pile, and its spring when the grouping changes (FLIP: where each bubble was → where it is now) */
+function Pile({ groupBy, options, total }) {
+  const refs = useRef({});
+  const prev = useRef(null);
+  const last = useRef(groupBy);
+  /* drawn behind first, the one in use last (in front) */
+  const order = [...options.filter((k) => k !== groupBy).reverse(), groupBy];
+  useLayoutEffect(() => {
+    const now = {};
+    Object.entries(refs.current).forEach(([k, el]) => {
+      if (el) now[k] = el.getBoundingClientRect();
+    });
+    const was = prev.current;
+    const before = last.current;
+    if (was && before !== groupBy && !reducedMotion()) {
+      const spring = 'cubic-bezier(.34,1.56,.64,1)';
+      Object.entries(refs.current).forEach(([k, el]) => {
+        if (!el || !was[k] || !now[k] || typeof el.animate !== 'function') return;
+        const dx = was[k].left - now[k].left;
+        const dy = was[k].top - now[k].top;
+        if (k === groupBy)
+          el.animate([{ transform: `translate(${dx}px,${dy}px) scale(1)` }, { transform: `translate(${dx * 0.5}px,${dy - 26}px) scale(1.4)`, offset: 0.5 }, { transform: 'translate(0,0) scale(1.12)' }], { duration: 560, easing: spring });
+        else if (k === before)
+          el.animate([{ transform: `translate(${dx}px,${dy}px) scale(1.12)` }, { transform: `translate(${dx * 0.5}px,${dy + 18}px) scale(.8)`, offset: 0.5 }, { transform: 'translate(0,0) scale(1)' }], { duration: 560, easing: spring });
+        else el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }], { duration: 420, easing: spring });
+      });
+    }
+    prev.current = now;
+    last.current = groupBy;
+  });
+  return (
+    <span className={s.pile} aria-hidden="true">
+      {order.map((k, i) => (
+        <span
+          key={k}
+          ref={(el) => {
+            refs.current[k] = el;
+          }}
+          className={cx(s.pav, k === groupBy && s.pavOn)}
+          style={{ zIndex: i + 1 }}
+        >
+          <Icon name={GROUP_ICONS[k]} size="sm" />
+        </span>
+      ))}
+      {total ? <span className={s.num}>{total}</span> : null}
+    </span>
+  );
+}
+
+export function CircleRow({ groups, totalNeed, totalChain = 0, groupBy, groupByOptions, selected, onSelect, onGroupBy }) {
   const [menu, setMenu] = useState(false);
   const canRegroup = groupByOptions.length > 1;
   const allLabel = ALL_LABELS[groupBy] ?? 'All';
+  const [allCls, allTxt] = statusOf({ need: totalNeed, chain: totalChain });
 
   const allInner = (
     <>
       {canRegroup ? (
         <Pile groupBy={groupBy} options={groupByOptions} total={totalNeed} />
       ) : (
-        <span className="relative">
-          <span
-            className="ds-avatar text-13 font-bold"
-            style={{ width: 'var(--ds-avatar-lg)', height: 'var(--ds-avatar-lg)', backgroundColor: 'var(--ds-text-heading)' }}
-            aria-hidden="true"
-          >
-            All
-          </span>
-          <CountBadge value={totalNeed} tone="brand" className="absolute -right-1 -top-1" />
+        <span className={s.av} style={{ backgroundColor: 'var(--ds-text-heading)' }} aria-hidden="true">
+          All
+          {totalNeed ? <span className={s.num}>{totalNeed}</span> : null}
         </span>
       )}
-      <span className="flex max-w-full items-center gap-0.5 truncate text-12 font-semibold text-brand-text">
+      <span className={s.nm}>
         {allLabel}
-        {canRegroup ? <Icon name="chevron-down" size="sm" /> : null}
+        {canRegroup ? <i className={s.caret} aria-hidden="true" /> : null}
       </span>
-      <span className={cx('text-11 font-semibold', totalNeed ? 'text-pending-text' : 'text-approved-text')}>{needText(totalNeed)}</span>
+      <span className={cx(s.st, allCls)}>{allTxt}</span>
     </>
   );
 
-  const nodeClass = (on) =>
-    cx('flex w-20 shrink-0 flex-col items-center gap-1 border-b-2 px-0.5 pb-2 pt-1', on ? 'border-brand' : 'border-transparent');
-
   return (
-    <div role="tablist" aria-label={`${GROUP_LABELS[groupBy]}s`} className="ds-scroll-x -mx-1 flex gap-1 px-1">
+    <div role="tablist" aria-label={`${GROUP_LABELS[groupBy]}s`} className={s.nodes}>
       {canRegroup ? (
         <MenuList
           open={menu}
-          onOpenChange={setMenu}
+          onOpenChange={(o) => {
+            /* the first tap picks ALL; a tap while ALL is picked opens the grouping menu */
+            if (o && selected !== 'all') {
+              onSelect('all');
+              return;
+            }
+            setMenu(o);
+          }}
           label="Group by"
           value={groupBy}
           onPick={onGroupBy}
+          popupClassName={s.menuPop}
           items={groupByOptions.map((k) => ({ key: k, label: `By ${GROUP_LABELS[k].toLowerCase()}`, icon: GROUP_ICONS[k] }))}
           trigger={
-            <Popover.Trigger
-              role="tab"
-              aria-selected={selected === 'all'}
-              aria-label={`${allLabel}, ${needText(totalNeed)}. Change grouping`}
-              className={nodeClass(selected === 'all')}
-              onClick={() => onSelect('all')}
-            >
+            <Popover.Trigger role="tab" aria-selected={selected === 'all'} aria-label={`${allLabel}, ${needText(totalNeed)}. Change grouping`} className={cx(s.node, s.allNode)}>
               {allInner}
             </Popover.Trigger>
           }
         />
       ) : (
-        <button type="button" role="tab" aria-selected={selected === 'all'} className={nodeClass(selected === 'all')} onClick={() => onSelect('all')}>
+        <button type="button" role="tab" aria-selected={selected === 'all'} className={cx(s.node, s.allNode)} onClick={() => onSelect('all')}>
           {allInner}
         </button>
       )}
@@ -119,6 +132,7 @@ export function CircleRow({ groups, totalNeed, groupBy, groupByOptions, selected
       {groups.map((g) => {
         const on = selected === g.id;
         const label = groupBy === 'person' ? g.name.split(/\s+/)[0] : g.name;
+        const [cls, txt] = statusOf(g.counts);
         return (
           <button
             key={g.id}
@@ -126,15 +140,15 @@ export function CircleRow({ groups, totalNeed, groupBy, groupByOptions, selected
             role="tab"
             aria-selected={on}
             aria-label={`${g.name}, ${needText(g.counts.need)}`}
-            className={nodeClass(on)}
+            className={s.node}
             onClick={() => onSelect(on ? 'all' : g.id)}
           >
-            <span className="relative">
-              <GroupFace group={g} by={groupBy} />
-              <CountBadge value={g.counts.need} tone="brand" className="absolute -right-1 -top-1" />
+            <span className={cx(s.av, groupBy === 'day' && s.day)} style={groupBy === 'day' ? undefined : avStyle(g.name)} aria-hidden="true">
+              {groupBy === 'day' ? dayNumber(g.id) : initialsOf(g.name)}
+              {g.counts.need ? <span className={s.num}>{g.counts.need}</span> : null}
             </span>
-            <span className="max-w-full truncate text-12 font-semibold text-heading">{label}</span>
-            <span className={cx('text-11 font-semibold', g.counts.need ? 'text-pending-text' : 'text-approved-text')}>{needText(g.counts.need)}</span>
+            <span className={s.nm}>{label}</span>
+            <span className={cx(s.st, cls)}>{txt}</span>
           </button>
         );
       })}

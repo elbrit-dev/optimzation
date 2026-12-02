@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button, Icon, cx } from '@/design-system';
+import { Icon, cx } from '@/design-system';
+import L from './look.module.css';
 import { PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { DEFAULT_CHIPS, GROUP_BY, STATUS, SUB_BY, dayLabel, formatAmount } from '../data/shape';
 import { chainOf, groupItems, statusOf } from '../data/selectors';
@@ -12,7 +13,7 @@ import { CircleRow } from './CircleRow';
 import { ProgressBanner } from './ProgressBanner';
 import { StatusChips } from './StatusChips';
 import { GroupCard } from './GroupCard';
-import { SubGroupHeader } from './SubGroupHeader';
+import { SubGroup } from './SubGroupHeader';
 import { ApprovalListRow } from './ApprovalListRow';
 import { ApproveBar } from './ApproveBar';
 import { DecisionSheet } from './DecisionSheet';
@@ -228,6 +229,7 @@ export function ApprovalLayout({
       <CircleRow
         groups={s.groups}
         totalNeed={s.totals.need}
+        totalChain={s.totals.chain}
         groupBy={s.groupBy}
         groupByOptions={groupBy}
         selected={s.group}
@@ -298,15 +300,15 @@ export function ApprovalLayout({
               {groupItems(g.shown, s.subBy, s.viewerLevel).map((sub) => {
                 const subNeed = needIds(sub.items);
                 return (
-                  <div key={sub.id}>
-                    <SubGroupHeader
-                      name={sub.name}
-                      count={sub.items.length}
-                      need={subNeed.length}
-                      amount={sub.counts.amount}
-                      showAmount={showAmount}
-                      onApprove={bulk ? () => s.approve(subNeed) : null}
-                    />
+                  <SubGroup
+                    key={sub.id}
+                    name={sub.name}
+                    count={sub.items.length}
+                    need={subNeed.length}
+                    amount={sub.counts.amount}
+                    showAmount={showAmount}
+                    onApprove={bulk ? () => s.approve(subNeed) : null}
+                  >
                     {sub.items.map((it) => (
                       <ApprovalListRow
                         key={it.id}
@@ -318,7 +320,7 @@ export function ApprovalLayout({
                         onReject={(id) => open(id, 'reject')}
                       />
                     ))}
-                  </div>
+                  </SubGroup>
                 );
               })}
             </GroupCard>
@@ -339,6 +341,10 @@ export function ApprovalLayout({
         action={barAction}
         toast={s.toast}
         onUndo={s.undo}
+        onInfo={() => {
+          s.setGroup('all');
+          s.setFilter('need');
+        }}
       />
       )}
 
@@ -363,14 +369,12 @@ export function ApprovalLayout({
         footer={
           isEditing ? (
             <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-              <Button type="default" size="lg" onClick={() => setEditing(null)}>
+              <button type="button" className={cx(L.sbtn, L.sGhost)} onClick={() => setEditing(null)}>
                 Back
-              </Button>
-              <Button
-                type="primary"
-                size="lg"
-                block
-                icon={<Icon name="check" />}
+              </button>
+              <button
+                type="button"
+                className={cx(L.sbtn, L.sPrimary)}
                 disabled={editor.changed ? !editor.changed(s.sheetItem, editing.value) : false}
                 onClick={() => {
                   const v = editing.value;
@@ -378,8 +382,9 @@ export function ApprovalLayout({
                   s.editAndApprove(s.sheetItem.id, v);
                 }}
               >
+                <Icon name="check" />
                 Save and approve
-              </Button>
+              </button>
             </div>
           ) : s.sheetItem ? (
             <DecisionFooter

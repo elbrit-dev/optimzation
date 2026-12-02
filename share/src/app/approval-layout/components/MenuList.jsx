@@ -5,13 +5,13 @@ import { Icon, Popover, cx } from '@/design-system';
 /* A short pick-one menu dropped from its trigger — "By team / By person /
    By day", "View as another level". The design system's Popover, rows of
    44px buttons, a tick on the one in use. */
-export function MenuList({ open, onOpenChange, trigger, label, items, value, onPick, align = 'start' }) {
+export function MenuList({ open, onOpenChange, trigger, label, items, value, onPick, align = 'start', popupClassName }) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange} backName="approval-menu">
       {trigger}
       <Popover.Portal>
         <Popover.Positioner surface="app" side="bottom" align={align}>
-          <Popover.Popup aria-label={label} className="flex min-w-48 flex-col gap-0.5 p-1.5">
+          <Popover.Popup aria-label={label} className={cx('flex min-w-48 flex-col gap-0.5 p-1.5', popupClassName)}>
             {items.map((it) => {
               const on = it.key === value;
               return (

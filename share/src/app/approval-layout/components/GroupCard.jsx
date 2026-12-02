@@ -1,90 +1,68 @@
 'use client';
 
-import { Avatar, Button, Card, Icon, SegmentedControl, StackedBar, cx } from '@/design-system';
+import { Icon, cx } from '@/design-system';
 import { GROUP_LABELS, dayNumber, formatAmount } from '../data/shape';
+import s from './look.module.css';
+import { avStyle, initialsOf } from './look';
 
-/* One team, person or day, so a whole group can be approved at once. The head
-   (who, how many, a small bar, how many need you) opens and closes the card.
-   Open, it shows how to split it (Type / Team / Person / Day, never what the
-   circles already group by), Approve all, and its slices — each a
-   SubGroupHeader over its rows, passed in as children. */
-export function GroupCard({
-  group,
-  groupBy,
-  shownCount,
-  open,
-  onToggle,
-  subBy,
-  subs,
-  onSubBy,
-  approveAll,
-  showAmount,
-  children,
-}) {
+/* One team, person or day, so a whole group can be approved at once.
+   2 Dec 2026 · as the settlement approvals artifact: the head — its circle,
+   name, "N of M · N need you", a thin bar (approved · needs you · rejected ·
+   the rest) and the big number (red while something needs you) — opens and
+   closes the card; the chevron turns. Open, a pill switch picks how to split it
+   (Type / Team / Person / Day, never what the circles already group by) beside
+   "Approve all N", and its slices (SubGroup) slide in. */
+export function GroupCard({ group, groupBy, shownCount, open, onToggle, subBy, subs, onSubBy, approveAll, showAmount, children }) {
   const c = group.counts;
-  const rest = Math.max(0, c.all - c.done - c.need - c.bad);
-  const label = `${group.name}, ${c.need} need you`;
-
+  const all = c.all || 0;
+  const rest = Math.max(0, all - c.done - c.need - c.bad);
+  const pct = (x) => (all ? `${(x / all) * 100}%` : '0%');
   return (
-    <Card padding="none" className="overflow-hidden">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-label={label}
-        className="flex w-full items-center gap-3 px-3 py-3 text-left"
-      >
-        {groupBy === 'day' ? (
-          <span
-            className="ds-avatar text-13 font-bold"
-            style={{ width: 'var(--ds-avatar-md)', height: 'var(--ds-avatar-md)', backgroundColor: 'var(--elbrit-blue)' }}
-            aria-hidden="true"
-          >
-            {dayNumber(group.id)}
+    <div className={s.g}>
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`${group.name}, ${c.need} need you`} className={s.gh}>
+        <span className="flex min-w-0 items-center gap-3">
+          <span className={cx(s.gav, groupBy === 'day' && s.day)} style={groupBy === 'day' ? undefined : avStyle(group.name)} aria-hidden="true">
+            {groupBy === 'day' ? dayNumber(group.id) : initialsOf(group.name)}
           </span>
-        ) : (
-          <Avatar name={group.name} size="md" aria-hidden="true" />
-        )}
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="truncate text-14 font-semibold text-heading">{group.name}</span>
-          <span className="truncate text-11 tabular-nums text-ds-secondary">
-            {shownCount} of {c.all} · {c.need} need you{showAmount && c.amount ? ` · ${formatAmount(c.amount)}` : ''}
+          <span className="min-w-0 flex-1">
+            <span className={s.ghName}>{group.name}</span>
+            <span className={cx(s.ghSub, 'tabular-nums')}>
+              {shownCount} of {all}
+              {showAmount && c.amount ? ` · ${formatAmount(c.amount)}` : ''}
+              {c.need ? ` · ${c.need} need you` : ''}
+            </span>
+            <span className={s.gbar} aria-hidden="true">
+              <i className={s.segOk} style={{ width: pct(c.done) }} />
+              <i className={s.segYou} style={{ width: pct(c.need) }} />
+              <i className={s.segBad} style={{ width: pct(c.bad) }} />
+              <i className={s.segRest} style={{ width: pct(rest), opacity: 0.35 }} />
+            </span>
           </span>
-          <StackedBar
-            size="sm"
-            segments={[
-              { key: 'done', tone: 'success', value: c.done },
-              { key: 'need', tone: 'warning', value: c.need },
-              { key: 'bad', tone: 'danger', value: c.bad },
-              { key: 'rest', tone: 'neutral', value: rest },
-            ]}
-          />
         </span>
-        <span className={cx('text-20 font-bold tabular-nums', c.need ? 'text-danger-text' : 'text-approved-text')}>
-          {c.need || <Icon name="check" />}
-        </span>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" className="text-ds-muted" />
+        <span className={cx(s.big, 'tabular-nums', c.need ? s.hot : s.ok)}>{c.need || <Icon name="check" />}</span>
+        <Icon name="chevron-down" size="sm" className={cx(s.chev, open && s.chevOpen)} />
       </button>
 
       {open ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle px-3 py-2">
-            <SegmentedControl
-              shape="pill"
-              ariaLabel={`Split ${group.name} by`}
-              value={subBy}
-              onChange={onSubBy}
-              items={subs.map((k) => ({ id: k, label: GROUP_LABELS[k] }))}
-            />
+        <div className={s.rows}>
+          <div className={s.gtool}>
+            <div className={s.subsw} role="group" aria-label={`Split ${group.name} by`}>
+              {subs.map((k) => (
+                <button key={k} type="button" aria-pressed={subBy === k} onClick={() => onSubBy(k)}>
+                  {GROUP_LABELS[k]}
+                </button>
+              ))}
+            </div>
             {approveAll && approveAll.count ? (
-              <Button type="primary" size="sm" shape="round" icon={<Icon name="check" size="sm" />} onClick={approveAll.onClick}>
+              <button type="button" className={s.quick} onClick={approveAll.onClick}>
+                <Icon name="check" size="sm" />
                 {approveAll.label} {approveAll.count}
-              </Button>
+              </button>
             ) : null}
           </div>
           {children}
-        </>
+        </div>
       ) : null}
-    </Card>
+    </div>
   );
 }
