@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button, SegmentedControl, Sheet, cx } from '@/design-system';
+import { Button, Icon, SegmentedControl, Sheet, cx } from '@/design-system';
 import { QMap } from '../questions/QuestionViews';
 import { ZoomPane } from './ZoomPane';
 import { LiveMap } from './LiveMap';
@@ -156,13 +156,19 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
 }
 
 /* ✕ and ✓ — the same decisions as the swipe, floating over the bottom of the card (Undo is in the toast) */
-export function SwipeActions({ onReject, onApprove, canDecide = true, className }) {
+/* 2 Dec 2026 · onEdit: an Edit button between ✕ and ✓ — Edit and approve for the front card (when it can be edited) */
+export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = true, className }) {
   const round = 'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35';
   return (
-    <div className={cx('pointer-events-none flex items-center justify-center gap-16', className)}>
+    <div className={cx('pointer-events-none flex items-center justify-center', onEdit ? 'gap-8' : 'gap-16', className)}>
       <button type="button" aria-label="Reject" disabled={!canDecide} onClick={onReject} className={cx(round, 'text-24 font-extrabold text-danger-text')}>
         ✕
       </button>
+      {onEdit ? (
+        <button type="button" aria-label="Edit and approve" disabled={!canDecide} onClick={onEdit} className={cx(round, 'size-12 text-brand-text')}>
+          <Icon name="pencil" />
+        </button>
+      ) : null}
       <button type="button" aria-label="Approve" disabled={!canDecide} onClick={onApprove} className={cx(round, 'text-28 font-extrabold text-success')}>
         ✓
       </button>
@@ -339,7 +345,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
     else paint(0, 'back');
   };
 
-  const actionsNode = typeof actions === 'function' ? actions({ approve: () => decide(1), reject: () => decide(-1), canDecide: Boolean(front) && !busy }) : actions;
+  const actionsNode = typeof actions === 'function' ? actions({ approve: () => decide(1), reject: () => decide(-1), canDecide: Boolean(front) && !busy, item: front }) : actions;
 
   return (
     <div

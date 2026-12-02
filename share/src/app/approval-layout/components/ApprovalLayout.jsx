@@ -214,6 +214,21 @@ export function ApprovalLayout({
   const [editing, setEditing] = useState(null); // { id, value }
   const sheetId = s.sheetItem?.id ?? null;
   useEffect(() => setEditing(null), [sheetId]);
+  /* 2 Dec 2026 · Edit on a card: open that answer straight into Edit and approve (after the reset above) */
+  const [editNext, setEditNext] = useState(null);
+  useEffect(() => {
+    if (!editNext || sheetId !== editNext || !s.sheetItem) return;
+    if (editor) setEditing({ id: sheetId, value: editor.init ? editor.init(s.sheetItem) : null });
+    setEditNext(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetId, editNext]);
+  const canEditItem = (it) => Boolean(it && ((editor && (editor.can ? editor.can(it) : true)) || (!editor && editFields.length)));
+  const editCard = (id) => {
+    if (editor) {
+      setEditNext(id);
+      open(id, 'decide');
+    } else open(id, 'edit');
+  };
   const isEditing = Boolean(editor && editing && editing.id === sheetId && s.sheetItem);
   const canEditor = Boolean(editor && s.sheetItem && (editor.can ? editor.can(s.sheetItem) : true));
   const scopeNeed = needIds(s.inScope);
@@ -274,7 +289,14 @@ export function ApprovalLayout({
                   return it ? (renderDetail ? renderDetail(it, { card: true }) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
                 }}
                 holding={reasonFor != null}
-                actions={({ approve, reject, canDecide }) => <SwipeActions canDecide={canDecide} onReject={reject} onApprove={approve} />}
+                actions={({ approve, reject, canDecide, item }) => (
+                  <SwipeActions
+                    canDecide={canDecide}
+                    onReject={reject}
+                    onApprove={approve}
+                    onEdit={item && canEditItem(need.find((x) => x.id === item.id)) ? () => editCard(item.id) : null}
+                  />
+                )}
                 empty={{ text: `${s.scopeCounts.done} approved · ${s.scopeCounts.bad} rejected` }}
               />
               </div>

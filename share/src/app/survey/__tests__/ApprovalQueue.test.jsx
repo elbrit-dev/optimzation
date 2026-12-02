@@ -91,6 +91,24 @@ describe('To approve (the shared layout)', () => {
     expect(JSON.parse(decided(spy)[0].answers)).toEqual([{ id: 'q1', answer: '40' }]);
     expect(await screen.findByText('Approved with your changes.')).toBeTruthy();
   });
+
+  it('Cards: the Edit button between ✕ and ✓ opens the front card in Edit and approve', async () => {
+    const user = userEvent.setup();
+    const { spy } = setup();
+    await screen.findByText('Ganga Pharma Agencies');
+    await user.click(screen.getByRole('tab', { name: 'Cards' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit and approve' }));
+    const sheet = await screen.findByRole('dialog');
+    const save = await within(sheet).findByRole('button', { name: 'Save and approve' });
+    expect(save.disabled).toBe(true);
+    const box = within(sheet).queryByDisplayValue('38') || within(sheet).getByDisplayValue('12');
+    const was = box.value;
+    fireEvent.change(box, { target: { value: String(Number(was) + 2) } });
+    await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Save and approve' }).disabled).toBe(false));
+    await user.click(within(sheet).getByRole('button', { name: 'Save and approve' }));
+    await waitFor(() => expect(decided(spy)[0]).toMatchObject({ decision: 'edit_approve' }));
+    expect(JSON.parse(decided(spy)[0].answers)[0].answer).toBe(String(Number(was) + 2));
+  });
 });
 
 describe('survey answers as layout items', () => {
