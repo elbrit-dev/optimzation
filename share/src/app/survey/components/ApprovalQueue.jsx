@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, cx } from '@/design-system';
+import { Dialog, Icon, cx } from '@/design-system';
+import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
 import { ApprovalLayout } from '@/app/approval-layout/components/ApprovalLayout';
 import { AIChecks } from '@/app/approval-layout/components/swipe/SwipeParts';
 import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
@@ -125,6 +126,45 @@ function useReads(api, row) {
 
 /* ---- the detail: everything the rep sent, as the survey shows it ---- */
 
+/* 2 Dec 2026 · a photo in the answer: tap it and it opens over the page (not a new page), big, to zoom — pinch, drag
+   around, double tap, + / − (the cards' zoom) */
+function PhotoPop({ src, name }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`See the photo ${name}`} className="group relative block w-full overflow-hidden rounded-lg bg-[#111]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={name} className="max-h-72 w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]" />
+        <span aria-hidden="true" className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-11 font-semibold text-white backdrop-blur-md">
+          <Icon name="search-plus" size="sm" />
+          Tap to zoom
+        </span>
+      </button>
+      <Dialog.Root open={open} onOpenChange={setOpen} backName="photo">
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Viewport className="p-3">
+            <Dialog.Popup className="w-[min(960px,96vw)] max-w-none gap-2 p-2">
+              <div className="flex items-center gap-2 pl-1">
+                <Dialog.Title className="min-w-0 flex-1 truncate text-12 font-semibold text-heading">{name}</Dialog.Title>
+                <Dialog.Close aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-md text-ds-muted hover:bg-sunken">
+                  <Icon name="times" size="sm" />
+                </Dialog.Close>
+              </div>
+              <div className="relative h-[78dvh] overflow-hidden rounded-md bg-[#111]">
+                <ZoomPane resetKey={src}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt={name} className="absolute inset-0 size-full object-contain" draggable={false} />
+                </ZoomPane>
+              </div>
+            </Dialog.Popup>
+          </Dialog.Viewport>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
 function FileBlock({ api, f, where, read, response }) {
   const photos = usePhotos(api, IMG_RX.test(f.name || f.url) ? [{ url: f.url, response }] : []);
   const src = photos.get(f.url);
@@ -133,10 +173,7 @@ function FileBlock({ api, f, where, read, response }) {
     <div className="flex min-w-0 flex-col gap-1.5">
       {where ? <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">{where}</span> : null}
       {src ? (
-        <a href={src} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg bg-[#111]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src} alt={f.name || 'Photo'} className="max-h-72 w-full object-contain" />
-        </a>
+        <PhotoPop src={src} name={f.name || 'Photo'} />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
           <Icon name={/\.pdf$/i.test(f.name || f.url) ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />
