@@ -18,7 +18,7 @@
 # WHOSE NUMBERS: the caller's SEAT (Employee.custom_role_profile, else
 # role_id) and every seat under it in the Role Profile tree, any depth —
 # read past permissions, as Elbrit Entry Team does, and only for that
-# subtree. The IT role profile gets the whole Sales tree. `root` narrows to
+# subtree. IT and the CEO get the whole Sales tree. `root` narrows to
 # a seat INSIDE that subtree; anything else falls back to the caller's seat.
 #
 # THE WINDOW: April of `fy` (default: the FY of today) to `upto` (default:
@@ -58,7 +58,12 @@
 #              personal month — the Home Overview's review section.)
 #              visits per month by level (doctorVisits).
 #   products   every product the scope moved this FY: secondary strips/₹
-#              per seat and primary strips/₹ per (dept, HQ) pair, by month.
+#              per seat and primary strips/₹ per (dept, HQ), by month —
+#              primary rows index `pairKeys` [[dept, hq]], so this block
+#              runs alone (the page asks for it beside the core).
+#   coverage   (only when asked, with month=YYYY-MM) the doctors on each
+#              seat's list (Lead Sales Team role profiles) its holder did not
+#              visit that month — see the block.
 #   service    Doctor Service per month × seat × doctor × service × state:
 #              rows [month, s, doctor, service, state, amount, count]. Draft
 #              rows ARE kept: on production every FY 26-27 Doctor Service is
@@ -83,7 +88,8 @@
 # =====================================================================
 
 SALES_ROOT = "Sales"
-IT_PROFILE = "IT"
+WHOLE_SALES_PROFILES = ["IT", "CEO"]   # User.role_profile_name
+WHOLE_SALES_SEATS = ["Admin"]          # Employee.custom_role_profile (the CEO's)
 CHUNK = 500
 BASELINE_MONTHS = 3
 ENTRY_DUE_DAY = 13      # as Ring Nav's ENTRY_DUE_DAY
@@ -184,7 +190,11 @@ mi = {}
 for i in range(len(months)):
     mi[months[i]] = i
 want = (form.get("parts") or "").split(",")
-parts = [p for p in ALL_PARTS if p in want] or ALL_PARTS
+parts = [p for p in ALL_PARTS if p in want]
+if "coverage" in want:          # never by default: asked for by the Not visited tab
+    parts.append("coverage")
+else:
+    parts = parts or ALL_PARTS
 with_drafts = str(form.get("drafts") or "0") == "1"
 open_from = add_months(this_month, -1) if int(today[8:10]) <= ENTRY_DUE_DAY else this_month
 
@@ -198,12 +208,15 @@ def last_day(m):
 
 
 # ---- WHO: the caller's seat, the subtree they may read, the root asked for
-is_it = frappe.db.get_value("User", me, "role_profile_name") == IT_PROFILE
 my_seat = None
 mine = frappe.get_all("Employee", filters={"user_id": me, "status": "Active"},
                       fields=["custom_role_profile", "role_id"], limit_page_length=1)
 if mine:
     my_seat = mine[0].get("custom_role_profile") or mine[0].get("role_id") or None
+# The whole Sales tree: IT, and the CEO (user profile "CEO", seat "Admin" —
+# a top of its own, not above Sales, so as a seat it would hold no one).
+is_it = ((frappe.db.get_value("Role Profile", frappe.db.get_value("User", me, "role_profile_name") or "-", "custom_role_template") or frappe.db.get_value("User", me, "role_profile_name")) in WHOLE_SALES_PROFILES  # BO- seat -> its role template (effective profile)
+         or my_seat in WHOLE_SALES_SEATS)
 
 profiles = {}
 kids = {}
@@ -770,7 +783,7 @@ else:
     # item_code), named and branded from Item.
     #   items     [[code, name, brand]]
     #   rows      [month, s, item, soldQty, soldValue]
-    #   primary   [month, pair, item, qty, value]
+    #   primary   [month, pairKey, item, qty, value]   pairKeys [[dept, hq]]
     if "products" in parts:
         codes = []
         code_i = {}
@@ -799,35 +812,43 @@ else:
                 if mi.get(r.get("m")) is None:
                     continue
                 prows.append([mi[r.get("m")], si_of[r.get("s")], item_index(r.get("it")), num(r.get("q")), num(r.get("v"))])
+        # Primary per (department, HQ) of the scope's departments, keyed by
+        # name (pairKeys) rather than by the sales block's pair index, so
+        # products can be asked for alone — the page fetches it in its own
+        # call, beside the core, instead of after it.
         pprim = []
-        if answer.get("sales"):
-            pidx = {}
-            dps = []
-            for i in range(len(answer["sales"]["pairs"])):
-                pr = answer["sales"]["pairs"][i]
-                pidx[pr["dept"] + "|" + pr["hq"]] = i
-                if pr["dept"] not in dps:
-                    dps.append(pr["dept"])
-            if dps:
-                for r in frappe.db.sql("""
-                    SELECT sii.custom_department AS d, sii.custom_hq AS h, sii.item_code AS it,
-                           DATE_FORMAT(si.posting_date, '%%Y-%%m') AS m,
-                           SUM(sii.qty) AS q, SUM(sii.taxable_value) AS v
-                    FROM `tabSales Invoice` si
-                    INNER JOIN `tabSales Invoice Item` sii ON sii.parent = si.name
-                    WHERE si.custom_is_sample = 0 AND si.is_internal_customer = 0
-                      AND (si.whg_ignore_invoice = 0 OR si.whg_ignore_invoice IS NULL)
-                      AND si.status NOT IN ('Draft', 'Cancelled', 'Internal Transfer')
-                      AND si.custom_is_claim = 0
-                      AND si.posting_date BETWEEN %(a)s AND %(b)s
-                      AND sii.custom_department IN %(depts)s
-                    GROUP BY sii.custom_department, sii.custom_hq, sii.item_code, DATE_FORMAT(si.posting_date, '%%Y-%%m')
-                    HAVING q != 0 OR v != 0
-                """, {"a": first_day(fy_start), "b": last_day(months[-1]), "depts": dps}, as_dict=True):
-                    k = (r.get("d") or "") + "|" + (r.get("h") or "")
-                    if pidx.get(k) is None or mi.get(r.get("m")) is None or not r.get("it"):
-                        continue
-                    pprim.append([mi[r.get("m")], pidx[k], item_index(r.get("it")), num(r.get("q")), num(r.get("v"))])
+        pkeys = []
+        pk_i = {}
+        dps = []
+        for t in answer["tree"]:
+            if t.get("dept") and t.get("dept") not in dps:
+                dps.append(t.get("dept"))
+        for pr in (answer.get("sales") or {}).get("pairs") or []:
+            if pr["dept"] not in dps:
+                dps.append(pr["dept"])
+        if dps:
+            for r in frappe.db.sql("""
+                SELECT sii.custom_department AS d, sii.custom_hq AS h, sii.item_code AS it,
+                       DATE_FORMAT(si.posting_date, '%%Y-%%m') AS m,
+                       SUM(sii.qty) AS q, SUM(sii.taxable_value) AS v
+                FROM `tabSales Invoice` si
+                INNER JOIN `tabSales Invoice Item` sii ON sii.parent = si.name
+                WHERE si.custom_is_sample = 0 AND si.is_internal_customer = 0
+                  AND (si.whg_ignore_invoice = 0 OR si.whg_ignore_invoice IS NULL)
+                  AND si.status NOT IN ('Draft', 'Cancelled', 'Internal Transfer')
+                  AND si.custom_is_claim = 0
+                  AND si.posting_date BETWEEN %(a)s AND %(b)s
+                  AND sii.custom_department IN %(depts)s
+                GROUP BY sii.custom_department, sii.custom_hq, sii.item_code, DATE_FORMAT(si.posting_date, '%%Y-%%m')
+                HAVING q != 0 OR v != 0
+            """, {"a": first_day(fy_start), "b": last_day(months[-1]), "depts": dps}, as_dict=True):
+                if mi.get(r.get("m")) is None or not r.get("it") or not r.get("d"):
+                    continue
+                k = (r.get("d") or "") + "|" + (r.get("h") or "")
+                if pk_i.get(k) is None:
+                    pk_i[k] = len(pkeys)
+                    pkeys.append([r.get("d"), r.get("h") or ""])
+                pprim.append([mi[r.get("m")], pk_i[k], item_index(r.get("it")), num(r.get("q")), num(r.get("v"))])
         meta_of = {}
         for part in chunks(codes):
             for r in frappe.db.sql("""
@@ -838,9 +859,126 @@ else:
             "items": [[c] + (meta_of.get(c) or [c, None]) for c in codes],
             "rows": prows,
             "primary": pprim,
+            "pairKeys": pkeys,
         }
 
     mark("products")
+
+    # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM)
+    # The doctors on each seat's list — the Lead's Sales Team role profiles
+    # (custom_role_profile) — that the seat's holder did NOT visit that month.
+    # A visit is the Effort block's: a done participant row of a Doctor Visit
+    # plan, by the holder (alone or joint). A vacant seat has no holder, so
+    # its whole list is unvisited; the screen says so.
+    #   seats    {s: [listed, visited]}  every seat in scope with a list
+    #   doctors  [[id, name, code, specialty, category, hq]]
+    #   rows     [s, doctor, planned, missed, lastVisit]  only the unvisited:
+    #            planned = plans for the month (none done), missed = those on
+    #            days already gone, lastVisit = the holder's last done visit
+    #            in the 12 months before (null: none)
+    if "coverage" in parts:
+        cm = form.get("month") or ""
+        if not valid_month(cm) or mi.get(cm) is None:
+            cm = months[-1]
+        listed = {}            # seat|doctor -> 1
+        per_seat = {}
+        for part in chunks(seats):
+            for r in frappe.db.sql("""
+                SELECT DISTINCT role_profile_list AS s, parent AS d
+                FROM `tabRole Profile Multiselect`
+                WHERE parenttype = 'Lead' AND parentfield = 'custom_role_profile'
+                  AND role_profile_list IN %(seats)s
+            """, {"seats": part}, as_dict=True):
+                if si_of.get(r.get("s")) is None or not r.get("d"):
+                    continue
+                listed[r.get("s") + "|" + r.get("d")] = 1
+                per_seat[r.get("s")] = per_seat.get(r.get("s"), 0) + 1
+        seen = {}              # seat|doctor -> [done, planned, missed]
+        last_seen = {}         # seat|doctor -> last done visit date
+        cov_emps = []
+        for s in seats:
+            for h in holders.get(s) or []:
+                if not is_vacant_name(h.get("employee_name")) and h.get("name") not in cov_emps:
+                    cov_emps.append(h.get("name"))
+        seat_of_emp = {}
+        users_of = {}
+        for s in seats:
+            for h in holders.get(s) or []:
+                seat_of_emp[h.get("name")] = s
+                if h.get("user_id"):
+                    users_of[str(h.get("user_id")).lower()] = h.get("name")
+        for part in chunks(cov_emps):
+            users = [u for u in users_of if users_of[u] in part]
+            q = {"emps": part, "users": users or ["-"],
+                 "a": first_day(cm) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
+                 "ya": first_day(add_months(cm, -12)) + " 00:00:00",
+                 "ya_end": first_day(cm) + " 00:00:00", "today": today + " 00:00:00"}
+            for r in frappe.db.sql("""
+                SELECT """ + PERSON + """ AS emp, e.custom_doctor AS doc,
+                       SUM(CASE WHEN """ + DONE + """ THEN 1 ELSE 0 END) AS done,
+                       COUNT(*) AS planned,
+                       SUM(CASE WHEN p.custom_visit_time IS NULL AND e.starts_on < %(today)s THEN 1 ELSE 0 END) AS missed,
+                       MAX(CASE WHEN """ + DONE + """ THEN DATE(e.starts_on) END) AS last
+                """ + JOINS + """
+                WHERE """ + VISIT + """ AND """ + MINE + """ AND e.custom_doctor IS NOT NULL
+                GROUP BY emp, e.custom_doctor
+            """, q, as_dict=True):
+                s = seat_of_emp.get(r.get("emp"))
+                if not s:
+                    continue
+                k = s + "|" + str(r.get("doc"))
+                c = seen.get(k) or [0, 0, 0]
+                c[0] = c[0] + int(r.get("done") or 0)
+                c[1] = c[1] + int(r.get("planned") or 0)
+                c[2] = c[2] + int(r.get("missed") or 0)
+                seen[k] = c
+            for r in frappe.db.sql("""
+                SELECT """ + PERSON + """ AS emp, e.custom_doctor AS doc, MAX(DATE(e.starts_on)) AS last
+                """ + JOINS + """
+                WHERE e.event_category = 'Doctor Visit plan' AND e.starts_on >= %(ya)s AND e.starts_on < %(ya_end)s
+                  AND """ + MINE + """ AND """ + DONE + """ AND e.custom_doctor IS NOT NULL
+                GROUP BY emp, e.custom_doctor
+            """, q, as_dict=True):
+                s = seat_of_emp.get(r.get("emp"))
+                if not s or not r.get("last"):
+                    continue
+                k = s + "|" + str(r.get("doc"))
+                d = str(r.get("last"))[:10]
+                if k not in last_seen or d > last_seen[k]:
+                    last_seen[k] = d
+        cov_ids = []
+        cov_i = {}
+        crow = []
+        visited = {}
+        for k in listed:
+            s = k.split("|")[0]
+            d = k[len(s) + 1:]
+            c = seen.get(k) or [0, 0, 0]
+            if c[0] > 0:
+                visited[s] = visited.get(s, 0) + 1
+                continue
+            if cov_i.get(d) is None:
+                cov_i[d] = len(cov_ids)
+                cov_ids.append(d)
+            crow.append([si_of[s], cov_i[d], c[1], c[2], last_seen.get(k)])
+        cinfo = [None] * len(cov_ids)
+        for part in chunks(cov_ids):
+            for r in frappe.db.sql("""
+                SELECT name, lead_name, custom_doctor_code, custom_specialty, custom_category, territory
+                FROM `tabLead` WHERE name IN %(ids)s
+            """, {"ids": part}, as_dict=True):
+                cinfo[cov_i[r.get("name")]] = [r.get("name"), r.get("lead_name"), r.get("custom_doctor_code"),
+                                               (r.get("custom_specialty") or "").upper() or None,
+                                               r.get("custom_category"), r.get("territory")]
+        for i in range(len(cov_ids)):
+            if cinfo[i] is None:
+                cinfo[i] = [cov_ids[i], cov_ids[i], None, None, None, None]
+        cseats = {}
+        for s in per_seat:
+            cseats[str(si_of[s])] = [per_seat[s], visited.get(s, 0)]
+        answer["coverage"] = {"month": cm, "seats": cseats, "doctors": cinfo, "rows": crow}
+
+    mark("coverage")
 
     # ---- the doctors both blocks name
     if doctor_ids:

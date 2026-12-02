@@ -67,6 +67,17 @@ class FakeDB:
             return [D(name="ITEM A", item_name="Item A Tab", brand="BRAND A")]
         if "`tabLeave Application`" in q:
             return [D(emp="E3", f="2026-08-01", t="2026-08-03", half=0)]   # Sat, Sun, Mon -> 2 days
+        if "SELECT DISTINCT role_profile_list AS s, parent AS d" in q:
+            return [D(s="BE1-TEST-A", d="DR-1"), D(s="BE1-TEST-A", d="DR-2"), D(s="BE1-TEST-A", d="DR-3"),
+                    D(s="BE2-TEST-B", d="DR-4"), D(s="BE3-TEST-C", d="DR-1"), D(s="BE9-OTHER", d="DR-9")]
+        if "%(ya_end)s" in q:
+            return [D(emp="E3", doc="DR-2", last=datetime.date(2026, 7, 10)), D(emp="E3", doc="DR-3", last=datetime.date(2026, 5, 1)),
+                    D(emp="E5", doc="DR-1", last=datetime.date(2026, 6, 1)), D(emp="E-OUTSIDER", doc="DR-4", last=datetime.date(2026, 7, 1))]
+        if "e.custom_doctor AS doc" in q and "%(today)s" in q:
+            assert values["a"] == "2026-08-01 00:00:00" and values["b"].startswith("2026-08-31")
+            return [D(emp="E3", doc="DR-1", done=1, planned=1, missed=0, last=datetime.date(2026, 8, 4)),
+                    D(emp="E3", doc="DR-2", done=0, planned=2, missed=1, last=None),
+                    D(emp="E-OUTSIDER", doc="DR-4", done=3, planned=3, missed=0, last=None)]
         if "e.custom_doctor AS doc" in q and "MIN(DATE_FORMAT" not in q:
             assert "e.custom_doctor IN %(ids)s" in q
             return [D(doc="DR-1", who="E3", m="2026-08", n=2, d="2026-08-20"), D(doc="DR-1", who="E2", m="2026-08", n=1, d="2026-08-21"),
@@ -248,9 +259,28 @@ pr = p["products"]
 check(pr["items"] == [["ITEM A", "Item A Tab", "BRAND A"], ["ITEM C", "ITEM C", None]], "every product, named and branded from Item")
 check(pr["rows"] == [[aug, seat["BE1-TEST-A"], 0, 40, 4000]], "product secondary per seat and item")
 check([r[2:] for r in pr["primary"]] == [[0, 50, 5000], [1, 3, 300]], "product primary qty and value by pair, item by code")
+check(pr["pairKeys"] == [["Dept A", "HQ-One"]] and [r[1] for r in pr["primary"]] == [0, 0], "primary rows index pairKeys by dept + HQ")
+po, dbp = run("sm@example.test", {"upto": "2026-09", "parts": "tree,products"})
+check("sales" not in po and "effort" not in po, "products asked alone runs only products")
+check(po["products"]["pairKeys"] == [["Dept A", "HQ-One"]] and len(po["products"]["primary"]) == 2, "products alone still has primary (depts from the tree)")
+check(len(po["products"]["rows"]) == 1, "products alone has secondary")
 n, _ = run("sm@example.test", {"upto": "2026-09", "parts": "tree,doctors"})
 check("effort" not in n and "products" not in n and n["doctorLastVisit"][0] is None, "parts leave effort, products and visits out")
 
 o, _ = run("sm@example.test", {"upto": "2026-09", "parts": "tree,effort", "effort": "own"})
 check([e[0] for e in o["effort"]["employees"]] == ["E1"], "effort=own counts only the root seat's own holder")
+cv, dbc = run("sm@example.test", {"upto": "2026-09", "parts": "tree,coverage", "month": "2026-08"})
+check(list(cv.keys()).count("effort") == 0 and "sales" not in cv, "coverage asked alone runs nothing else")
+cg = cv["coverage"]
+cs = {t["id"]: i for i, t in enumerate(cv["tree"])}
+check(cg["month"] == "2026-08", "coverage for the month asked")
+check(cg["seats"] == {str(cs["BE1-TEST-A"]): [3, 1], str(cs["BE2-TEST-B"]): [1, 0], str(cs["BE3-TEST-C"]): [1, 0]},
+      "listed and visited per seat; a seat outside the scope is dropped")
+got = sorted([[cv["tree"][r[0]]["id"], cg["doctors"][r[1]][0]] + r[2:] for r in cg["rows"]])
+check(got == [["BE1-TEST-A", "DR-2", 2, 1, "2026-07-10"], ["BE1-TEST-A", "DR-3", 0, 0, "2026-05-01"],
+              ["BE2-TEST-B", "DR-4", 0, 0, None], ["BE3-TEST-C", "DR-1", 0, 0, "2026-06-01"]],
+      "unvisited listed doctors: planned/missed, last visit by the seat's own holder; vacant seat all unvisited")
+check(cg["doctors"][[d[0] for d in cg["doctors"]].index("DR-2")][1] == "Dr DR-2", "coverage doctors named from Lead")
+nc, _ = run("sm@example.test", {"upto": "2026-09", "parts": "tree,doctors"})
+check("coverage" not in nc, "coverage never by default")
 sys.exit(1 if check.failed else 0)

@@ -543,7 +543,7 @@ export function childRows(ix, scope, mi) {
 }
 
 /* The headline numbers of one scope — a tree node, a child, a department. */
-export function scopeRow(ix, c, mi) {
+export function scopeRow(ix, c, mi, cov = null) {
   const db = doctorBuckets(ix, c, mi);
   const st = stockists(ix, c, mi);
   return {
@@ -555,6 +555,7 @@ export function scopeRow(ix, c, mi) {
     doctors: db.missing ? null : db.summary,
     stock: st.missing ? null : st.summary,
     gap: entryGap(ix, c, mi),
+    coverage: coverageSummary(ix, cov, c),
     leaf: c.sel?.kind === 'dept' || !(ix.kids.get(ix.byId.get(c.sel.id)) ?? []).length,
   };
 }
@@ -714,6 +715,121 @@ export function hqDayTable(ix, scope, own, kind) {
     .map(([hq, by]) => ({ hq, by, total: [...by.values()].reduce((t, v) => t + v, 0) }))
     .sort((a, b) => b.total - a.total);
   return rows;
+}
+
+/* ---- not visited: listed doctors the seat's holder did not see ----------
+ *
+ * The `coverage` answer (asked for alone, one month — useReview with
+ * parts 'tree,coverage' and month): every seat's list is the doctors whose
+ * Lead names the seat in its Sales Team role profiles; a doctor is visited
+ * when the seat's holder made a done visit that month (alone or joint).
+ *   seats    {s: [listed, visited]}
+ *   doctors  [[id, name, code, specialty, category, hq]]
+ *   rows     [s, doctor, planned, missed, lastVisit] — the unvisited only
+ * Seat indexes are the coverage answer's own tree; `seatsOf` maps them onto
+ * the page's (the same root gives the same tree, but never assume it). */
+
+export const NOT_VISITED_KINDS = [
+  { id: 'planned', label: 'Planned, not met' },
+  { id: 'unplanned', label: 'Not planned' },
+  { id: 'long', label: 'Not visited 3+ months' },
+  { id: 'vacant', label: 'Vacant seat' },
+];
+
+const COV_SEATS = new WeakMap();
+function seatsOf(ix, cov) {
+  if (!COV_SEATS.has(cov)) COV_SEATS.set(cov, (cov.tree ?? []).map((t) => ix.byId.get(t.id) ?? -1));
+  return COV_SEATS.get(cov);
+}
+
+/* cov: the whole coverage answer, or null while it loads. */
+export function coverageSummary(ix, cov, scope) {
+  const C = cov?.coverage;
+  if (!C) return null;
+  const map = seatsOf(ix, cov);
+  let listed = 0;
+  let visited = 0;
+  for (const [s, [l, v]] of Object.entries(C.seats)) {
+    if (!scope.seats.has(map[Number(s)])) continue;
+    listed += l;
+    visited += v;
+  }
+  return { listed, visited, notVisited: listed - visited, share: listed ? visited / listed : null };
+}
+
+export function notVisited(ix, cov, scope, mi) {
+  const C = cov?.coverage;
+  if (!C) return null;
+  const map = seatsOf(ix, cov);
+  const longAgo = `${addMonths(C.month, -3)}-01`;
+  const per = new Map();
+  for (const [cs, d, planned, missed, last] of C.rows) {
+    const s = map[cs];
+    if (!scope.seats.has(s)) continue;
+    let r = per.get(d);
+    if (!r) {
+      r = { seats: [], planned: 0, missed: 0, last: null };
+      per.set(d, r);
+    }
+    const node = ix.tree[s];
+    r.seats.push({ seat: s, name: node?.vacant ? `Vacant · ${node.id}` : node?.name, tier: node?.tier ?? null, vacant: Boolean(node?.vacant) });
+    r.planned += planned;
+    r.missed += missed;
+    if (last && (!r.last || last > r.last)) r.last = last;
+  }
+
+  /* This month's doctor support in scope, to put the valuable doctors first. */
+  const support = new Map();
+  for (const [m, s, d, a] of ix.supRows) {
+    if (m === mi && scope.seats.has(s)) support.set(d, (support.get(d) ?? 0) + a);
+  }
+
+  const rows = [];
+  for (const [d, r] of per) {
+    const [id, name, code, spec, category, hq] = C.doctors[d] ?? [];
+    const vacant = r.seats.every((x) => x.vacant);
+    const k = ix.docIndex?.get(id);
+    rows.push({
+      doctor: id,
+      name: name ?? id,
+      code: code ?? null,
+      spec: spec ?? null,
+      category: category ?? null,
+      hq: hq ?? null,
+      seats: r.seats,
+      planned: r.planned,
+      missed: r.missed,
+      last: r.last,
+      vacant,
+      kind: vacant ? 'vacant' : r.planned ? 'planned' : 'unplanned',
+      long: !vacant && (!r.last || r.last < longAgo),
+      support: k == null ? 0 : support.get(k) ?? 0,
+    });
+  }
+  rows.sort((a, b) => Number(a.vacant) - Number(b.vacant)
+    || b.support - a.support
+    || String(a.last ?? '').localeCompare(String(b.last ?? ''))
+    || String(a.name).localeCompare(String(b.name)));
+
+  const count = (f) => rows.filter(f).length;
+  return {
+    month: C.month,
+    rows,
+    summary: {
+      ...coverageSummary(ix, cov, scope),
+      doctors: rows.length,
+      planned: count((r) => r.kind === 'planned'),
+      unplanned: count((r) => r.kind === 'unplanned'),
+      long: count((r) => r.long),
+      vacant: count((r) => r.vacant),
+      supportAtRisk: rows.reduce((t, r) => t + r.support, 0),
+    },
+  };
+}
+
+function addMonths(m, n) {
+  const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 /* ---- investment (Doctor Service) ---------------------------------------- */
@@ -976,6 +1092,15 @@ export function doctorRoi(ix, service, support, mi) {
    this month's secondary ₹ and strips, last month, the change, YTD, share of
    the scope's secondary this month, primary ₹ and strips, primary ÷
    secondary, and a month-by-month secondary series (FY to the month). */
+const PAIR_KEYS = new WeakMap();
+function pairKeyMap(ix, P) {
+  if (!PAIR_KEYS.has(ix)) {
+    const at = new Map(ix.pairs.map((p, i) => [`${p.dept}|${p.hq}`, i]));
+    PAIR_KEYS.set(ix, P.pairKeys.map(([d, h]) => at.get(`${d}|${h}`) ?? -1));
+  }
+  return PAIR_KEYS.get(ix);
+}
+
 export function productList(ix, scope, mi) {
   const P = ix.raw?.products;
   if (!P) return null;
@@ -991,7 +1116,11 @@ export function productList(ix, scope, mi) {
     r.sec.set(m, (r.sec.get(m) ?? 0) + v);
     r.secQ.set(m, (r.secQ.get(m) ?? 0) + q);
   }
-  for (const [m, p, k, q, v] of P.primary) {
+  /* primary rows index pairKeys [[dept, hq]] (products asked alone); an
+     older script indexed sales.pairs directly. */
+  const pairAt = P.pairKeys ? pairKeyMap(ix, P) : null;
+  for (const [m, pk, k, q, v] of P.primary) {
+    const p = pairAt ? pairAt[pk] : pk;
     if (m < ix.fyStart || m > mi || !pairs.has(p)) continue;
     const r = get(k);
     r.pri.set(m, (r.pri.get(m) ?? 0) + v);

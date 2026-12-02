@@ -30,6 +30,7 @@ import { ProductsSection } from './ProductsSection';
 import { MoreSection } from './MoreSection';
 import { SalesSection } from './SalesSection';
 import { DoctorsSection } from './DoctorsSection';
+import { NotVisitedSection } from './NotVisitedSection';
 import { StockistsSection } from './StockistsSection';
 import { ScopeTree } from './ScopeTree';
 import { Notice } from './bits';
@@ -61,6 +62,7 @@ const TABS = [
   { id: 'sales', label: 'Sales' },
   { id: 'effort', label: 'Effort' },
   { id: 'doctors', label: 'Doctors' },
+  { id: 'missed', label: 'Not visited' },
   { id: 'stockists', label: 'Stockists' },
   { id: 'investment', label: 'Investment' },
   { id: 'products', label: 'Products' },
@@ -69,12 +71,14 @@ const TABS = [
    exists on MOCK data (data/mocks.js) and shows only with showMockSheets. */
 const MOCK_TAB = { id: 'more', label: 'Other sheets · mock' };
 
-/* Two calls. The core (≈2 s on production) draws the page; the rest —
-   visits, leave and products (≈8 s) — follows in the background and
-   replaces it with a superset, so nothing on screen changes but the gaps
-   filling in. */
+/* Three calls. The core (≈2 s on production) draws the page; visits and
+   leave follow it in the background and replace it with a superset, so
+   nothing on screen changes but the gaps filling in. Products runs in its
+   own call from the start, beside the core: it used to ride at the end of
+   the visits call and so waited for everything else. */
 const CORE = 'tree,sales,secondary,doctors,service';
-const ALL = `${CORE},effort,products`;
+const ALL = `${CORE},effort`;
+const PRODUCTS = 'tree,products';
 
 const LENSES = [
   { id: 'team', label: 'Team' },
@@ -94,9 +98,15 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   const ask = { gqlEnvironment, gqlToken, root, fy, upto: upto || until, drafts: includeDrafts };
   const core = useReview({ ...ask, parts: CORE });
   const full = useReview({ ...ask, parts: ALL, enabled: Boolean(core.data) });
-  const data = full.data ?? core.data;
+  const prod = useReview({ ...ask, parts: PRODUCTS });
+  const base = full.data ?? core.data;
+  const data = useMemo(
+    () => (base && prod.data?.products ? { ...base, products: prod.data.products } : base),
+    [base, prod.data],
+  );
   const { error, loading, reload } = core;
   const restLoading = Boolean(core.data) && !full.data && !full.error;
+  const productsLoading = !prod.data && !prod.error;
   const ix = useMemo(() => (data ? indexAnswer(data) : null), [data]);
 
   const [lens, setLens] = useState('team');
@@ -107,6 +117,15 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   /* The tree panel on a phone: closed shows only the current pick, so the
      numbers are not pushed below the fold. From @5xl it is always open. */
   const [treeOpen, setTreeOpen] = useState(false);
+
+  /* Not visited: each seat's doctor list against its holder's visits, one
+     month per call (a region lists ~4,000 doctors). Asked for only once the
+     tab has been opened, then kept up with the month. */
+  const [wantCov, setWantCov] = useState(false);
+  useEffect(() => { if (tab === 'missed') setWantCov(true); }, [tab]);
+  const covMonth = ix && mi != null ? ix.months[mi] : null;
+  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, enabled: wantCov && Boolean(covMonth) });
+  const cov = covCall.data?.coverage?.month === covMonth ? covCall.data : null;
 
   /* Another root, FY or month range starts over at its top. The background
      answer (same root, more blocks) must NOT: it would throw away a pick
@@ -264,6 +283,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 dept={dept}
                 onSeat={choose(seatOnly)}
                 onDept={choose(setDept)}
+                cov={cov}
               />
             </div>
           </Card>
@@ -302,7 +322,10 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
             <Tabs items={showMockSheets ? [...TABS, MOCK_TAB] : TABS} value={tab} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
           </div>
           {full.error ? (
-            <Notice>Visits, leave and products could not be loaded: {full.error.message ?? String(full.error)}</Notice>
+            <Notice>Visits and leave could not be loaded: {full.error.message ?? String(full.error)}</Notice>
+          ) : null}
+          {prod.error && tab === 'products' ? (
+            <Notice>Products could not be loaded: {prod.error.message ?? String(prod.error)}</Notice>
           ) : null}
           <div>
             {tab === 'overview' ? (
@@ -335,6 +358,18 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 visitsLoading={restLoading}
               />
             ) : null}
+            {tab === 'missed' ? (
+              <NotVisitedSection
+                ix={ix}
+                cov={cov}
+                scope={view.scope}
+                months={ix.months}
+                mi={mi}
+                open={ix.open}
+                error={covCall.error}
+                onRetry={covCall.reload}
+              />
+            ) : null}
             {tab === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
             {tab === 'effort' ? (
               <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={restLoading} />
@@ -343,7 +378,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} visitsLoading={restLoading} />
             ) : null}
             {tab === 'products' ? (
-              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={restLoading} />
+              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={productsLoading} />
             ) : null}
             {tab === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
           </div>
