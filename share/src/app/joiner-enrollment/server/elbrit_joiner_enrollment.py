@@ -21,10 +21,12 @@
 # refuse them. The cutoff lives HERE, not in the app, so it cannot be changed
 # from the browser.
 #
-# NEEDED: the screen shows only when eligible AND something the form asks
-# for is still missing (`missing`, after the job-application prefill; the
-# declaration does not count). A joiner whose Employee is already complete -
-# filled in by HR, or submitted - gets needed: false and the screen hides.
+# NEEDED: the screen shows only when eligible AND (something the form asks
+# for is still missing - `missing`, after the job-application prefill, the
+# declaration not counted - OR the joiner started the form and has not
+# submitted it). Submitted, or completed by HR before the joiner ever saved:
+# needed: false and the screen hides. The app uses it as a gate between
+# login and home.
 #
 # WHERE IT IS STORED. The form's keys (FIELDS, the answer's `values`) stay as
 # they were; the storage is split in two:
@@ -538,7 +540,9 @@ def answer(employee):
     for f in FIELDS:
         vals[f] = stored_value(f, base["values"].get(f))
     base["missing"] = missing_of(vals, bool(base["education"]), bool(base["epf_nominees"]), bool(base["eps_family"]), base["documents"])
-    base["needed"] = len(base["missing"]) > 0
+    # Started (an Enrollment exists, made by the joiner's first save) but not
+    # submitted: still needed, so a half-done form is not dropped unsubmitted.
+    base["needed"] = len(base["missing"]) > 0 or bool(enr and enr.get("status") != "Submitted")
     base["options"] = {
         "gender": [g.name for g in frappe.get_all("Gender", fields=["name"], ignore_permissions=True)],
         "blood_group": select_options(meta, "blood_group"),

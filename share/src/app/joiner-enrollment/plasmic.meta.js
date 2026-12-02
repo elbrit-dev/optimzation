@@ -46,7 +46,12 @@ export const joinerEnrollmentMeta = {
     onStatus: {
       type: 'eventHandler',
       argTypes: [{ name: 'status', type: 'object' }],
-      helpText: 'Fires after each load with { eligible, needed, missing }. needed is false when the form is hidden (not a joiner after 1 Dec 2026, or nothing left to fill in).',
+      helpText: 'Fires ONCE per load (not after saves) with { eligible, needed, missing, error? }. needed is false when the form is hidden (not a joiner after 1 Dec 2026, nothing left to fill in, or the load failed). As a login -> home gate: if not needed, go to the home page.',
+    },
+    onDone: {
+      type: 'eventHandler',
+      argTypes: [],
+      helpText: "The thank-you card's Continue button (shown only when this is bound). As a gate: go to the home page.",
     },
     className: { type: 'string' },
   },

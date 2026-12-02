@@ -22,8 +22,10 @@ import {
  * elbrit_joiner_enrollment server script finds the caller's own Employee and
  * answers eligible only when its Date of Joining is after 1 Dec 2026, and
  * needed only when something the form asks for is still missing. Otherwise
- * this screen renders NOTHING (onStatus tells the page, to hide a link or
- * card). Saving and uploading are refused by the script for non-joiners too,
+ * this screen renders NOTHING. onStatus reports the decision once per load
+ * (also on a load error, as needed: false), so a page can act as a gate
+ * between login and home: not needed -> go home; onDone (the thank-you
+ * card's Continue) -> go home. Saving and uploading are refused by the script for non-joiners too,
  * so nothing here can be bypassed from the browser.
  *
  * Data: bind gqlToken (the signed-in user's own ERP token) and
@@ -50,6 +52,7 @@ export function JoinerEnrollment({
   onBack,
   onSubmitted,
   onStatus,
+  onDone,
   showWelcome = true,
   className,
 }) {
@@ -71,10 +74,16 @@ export function JoinerEnrollment({
     getEndpointConfigFromUrlKeyAsync(gqlEnvironment)
       .then(({ endpointUrl }) => {
         if (!alive) return;
-        if (!endpointUrl) setLoadError(`No ERP address is set for "${gqlEnvironment}".`);
-        else setClient(createErpClient({ endpointUrl, token: gqlToken }));
+        if (!endpointUrl) {
+          setLoadError(`No ERP address is set for "${gqlEnvironment}".`);
+          onStatus?.({ eligible: false, needed: false, missing: [], error: 'no ERP address' });
+        } else setClient(createErpClient({ endpointUrl, token: gqlToken }));
       })
-      .catch((e) => alive && setLoadError(e.message));
+      .catch((e) => {
+        if (!alive) return;
+        setLoadError(e.message);
+        onStatus?.({ eligible: false, needed: false, missing: [], error: e.message });
+      });
     return () => { alive = false; };
   }, [clientProp, mockScenario, gqlToken, gqlEnvironment]);
 
@@ -84,7 +93,19 @@ export function JoinerEnrollment({
     let alive = true;
     setLoadError(null);
     setAnswer(null);
-    client.load().then((a) => alive && setAnswer(a)).catch((e) => alive && setLoadError(e.message));
+    /* onStatus fires once per load - the gate's decision - not after saves (a submit makes needed false
+       and the thank-you card must stay). A failed load reports needed: false so a gate never traps anyone. */
+    client.load()
+      .then((a) => {
+        if (!alive) return;
+        setAnswer(a);
+        onStatus?.({ eligible: Boolean(a.eligible), needed: Boolean(a.eligible) && a.needed !== false, missing: a.missing ?? [] });
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setLoadError(e.message);
+        onStatus?.({ eligible: false, needed: false, missing: [], error: e.message });
+      });
     return () => { alive = false; };
   }, [client, reload]);
 
@@ -92,11 +113,6 @@ export function JoinerEnrollment({
   /* Show only to an eligible joiner with something still to fill in (the ERP's `needed`). */
   const visible = Boolean(answer?.eligible) && (answer.needed !== false || shownRef.current);
   if (visible) shownRef.current = true;
-
-  useEffect(() => {
-    if (!answer) return;
-    onStatus?.({ eligible: Boolean(answer.eligible), needed: Boolean(answer.eligible) && answer.needed !== false, missing: answer.missing ?? [] });
-  }, [answer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let body;
   if (!signedIn) {
@@ -127,6 +143,7 @@ export function JoinerEnrollment({
         bottomGap={bottomGap}
         onSaved={setAnswer}
         onSubmitted={onSubmitted}
+        onDone={onDone}
         onExit={showWelcome && !answer.submitted_on ? () => setStarted(false) : undefined}
       />
     );
@@ -285,7 +302,7 @@ function Notice({ icon, title, text, tone, action }) {
   );
 }
 
-function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onExit }) {
+function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDone, onExit }) {
   const [form, setForm] = useState(() => fromServer(answer));
   const [documents, setDocuments] = useState(() => answer.documents ?? {});
   const [touched, setTouched] = useState(() => new Set());
@@ -428,7 +445,10 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onExi
             <p className="m-0 text-[length:var(--fs-12)] text-body">
               Sent {answer.submitted_on ? formatDate(answer.submitted_on) : 'just now'}. HR will contact you if anything else is needed before {formatDate(answer.date_of_joining)}.
             </p>
-            <Button type="default" icon={<Icon name="pencil" />} onClick={() => setEditing(true)}>Edit my details</Button>
+            <div className="flex flex-wrap gap-2">
+              {onDone ? <Button type="primary" onClick={() => onDone()}>Continue</Button> : null}
+              <Button type="default" icon={<Icon name="pencil" />} onClick={() => setEditing(true)}>Edit my details</Button>
+            </div>
           </div>
         </Card>
       </div>

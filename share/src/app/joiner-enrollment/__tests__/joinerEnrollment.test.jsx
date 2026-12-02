@@ -289,6 +289,33 @@ describe('<JoinerEnrollment>', () => {
     expect(await screen.findByText(/your details are with HR/)).toBeTruthy();
   });
 
+  it('as a gate: reports once per load (not after the submit) and Continue calls onDone', async () => {
+    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const onStatus = vi.fn();
+    const onDone = vi.fn();
+    render(<JoinerEnrollment client={client} onStatus={onStatus} onDone={onDone} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    for (const arrived of ['Bank name', /Were you earlier a member of the EPF Scheme/]) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByLabelText(arrived);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText(/Up to 5 MB each/);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText(/your details are with HR/)).toBeTruthy();
+    expect(onStatus).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('as a gate: a failed load reports needed: false so nobody is stuck', async () => {
+    const client = { live: true, load: () => Promise.reject(new Error('ERP down')), save: vi.fn(), upload: vi.fn() };
+    const onStatus = vi.fn();
+    render(<JoinerEnrollment client={client} onStatus={onStatus} />);
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ eligible: false, needed: false, missing: [], error: 'ERP down' }));
+  });
+
   it('goes through the five steps with Next and Back', async () => {
     render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));

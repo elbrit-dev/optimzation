@@ -25,6 +25,15 @@ refused for non-joiners on the server too.
 Joiner Enrollment   gqlToken = signed-in user's ERP token, gqlEnvironment = ERP
 ```
 
+**As the login → home gate** (how the app uses it): login success goes to a
+page `/joining` holding only Joiner Enrollment, instead of straight home.
+`onStatus` fires once per load: if `needed` is false (not a joiner after
+1 Dec, nothing missing, already submitted, or the load failed) → go to the home
+page. Otherwise the joiner sees the welcome screen and the form; after Submit
+the thank-you card's **Continue** fires `onDone` → go to the home page. A joiner
+who started but did not submit is still `needed`, so they see it again at their
+next login. It is NOT shown on later home visits, only on the way in.
+
 `mockScenario` (new / partial / submitted / complete / not-eligible / no-employee)
 previews sample data with nothing sent. Leave it empty in the real app.
 
