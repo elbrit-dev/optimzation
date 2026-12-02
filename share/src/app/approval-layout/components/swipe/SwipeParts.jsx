@@ -130,8 +130,8 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
             <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
               APPROVE
             </span>
-            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
-              REJECT
+            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className={cx('pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 px-3 py-0.5 text-24 font-black tracking-wider', item.redo ? 'border-warning-text text-warning-text' : 'border-danger-text text-danger-text')}>
+              {item.redo ? 'REDO' : 'REJECT'}
             </span>
           </>
         ) : null}
@@ -405,7 +405,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
 
 /* Reject is final and needs a reason. The reasons come from the item (data/reasons.js), in groups: From the AI ·
    A question is wrong · General. A tap on a reason rejects; Keep it closes. */
-export function ReasonSheet({ open, title = 'Why reject?', note, groups = [], onPick, onClose, keepLabel = 'Keep it' }) {
+export function ReasonSheet({ open, title: titleIn, note, groups = [], onPick, onClose, keepLabel = 'Keep it' }) {
   const [v, setV] = useState(null);
   useEffect(() => {
     if (open) setV(null);
@@ -414,7 +414,7 @@ export function ReasonSheet({ open, title = 'Why reject?', note, groups = [], on
     <Sheet.Root open={Boolean(open)} onOpenChange={(o) => (o ? null : onClose?.())}>
       <Sheet.Popup surface="app">
         <Sheet.Header>
-          <Sheet.Title>{title}</Sheet.Title>
+          <Sheet.Title>{titleIn || 'Why reject?'}</Sheet.Title>
           <Sheet.Description>{note ?? 'Rejecting is final and not sent back. They see the reason.'}</Sheet.Description>
           <Sheet.Close />
         </Sheet.Header>

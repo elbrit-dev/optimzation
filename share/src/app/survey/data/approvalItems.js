@@ -117,6 +117,9 @@ export function toItem(row, forms) {
     checks,
     questions: answered.map((q) => ({ id: q.id, title: fillLabel(q.label, sub) || 'A question', ...reasonType(q) })),
     canEdit: Boolean(row.can_edit ?? 1) && answered.some((q) => q.type !== 'login'),
+    /* 2026-12-02 · the survey's Reject: "redo" sends it back (the level below in a chain, else the rep) */
+    redo: row.reject === 'redo' ? { to: row.back_to || row.rep || 'the rep' } : null,
+    sentBack: row.back && typeof row.back === 'object' ? row.back : null,
     row,
   };
 }

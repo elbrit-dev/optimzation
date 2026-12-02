@@ -195,6 +195,15 @@ function SurveyDetail({ api, item, compact = false }) {
   const chain = (row.levels || []).filter(Boolean);
   return (
     <div className="flex flex-col gap-3">
+      {item.sentBack ? (
+        <div className="flex items-start gap-2 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
+          <Icon name="replay" size="sm" className="mt-0.5" />
+          <span>
+            <b className="font-semibold">Sent back by {item.sentBack.by_name || item.sentBack.role || 'the next level'}{item.sentBack.role && item.sentBack.by_name ? ` (${item.sentBack.role})` : ''}</b>
+            {item.sentBack.note ? `: ${item.sentBack.note}` : ''}
+          </span>
+        </div>
+      ) : null}
       {compact ? null : <AIChecks checks={item.checks || []} />}
       {chain.length > 1 ? (
         <p className="text-12 text-ds-secondary">
@@ -456,7 +465,12 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
               (r) => resultText(r, answers.length > 0),
             );
           }}
-          onReject={(id, reason) => send(() => api.approval({ action: 'decide', response: id, decision: 'reject', note: reason }), () => 'Rejected — the rep sees your reason.')}
+          onReject={(id, reason) => {
+            const it = items.find((x) => x.id === id);
+            return it?.redo
+              ? send(() => api.approval({ action: 'decide', response: id, decision: 'return', note: reason }), () => `Sent back to ${it.redo.to} to redo.`)
+              : send(() => api.approval({ action: 'decide', response: id, decision: 'reject', note: reason }), () => 'Rejected — the rep sees your reason.');
+          }}
         />
       ) : (
         <p className="py-8 text-center text-12 text-ds-muted">Nothing to approve. Answers from your team that need approval show up here.</p>

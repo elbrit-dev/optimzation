@@ -315,6 +315,7 @@
   flex: none;
   transition: filter 0.15s, transform 0.12s;
 }
+.rejWarn { background: var(--intent-warning-wash); color: var(--status-pending-text); }
 .rej:hover { filter: brightness(0.97); }
 .rej:active { transform: scale(0.96); }
 
@@ -375,6 +376,9 @@
 .sbtn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .sDanger { background: var(--intent-danger-wash); color: var(--intent-danger-text); }
 .sDanger:hover:not(:disabled) { filter: brightness(0.97); }
+/* Reject and redo: it goes back, so amber, not the final red */
+.sWarn { background: var(--intent-warning-wash); color: var(--status-pending-text); }
+.sWarn:hover:not(:disabled) { filter: brightness(0.97); }
 .sDefault { background: var(--surface-card); border: 1px solid var(--border-strong); color: var(--ds-text-heading); }
 .sDefault:hover { background: var(--surface-sunken); }
 .sGhost { color: var(--brand-text); background: transparent; }

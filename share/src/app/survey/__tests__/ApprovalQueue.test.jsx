@@ -55,6 +55,26 @@ describe('To approve (the shared layout)', () => {
     expect(await screen.findByText('Rejected — the rep sees your reason.')).toBeTruthy();
   });
 
+  it('Reject and redo: the survey sends it back one level, in amber, with who sent it back before', async () => {
+    const user = userEvent.setup();
+    const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
+    const orig = api.approval.bind(api);
+    const spy = vi.spyOn(api, 'approval').mockImplementation(async (a) => {
+      const r = await orig(a);
+      if (a.action === 'list' && r?.items?.length) r.items = r.items.map((x) => (x.response === 'SR-MOCK-A1' ? { ...x, reject: 'redo', back_to: 'ABM', back: { role: 'RBM', by_name: 'Meena S', note: 'Total is off' } } : x));
+      return r;
+    });
+    render(<ApprovalQueue api={api} undoMs={10} />);
+    await user.click(await screen.findByRole('button', { name: 'Reject and redo Ganga Pharma Agencies: back to ABM' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText(/Sent back by Meena S \(RBM\)/)).toBeTruthy();
+    expect(within(sheet).getByText(/It goes back to ABM to redo/)).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Wrong distributor' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Send back to ABM' }));
+    await waitFor(() => expect(decided(spy)[0]).toMatchObject({ response: 'SR-MOCK-A1', decision: 'return', note: 'Wrong distributor' }));
+    expect(await screen.findByText('Sent back to ABM to redo.')).toBeTruthy();
+  });
+
   it('Edit and approve: the survey’s own inputs; only what changed is sent', async () => {
     const user = userEvent.setup();
     const { spy } = setup();

@@ -54,9 +54,9 @@ export function ApprovalListRow({ item, status, levels, showAmount, onOpen, onRe
         </span>
       </button>
       {need && onReject ? (
-        <button type="button" onClick={() => onReject(item.id)} aria-label={`Reject ${item.title}`} className={s.rej}>
-          <Icon name="times" size="sm" />
-          Reject
+        <button type="button" onClick={() => onReject(item.id)} aria-label={item.redo ? `Reject and redo ${item.title}: back to ${item.redo.to}` : `Reject ${item.title}`} className={cx(s.rej, item.redo ? s.rejWarn : null)}>
+          <Icon name={item.redo ? 'replay' : 'times'} size="sm" />
+          {item.redo ? 'Redo' : 'Reject'}
         </button>
       ) : null}
     </div>

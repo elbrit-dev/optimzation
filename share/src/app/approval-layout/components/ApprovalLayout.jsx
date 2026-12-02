@@ -352,6 +352,14 @@ export function ApprovalLayout({
 
       <ReasonSheet
         open={reasonFor != null}
+        title={(() => {
+          const it = s.items.find((x) => x.id === reasonFor);
+          return it?.redo ? `Send back to ${it.redo.to}?` : undefined;
+        })()}
+        note={(() => {
+          const it = s.items.find((x) => x.id === reasonFor);
+          return it?.redo ? `It goes back to ${it.redo.to} to redo. They see the reason.` : undefined;
+        })()}
         groups={(() => {
           const it = s.items.find((x) => x.id === reasonFor);
           return reasonGroupsFor(it, typeof reasons === 'function' ? reasons(it) : reasons);
