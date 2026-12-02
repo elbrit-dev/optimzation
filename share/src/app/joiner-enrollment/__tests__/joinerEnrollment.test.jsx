@@ -277,7 +277,7 @@ describe('<JoinerEnrollment>', () => {
     render(<JoinerEnrollment client={client} onSubmitted={onSubmitted} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
     // 1 Personal → 2 Bank & family → 3 EPF → 4 Documents → 5 Declaration, waiting for each step.
-    for (const arrived of ['Bank name', /Were you earlier a member of the EPF Scheme/]) {
+    for (const arrived of ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/]) {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
       await screen.findByLabelText(arrived);
     }
@@ -295,7 +295,7 @@ describe('<JoinerEnrollment>', () => {
     const onDone = vi.fn();
     render(<JoinerEnrollment client={client} onStatus={onStatus} onDone={onDone} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-    for (const arrived of ['Bank name', /Were you earlier a member of the EPF Scheme/]) {
+    for (const arrived of ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/]) {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
       await screen.findByLabelText(arrived);
     }
@@ -331,8 +331,8 @@ describe('<JoinerEnrollment>', () => {
     expect(screen.getByLabelText("Father's name")).toBeTruthy();
     expect(screen.queryByLabelText('Religion')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByLabelText(/Were you earlier a member of the EPF Scheme/)).toBeTruthy(); // step 3: EPF
-    expect(screen.getByText('Part A (EPF) — nominees')).toBeTruthy();
+    expect(await screen.findByLabelText(/Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/)).toBeTruthy(); // step 3: EPF
+    expect(screen.getByText('Part A: EPF (Employee Provident Fund) nominees')).toBeTruthy();
     expect(current()).toMatch(/EPF/);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText('Bank name')).toBeTruthy();
@@ -484,9 +484,89 @@ describe('easier controls', () => {
     expect(pick.tagName).toBe('SELECT');
     expect(pick.value).toBe('mother'); // the saved nominee, S Lakshmi
     fireEvent.change(pick, { target: { value: 'father' } });
-    const part = screen.getByRole('region', { name: 'Part A (EPF) — nominees' });
+    const part = screen.getByRole('region', { name: 'Part A: EPF (Employee Provident Fund) nominees' });
     expect(within(part).getByLabelText(/Relationship with you/).value).toBe('Father');
     fireEvent.change(pick, { target: { value: '__other' } });
     expect(within(part).getByLabelText('Name').value).toBe('');
+  });
+});
+
+/* Edit a submitted (complete) sample form and walk to step `n` (0-based). */
+async function openStep(client, n) {
+  render(<JoinerEnrollment client={client} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+  const arrive = ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/, /Up to 5 MB each/, /^I declare/];
+  for (let i = 0; i < n; i += 1) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    if (i < 2) await screen.findByLabelText(arrive[i]);
+    else await screen.findByText(arrive[i]);
+  }
+}
+
+describe('abbreviations, document view and e-signature', () => {
+  it('spells out EPF and EPS', async () => {
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 2);
+    expect(screen.getByText('EPF (Employee Provident Fund) declaration — Form 11')).toBeTruthy();
+    expect(screen.getByText('EPF (Employee Provident Fund) nomination — Form 2')).toBeTruthy();
+    expect(screen.getByText('Part B: EPS (Employee Pension Scheme) family members')).toBeTruthy();
+    expect(screen.getByLabelText(/Employee Pension Scheme \(EPS\), 1995/)).toBeTruthy();
+  });
+
+  it('needs a signature to submit, on the Declaration step', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    const docs = { ...a.documents, signature: [] };
+    expect(Object.keys(validate(form, docs, { submit: true }))).toEqual(['signature']);
+    expect(validate(form, docs, { submit: false })).toEqual({});
+    expect(progress(form, docs).done).toBe(progress(form, docs).total - 1);
+  });
+
+  it('lets the joiner view a document they just uploaded', async () => {
+    const createObjectURL = vi.fn(() => 'blob:licence');
+    globalThis.URL.createObjectURL = createObjectURL;
+    globalThis.URL.revokeObjectURL = vi.fn();
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    const input = document.querySelectorAll('input[type="file"]')[2]; // driving licence
+    const file = new File(['png'], 'licence-back.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'View licence-back.png' }));
+    expect(await screen.findByAltText('licence-back.png')).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalledWith(file); // shown from the device, nothing fetched
+    expect(screen.getByText(/Check this is the right document/)).toBeTruthy();
+  });
+
+  it('says so when an earlier upload cannot be opened', async () => {
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    fireEvent.click(screen.getByRole('button', { name: 'View passbook.pdf' }));
+    expect(await screen.findByText('The sample has no file to show.')).toBeTruthy();
+  });
+
+  it('draws and saves a signature as a PNG document', async () => {
+    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    client.load = (load => async () => ({ ...(await load()), documents: { ...(await load()).documents, signature: [] } }))(client.load);
+    const upload = vi.spyOn(client, 'upload');
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) { cb(new Blob(['png'], { type: 'image/png' })); });
+    await openStep(client, 4);
+    const save = screen.getByRole('button', { name: 'Save signature' });
+    expect(save.disabled).toBe(true); // nothing drawn yet
+    const pad = screen.getByRole('img', { name: 'Signature pad' });
+    fireEvent.pointerDown(pad, { clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(pad, { clientX: 40, clientY: 30 });
+    fireEvent.pointerUp(pad);
+    fireEvent.click(screen.getByRole('button', { name: 'Save signature' }));
+    await screen.findByText('Signed');
+    expect(upload).toHaveBeenCalledWith('signature', expect.any(File));
+    expect(upload.mock.calls[0][1].name).toBe('signature.png');
+    expect(screen.getByRole('button', { name: 'View signature' })).toBeTruthy();
+    toBlob.mockRestore();
+  });
+
+  it('reads an uploaded file back with the joiner’s own token', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, blob: async () => new Blob(['%PDF'], { type: 'application/pdf' }) }));
+    const client = createErpClient({ endpointUrl: 'https://erp.test/api/method/graphql', token: 'key:secret', fetchImpl });
+    const blob = await client.fetchFile({ file_url: '/private/files/enroll-passbook-a.pdf' });
+    expect(blob.type).toBe('application/pdf');
+    expect(fetchImpl.mock.calls[0][0]).toBe('https://erp.test/private/files/enroll-passbook-a.pdf');
+    expect(fetchImpl.mock.calls[0][1].headers.Authorization).toMatch(/key:secret/);
   });
 });

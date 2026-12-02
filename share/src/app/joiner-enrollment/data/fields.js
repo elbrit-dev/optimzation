@@ -118,7 +118,7 @@ export const SECTIONS = [
   },
   {
     id: 'bank',
-    title: 'Bank account and EPF',
+    title: 'Bank account and EPF (Employee Provident Fund)',
     hint: 'Your salary is paid into this account.',
     fields: [
       f('bank_ac_no', 'Account number', { required: true, inputMode: 'numeric', pattern: 'account' }),
@@ -165,11 +165,11 @@ export const SECTIONS = [
   /* EPF Form 11 — the parts not asked elsewhere (bank is above; the UAN comes from the payslips). */
   {
     id: 'epf',
-    title: 'EPF declaration (Form 11)',
+    title: 'EPF (Employee Provident Fund) declaration — Form 11',
     hint: 'Your bank details above are part of this form too.',
     fields: [
-      f('custom_epf_earlier_member', 'Were you earlier a member of the EPF Scheme, 1952?', { type: 'select', choices: YES_NO }),
-      f('custom_eps_earlier_member', 'Were you earlier a member of the Employees’ Pension Scheme, 1995?', { type: 'select', choices: YES_NO }),
+      f('custom_epf_earlier_member', 'Were you earlier a member of the Employee Provident Fund (EPF) Scheme, 1952?', { type: 'select', choices: YES_NO }),
+      f('custom_eps_earlier_member', 'Were you earlier a member of the Employee Pension Scheme (EPS), 1995?', { type: 'select', choices: YES_NO }),
       f('custom_previous_pf_number', 'Previous PF account number', { upper: true, hint: 'If yes to either question above.', when: earlierMember }),
       f('custom_previous_exit_date', 'Date of exit from previous job', { type: 'date', hint: 'If yes to either question above.', when: earlierMember }),
       f('custom_international_worker', 'Are you an international worker?', { type: 'select', choices: YES_NO }),
@@ -179,11 +179,11 @@ export const SECTIONS = [
   /* EPF Form 2 — the two "no family" certificates; the nominee lists are TABLES. */
   {
     id: 'nomination',
-    title: 'EPF nomination (Form 2)',
+    title: 'EPF (Employee Provident Fund) nomination — Form 2',
     hint: 'Who receives your PF and pension in the event of your death.',
     fields: [
-      f('custom_epf_no_family', 'I have no family as defined in para 2(g) of the EPF Scheme', { type: 'select', choices: YES_NO }),
-      f('custom_eps_no_family', 'I have no family as defined in para 2(vii) of the Pension Scheme', { type: 'select', choices: YES_NO }),
+      f('custom_epf_no_family', 'I have no family as defined in para 2(g) of the Employee Provident Fund (EPF) Scheme', { type: 'select', choices: YES_NO }),
+      f('custom_eps_no_family', 'I have no family as defined in para 2(vii) of the Employee Pension Scheme (EPS)', { type: 'select', choices: YES_NO }),
     ],
   },
 ];
@@ -232,7 +232,7 @@ export const TABLES = [
   },
   {
     key: 'epf_nominees',
-    title: 'Part A (EPF) — nominees',
+    title: 'Part A: EPF (Employee Provident Fund) nominees',
     hint: 'Who receives your PF. Shares must add up to 100%.',
     addLabel: 'Add another nominee',
     min: 1,
@@ -248,7 +248,7 @@ export const TABLES = [
   },
   {
     key: 'eps_family',
-    title: 'Part B (EPS) — family members',
+    title: 'Part B: EPS (Employee Pension Scheme) family members',
     hint: 'Family members eligible for widow / children pension.',
     addLabel: 'Add another family member',
     min: (form) => (YES('custom_eps_no_family')(form.values) ? 0 : 1),
@@ -290,6 +290,10 @@ export const DOCUMENTS = [
 ];
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+/* The joiner signs the declaration by drawing on screen; the drawing is saved
+   as a PNG document of kind 'signature' (not in DOCUMENTS: it is shown and
+   required on the Declaration step). */
+export const SIGNATURE_KIND = 'signature';
 export const DECLARATION = 'I declare that the information given in this form is, to the best of my knowledge, correct. I understand that giving false information will make my application unacceptable and may lead to my dismissal.';
 
 const PATTERNS = {
@@ -431,6 +435,7 @@ export function validate(form, documents = {}, { submit = false } = {}) {
       if (documentRequired(d, form) && !(documents[d.kind]?.length)) errors[`doc.${d.kind}`] = `Upload your ${d.noun ?? d.label}.`;
     }
     if (!form.declaration) errors.declaration = 'Please tick the declaration to submit.';
+    if (!(documents[SIGNATURE_KIND]?.length)) errors.signature = 'Please sign the declaration to submit.';
   }
   return errors;
 }
@@ -438,7 +443,7 @@ export function validate(form, documents = {}, { submit = false } = {}) {
 /* Which part of the form an error key belongs to — to say where the problems are. */
 export function sectionOf(key) {
   if (key.startsWith('doc.')) return 'documents';
-  if (key === 'declaration') return 'declaration';
+  if (key === 'declaration' || key === 'signature') return 'declaration';
   const table = TABLES.find((t) => key === t.key || key.startsWith(`${t.key}.`));
   if (table) return table.key;
   return SECTIONS.find((s) => s.fields.some((x) => x.name === key))?.id ?? null;

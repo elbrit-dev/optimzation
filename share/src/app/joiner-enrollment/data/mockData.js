@@ -10,7 +10,7 @@ const OPTIONS = {
 };
 
 const EMPTY_DOCS = {
-  photo: [], passbook: [], driving_licence: [],
+  photo: [], passbook: [], driving_licence: [], signature: [],
 };
 
 const base = {
@@ -87,6 +87,7 @@ export function mockAnswer(scenario = 'partial') {
       eps_family: epsFamily,
       documents: {
         ...EMPTY_DOCS, photo: doc('photo'), driving_licence: doc('licence'), passbook: doc('passbook'),
+        signature: [{ name: 'F-signature', file_name: 'signature.png', file_url: '' }],
       },
     };
   }

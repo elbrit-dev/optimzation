@@ -83,6 +83,21 @@ nominee is under 18. Tables: at least one qualification, one EPF nominee, and
 EPS family members unless "no family" is chosen. A filled table row needs every
 column.
 
+**EPF / EPS spelled out**: section titles and questions say "EPF (Employee Provident Fund)" and
+"EPS (Employee Pension Scheme)"; the step bar keeps the short "EPF" so five steps fit on a phone.
+
+**View a document**: every uploaded file has View, which opens it over the form (a bottom sheet on a
+phone) so the joiner can check it is the right one. A file picked in this visit opens from the device;
+an earlier upload is read back with the joiner's own token (`client.fetchFile` — the joiner owns the
+private File they uploaded). A PDF also gets "Open the PDF in a new tab" for phones that do not show
+PDFs inline.
+
+**E-signature**: the Declaration step has a signature pad (finger or mouse). Save signature uploads it
+as `signature.png`, document kind `signature` (`SIGNATURE_KIND`); it then shows as Signed, with View and
+Sign again. Submit needs it, on both sides (validate's `signature`; the server script's submit adds
+"Signature" to what is missing). Like the declaration, it is not counted in `missing`, so it does not
+change who the login gate sends to the form.
+
 **Easier controls** (data/fields.js marks them; components/JoinerEnrollment.jsx draws them):
 Religion and account type are fixed lists (account type: Savings or Salary only).
 Languages known are chips (`type: 'tags'`), typed or picked from common ones, saved

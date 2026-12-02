@@ -60,6 +60,10 @@
 #
 # DOCUMENTS are private Files attached to the Employee, named
 # "enroll-<kind>-<original name>". The photo is also set as Employee.image.
+# The SIGNATURE (kind "signature", a PNG drawn on the Declaration step) is
+# stored the same way; submit needs it, but it is not counted in `missing`
+# (like the declaration). The joiner owns the Files they upload, so the app
+# reads them back with the joiner's own token to show them (View).
 #
 # Answer (GET): { user, employee, employee_name, date_of_joining, cutoff,
 #   eligible, needed, missing: [labels], submitted_on, declaration, values: {field: value},
@@ -179,7 +183,7 @@ def rows_of(t, emp, enr):
     return emp.get(t[1]) or []
 
 
-DOC_KINDS = ["photo", "passbook", "driving_licence"]
+DOC_KINDS = ["photo", "passbook", "driving_licence", "signature"]
 DOCS_REQUIRED = [["photo", "Photo"], ["driving_licence", "Driving licence"], ["passbook", "Bank passbook / cancelled cheque"]]
 
 
@@ -613,6 +617,8 @@ def save(data, submit):
         missing = missing_of(vals, bool(doc.get("education")), bool(enr.get("epf_nominees")), bool(enr.get("eps_family")), documents_of(doc.name))
         if not data.get("declaration"):
             missing.append("Declaration")
+        if not documents_of(doc.name)["signature"]:
+            missing.append("Signature")
         if missing:
             frappe.throw("Please fill in: " + ", ".join(missing))
         enr.declaration_accepted = 1
@@ -637,10 +643,12 @@ def upload(kind, filename, content):
         frappe.throw("That file is over 5 MB. Please choose a smaller one.")
     lower = filename.lower()
     allowed = [".jpg", ".jpeg", ".png"] if kind == "photo" else [".pdf", ".jpg", ".jpeg", ".png"]
+    if kind == "signature":
+        allowed = [".png"]
     if not [ext for ext in allowed if lower.endswith(ext)]:
         frappe.throw("Please upload a " + " / ".join(allowed) + " file.")
     doc = eligible_doc()
-    if kind in ["photo", "passbook"]:
+    if kind in ["photo", "passbook", "signature"]:
         for old in documents_of(doc.name)[kind]:
             frappe.get_doc("File", old["name"]).delete(ignore_permissions=True)
     f = frappe.get_doc({

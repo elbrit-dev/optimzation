@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Button, Card, Field, Icon, ProgressBar, SectionLabel, Select, StatusPill, Switch, cx, initialsOf } from '@/design-system';
+import { Button, Card, Field, Icon, ProgressBar, SectionLabel, Select, Sheet, StatusPill, Switch, cx, initialsOf } from '@/design-system';
 import { getEndpointConfigFromUrlKeyAsync } from '@/app/graphql-playground/constants';
 import { PinnedBar, PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { createErpClient, createMockClient } from '../data/client';
 import {
-  BANKS, DECLARATION, DOCUMENTS, GROUPS, SECTION, TABLE,
+  BANKS, DECLARATION, DOCUMENTS, GROUPS, SECTION, SIGNATURE_KIND, TABLE,
   ageOn, documentRequired, emptyRow, familyMembers, formatDate, isRequired, isShown, fromServer, joinTags, partTitle, progress,
   sectionOf, splitTags, toPayload, validate,
 } from '../data/fields';
@@ -345,6 +345,32 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
   const [step, setStep] = useState(0);
   const [checkedSteps, setCheckedSteps] = useState(() => new Set());
   const topRef = useRef(null);
+  /* Files picked in this visit, by their ERP File name: View opens them from
+     the device, with nothing fetched. Earlier uploads are fetched with the
+     joiner's own token (client.fetchFile). */
+  const localFiles = useRef(new Map());
+  const [viewing, setViewing] = useState(null); // { name, url?, type?, error? }
+
+  async function viewFile(saved) {
+    const local = localFiles.current.get(saved.name);
+    setViewing({ name: saved.file_name });
+    try {
+      if (!local && !client.fetchFile) throw new Error('This file can’t be opened here.');
+      const blob = local ?? (await client.fetchFile(saved));
+      setViewing({ name: saved.file_name, url: URL.createObjectURL(blob), type: fileKind(blob.type, saved.file_name) });
+    } catch (err) {
+      setViewing({ name: saved.file_name, error: err.message });
+    }
+  }
+  function closeViewer() {
+    if (viewing?.url) URL.revokeObjectURL(viewing.url);
+    setViewing(null);
+  }
+  async function uploadDocument(kind, file, multiple) {
+    const { file: saved } = await client.upload(kind, file);
+    localFiles.current.set(saved.name, file);
+    setDocuments((d) => ({ ...d, [kind]: multiple ? [...(d[kind] ?? []), saved] : [saved] }));
+  }
 
   const options = answer.options ?? {};
   /* Fields and tables we already know - from the joiner's job application, or entered by HR before the
@@ -669,10 +695,8 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
                 required={documentRequired(doc, form)}
                 files={documents[doc.kind] ?? []}
                 error={shown(`doc.${doc.kind}`)}
-                upload={async (file) => {
-                  const { file: saved } = await client.upload(doc.kind, file);
-                  setDocuments((d) => ({ ...d, [doc.kind]: doc.multiple ? [...(d[doc.kind] ?? []), saved] : [saved] }));
-                }}
+                upload={(file) => uploadDocument(doc.kind, file, doc.multiple)}
+                onView={viewFile}
               />
             ))}
           </div>
@@ -696,6 +720,12 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
               <span className="text-[length:var(--fs-12)] text-body">{DECLARATION}</span>
             </label>
             {shown('declaration') ? <p role="alert" className="m-0 text-[length:var(--fs-12)] font-medium text-danger-text">{errors.declaration}</p> : null}
+            <SignaturePad
+              saved={documents[SIGNATURE_KIND]?.[0]}
+              error={shown('signature')}
+              onSave={(file) => uploadDocument(SIGNATURE_KIND, file, false)}
+              onView={viewFile}
+            />
           </div>
         </Card>
       </section>
@@ -705,6 +735,7 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
           fixed and portalled, placed over the form's own box, as in Secondary Entry),
           so they stay in reach on a long form; the spacer lets the last section
           scroll clear of the bar. */}
+      <DocumentViewer viewing={viewing} onClose={closeViewer} />
       <PinnedBarSpacer height={barHeight} bottomGap={bottomGap} />
       <PinnedBar anchorRef={topRef} bottomGap={bottomGap} onHeight={setBarHeight}>
         <Card className="je-rise flex flex-col gap-2 shadow-pop" style={{ ...THEME_VARS, '--je-delay': FORM_DELAY }} role="region" aria-label="Save or submit your joining details">
@@ -1129,7 +1160,7 @@ function RowsSection({ id, title, hint, rows, fields, error, rowError, onTouch, 
   );
 }
 
-function DocumentRow({ doc, required, files, error, upload }) {
+function DocumentRow({ doc, required, files, error, upload, onView }) {
   const [state, setState] = useState({ busy: false, error: null });
   const inputRef = useRef(null);
 
@@ -1153,9 +1184,7 @@ function DocumentRow({ doc, required, files, error, upload }) {
         <span className="flex size-8 flex-none items-center justify-center rounded-md bg-sunken text-ds-secondary"><Icon name={DOC_ICON[doc.kind] ?? 'file'} /></span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-[length:var(--fs-12)] font-semibold text-heading">{doc.label}{required ? '' : ' (optional)'}</span>
-          <span className="truncate text-[length:var(--fs-12)] text-ds-muted">
-            {has ? files.map((x) => x.file_name).join(', ') : doc.hint}
-          </span>
+          {has ? null : <span className="text-[length:var(--fs-12)] text-ds-muted">{doc.hint}</span>}
           {doc.template ? (
             <a href={doc.template} download target="_blank" rel="noreferrer" className="w-fit text-[length:var(--fs-12)] font-medium text-link underline">
               Download blank form
@@ -1168,9 +1197,178 @@ function DocumentRow({ doc, required, files, error, upload }) {
           {has ? (doc.multiple ? 'Add more' : 'Replace') : 'Upload'}
         </Button>
       </div>
+      {/* Each uploaded file, with View to check it is the right document. */}
+      {has ? (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 pl-10">
+          {files.map((x) => (
+            <li key={x.name} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[length:var(--fs-12)] text-ds-muted">{x.file_name}</span>
+              <Button type="text" size="sm" icon={<Icon name="eye" />} aria-label={`View ${x.file_name}`} onClick={() => onView(x)}>
+                View
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {state.error || error ? (
         <p role="alert" className="m-0 text-[length:var(--fs-12)] font-medium text-danger-text">{state.error ?? error}</p>
       ) : null}
+    </div>
+  );
+}
+
+/* What a file is, for the viewer: 'image', 'pdf' or 'other'. */
+function fileKind(type, name = '') {
+  if (/^image\//.test(type ?? '') || /\.(png|jpe?g)$/i.test(name)) return 'image';
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf';
+  return 'other';
+}
+
+/* An uploaded document, opened over the form so the joiner can check it is the
+   right one (a bottom sheet on a phone). A PDF also gets a link to open it in a
+   new tab, for phones that do not show PDFs inline. */
+function DocumentViewer({ viewing, onClose }) {
+  const text = 'text-[length:var(--fs-12)]';
+  let body = null;
+  if (viewing?.error) body = <p role="alert" className={cx('m-0 font-medium text-danger-text', text)}>{viewing.error}</p>;
+  else if (viewing && !viewing.url) body = <p role="status" className={cx('m-0 text-ds-muted', text)}>Opening…</p>;
+  else if (viewing?.type === 'image') body = <img src={viewing.url} alt={viewing.name} className="mx-auto block max-h-[70vh] max-w-full rounded-md bg-white" />;
+  else if (viewing?.type === 'pdf') {
+    body = (
+      <div className="flex flex-col gap-2">
+        <object data={viewing.url} type="application/pdf" aria-label={viewing.name} className="h-[70vh] w-full rounded-md">
+          <p className={cx('m-0 text-ds-muted', text)}>This device can’t show the PDF here.</p>
+        </object>
+        <a href={viewing.url} target="_blank" rel="noreferrer" className={cx('w-fit font-medium text-link underline', text)}>Open the PDF in a new tab</a>
+      </div>
+    );
+  } else if (viewing) {
+    body = <a href={viewing.url} download={viewing.name} className={cx('w-fit font-medium text-link underline', text)}>Download {viewing.name}</a>;
+  }
+  return (
+    <Sheet.Root open={Boolean(viewing)} onOpenChange={(open) => (open ? null : onClose())}>
+      <Sheet.Popup surface="app">
+        {viewing ? (
+          <>
+            <Sheet.Header>
+              <Sheet.Title>{viewing.name}</Sheet.Title>
+              <Sheet.Description>Check this is the right document. Upload it again if not.</Sheet.Description>
+              <Sheet.Close />
+            </Sheet.Header>
+            <Sheet.Body className="flex flex-col gap-2">{body}</Sheet.Body>
+          </>
+        ) : null}
+      </Sheet.Popup>
+    </Sheet.Root>
+  );
+}
+
+/* The declaration's e-signature: drawn with a finger or the mouse on a white
+   pad, saved as signature.png (document kind 'signature', uploaded straight
+   away like the other documents). Once saved it shows as signed, with View
+   and Sign again. Submit needs it (validate's `signature`). */
+function SignaturePad({ saved, error, onSave, onView }) {
+  const canvasRef = useRef(null);
+  const last = useRef(null); // the previous point while the pen is down
+  const [inked, setInked] = useState(false);
+  const [redo, setRedo] = useState(false);
+  const [state, setState] = useState({ busy: false, error: null });
+  const signing = redo || !saved;
+  const text = 'text-[length:var(--fs-12)]';
+
+  const reset = useCallback(() => {
+    setInked(false);
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext?.('2d');
+    if (!ctx) return;
+    const ratio = window.devicePixelRatio || 1;
+    const { width, height } = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(width * ratio)); // resizing also clears it
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    Object.assign(ctx, { lineWidth: 2.2, lineCap: 'round', lineJoin: 'round', strokeStyle: '#111827', fillStyle: '#111827' });
+  }, []);
+  useEffect(() => {
+    if (signing) reset();
+  }, [signing, reset]);
+
+  const at = (e) => {
+    const r = canvasRef.current.getBoundingClientRect();
+    return { x: (e.clientX ?? 0) - r.left, y: (e.clientY ?? 0) - r.top };
+  };
+  function down(e) {
+    e.preventDefault();
+    canvasRef.current.setPointerCapture?.(e.pointerId);
+    const p = at(e);
+    last.current = p;
+    const ctx = canvasRef.current.getContext?.('2d');
+    if (ctx) { ctx.beginPath(); ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2); ctx.fill(); } // a tap leaves a dot
+    setInked(true);
+  }
+  function move(e) {
+    if (!last.current) return;
+    const p = at(e);
+    const ctx = canvasRef.current.getContext?.('2d');
+    if (ctx) { ctx.beginPath(); ctx.moveTo(last.current.x, last.current.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+    last.current = p;
+  }
+  const up = () => { last.current = null; };
+
+  async function save() {
+    const canvas = canvasRef.current;
+    setState({ busy: true, error: null });
+    try {
+      const blob = await new Promise((resolve, reject) => {
+        if (!canvas?.toBlob) { reject(new Error('This browser can’t save a drawn signature.')); return; }
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Couldn’t save the signature. Please try again.'))), 'image/png');
+      });
+      await onSave(new File([blob], 'signature.png', { type: 'image/png' }));
+      setRedo(false);
+      setState({ busy: false, error: null });
+    } catch (err) {
+      setState({ busy: false, error: err.message });
+    }
+  }
+
+  const problem = state.error ?? error;
+  return (
+    <div className="mt-1 flex flex-col gap-2 border-t border-subtle pt-3">
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className={cx('font-semibold text-heading', text)}>Your signature</span>
+          <span className={cx('text-ds-muted', text)}>{signing ? 'Sign in the box with your finger or mouse.' : 'Signed. View it, or sign again to change it.'}</span>
+        </div>
+        {signing ? null : <StatusPill status="approved">Signed</StatusPill>}
+      </div>
+      {signing ? (
+        <>
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label="Signature pad"
+            className="block w-full cursor-crosshair rounded-md border border-subtle bg-white"
+            style={{ height: 160, touchAction: 'none' }}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerLeave={up}
+            onPointerCancel={up}
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            {saved ? <Button type="text" size="sm" disabled={state.busy} onClick={() => setRedo(false)}>Cancel</Button> : null}
+            <Button type="default" size="sm" icon={<Icon name="eraser" />} disabled={!inked || state.busy} onClick={reset}>Clear</Button>
+            <Button type="primary" size="sm" icon={<Icon name="check" />} disabled={!inked} loading={state.busy} onClick={save}>Save signature</Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button type="default" size="sm" icon={<Icon name="eye" />} onClick={() => onView(saved)}>View signature</Button>
+          <Button type="text" size="sm" icon={<Icon name="pencil" />} onClick={() => setRedo(true)}>Sign again</Button>
+        </div>
+      )}
+      {problem ? <p role="alert" className={cx('m-0 font-medium text-danger-text', text)}>{problem}</p> : null}
     </div>
   );
 }

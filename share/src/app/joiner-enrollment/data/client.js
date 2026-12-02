@@ -48,7 +48,8 @@ export function checkFile(file) {
 }
 
 export function createErpClient({ endpointUrl, token, fetchImpl = fetch }) {
-  const url = `${new URL(endpointUrl).origin}/api/method/${METHOD}`;
+  const origin = new URL(endpointUrl).origin;
+  const url = `${origin}/api/method/${METHOD}`;
   const headers = { Authorization: authHeader(token), Accept: 'application/json' };
 
   async function call(init) {
@@ -71,6 +72,14 @@ export function createErpClient({ endpointUrl, token, fetchImpl = fetch }) {
       const problem = checkFile(file);
       if (problem) throw new Error(problem);
       return post({ action: 'upload', kind, filename: file.name, content: await fileToBase64(file) });
+    },
+    /* An uploaded document, to view it. The joiner owns the private File they
+       uploaded, so their own token may read it. */
+    async fetchFile(file) {
+      if (!file?.file_url) throw new Error('This file can’t be opened here.');
+      const res = await fetchImpl(new URL(file.file_url, origin).toString(), { headers: { Authorization: authHeader(token) } });
+      if (!res.ok) throw new Error('Couldn’t open the file. Please try again.');
+      return res.blob();
     },
   };
 }
@@ -104,8 +113,13 @@ export function createMockClient({ scenario = 'partial', delay = 250 } = {}) {
       const problem = checkFile(file);
       if (problem) throw new Error(problem);
       const entry = { name: `mock-${Date.now()}`, file_name: file.name, file_url: '' };
-      state = { ...state, documents: { ...state.documents, [kind]: kind === 'photo' ? [entry] : [...(state.documents[kind] ?? []), entry] } };
+      const single = ['photo', 'passbook', 'signature'].includes(kind);
+      state = { ...state, documents: { ...state.documents, [kind]: single ? [entry] : [...(state.documents[kind] ?? []), entry] } };
       return { kind, file: entry };
+    },
+    /* The sample keeps no file contents: only files picked in this visit open. */
+    async fetchFile() {
+      throw new Error('The sample has no file to show.');
     },
   };
 }
