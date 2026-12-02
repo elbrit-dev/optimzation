@@ -534,6 +534,10 @@ describe('Answering many lines at once', () => {
     fireEvent.click(screen.getByLabelText('Tick Glimi M2'));
     expect(screen.getByText('2 ticked')).toBeTruthy();
     expect(screen.queryByLabelText('Elbrit product for the ticked lines')).toBeNull();
+    /* 2 Dec 2026 · a ticked line has no Elbrit choice of its own (the bar decides for the ticked lines) */
+    expect(screen.queryByLabelText('Elbrit product for Telma 40')).toBeNull();
+    expect(screen.getByLabelText('Elbrit product for Pan 40')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Untick all'));
     fireEvent.click(screen.getByLabelText('Elbrit product for Telma 40'));
     fireEvent.change(await screen.findByLabelText('Search Elbrit products'), { target: { value: 'telmi' } });
     expect(screen.queryByRole('button', { name: 'GLIMIBRIT M2' })).toBeNull();
@@ -543,7 +547,6 @@ describe('Answering many lines at once', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'TELMIBRIT 40' }));
     expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    fireEvent.click(screen.getByLabelText('Untick all'));
     expect(screen.getByText('2/3 done')).toBeTruthy();
     fireEvent.click(screen.getAllByLabelText('Tick all lines')[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Not Elbrit for the ticked lines' }));

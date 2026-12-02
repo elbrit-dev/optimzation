@@ -1089,7 +1089,8 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
     fn(picked);
     setSel([]);
   };
-  const btn = 'h-7 shrink-0 rounded-md border border-line-strong bg-surface px-2 text-11 font-semibold text-heading hover:border-brand';
+  /* 2 Dec 2026 · "Not Elbrit" is red (the button and the line marked so) */
+  const btn = 'h-7 shrink-0 rounded-md border border-danger-border bg-danger-wash px-2 text-11 font-semibold text-danger-text transition-colors hover:border-danger-text';
   return (
     <div className="flex flex-col overflow-hidden rounded-md border border-line bg-surface">
       {/* the heading, or — with lines ticked — what to do with all of them at once */}
@@ -1133,7 +1134,7 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
               {r.answer ? (
                 <span className="flex min-w-0 shrink items-center gap-1.5 text-11 font-semibold">
                   {r.answer === 'Not Elbrit' ? (
-                    <span className="truncate text-ds-secondary">Not Elbrit</span>
+                    <span className="truncate rounded-md bg-danger-wash px-1.5 py-0.5 text-danger-text">Not Elbrit</span>
                   ) : (
                     <span className="flex min-w-0 items-center gap-1 text-success">
                       <Icon name="check" size="var(--fs-10)" className="shrink-0" />
@@ -1148,7 +1149,7 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
                 </span>
               ) : disabled ? (
                 <span className="shrink-0 text-11 text-ds-muted">—</span>
-              ) : (
+              ) : sel.includes(r.i) ? null /* ticked: the bar above decides for all of them (no Elbrit pick here) */ : (
                 <>
                   <button type="button" onClick={() => onNot([r.i])} className={btn}>
                     Not Elbrit
