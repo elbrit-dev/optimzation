@@ -73,7 +73,8 @@
 # Answer (save): the same as GET, re-read.  (upload): { kind, file }.
 #
 # safe_exec: no import, no .format(), no set literals, no tuple
-# unpacking, no underscore-prefixed names.
+# unpacking, no underscore-prefixed names. frappe.parse_json / frappe.as_json
+# are NOT available there - use json.loads / json.dumps.
 # =====================================================================
 
 CUTOFF = "2026-12-02"
@@ -529,7 +530,7 @@ def answer(employee):
     app = find_applicant(doc)
     if app:
         base["prefilled"] = prefill(base, app)
-    known = frappe.parse_json(enr.known_fields) if enr and enr.get("known_fields") else known_fields(doc, enr)
+    known = json.loads(enr.known_fields) if enr and enr.get("known_fields") else known_fields(doc, enr)
     for k in known or []:
         has = base[k] if k in base and isinstance(base[k], list) else base["values"].get(k) not in [None, "", "No"]
         if has and k not in base["prefilled"]:
@@ -574,7 +575,7 @@ def save(data, submit):
     doc = eligible_doc()
     enr = enrollment_of(doc.name, True)
     if not enr.get("known_fields"):
-        enr.known_fields = frappe.as_json(known_fields(doc, enr))
+        enr.known_fields = json.dumps(known_fields(doc, enr))
     values = data.get("values") or {}
     for f in FIELDS:
         if f not in values:
@@ -659,7 +660,7 @@ def upload(kind, filename, content):
 
 action = frappe.form_dict.get("action")
 if action == "save":
-    frappe.response["message"] = save(frappe.parse_json(frappe.form_dict.get("data") or "{}"), str(frappe.form_dict.get("submit")) == "1")
+    frappe.response["message"] = save(json.loads(frappe.form_dict.get("data") or "{}"), str(frappe.form_dict.get("submit")) == "1")
 elif action == "upload":
     frappe.response["message"] = upload(frappe.form_dict.get("kind"), frappe.form_dict.get("filename"), frappe.form_dict.get("content"))
 else:
