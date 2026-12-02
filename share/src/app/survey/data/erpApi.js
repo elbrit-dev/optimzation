@@ -335,6 +335,19 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
 
     /* 1 Dec 2026 · a file the rep uploaded (a PRIVATE file), fetched as the person so its photo can be shown small on
        the question and bigger on a tap. Null when it can't be had (another site, gone, no access). */
+    /* 2 Dec 2026 · an answer's photo / file for its approver (private to the rep's answer, so read through
+       survey_approval, which checks the approver may see it) */
+    async approvalFile(response, url) {
+      needAuth();
+      const base = await origin();
+      const href = new URL('/api/method/survey_approval', `${base}/`);
+      href.searchParams.set('action', 'file');
+      href.searchParams.set('response', String(response || ''));
+      href.searchParams.set('url', String(url || ''));
+      const res = await doFetch(href.toString(), { headers: { Authorization: auth } }).catch(() => null);
+      if (!res || !res.ok) return null;
+      return res.blob();
+    },
     async fileBlob(url) {
       needAuth();
       const base = await origin();

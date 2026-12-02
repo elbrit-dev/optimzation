@@ -70,8 +70,12 @@ export function approveTile(ap, { hrefBase = '/survey' } = {}) {
 /* ---- the files: their pictures (fetched signed in) and what the AI read of them ---- */
 
 const photoOf = new Map(); /* file address → a picture address on this phone, kept while the app is open */
-function usePhotos(api, urls) {
+/* each photo: a file address, or { url, response } — read signed in, and when that is refused (the file is private to
+   the rep's answer) through survey_approval as its approver */
+function usePhotos(api, list) {
   const [, bump] = useState(0);
+  const urls = list.map((x) => (typeof x === 'string' ? x : x.url));
+  const respOf = Object.fromEntries(list.filter((x) => x && typeof x === 'object').map((x) => [x.url, x.response]));
   const key = urls.join('|');
   useEffect(() => {
     if (typeof api?.fileBlob !== 'function' || typeof URL?.createObjectURL !== 'function') return undefined;
@@ -81,6 +85,7 @@ function usePhotos(api, urls) {
     want.forEach((u) =>
       Promise.resolve(api.fileBlob(u))
         .catch(() => null)
+        .then((b) => b || (respOf[u] && typeof api.approvalFile === 'function' ? Promise.resolve(api.approvalFile(respOf[u], u)).catch(() => null) : null))
         .then((b) => {
           if (!b) return photoOf.delete(u);
           photoOf.set(u, URL.createObjectURL(b));
@@ -120,8 +125,8 @@ function useReads(api, row) {
 
 /* ---- the detail: everything the rep sent, as the survey shows it ---- */
 
-function FileBlock({ api, f, where, read }) {
-  const photos = usePhotos(api, IMG_RX.test(f.name || f.url) ? [f.url] : []);
+function FileBlock({ api, f, where, read, response }) {
+  const photos = usePhotos(api, IMG_RX.test(f.name || f.url) ? [{ url: f.url, response }] : []);
   const src = photos.get(f.url);
   const shown = reviewFile(f, read) || null;
   return (
@@ -175,7 +180,7 @@ function SurveyDetail({ api, item, compact = false }) {
             Loading what the AI read…
           </p>
         ) : (
-          files.map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} />)
+          files.map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} />)
         )
       ) : null}
       {qs.length ? (
@@ -298,7 +303,12 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
 
   /* the cards' pictures: the photos of what waits for you, and a map at each pin */
   const pendingUrls = useMemo(
-    () => ap.items.flatMap((r) => filesOf(r).map(([, f]) => f)).filter((f) => IMG_RX.test(f.name || f.url)).map((f) => f.url).slice(0, 60),
+    () =>
+      ap.items
+        .flatMap((r) => filesOf(r).map(([, f]) => ({ f, response: r.response })))
+        .filter(({ f }) => IMG_RX.test(f.name || f.url))
+        .map(({ f, response }) => ({ url: f.url, response }))
+        .slice(0, 60),
     [ap.items],
   );
   const photos = usePhotos(api, pendingUrls);
@@ -387,7 +397,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           defaultView="list"
           reasons={(it) => generalReasons(it?.row)}
           toCard={toCard}
-          renderDetail={(it) => <SurveyDetail api={api} item={it} compact={false} />}
+          renderDetail={(it, o) => <SurveyDetail api={api} item={it} compact={Boolean(o?.card)} />}
           editor={{
             can: (it) => Boolean(it?.canEdit),
             init: (it) => startValues(it.row),

@@ -249,7 +249,8 @@ export function ApprovalLayout({
           const front = deck[0];
           /* no Approve-all bar here: the line above says where you are; the side tab says how many more */
           return (
-            <div className="flex flex-col gap-2.5">
+            /* 2 Dec 2026 · a phone-sized deck, centred, on a wide screen too */
+            <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
               {(() => {
                 const key = `${s.group}|${s.viewerLevel}`;
                 if (deckStart.current.key !== key || need.length > deckStart.current.n) deckStart.current = { key, n: need.length };
@@ -270,7 +271,7 @@ export function ApprovalLayout({
                 onReject={(id) => setReasonFor(id)}
                 renderDetail={(id) => {
                   const it = need.find((x) => x.id === id);
-                  return it ? (renderDetail ? renderDetail(it) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
+                  return it ? (renderDetail ? renderDetail(it, { card: true }) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
                 }}
                 holding={reasonFor != null}
                 actions={({ approve, reject, canDecide }) => <SwipeActions canDecide={canDecide} onReject={reject} onApprove={approve} />}
