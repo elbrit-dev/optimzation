@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, SegmentedControl, Sheet, cx } from '@/design-system';
 import { QMap } from '../questions/QuestionViews';
 import { ZoomPane } from './ZoomPane';
+import { LiveMap } from './LiveMap';
 import { ReasonPicker } from '../ReasonPicker';
 import L from '../look.module.css';
 
@@ -54,6 +55,14 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
   const nav = 'pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none text-white hover:bg-white/15';
   return (
     <div className={cx('relative h-full w-full overflow-hidden bg-[#111]', className)}>
+      {m && m.ownZoom ? (
+        /* a live map brings its own zoom and moving (LiveMap) */
+        <div key={m.id ?? k} className="absolute inset-0">{m.node}</div>
+      ) : m && m.kind === 'map' && m.point ? (
+        <div key={m.id ?? k} className="absolute inset-0">
+          <LiveMap load={m.load} point={m.point} label={m.map?.place || m.label || ''} />
+        </div>
+      ) : (
       <ZoomPane resetKey={m?.id ?? k}>
         {m ? (
           m.node ? (
@@ -70,6 +79,7 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
           <span className="absolute inset-0 grid place-items-center text-12 text-white/70">No photo</span>
         )}
       </ZoomPane>
+      )}
       {m ? (
         <span className="pointer-events-none absolute left-2.5 top-2.5 z-[2] rounded-full bg-black/55 px-2 py-0.5 text-11 font-bold text-white">
           {m.label || (m.kind === 'map' ? 'Map' : 'Photo')}
@@ -369,7 +379,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           </div>
           {/* how many are left, on the side of the deck */}
           {items.length > 1 ? (
-            <span className="pointer-events-none absolute -right-2 top-14 z-[5] rounded-l-full bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums">
+            <span className="pointer-events-none absolute -right-2 top-[49%] z-[5] rounded-l-full bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums">
               {items.length - 1} more
             </span>
           ) : null}

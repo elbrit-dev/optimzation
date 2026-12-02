@@ -91,7 +91,7 @@ const RAW = [
     id: 203, type: 'map', p: 'ar', day: 25, level: 3, title: 'Dr. Meera Iyer', where: 'General physician · Iyer Family Clinic, Chennai', score: 92,
     checks: [[1, 'Pin inside the clinic geofence (40 m)'], [1, 'Clinic photo geotag matches the pin'], [1, 'Timings filled in']],
     media: [
-      { id: 'map', kind: 'map', label: 'Map', map: { distanceM: 40, geofenceM: 100, place: 'Iyer Family Clinic' } },
+      { id: 'map', kind: 'map', label: 'Map', point: { lat: 11.0168, lng: 76.9558 }, map: { distanceM: 40, geofenceM: 100, place: 'Iyer Family Clinic' } },
       { id: 'clinic', kind: 'photo', label: 'Clinic front', src: clinicPhoto({ name: 'Iyer Family Clinic', geo: '13.0827, 80.2707' }) },
     ],
     aiRead: {
@@ -113,7 +113,7 @@ const RAW = [
     id: 204, type: 'map', p: 'pk', day: 24, level: 3, title: 'Dr. Suresh Babu', where: 'Orthopaedic · Bone & Joint Centre, Coimbatore', score: 35,
     checks: [[0, 'Pin 3.2 km from the clinic address'], [0, 'Clinic photo geotag is 3.1 km away'], [1, 'Timings filled in']],
     media: [
-      { id: 'map', kind: 'map', label: 'Map', map: { distanceM: 3200, geofenceM: 100, place: 'Bone & Joint Centre' } },
+      { id: 'map', kind: 'map', label: 'Map', point: { lat: 9.9252, lng: 78.1198 }, map: { distanceM: 3200, geofenceM: 100, place: 'Bone & Joint Centre' } },
       { id: 'clinic', kind: 'photo', label: 'Clinic front', src: clinicPhoto({ name: 'Bone & Joint Centre', geo: '10.9925, 76.9614' }) },
     ],
     aiRead: {

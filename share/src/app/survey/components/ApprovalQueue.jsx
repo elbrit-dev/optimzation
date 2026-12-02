@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, cx } from '@/design-system';
 import { ApprovalLayout } from '@/app/approval-layout/components/ApprovalLayout';
 import { AIChecks } from '@/app/approval-layout/components/swipe/SwipeParts';
+import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
+import { loadMaps } from './MapLocation';
 import { reviewFile } from '../data/shape';
 import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, placesOf, questionsOf, toItems, valuesBack } from '../data/approvalItems';
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
@@ -115,15 +117,6 @@ function useReads(api, row) {
   return { want, reads };
 }
 
-/* a real map at the pin (Google's embed; looked at, not moved — the card is swiped) */
-const mapSrc = (p) => `https://maps.google.com/maps?q=${Number(p.lat)},${Number(p.lng)}&z=17&output=embed`;
-function MapAt({ p, className }) {
-  return (
-    <div className={cx('relative overflow-hidden bg-sunken', className)}>
-      <iframe title={p.name || 'Pin on the map'} src={mapSrc(p)} loading="lazy" referrerPolicy="no-referrer" className="pointer-events-none absolute inset-0 size-full border-0" />
-    </div>
-  );
-}
 
 /* ---- the detail: everything the rep sent, as the survey shows it ---- */
 
@@ -309,13 +302,15 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     [ap.items],
   );
   const photos = usePhotos(api, pendingUrls);
+  /* 2 Dec 2026 · the cards' maps are real Google maps (zoom out to the state, Move map) — the same key the rep's map uses */
+  const loadMap = useCallback(() => loadMaps(api), [api]);
   const toCard = (it) => {
     const row = it.row;
     const media = [
       ...filesOf(row)
         .filter(([, f]) => IMG_RX.test(f.name || f.url))
         .map(([key, f, where]) => ({ id: `${key}|${f.url}`, kind: 'photo', label: where || questionsOf(row, forms).find((q) => q.id === key)?.label || 'Photo', src: photos.get(f.url) || null })),
-      ...placesOf(row).map((p, i) => ({ id: `pin${i}`, kind: 'map', label: p.name || 'Pin', node: <MapAt p={p} className="size-full" /> })),
+      ...placesOf(row).map((p, i) => ({ id: `pin${i}`, kind: 'map', label: p.name || 'Pin', ownZoom: true, node: <LiveMap load={loadMap} point={p} label={p.name || ''} /> })),
     ];
     return {
       id: it.id,

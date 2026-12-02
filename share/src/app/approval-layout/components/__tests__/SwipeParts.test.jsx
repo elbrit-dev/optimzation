@@ -72,9 +72,11 @@ describe('Swipe parts', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'Zoom out' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(screen.getByText('150%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zoom out' }).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
-    expect(screen.queryByText('150%')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fit' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Zoom out' }).disabled).toBe(true);
   });
 
   it('the front card shows all its details inside, to scroll', () => {
