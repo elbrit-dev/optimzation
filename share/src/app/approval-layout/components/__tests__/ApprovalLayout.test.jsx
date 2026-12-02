@@ -113,7 +113,7 @@ describe('ApprovalLayout', () => {
     fireEvent.click(row('Indian Oil'));
     const sheet = await screen.findByRole('dialog');
     vi.useFakeTimers();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit and approve' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(sheet).getByLabelText('Amount'), { target: { value: '1500' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save and approve' }));
     act(() => vi.advanceTimersByTime(5000));

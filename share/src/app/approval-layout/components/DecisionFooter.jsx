@@ -7,7 +7,8 @@ import L from './look.module.css';
 
 /* The same three actions at every level: Reject, Edit and approve, Approve.
    A rejection always asks why first. It is final, unless the item has `redo: { to }` (the screen's
-   Reject and redo): then it goes back to `to` to redo, and the buttons say so, in amber.
+   Reject and redo): then it goes back to `to` to redo. 3 Dec 2026: the buttons just say Reject either way; only the
+   line above the reasons says where it goes.
 
      decide   the three buttons
      reject   pick a reason (or Other, and say it), then Reject
@@ -16,7 +17,7 @@ import L from './look.module.css';
    Starts in `reject` when the row's quick Reject opened the sheet. */
 /* reasonGroups: the item's reasons in groups (data/reasons.js); `reasons` (a flat list) still works */
 /* onEditStart: the screen edits the item itself (the layout's `editor`) — Edit and approve just opens it */
-export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel: approveLabelIn, editLabel = 'Edit and approve', onApprove, onEditApprove, onEditStart = null, onReject }) {
+export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel: approveLabelIn, editLabel = 'Edit', onApprove, onEditApprove, onEditStart = null, onReject }) {
   const approveLabel = approveLabelIn || 'Approve';
   const [mode, setMode] = useState(startIn);
   const redo = item?.redo || null;
@@ -42,9 +43,8 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
           <button type="button" className={cx(L.sbtn, L.sGhost)} onClick={() => setMode('decide')}>
             Back
           </button>
-          <button type="button" className={cx(L.sbtn, redo ? L.sWarn : L.sDanger, 'flex-1')} disabled={!finalReason} onClick={() => (pick?.question ? onReject(finalReason, { question: pick.question }) : onReject(finalReason))}>
-            {redo ? <Icon name="replay" /> : null}
-            {redo ? `Send back to ${redo.to}` : 'Reject'}
+          <button type="button" className={cx(L.sbtn, L.sDanger, 'flex-1')} disabled={!finalReason} onClick={() => (pick?.question ? onReject(finalReason, { question: pick.question }) : onReject(finalReason))}>
+            Reject
           </button>
         </div>
       </div>
@@ -93,9 +93,8 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
   const canEdit = Boolean((editFields.length && onEditApprove) || onEditStart);
   return (
     <div className={canEdit ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-[auto_minmax(0,1fr)] gap-2'}>
-      <button type="button" className={cx(L.sbtn, redo ? L.sWarn : L.sDanger, 'min-w-0')} onClick={() => setMode('reject')} aria-label={redo ? `Reject and redo: send back to ${redo.to}` : 'Reject'}>
-        {redo ? <Icon name="replay" /> : null}
-        <span className="truncate">{redo ? `Redo → ${redo.to}` : 'Reject'}</span>
+      <button type="button" className={cx(L.sbtn, L.sDanger, 'min-w-0')} onClick={() => setMode('reject')}>
+        <span className="truncate">Reject</span>
       </button>
       {canEdit ? (
         <button type="button" className={cx(L.sbtn, L.sDefault)} onClick={() => (onEditStart ? onEditStart() : setMode('edit'))}>

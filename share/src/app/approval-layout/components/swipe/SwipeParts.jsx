@@ -130,8 +130,8 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
             <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
               APPROVE
             </span>
-            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className={cx('pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 px-3 py-0.5 text-24 font-black tracking-wider', item.redo ? 'border-warning-text text-warning-text' : 'border-danger-text text-danger-text')}>
-              {item.redo ? 'REDO' : 'REJECT'}
+            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
+              REJECT
             </span>
           </>
         ) : null}
@@ -173,7 +173,7 @@ export function SwipeActions({ onReject, onApprove, onEdit = null, note = null, 
         ✕
       </button>
       {onEdit ? (
-        <button type="button" aria-label="Edit and approve" disabled={!canDecide} onClick={onEdit} className={cx(round, 'size-12 text-brand-text')}>
+        <button type="button" aria-label="Edit" disabled={!canDecide} onClick={onEdit} className={cx(round, 'size-12 text-brand-text')}>
           <Icon name="pencil" />
         </button>
       ) : null}

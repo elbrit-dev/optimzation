@@ -65,30 +65,31 @@ describe('To approve (the shared layout)', () => {
       return r;
     });
     render(<ApprovalQueue api={api} undoMs={10} />);
-    await user.click(await screen.findByRole('button', { name: 'Reject and redo Ganga Pharma Agencies: back to ABM' }));
+    await user.click(await screen.findByRole('button', { name: 'Reject Ganga Pharma Agencies' }));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText(/Sent back by Meena S \(RBM\)/)).toBeTruthy();
     expect(within(sheet).getByText(/It goes back to ABM to redo/)).toBeTruthy();
     await user.click(within(sheet).getByRole('button', { name: 'Wrong distributor' }));
-    await user.click(within(sheet).getByRole('button', { name: 'Send back to ABM' }));
+    await user.click(within(sheet).getAllByRole('button', { name: 'Reject' }).at(-1));
     await waitFor(() => expect(decided(spy)[0]).toMatchObject({ response: 'SR-MOCK-A1', decision: 'return', note: 'Wrong distributor' }));
     expect(await screen.findByText('Sent back to ABM to redo.')).toBeTruthy();
   });
 
-  it('Edit, then Done: the changes are kept and it still waits; only Approve sends them', async () => {
+  it('Edit, then Save: back to the list, nothing approved; open it again — Approve approves with the changes', async () => {
     const user = userEvent.setup();
     const { spy } = setup();
     await user.click(await screen.findByText('Ganga Pharma Agencies'));
-    const sheet = await screen.findByRole('dialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Edit and approve' }));
-    expect(within(sheet).getByRole('button', { name: 'Done' }).disabled).toBe(true);
+    let sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(sheet).getByDisplayValue('38'), { target: { value: '40' } });
-    await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Done' }).disabled).toBe(false));
-    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-    // nothing is approved by the edit itself
-    expect(await within(sheet).findByText(/not approved yet/)).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    // Save goes straight back; the edit approves nothing by itself
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(decided(spy)).toEqual([]);
-    await user.click(within(sheet).getByRole('button', { name: /Approve with your changes/ }));
+    await user.click(screen.getByText('Ganga Pharma Agencies'));
+    sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText(/not approved yet/)).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(decided(spy)[0]).toMatchObject({ response: 'SR-MOCK-A1', decision: 'edit_approve' }));
     expect(JSON.parse(decided(spy)[0].answers)).toEqual([{ id: 'q1', answer: '40' }]);
     expect(await screen.findByText('Approved with your changes.')).toBeTruthy();
@@ -106,26 +107,25 @@ describe('To approve (the shared layout)', () => {
     window.sessionStorage.removeItem('approval-layout-view');
   });
 
-  it('Cards: Edit, Done — the card waits with "Your changes"; ✓ approves with them; Cards stays Cards', async () => {
+  it('Cards: the pencil edits; Save goes straight back to the card (still Cards), which waits; ✓ approves with the changes', async () => {
     const user = userEvent.setup();
     const { spy } = setup();
     await screen.findByText('Ganga Pharma Agencies');
     await user.click(screen.getByRole('tab', { name: 'Cards' }));
-    await user.click(await screen.findByRole('button', { name: 'Edit and approve' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const sheet = await screen.findByRole('dialog');
     const box = within(sheet).queryByDisplayValue('38') || within(sheet).getByDisplayValue('12');
     const was = box.value;
     fireEvent.change(box, { target: { value: String(Number(was) + 2) } });
-    await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Done' }).disabled).toBe(false));
-    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-    expect(decided(spy)).toEqual([]);
-    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(decided(spy)).toEqual([]);
     expect(screen.getByRole('tab', { name: 'Cards' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Your changes · ✓ approves them')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(decided(spy)[0]).toMatchObject({ decision: 'edit_approve' }));
     expect(JSON.parse(decided(spy)[0].answers)[0].answer).toBe(String(Number(was) + 2));
+    window.sessionStorage.removeItem('approval-layout-view');
   });
 });
 

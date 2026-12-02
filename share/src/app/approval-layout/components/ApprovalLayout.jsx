@@ -419,7 +419,7 @@ export function ApprovalLayout({
         open={reasonFor != null}
         title={(() => {
           const it = s.items.find((x) => x.id === reasonFor);
-          return it?.redo ? `Send back to ${it.redo.to}?` : undefined;
+          return undefined;
         })()}
         note={(() => {
           const it = s.items.find((x) => x.id === reasonFor);
@@ -443,26 +443,23 @@ export function ApprovalLayout({
         onClose={s.closeSheet}
         footer={
           isEditing ? (
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-              <button type="button" className={cx(L.sbtn, L.sGhost)} onClick={() => setEditing(null)}>
-                Back
-              </button>
-              <button
-                type="button"
-                className={cx(L.sbtn, L.sPrimary)}
-                disabled={editor.changed ? !editor.changed(s.sheetItem, editing.value) && held[s.sheetItem.id] == null : false}
-                onClick={() => {
-                  const v = editing.value;
-                  const id = s.sheetItem.id;
-                  if (editor.changed && !editor.changed(s.sheetItem, v)) dropHeld(id);
-                  else setHeld((h) => ({ ...h, [id]: v }));
-                  setEditing(null);
-                }}
-              >
-                <Icon name="check" />
-                Done
-              </button>
-            </div>
+            /* 3 Dec 2026 · one button: Save keeps the changes (nothing is approved) and goes straight back to where
+               you were — the card, or the list. Approve / ✓ there approves WITH them. */
+            <button
+              type="button"
+              className={cx(L.sbtn, L.sPrimary, 'w-full')}
+              onClick={() => {
+                const v = editing.value;
+                const id = s.sheetItem.id;
+                if (editor.changed && !editor.changed(s.sheetItem, v)) dropHeld(id);
+                else setHeld((h) => ({ ...h, [id]: v }));
+                setEditing(null);
+                s.closeSheet();
+              }}
+            >
+              <Icon name="check" />
+              Save
+            </button>
           ) : s.sheetItem ? (
             <div className="flex flex-col gap-2">
             {held[s.sheetItem.id] != null ? (
@@ -481,8 +478,6 @@ export function ApprovalLayout({
               reasonGroups={reasonGroupsFor(s.sheetItem, typeof reasons === 'function' ? reasons(s.sheetItem) : reasons)}
               editFields={editFields}
               startIn={sheetStart}
-              approveLabel={held[s.sheetItem.id] != null ? 'Approve with your changes' : undefined}
-              editLabel={held[s.sheetItem.id] != null ? 'Edit again' : undefined}
               onApprove={() => approveIds([s.sheetItem.id])}
               onEditApprove={editFields.length ? (values) => s.editAndApprove(s.sheetItem.id, values) : null}
               onEditStart={canEditor ? () => startEdit(s.sheetItem) : null}
