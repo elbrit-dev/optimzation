@@ -143,13 +143,15 @@ describe('ApprovalLayout', () => {
     const first = screen.getByLabelText(/Right arrow approves/).getAttribute('aria-label');
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    /* ✓ flies the card off like a swipe, then it is approved (with Undo) */
+    act(() => vi.advanceTimersByTime(400));
     expect(text(screen.getByRole('status'))).toContain('Approved');
     act(() => vi.advanceTimersByTime(5000));
     expect(calls.approve).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText(/Right arrow approves/).getAttribute('aria-label')).not.toBe(first);
     vi.useRealTimers();
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    const reason = await screen.findByRole('button', { name: 'Duplicate' });
+    const reason = await screen.findByRole('button', { name: 'Duplicate' }, { timeout: 2000 });
     vi.useFakeTimers();
     fireEvent.click(reason);
     act(() => vi.advanceTimersByTime(5000));

@@ -5,6 +5,7 @@ import { Button, SegmentedControl, Sheet, cx } from '@/design-system';
 import { QMap } from '../questions/QuestionViews';
 import { ZoomPane } from './ZoomPane';
 import { ReasonPicker } from '../ReasonPicker';
+import L from '../look.module.css';
 
 /* The SWIPE parts (the approval-layout artifact's second tab): the list slot of the approval layout swapped for a deck
    of cards — swipe right to approve, left to reject (a reason first). Layout only: a screen passes its items in,
@@ -116,16 +117,16 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         ) : null}
         {front ? (
           <>
-            <span aria-hidden="true" style={{ opacity: dx > 0 ? pull : 0 }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
+            <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
               APPROVE
             </span>
-            <span aria-hidden="true" style={{ opacity: dx < 0 ? pull : 0 }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
+            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
               REJECT
             </span>
           </>
         ) : null}
       </div>
-      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? 'overflow-y-auto overscroll-contain pb-24' : 'overflow-hidden pb-3')}>
+      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'overflow-hidden pb-3')}>
         {t.label ? (
           <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
             {t.icon ? `${t.icon} ` : ''}
@@ -198,60 +199,138 @@ export function ViewSwitch({ value = 'cards', onChange, hint }) {
    out), left to reject (it comes back and the screen asks why). Arrow keys do the same; a short tap stays a tap
    (photos, "All questions"). Empty: "All caught up". */
 const SWIPE_AT = 100;
-/* renderDetail(id): the front card's details (they scroll inside the card); actions: the floating ✕ ✓ */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, className }) {
+const FLY_MS = 320;
+const BACK_MS = 420;
+
+/* 2 Dec 2026 · THE DECK, SMOOTH: the card follows the finger without re-drawing (its transform is set straight on
+   it, once a frame), the next card grows into place under it, a quick flick counts even if short, a short drag
+   springs back. ✓ and ✕ fly the card off the same way a swipe does (`actions` can be a function given
+   { approve, reject, canDecide }). After ✕ the parent asks why (`holding` while it does); "Keep it" brings the card
+   back with a spring. Sideways moves on the card's scrolling details reach the deck too (touch-action pan-y). */
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
-  const [dx, setDx] = useState(0);
-  const [anim, setAnim] = useState('');
   const [mi, setMi] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const card = useRef(null);
+  const nextCard = useRef(null);
   const drag = useRef(null);
   const moved = useRef(false);
-  useEffect(() => {
-    setDx(0);
-    setAnim('');
-    setMi(0);
-  }, [front?.id]);
-  const decide = (dir) => {
-    if (!front) return;
-    if (dir > 0) {
-      setAnim('fly');
-      setDx(640);
-      setTimeout(() => onApprove?.(front.id), 260);
-    } else {
-      setAnim('snap');
-      setDx(0);
-      onReject?.(front.id);
+  const dxRef = useRef(0);
+  const raf = useRef(0);
+  const flown = useRef(null); // { dir, id } while the front card is off the deck
+  const timer = useRef(0);
+
+  const paint = (dx, how = 'none') => {
+    dxRef.current = dx;
+    const el = card.current;
+    if (!el) return;
+    const t = how === 'fly' ? `transform ${FLY_MS}ms cubic-bezier(.2,.7,.3,1), opacity ${FLY_MS}ms ease-in` : how === 'back' ? `transform ${BACK_MS}ms cubic-bezier(.34,1.56,.64,1)` : 'none';
+    el.style.transition = t;
+    el.style.transform = `translate3d(${dx}px, ${-Math.min(24, Math.abs(dx) * 0.04)}px, 0) rotate(${dx / 20}deg)`;
+    el.style.opacity = how === 'fly' ? '0' : '1';
+    const p = Math.min(1, Math.abs(dx) / 110);
+    el.style.setProperty('--sw-r', String(dx > 0 ? p : 0));
+    el.style.setProperty('--sw-l', String(dx < 0 ? p : 0));
+    const n = nextCard.current;
+    if (n) {
+      const q = Math.min(1, Math.abs(dx) / ((el.offsetWidth || 360) * 0.6));
+      n.style.transition = how === 'none' ? 'none' : `transform ${how === 'fly' ? FLY_MS : BACK_MS}ms cubic-bezier(.2,.8,.2,1)`;
+      n.style.transform = `scale(${0.96 + 0.04 * q})`;
     }
   };
+
+  /* a new front card: on the deck, untouched */
+  useEffect(() => {
+    flown.current = null;
+    setBusy(false);
+    setMi(0);
+    dxRef.current = 0;
+    const n = nextCard.current;
+    if (n) {
+      n.style.transition = 'none';
+      n.style.transform = 'scale(.96)';
+    }
+  }, [front?.id]);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    cancelAnimationFrame(raf.current);
+  }, []);
+
+  /* "Keep it" (the parent stopped asking why, the card is still here): back onto the deck with a spring */
+  const wasHolding = useRef(Boolean(holding));
+  useEffect(() => {
+    const was = wasHolding.current;
+    wasHolding.current = Boolean(holding);
+    if (was && !holding && flown.current && front && flown.current.id === front.id) {
+      flown.current = null;
+      setBusy(false);
+      paint(0, 'back');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holding]);
+
+  const decide = (dir) => {
+    if (!front || flown.current) return;
+    const id = front.id;
+    flown.current = { dir, id };
+    setBusy(true);
+    paint(dir * ((card.current?.offsetWidth || 360) * 1.5), 'fly');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (dir > 0) onApprove?.(id);
+      else {
+        onReject?.(id);
+        /* no one asks why here (no `holding`): the card comes straight back */
+        if (holding === undefined) {
+          flown.current = null;
+          setBusy(false);
+          paint(0, 'back');
+        }
+      }
+    }, FLY_MS - 60);
+  };
+
   const down = (e) => {
-    if (!front || e.button > 0) return;
-    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null };
+    if (!front || flown.current || e.button > 0) return;
+    const now = performance.now();
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, lastX: e.clientX, lastT: now, v: 0 };
     moved.current = false;
-    setAnim('');
   };
   /* sideways moves drag the card; up-and-down ones scroll its details */
   const move = (e) => {
-    if (!drag.current) return;
-    const d = e.clientX - drag.current.x;
-    const v = e.clientY - drag.current.y;
-    if (!drag.current.axis && (Math.abs(d) > 8 || Math.abs(v) > 8)) drag.current.axis = Math.abs(d) > Math.abs(v) ? 'x' : 'y';
-    if (drag.current.axis !== 'x') return;
+    const g = drag.current;
+    if (!g) return;
+    const d = e.clientX - g.x;
+    const v = e.clientY - g.y;
+    if (!g.axis && (Math.abs(d) > 6 || Math.abs(v) > 6)) g.axis = Math.abs(d) > Math.abs(v) ? 'x' : 'y';
+    if (g.axis !== 'x') return;
     if (!moved.current) {
       moved.current = true;
-      e.currentTarget.setPointerCapture?.(drag.current.id);
+      e.currentTarget.setPointerCapture?.(g.id);
     }
-    setDx(d);
+    const now = performance.now();
+    g.v = (e.clientX - g.lastX) / Math.max(1, now - g.lastT);
+    g.lastX = e.clientX;
+    g.lastT = now;
+    dxRef.current = d;
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => paint(d));
   };
   const up = () => {
-    if (!drag.current) return;
+    const g = drag.current;
+    if (!g) return;
     drag.current = null;
-    if (Math.abs(dx) >= SWIPE_AT) decide(dx > 0 ? 1 : -1);
-    else {
-      setAnim('snap');
-      setDx(0);
-    }
+    if (g.axis !== 'x') return;
+    cancelAnimationFrame(raf.current);
+    const dx = dxRef.current;
+    const flick = Math.abs(g.v) > 0.55 && Math.abs(dx) > 30 && Math.sign(g.v) === Math.sign(dx);
+    if (Math.abs(dx) >= SWIPE_AT || flick) decide(dx > 0 ? 1 : -1);
+    else paint(0, 'back');
   };
+
+  const actionsNode = typeof actions === 'function' ? actions({ approve: () => decide(1), reject: () => decide(-1), canDecide: Boolean(front) && !busy }) : actions;
+
   return (
     <div
       className={cx('relative min-h-0 flex-1', className)}
@@ -266,14 +345,14 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
         <>
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
-            <div aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3">
+            <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
               <SwipeCard key={next.id} item={next} front={false} />
             </div>
           ) : null}
           <div
             key={front.id}
-            className={cx('absolute inset-0 touch-pan-y select-none', anim === 'fly' && 'transition-[transform,opacity] duration-300 ease-in', anim === 'snap' && 'transition-transform duration-200')}
-            style={{ transform: `translateX(${dx}px) rotate(${dx / 22}deg)`, opacity: anim === 'fly' ? 0 : 1 }}
+            ref={card}
+            className={cx('absolute inset-0 touch-pan-y select-none will-change-transform', L.deckIn)}
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}
@@ -286,7 +365,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} dx={dx} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} />
           </div>
           {/* how many are left, on the side of the deck */}
           {items.length > 1 ? (
@@ -295,11 +374,11 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
             </span>
           ) : null}
           {/* the floating ✕ ✓, on a soft fade so the details under them stay readable */}
-          {actions ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actions}</div> : null}
+          {actionsNode ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actionsNode}</div> : null}
         </>
       ) : (
         <div className="absolute inset-0 grid place-items-center p-6 text-center">
-          <div className="flex flex-col items-center gap-1.5">
+          <div className={cx('flex flex-col items-center gap-1.5', L.deckIn)}>
             <h3 className="text-20 font-bold text-heading">{empty?.title ?? 'All caught up'}</h3>
             {empty?.text ? <p className="text-14 text-ds-secondary">{empty.text}</p> : null}
             {empty?.action ? (

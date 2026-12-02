@@ -49,7 +49,9 @@ describe('Swipe parts', () => {
     const { rerender } = render(<SwipeDeck items={[item(1), item(2)]} onApprove={onApprove} onReject={onReject} />);
     const deck = screen.getByLabelText(/^Item 1\. Right arrow approves/);
     fireEvent.keyDown(deck, { key: 'ArrowLeft' });
-    expect(onReject).toHaveBeenCalledWith(1);
+    /* the card flies off first, then asks; with no one asking (no `holding`) it comes back */
+    await waitFor(() => expect(onReject).toHaveBeenCalledWith(1));
+    await new Promise((r) => setTimeout(r, 20));
     fireEvent.keyDown(deck, { key: 'ArrowRight' });
     await waitFor(() => expect(onApprove).toHaveBeenCalledWith(1));
     rerender(<SwipeDeck items={[]} onApprove={onApprove} onReject={onReject} empty={{ text: '3 approved · 1 rejected' }} />);

@@ -272,7 +272,8 @@ export function ApprovalLayout({
                   const it = need.find((x) => x.id === id);
                   return it ? (renderDetail ? renderDetail(it) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
                 }}
-                actions={<SwipeActions canDecide={Boolean(front)} onReject={() => front && setReasonFor(front.id)} onApprove={() => front && s.approve([front.id])} />}
+                holding={reasonFor != null}
+                actions={({ approve, reject, canDecide }) => <SwipeActions canDecide={canDecide} onReject={reject} onApprove={approve} />}
                 empty={{ text: `${s.scopeCounts.done} approved · ${s.scopeCounts.bad} rejected` }}
               />
               </div>
