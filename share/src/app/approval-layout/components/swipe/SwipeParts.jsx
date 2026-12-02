@@ -196,8 +196,8 @@ export function ViewSwitch({ value = 'cards', onChange, hint }) {
         value={value}
         onChange={onChange}
         items={[
-          { id: 'list', label: 'List' },
-          { id: 'cards', label: 'Cards' },
+          { id: 'list', label: 'List', icon: 'pi pi-list' },
+          { id: 'cards', label: 'Cards', icon: 'pi pi-clone' },
         ]}
       />
       <small className="text-right text-12 text-ds-muted">{hint ?? (value === 'cards' ? 'Swipe right to approve, left to reject' : 'Tap one to open its card')}</small>
