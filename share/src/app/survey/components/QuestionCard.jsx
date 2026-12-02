@@ -861,9 +861,15 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                             return (
                               <td key={c} data-issue={blankBad ? key(ci) : undefined} className="px-1 py-0.5">
                                 {disabled ? (
-                                  <span className={cx('rounded px-1', ed ? 'bg-warning-wash font-semibold text-warning-text' : 'text-heading')} title={ed ? `Edited by the rep · was: ${was(k, i, c) ?? ''}` : undefined}>
-                                    {all[i][c] == null ? '' : String(all[i][c])}
-                                  </span>
+                                  ed ? (
+                                    /* 2 Dec 2026 · edited by the rep: what the AI read, struck through, then theirs (highlighted) */
+                                    <span className="inline-flex flex-wrap items-baseline gap-x-1 rounded bg-warning-wash px-1 py-0.5" title={`Edited by the rep · the AI read: ${was(k, i, c) ?? '—'}`}>
+                                      {String(was(k, i, c) ?? '').trim() ? <s className="text-10 text-ds-muted">{String(was(k, i, c))}</s> : <span className="text-10 italic text-ds-muted">blank</span>}
+                                      <b className="font-semibold text-warning-text">{all[i][c] == null || String(all[i][c]) === '' ? '—' : String(all[i][c])}</b>
+                                    </span>
+                                  ) : (
+                                    <span className="rounded px-1 text-heading">{all[i][c] == null ? '' : String(all[i][c])}</span>
+                                  )
                                 ) : (
                                   <input
                                     aria-label={`${readWord(c)}, line ${i + 1}`}

@@ -14,7 +14,7 @@
    Only what waits for the approver is shown (a manager's or one level of a chain): every item sits at level 0, and
    so does the viewer. Pure functions — no React, no fetching. */
 
-import { aiEdits } from './shape';
+import { aiCheck } from './shape';
 
 export const KINDS = {
   rx: { icon: '℞', color: '#2563eb', label: 'Prescription' },
@@ -186,10 +186,11 @@ export function fileBack(f) {
     return kept;
   }
   const { ai, touched, ...rest } = f; // eslint-disable-line no-unused-vars
-  const check = { ...(rest.check && typeof rest.check === 'object' ? rest.check : {}) };
-  const ed = ai ? aiEdits({ ai }) : null;
-  if (ed) check.edits = ed;
-  else delete check.edits;
+  /* the check worked out again from the corrected read: its edits (AI read vs now) and the answers to its questions
+     (a line Not Elbrit / which Elbrit product) — what the approver changed in Edit and approve */
+  const c = ai ? aiCheck({ ...rest, ai }) || {} : {};
+  const check = { ...(rest.check && typeof rest.check === 'object' ? rest.check : {}), ...c };
+  if (!c.edits) delete check.edits;
   const out = { ...rest };
   if (Object.keys(check).length) out.check = check;
   else delete out.check;

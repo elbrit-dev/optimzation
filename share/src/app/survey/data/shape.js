@@ -685,7 +685,20 @@ export function reviewFile(file, read) {
       if (list) list[e[0]][e[2]] = e[4];
     });
   }
-  return { url: file.url, name: file.name, size: file.size || 0, ai: { state: read.state || '', why: read.why || '', redo: 0, fields, orig, ...(read.erp && typeof read.erp === 'object' ? { erp: read.erp } : {}) } };
+  /* 2 Dec 2026 · and the rep's answers to the AI's questions (a line "Not Elbrit", an Elbrit product picked, why a blank
+     cell is blank), back from the file's check.issues — so the approver sees "Not Elbrit" where the rep said so, and
+     can change it in Edit and approve. A line's answer is kept for its pick (p:) and its row (r:) issue alike. */
+  const res = {};
+  const iss = file.check && typeof file.check === 'object' && Array.isArray(file.check.issues) ? file.check.issues : [];
+  iss.forEach((x) => {
+    if (!x || !x.res || typeof x.at !== 'string') return;
+    const p = x.at.split(':');
+    if (p[0] === 'row' && p.length === 3) {
+      res[`p:${p[1]}:${p[2]}`] = x.res;
+      res[`r:${p[1]}:${p[2]}`] = x.res;
+    } else if (p[0] === 'row' && p.length >= 4) res[`c:${p[1]}:${p[2]}:${p.slice(3).join(':')}`] = x.res;
+  });
+  return { url: file.url, name: file.name, size: file.size || 0, ai: { state: read.state || '', why: read.why || '', redo: 0, fields, orig, ...(Object.keys(res).length ? { res } : {}), ...(read.erp && typeof read.erp === 'object' ? { erp: read.erp } : {}) } };
 }
 
 const fileOut = (f) => {

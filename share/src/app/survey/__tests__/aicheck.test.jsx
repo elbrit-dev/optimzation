@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QuestionCard } from '../components/QuestionCard';
-import { aiCheck, aiFlags, answerProblem, toPayload } from '../data/shape';
+import { AiCheck, QuestionCard } from '../components/QuestionCard';
+import { aiCheck, aiFlags, answerProblem, reviewFile, toPayload } from '../data/shape';
 
 /* 28 Nov 2026 · every AI-read upload: the rep corrects what was read (no reason needed); the AI check's flags need a
    reason before Submit; flags, reason and corrections go with the file as `check` */
@@ -574,3 +574,27 @@ describe('Photo of an uploaded file', () => {
     }
   });
 });
+
+/* 2 Dec 2026 · the approver sees the rep's answers to the AI's questions: a line marked Not Elbrit shows as Not Elbrit */
+describe('The approver view of an AI check', () => {
+  it('shows a line the rep marked Not Elbrit, and the Elbrit one the rep picked', () => {
+    const read = {
+      rows: [
+        { medicines: 'Telma 40', tablet: '10', elbrit_product: null },
+        { medicines: 'Pan 40', tablet: '5', elbrit_product: null },
+      ],
+      elbrit_summary: { lines: 2, elbrit: 0, others: 2, items: [], choices: ['TELMIBRIT 40'] },
+    };
+    const file = {
+      url: '/private/files/rx.jpg',
+      name: 'rx.jpg',
+      check: { edits: { fields: {}, rows: [[0, 'Telma 40', 'elbrit_product', '', 'TELMIBRIT 40']] }, issues: [{ t: 'Elbrit or not?', at: 'row:rows:1', name: 'Pan 40', res: 'Not Elbrit' }] },
+    };
+    const shown = reviewFile(file, { state: 'clerk', why: '', fields: read });
+    expect(shown.ai.res['p:rows:1']).toBe('Not Elbrit');
+    render(<AiCheck f={shown} disabled review />);
+    expect(screen.getByText('Not Elbrit')).toBeTruthy();
+    expect(screen.getAllByText('TELMIBRIT 40').length).toBeGreaterThan(0);
+  });
+});
+
