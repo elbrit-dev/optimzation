@@ -201,7 +201,7 @@ describe('<JoinerEnrollment>', () => {
     await openForm();
     expect(await screen.findByText(/parts complete/)).toBeTruthy();
     expect(screen.getByText(/joining 15 Dec 2026/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
   });
 
   it('does not ask again for what we already know (application and HR)', async () => {
