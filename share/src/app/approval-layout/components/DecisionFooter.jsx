@@ -16,7 +16,8 @@ import L from './look.module.css';
    Starts in `reject` when the row's quick Reject opened the sheet. */
 /* reasonGroups: the item's reasons in groups (data/reasons.js); `reasons` (a flat list) still works */
 /* onEditStart: the screen edits the item itself (the layout's `editor`) — Edit and approve just opens it */
-export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel = 'Approve', onApprove, onEditApprove, onEditStart = null, onReject }) {
+export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFields = [], startIn = 'decide', approveLabel: approveLabelIn, editLabel = 'Edit and approve', onApprove, onEditApprove, onEditStart = null, onReject }) {
+  const approveLabel = approveLabelIn || 'Approve';
   const [mode, setMode] = useState(startIn);
   const redo = item?.redo || null;
   const [pick, setPick] = useState(null);
@@ -98,7 +99,7 @@ export function DecisionFooter({ item, reasons = [], reasonGroups = null, editFi
       </button>
       {canEdit ? (
         <button type="button" className={cx(L.sbtn, L.sDefault)} onClick={() => (onEditStart ? onEditStart() : setMode('edit'))}>
-          Edit and approve
+          {editLabel}
         </button>
       ) : null}
       <button type="button" className={cx(L.sbtn, L.sPrimary, canEdit ? 'col-span-2' : '')} onClick={onApprove}>
