@@ -12,7 +12,8 @@ const MIN = 4;
 const MAX = 20;
 const PIN_ZOOM = 17;
 
-export function LiveMap({ load, point, label = '', startZoom = 16, className }) {
+/* gestures: 'greedy' (a card: one finger moves the map) · 'cooperative' (a list: one finger scrolls the page, two move the map) */
+export function LiveMap({ load, point, label = '', startZoom = 16, gestures = 'greedy', className }) {
   const box = useRef(null);
   const map = useRef(null);
   const [state, setState] = useState(load ? 'loading' : 'embed');
@@ -34,7 +35,7 @@ export function LiveMap({ load, point, label = '', startZoom = 16, className }) 
           minZoom: MIN,
           maxZoom: MAX,
           disableDefaultUI: true,
-          gestureHandling: 'greedy',
+          gestureHandling: gestures,
           clickableIcons: false,
           keyboardShortcuts: false,
           backgroundColor: '#e8efe6',

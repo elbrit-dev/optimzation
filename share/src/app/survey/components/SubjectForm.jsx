@@ -124,6 +124,17 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   }, [aiBusy]);
   /* 26 Nov 2026 · Survey Studio: "Show from ERP" cards are read, not answered — not counted or numbered */
   const answerable = useMemo(() => questions.filter((q) => q.type !== 'erp_info'), [questions]);
+  /* 2 Dec 2026 · an approver's changes: each under its own question (by id; an older one by its label), the last one wins */
+  const { editOf, editsLeft } = useMemo(() => {
+    const byId = {};
+    const left = [];
+    (row.approval?.edits || []).forEach((e) => {
+      const q = questions.find((x) => (e.id && x.id === e.id) || (!e.id && String(x.label || '').trim() === String(e.label || '').trim()));
+      if (q) byId[q.id] = e;
+      else left.push(e);
+    });
+    return { editOf: byId, editsLeft: left };
+  }, [row.approval?.edits, questions]);
   const answered = answerable.filter((q) => isAnswered(q, answers[q.id])).length;
   /* sections: a question with a section title starts one; each shows how many of its questions are answered */
   const sections = useMemo(() => {
@@ -443,7 +454,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           </span>
         </p>
       ) : null}
-      {row.state === 'done' && row.approval && !inList ? (
+      {row.state === 'done' && row.approval ? (
         <div className="flex flex-col gap-1.5">
           <p role="note" className={`flex items-start gap-2 rounded-lg px-3 py-2 text-12 ${row.approval.status === 'Approved' ? 'bg-success-wash text-success' : row.approval.status === 'Rejected' ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary'}`}>
             <Icon name={row.approval.status === 'Approved' ? 'verified' : row.approval.status === 'Rejected' ? 'times-circle' : 'clock'} size="sm" className="mt-px shrink-0" />
@@ -456,10 +467,11 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
             </span>
           </p>
           {/* 1 Dec 2026 · what an approver corrected */}
-          {(row.approval.edits || []).length ? (
+          {/* the changes that sit under their own question show there; any other one (a question no longer in the form) here */}
+          {editsLeft.length ? (
             <p role="note" className="flex flex-col gap-0.5 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
               <b className="font-semibold">Changed by your approver</b>
-              {row.approval.edits.map((e, i) => (
+              {editsLeft.map((e, i) => (
                 <span key={i}>
                   {e.label || 'An answer'}: {Array.isArray(e.before) ? e.before.join(', ') : String(e.before ?? '—')} → {Array.isArray(e.after) ? e.after.join(', ') : String(e.after ?? '—')}
                 </span>
@@ -490,6 +502,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
           value={live[q.id]}
           readOnly={!editable}
           flat={inList}
+          edit={!editable ? editOf[q.id] || null : null}
           hideTitle={inList && answerable.length === 1 && String(q.label || '').trim().toLowerCase() === String(survey.title || '').trim().toLowerCase()}
           disabled={Boolean(busy)}
           error={tried ? problems[q.id] : null}

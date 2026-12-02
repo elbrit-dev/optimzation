@@ -2,8 +2,10 @@
 
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Card, Dialog, Field, Icon, ProgressBar, Sheet, cx } from '@/design-system';
-import { JOB_WAIT_MS, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
-import { MapLocation } from './MapLocation';
+import { JOB_WAIT_MS, reviewFile, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
+import { MapLocation, loadMaps } from './MapLocation';
+import { PhotoPop, usePhotos } from './ReadMedia';
+import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
 import { dropFile, fileKey, keptFile } from '../data/localFiles';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
@@ -2044,6 +2046,16 @@ function Rate5({ q, value, onChange, disabled }) {
 /* 28 Nov 2026 · an answer as it was sent (History, and anything read-only), laid out by its kind instead of one
    run-on line: a place is its name, kind and address with its distributor; a Repeated group is one block per entry
    with each question's label; visiting timings are the week as rows; files are file rows; choices are chips */
+/* 2 Dec 2026 · History: the pin on a map (one finger still scrolls the page) above the place */
+function ReadPinMap({ api, v }) {
+  if (!api || !mapIsPoint(v)) return null;
+  return (
+    <div className="relative h-44 overflow-hidden rounded-lg border border-line">
+      <LiveMap load={() => loadMaps(api)} point={{ lat: Number(v.lat), lng: Number(v.lng) }} label={v.name || ''} gestures="cooperative" />
+    </div>
+  );
+}
+
 function ReadPlace({ v }) {
   if (!mapIsPoint(v)) return null;
   if (v.how === 'same') {
@@ -2096,11 +2108,21 @@ function ReadWeek({ v, inGroup = false }) {
   const list = (Array.isArray(v) ? v : [v]).filter((x) => x?.days);
   return <div className="flex flex-col gap-2.5">{list.map((x, i) => <div key={x.place_id || i}>{one(x)}</div>)}</div>;
 }
-export function ReadAnswer({ q, value, inGroup = false }) {
+/* 2 Dec 2026 · api / response / qid: the rep's History — photos to see and zoom, the AI check with what it read, a map */
+export function ReadAnswer({ q, value, inGroup = false, api = null, response = null, qid = null }) {
   if (isEmpty(value)) return <p className="text-13 text-ds-muted">Skipped</p>;
   if (q.type === 'map_location') {
     const pts = Array.isArray(value) ? value : [value];
-    return <div className="flex flex-col gap-3">{pts.map((v, i) => <ReadPlace key={v?.place_id || i} v={v} />)}</div>;
+    return (
+      <div className="flex flex-col gap-3">
+        {pts.map((v, i) => (
+          <div key={v?.place_id || i} className="flex flex-col gap-2">
+            <ReadPinMap api={api} v={v} />
+            <ReadPlace v={v} />
+          </div>
+        ))}
+      </div>
+    );
   }
   if (q.type === 'timings') return <ReadWeek v={value} inGroup={inGroup} />;
   if (q.type === 'repeat') {
@@ -2117,10 +2139,19 @@ export function ReadAnswer({ q, value, inGroup = false }) {
             {kids.filter((k) => !isEmpty(r[k.id])).map((k) => (
               <div key={k.id} className="flex flex-col gap-1">
                 {kids.length > 1 && !same(k) ? <p className="text-12 font-medium text-ds-muted">{k.label}</p> : null}
-                <ReadAnswer q={k} value={r[k.id]} inGroup />
+                <ReadAnswer q={k} value={r[k.id]} inGroup api={api} response={response} qid={`${qid || q.id}.${k.id}`} />
               </div>
             ))}
           </div>
+        ))}
+      </div>
+    );
+  }
+  if (q.type === 'file_upload' && api) {
+    return (
+      <div className="flex flex-col gap-3">
+        {value.map((f) => (
+          <FileRead key={f.url || f.name} api={api} f={f} response={response} qid={qid || q.id} aiOn={Boolean(q.ai)} />
         ))}
       </div>
     );
@@ -2154,12 +2185,84 @@ export function ReadAnswer({ q, value, inGroup = false }) {
   return <p className="whitespace-pre-line text-14 font-medium leading-5 text-heading [overflow-wrap:anywhere]">{answerText(q, value)}</p>;
 }
 
+/* 2 Dec 2026 · History: a sent file — the photo (tap to zoom) or the PDF, then the AI check as it ended: Clear or
+   Flagged with why, and what it read with the rep's own corrections marked (the read the ERP kept, as the approver
+   sees it) */
+const keptReads = new Map(); /* file address → the read the ERP kept, while the app is open */
+function useKeptRead(api, response, qid, url, want) {
+  const [read, setRead] = useState(() => keptReads.get(url) || null);
+  useEffect(() => {
+    if (!want || read || !response || !url || typeof api?.savedRead !== 'function') return undefined;
+    let gone = false;
+    Promise.resolve(api.savedRead({ response, question: qid, file_url: url }))
+      .catch(() => null)
+      .then((r) => {
+        if (!r || r.pending || r.failed || !r.fields) return;
+        keptReads.set(url, r);
+        if (!gone) setRead(r);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [api, response, qid, url, want, read]);
+  return read;
+}
+
+function FileRead({ api, f, response, qid, aiOn = false }) {
+  const isImg = /\.(png|jpe?g|webp|gif|heic|heif)(\?|$)/i.test(f.name || f.url || '');
+  const photos = usePhotos(api, isImg && f.url ? [{ url: f.url, response }] : []);
+  const src = f.url ? photos.get(f.url) : null;
+  const c = f.check && typeof f.check === 'object' ? f.check : null;
+  const read = useKeptRead(api, response, qid, f.url, aiOn || Boolean(c));
+  const shown = read ? reviewFile(f, read) : null;
+  const flags = Array.isArray(c?.flags) ? c.flags : [];
+  /* a clean file is sent without a `check`: clear once the kept read is back */
+  const checked = Boolean(c || read);
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {src ? (
+        <PhotoPop src={src} name={f.name || 'Photo'} />
+      ) : (
+        <p className="flex items-center gap-2 rounded-lg bg-sunken px-3 py-2.5 text-13">
+          <Icon name={/\.pdf$/i.test(f.name || f.url || '') ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />
+          <span className="min-w-0 flex-1 truncate font-medium text-heading">{f.name || 'File'}</span>
+          {f.size ? <span className="shrink-0 text-11 tabular-nums text-ds-muted">{sizeText(f.size)}</span> : null}
+        </p>
+      )}
+      {checked ? (
+        <p className={cx('flex items-start gap-2 rounded-lg px-3 py-2 text-12', flags.length ? 'bg-warning-wash text-warning-text' : 'bg-success-wash text-success')}>
+          <Icon name={flags.length ? 'flag' : 'check-circle'} size="sm" className="mt-px shrink-0" />
+          <span className="min-w-0">
+            <b className="font-semibold">{flags.length ? `AI flagged ${flags.length}` : 'AI clear'}</b>
+            {flags.length ? ` · ${flags.join('; ')}` : ' · every check passed'}
+          </span>
+        </p>
+      ) : null}
+      {shown ? <AiCheck f={shown} disabled review /> : null}
+    </div>
+  );
+}
+
+/* 2 Dec 2026 · History: an approver changed this answer — the answer above is theirs; what the rep sent, and who */
+function EditNote({ edit }) {
+  const was = Array.isArray(edit.before) ? edit.before.join(', ') : edit.before;
+  return (
+    <p className="flex items-start gap-2 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
+      <Icon name="pencil" size="sm" className="mt-px shrink-0" />
+      <span className="min-w-0">
+        <b className="font-semibold">Changed by {edit.by_name || 'your approver'}</b>
+        {was != null && was !== '' && typeof was !== 'object' ? ` · you sent “${was}”` : ''}
+      </span>
+    </p>
+  );
+}
+
 export function QuestionCard(props) {
   if (props.q.type === 'erp_info') return <ErpInfoCard q={props.q} />;
   return <AnswerCard {...props} />;
 }
 
-function AnswerCard({ q, index, value, onChange, onUpload, api, response, answers, error, readOnly = false, disabled = false, flat = false, hideTitle = false, highlight = false }) {
+function AnswerCard({ q, index, value, onChange, onUpload, api, response, answers, error, readOnly = false, disabled = false, flat = false, hideTitle = false, highlight = false, edit = null }) {
   /* 29 Nov 2026 · the tick only when the answer is complete — not while a file still has something in red */
   const answered = isAnswered(q, value) && !answerProblem(q, value, answers);
   /* 27 Nov 2026 · Survey Studio (the artifact's phone): a short text / number's help sits under its box; a map's
@@ -2173,7 +2276,8 @@ function AnswerCard({ q, index, value, onChange, onUpload, api, response, answer
     return (
       <div className="flex flex-col gap-1.5" data-question={q.id}>
         {hideTitle ? null : <p className="text-12 font-semibold text-ds-muted">{q.label}</p>}
-        <ReadAnswer q={q} value={value} />
+        <ReadAnswer q={q} value={value} api={api} response={response} />
+        {edit ? <EditNote edit={edit} /> : null}
       </div>
     );
   }
