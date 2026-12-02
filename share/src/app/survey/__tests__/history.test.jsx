@@ -42,15 +42,17 @@ describe('History: a sent answer, as a card', () => {
     expect(a.approvalFile).not.toHaveBeenCalled();
   });
 
-  it('the photo is a small thumbnail; a tap shows it full screen with Back and its name', async () => {
+  it('the photo is a small thumbnail; a tap opens it right there in the card (no new page), a tap again folds it', async () => {
     const v = [{ url: '/private/files/thumb.jpg', name: 'thumb.jpg', size: 45056 }];
     render(<QuestionCard q={file} index={0} value={v} readOnly flat api={api()} response="SR-7" />);
     const thumb = await screen.findByRole('button', { name: 'See the photo thumb.jpg' });
     expect(thumb.textContent).toMatch(/44 KB · Tap to view/);
+    expect(thumb.getAttribute('aria-expanded')).toBe('false');
     thumb.click();
-    const dlg = await screen.findByRole('dialog');
-    expect(dlg.textContent).toMatch(/thumb\.jpg/);
-    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    const open = await screen.findByRole('button', { name: 'Hide the photo thumb.jpg' });
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByAltText('thumb.jpg')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a changed cell: the new value first, then "was …" — or "added" when the AI read nothing (never "blank")', async () => {
