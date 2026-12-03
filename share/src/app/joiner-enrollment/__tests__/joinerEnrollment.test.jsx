@@ -632,3 +632,69 @@ describe('passport, other languages, emergency mobile', () => {
     expect(screen.queryByText(/HR will contact you/)).toBeNull();
   });
 });
+
+describe('medical insurance', () => {
+  it('asks a single joiner for a nominee, a married one for spouse DOB and children', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    const check = () => validate(form, a.documents, { submit: true });
+    expect(check()).toEqual({}); // single, nominee filled in
+
+    form.values.custom_insurance_nominee_name = '';
+    expect(check().custom_insurance_nominee_name).toMatch(/required/);
+
+    form.values.marital_status = 'Married';
+    Object.assign(form.values, { custom_spouse_name: 'P Devi', custom_spouse_age: '27', custom_spouse_occupation: 'Teacher', custom_marriage_date: '2024-05-01' });
+    expect(Object.keys(check())).toEqual(expect.arrayContaining(['custom_spouse_date_of_birth', 'custom_children']));
+    expect(check().custom_insurance_nominee_name).toBeUndefined(); // no nominee when married
+
+    form.values.custom_spouse_date_of_birth = '1999-01-02';
+    form.values.custom_children = 'No kids';
+    expect(check()).toEqual({});
+
+    form.values.custom_children = '2';
+    const errs = Object.keys(check());
+    expect(errs).toEqual(expect.arrayContaining(['custom_child1_name', 'custom_child1_gender', 'custom_child1_date_of_birth', 'custom_child2_name']));
+    expect(errs.some((k) => k.startsWith('custom_child3'))).toBe(false);
+
+    const payload = toPayload(form);
+    expect(payload.values.custom_insurance_nominee_name).toBe(''); // hidden while married, so cleared
+    expect(payload.values.custom_spouse_date_of_birth).toBe('1999-01-02');
+  });
+
+  it('clears the children when the joiner is not married', () => {
+    const form = fromServer(mockAnswer('submitted'));
+    Object.assign(form.values, { marital_status: 'Divorced', custom_children: '1', custom_child1_name: 'A' });
+    const payload = toPayload(form);
+    expect(payload.values.custom_children).toBe('');
+    expect(payload.values.custom_child1_name).toBe('');
+  });
+
+  it('shows one block per child for the number picked', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Medical insurance')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Nominee' })).toBeTruthy(); // single
+    expect(screen.queryByLabelText('Children')).toBeNull();
+    cleanup();
+
+    const married = createMockClient({ scenario: 'submitted', delay: 0 });
+    render(<JoinerEnrollment client={married} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByLabelText("Spouse's name"), { target: { value: 'P Devi' } });
+    fireEvent.change(screen.getByLabelText("Spouse's age"), { target: { value: '27' } });
+    fireEvent.change(screen.getByLabelText("Spouse's occupation"), { target: { value: 'Teacher' } });
+    fireEvent.change(screen.getByLabelText('Marriage date'), { target: { value: '2024-05-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByLabelText('Children'), { target: { value: '2' } });
+    expect(screen.getByRole('group', { name: 'Child 1' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Child 2' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Child 3' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Nominee' })).toBeNull();
+    expect(screen.getByLabelText("Spouse's date of birth")).toBeTruthy();
+  });
+});

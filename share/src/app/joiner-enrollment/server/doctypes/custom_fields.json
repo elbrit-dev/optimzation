@@ -7,5 +7,171 @@
   "fieldtype": "Data",
   "insert_after": "designation",
   "in_list_view": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "insurance_section",
+  "label": "Medical Insurance",
+  "fieldtype": "Section Break",
+  "insert_after": "eps_family"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "spouse_date_of_birth",
+  "label": "Spouse's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "insurance_section",
+  "depends_on": "eval:doc.spouse_date_of_birth || doc.children"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "children",
+  "label": "Children",
+  "fieldtype": "Select",
+  "insert_after": "spouse_date_of_birth",
+  "options": "\nNo kids\n1\n2\n3",
+  "depends_on": "eval:doc.spouse_date_of_birth || doc.children"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "insurance_nominee_name",
+  "label": "Nominee's Name",
+  "fieldtype": "Data",
+  "insert_after": "children",
+  "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "insurance_nominee_gender",
+  "label": "Nominee's Gender",
+  "fieldtype": "Link",
+  "insert_after": "insurance_nominee_name",
+  "options": "Gender",
+  "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "insurance_nominee_date_of_birth",
+  "label": "Nominee's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "insurance_nominee_gender",
+  "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "col_insurance_child1",
+  "label": "",
+  "fieldtype": "Column Break",
+  "insert_after": "insurance_nominee_date_of_birth",
+  "depends_on": "eval:cint(doc.children) >= 1"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child1_name",
+  "label": "Child 1's Name",
+  "fieldtype": "Data",
+  "insert_after": "col_insurance_child1",
+  "depends_on": "eval:cint(doc.children) >= 1"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child1_gender",
+  "label": "Child 1's Gender",
+  "fieldtype": "Link",
+  "insert_after": "child1_name",
+  "options": "Gender",
+  "depends_on": "eval:cint(doc.children) >= 1"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child1_date_of_birth",
+  "label": "Child 1's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "child1_gender",
+  "depends_on": "eval:cint(doc.children) >= 1"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "col_insurance_child2",
+  "label": "",
+  "fieldtype": "Column Break",
+  "insert_after": "child1_date_of_birth",
+  "depends_on": "eval:cint(doc.children) >= 2"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child2_name",
+  "label": "Child 2's Name",
+  "fieldtype": "Data",
+  "insert_after": "col_insurance_child2",
+  "depends_on": "eval:cint(doc.children) >= 2"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child2_gender",
+  "label": "Child 2's Gender",
+  "fieldtype": "Link",
+  "insert_after": "child2_name",
+  "options": "Gender",
+  "depends_on": "eval:cint(doc.children) >= 2"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child2_date_of_birth",
+  "label": "Child 2's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "child2_gender",
+  "depends_on": "eval:cint(doc.children) >= 2"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "col_insurance_child3",
+  "label": "",
+  "fieldtype": "Column Break",
+  "insert_after": "child2_date_of_birth",
+  "depends_on": "eval:cint(doc.children) >= 3"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child3_name",
+  "label": "Child 3's Name",
+  "fieldtype": "Data",
+  "insert_after": "col_insurance_child3",
+  "depends_on": "eval:cint(doc.children) >= 3"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child3_gender",
+  "label": "Child 3's Gender",
+  "fieldtype": "Link",
+  "insert_after": "child3_name",
+  "options": "Gender",
+  "depends_on": "eval:cint(doc.children) >= 3"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "child3_date_of_birth",
+  "label": "Child 3's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "child3_gender",
+  "depends_on": "eval:cint(doc.children) >= 3"
  }
 ]

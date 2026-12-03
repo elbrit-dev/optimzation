@@ -666,6 +666,7 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
           {section('nomination')}
           {table('epf_nominees')}
           {table('eps_family')}
+          {section('insurance')}
         </div>
       ) : null}
 
@@ -767,7 +768,7 @@ const STEPS = [
 const STEP_OF_PART = {
   personal: 0, contact: 0, ids: 0, other: 0, education: 0, experience: 0, current: 0, permanent: 0,
   bank: 1, family: 1, emergency: 1,
-  epf: 2, nomination: 2, epf_nominees: 2, eps_family: 2,
+  epf: 2, nomination: 2, epf_nominees: 2, eps_family: 2, insurance: 2,
   documents: 3,
   declaration: 4,
 };

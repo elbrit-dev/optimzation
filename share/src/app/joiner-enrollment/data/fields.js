@@ -21,6 +21,16 @@ const f = (name, label, extra = {}) => ({ name, label, type: 'text', required: t
 
 export const YES = (name) => (values) => values?.[name] === 'Yes';
 const married = (values) => values?.marital_status === 'Married';
+/* Single, divorced or widowed: medical insurance names a nominee instead of a spouse and children. */
+const notMarried = (values) => Boolean(values?.marital_status) && values.marital_status !== 'Married';
+export const CHILDREN = ['No kids', '1', '2', '3'];
+/* Child n's details are asked when married with at least n children. */
+const hasChild = (n) => (values) => married(values) && Number(values?.custom_children) >= n;
+const child = (n) => [
+  f(`custom_child${n}_name`, `Child ${n}'s name`, { when: hasChild(n), onlyWhen: true, group: `child${n}`, short: 'Name' }),
+  f(`custom_child${n}_gender`, `Child ${n}'s gender`, { type: 'select', options: 'gender', when: hasChild(n), onlyWhen: true, group: `child${n}`, short: 'Gender' }),
+  f(`custom_child${n}_date_of_birth`, `Child ${n}'s date of birth`, { type: 'date', notFuture: true, when: hasChild(n), onlyWhen: true, group: `child${n}`, short: 'Date of birth' }),
+];
 const earlierMember = (values) => YES('custom_epf_earlier_member')(values) || YES('custom_eps_earlier_member')(values);
 
 /* Whether a field must be filled in, given the other answers. */
@@ -62,7 +72,7 @@ const parent = (who, label) => [
   f(`custom_${who}_occupation`, `${label}'s occupation`, { group: who, short: 'Occupation' }),
   f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO, group: who, short: 'Dependent on you?' }),
 ];
-export const GROUPS = { father: 'Father', mother: 'Mother', spouse: 'Spouse' };
+export const GROUPS = { father: 'Father', mother: 'Mother', spouse: 'Spouse', child1: 'Child 1', child2: 'Child 2', child3: 'Child 3', nominee: 'Nominee' };
 
 export const RELIGIONS = ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Parsi', 'Other'];
 export const LANGUAGES = ['Tamil', 'English', 'Hindi', 'Telugu', 'Kannada', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Odia', 'Punjabi', 'Urdu'];
@@ -188,6 +198,23 @@ export const SECTIONS = [
     fields: [
       f('custom_epf_no_family', 'I have no family as defined in para 2(g) of the Employee Provident Fund (EPF) Scheme', { type: 'select', choices: YES_NO }),
       f('custom_eps_no_family', 'I have no family as defined in para 2(vii) of the Employee Pension Scheme (EPS)', { type: 'select', choices: YES_NO }),
+    ],
+  },
+  /* Medical insurance: married — spouse's date of birth and the children;
+     otherwise one nominee. Pick a marital status (Personal details) first. */
+  {
+    id: 'insurance',
+    title: 'Medical insurance',
+    hint: 'Who your medical insurance covers. Depends on your marital status in Personal details.',
+    fields: [
+      f('custom_spouse_date_of_birth', "Spouse's date of birth", { type: 'date', notFuture: true, when: married, onlyWhen: true }),
+      f('custom_children', 'Children', { type: 'select', choices: CHILDREN, when: married, onlyWhen: true }),
+      ...child(1),
+      ...child(2),
+      ...child(3),
+      f('custom_insurance_nominee_name', "Nominee's name", { when: notMarried, onlyWhen: true, group: 'nominee', short: 'Name' }),
+      f('custom_insurance_nominee_gender', "Nominee's gender", { type: 'select', options: 'gender', when: notMarried, onlyWhen: true, group: 'nominee', short: 'Gender' }),
+      f('custom_insurance_nominee_date_of_birth', "Nominee's date of birth", { type: 'date', notFuture: true, when: notMarried, onlyWhen: true, group: 'nominee', short: 'Date of birth' }),
     ],
   },
 ];

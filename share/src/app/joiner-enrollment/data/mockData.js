@@ -58,6 +58,7 @@ export function mockAnswer(scenario = 'partial') {
     custom_permanent_contact_number: address.contact,
     custom_father_name: 'R Kumar', custom_father_age: '58', custom_father_occupation: 'Retired', custom_father_dependent: 'Yes',
     custom_mother_name: 'S Lakshmi', custom_mother_age: '52', custom_mother_occupation: 'Homemaker', custom_mother_dependent: 'Yes',
+    custom_insurance_nominee_name: 'S Lakshmi', custom_insurance_nominee_gender: 'Female', custom_insurance_nominee_date_of_birth: '1974-02-11',
     custom_epf_earlier_member: 'Yes', custom_eps_earlier_member: 'Yes', custom_international_worker: 'No',
     provident_fund_account: '100200300400',
     custom_previous_pf_number: 'TNMAS00123450000012345', custom_previous_exit_date: '2026-10-31',

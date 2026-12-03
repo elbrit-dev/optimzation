@@ -106,6 +106,13 @@ FIELDS = [
     "custom_epf_earlier_member", "custom_eps_earlier_member", "custom_previous_pf_number",
     "custom_previous_exit_date", "custom_international_worker",
     "custom_country_of_origin", "custom_epf_no_family", "custom_eps_no_family",
+    # Medical insurance: married -> spouse's date of birth and up to 3 children;
+    # otherwise one nominee.
+    "custom_spouse_date_of_birth", "custom_children",
+    "custom_child1_name", "custom_child1_gender", "custom_child1_date_of_birth",
+    "custom_child2_name", "custom_child2_gender", "custom_child2_date_of_birth",
+    "custom_child3_name", "custom_child3_gender", "custom_child3_date_of_birth",
+    "custom_insurance_nominee_name", "custom_insurance_nominee_gender", "custom_insurance_nominee_date_of_birth",
 ]
 CHECKS = [
     "custom_father_dependent", "custom_mother_dependent", "custom_epf_earlier_member", "custom_eps_earlier_member",
@@ -132,7 +139,16 @@ REQUIRED_WHEN = [
     ["custom_spouse_occupation", "marital_status", ["Married"]],
     ["custom_marriage_date", "marital_status", ["Married"]],
     ["custom_country_of_origin", "custom_international_worker", [1]],
+    ["custom_spouse_date_of_birth", "marital_status", ["Married"]],
+    ["custom_children", "marital_status", ["Married"]],
 ]
+# Child n's details when married with at least n children (the form clears
+# custom_children for anyone not married).
+for n in [1, 2, 3]:
+    for part in ["name", "gender", "date_of_birth"]:
+        REQUIRED_WHEN.append(["custom_child" + str(n) + "_" + part, "custom_children", [str(k) for k in [1, 2, 3] if k >= n]])
+for part in ["name", "gender", "date_of_birth"]:
+    REQUIRED_WHEN.append(["custom_insurance_nominee_" + part, "marital_status", ["Single", "Divorced", "Widowed"]])
 for earlier in ["custom_epf_earlier_member", "custom_eps_earlier_member"]:
     for dep in ["custom_previous_pf_number", "custom_previous_exit_date"]:
         REQUIRED_WHEN.append([dep, earlier, [1]])
