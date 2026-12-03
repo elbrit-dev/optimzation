@@ -74,8 +74,10 @@ function useThumbs(items) {
 /* ---- small parts ---- */
 
 /* one look for every card and button on this screen: soft radius, a gentle rise on entry, a press you can feel */
-const CARD = 'flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none';
-const BTN = 'flex h-11 items-center justify-center gap-1.5 rounded-xl border text-14 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
+const CARD =
+  'flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none';
+const BTN =
+  'flex h-11 items-center justify-center gap-1.5 rounded-xl border text-14 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
 const BTN_SOFT = `${BTN} border-brand-fill text-brand-text hover:bg-brand-tint`;
 const BTN_PLAIN = `${BTN} border-line-strong text-heading hover:bg-sunken`;
 
@@ -89,7 +91,8 @@ function useNavOverlap(ref) {
       let navTop = window.innerHeight;
       document.querySelectorAll('nav').forEach((n) => {
         const r = n.getBoundingClientRect();
-        if (window.getComputedStyle(n).position === 'fixed' && r.height > 0 && r.height < 160 && Math.abs(r.bottom - window.innerHeight) < 3 && r.width >= window.innerWidth * 0.6) navTop = Math.min(navTop, r.top);
+        if (window.getComputedStyle(n).position === 'fixed' && r.height > 0 && r.height < 160 && Math.abs(r.bottom - window.innerHeight) < 3 && r.width >= window.innerWidth * 0.6)
+          navTop = Math.min(navTop, r.top);
       });
       let p = ref.current?.parentElement || null;
       while (p && p !== document.body && p !== document.documentElement) {
@@ -109,6 +112,40 @@ function useNavOverlap(ref) {
     };
   }, [ref]);
   return `${px}px`;
+}
+
+/* the survey's product, highlighted wherever it appears in a line of words (title, the survey's words) */
+function ProductMark({ children, plain = false }) {
+  if (plain) return <mark className="bg-transparent font-semibold text-brand-text">{children}</mark>;
+  return (
+    <mark className="inline-flex items-center gap-1 rounded-md bg-brand-tint px-1.5 align-baseline font-semibold text-brand-text [box-decoration-break:clone]">
+      <Icon name="tag" size="var(--fs-10, 10px)" className="shrink-0" />
+      {children}
+    </mark>
+  );
+}
+function withProduct(text, product, plain = false) {
+  const t = String(text || '');
+  const p = String(product || '').trim();
+  if (!p || p === 'the product') return t;
+  const out = [];
+  const low = t.toLowerCase();
+  const key = p.toLowerCase();
+  let i = 0;
+  let k = 0;
+  for (;;) {
+    const j = low.indexOf(key, i);
+    if (j < 0) break;
+    if (j > i) out.push(t.slice(i, j));
+    out.push(
+      <ProductMark key={`p${k++}`} plain={plain}>
+        {t.slice(j, j + p.length)}
+      </ProductMark>,
+    );
+    i = j + p.length;
+  }
+  out.push(t.slice(i));
+  return out;
 }
 
 function Spinner({ className }) {
@@ -202,8 +239,10 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
       setFound(null);
       return undefined;
     }
-    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
-    return () => clearTimeout(t);
+    // the search gets the cursor only with a mouse or trackpad; on a phone the keyboard would cover the closest doctors
+    const fine = typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
+    const t = fine ? setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 120) : null;
+    return () => t && clearTimeout(t);
   }, [open]);
   useEffect(() => {
     if (!open || !q.trim()) {
@@ -234,9 +273,8 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
       <button
         type="button"
         onClick={onOpen}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={open ? listId : undefined}
         aria-label={`Doctor: ${has ? it.doctor.label : 'not chosen'}. ${has ? 'Change it' : 'Choose the doctor'}`}
         className={cx(
           'flex h-12 w-full items-center gap-2 rounded-xl border pl-3.5 pr-3 text-left transition-[border-color,background-color,box-shadow] duration-200 active:scale-[0.99]',
@@ -253,49 +291,92 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
         ) : null}
         <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
       </button>
-      {open ? (
-        <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_8px_24px_rgba(23,37,84,0.12)] transition-[opacity,transform] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none">
-          <label className="flex h-[42px] shrink-0 items-center gap-2 border-b border-line px-3 text-ds-muted">
-            <Icon name="search" size="var(--fs-14, 14px)" />
-            <span className="sr-only">Search your doctors</span>
-            <input
-              ref={inputRef}
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search your doctors"
-              className="min-w-0 flex-1 border-0 bg-transparent text-14 text-body outline-none"
-            />
-          </label>
-          <span className="px-3 pb-1 pt-2 text-11 font-bold uppercase tracking-[0.05em] text-ds-secondary">{cap}</span>
-          <div id={listId} role="listbox" aria-label="Doctors" className="flex max-h-72 flex-col overflow-y-auto">
-            {list.map((d) => {
-              const on = it.doctor?.name === d.name;
-              return (
-                <button
-                  key={d.name}
-                  type="button"
-                  role="option"
-                  aria-selected={on}
-                  onClick={() => onPick({ name: d.name, label: d.label, meta: d.meta || '' })}
-                  className={cx('flex min-h-[52px] w-full items-center gap-2.5 border-t border-[#f0f0f0] px-3 py-1.5 text-left', on ? 'bg-brand-tint' : 'bg-surface hover:bg-sunken')}
-                >
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <b className="text-14 leading-5 text-heading">{d.label}</b>
-                    {d.meta ? <span className="text-12 leading-[17px] text-ds-secondary">{d.meta}</span> : null}
-                  </span>
-                  {d.name === it.match?.pick ? <span className="shrink-0 text-11 font-bold text-approved-text">Closest</span> : null}
-                  <Icon name="check" size="var(--fs-14, 14px)" className={cx('shrink-0 text-brand-text', on ? 'opacity-100' : 'opacity-0')} />
-                </button>
-              );
-            })}
-            {!list.length ? <p className="border-t border-[#f0f0f0] px-3 py-3 text-12 text-ds-muted">{found ? 'None of your doctors match. Check the spelling.' : 'No doctors are mapped to you in the ERP.'}</p> : null}
-          </div>
-          <button type="button" onClick={onRetake} className="flex min-h-10 items-center justify-center border-t border-line text-13 text-brand-text hover:bg-sunken">
-            Not here? Retake the photo
-          </button>
-        </div>
-      ) : null}
+      {/* open: a sheet over the screen, so the pinned head and the bar never hide the list */}
+      <Sheet.Root open={open} onOpenChange={(o) => !o && open && onOpen()}>
+        <Sheet.Popup surface="app">
+          <Sheet.Header>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Sheet.Title>Choose the doctor</Sheet.Title>
+              <Sheet.Description>{read ? `The photo says “${read}”. Pick from your mapped doctors.` : 'Pick from your mapped doctors.'}</Sheet.Description>
+            </div>
+            <Sheet.Close />
+          </Sheet.Header>
+          <Sheet.Toolbar>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-line-strong bg-surface px-3 text-ds-muted focus-within:border-brand-fill focus-within:ring-2 focus-within:ring-brand-tint">
+              <Icon name="search" size="var(--fs-14, 14px)" />
+              <span className="sr-only">Search your doctors</span>
+              <input
+                ref={inputRef}
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search your doctors"
+                className="min-w-0 flex-1 border-0 bg-transparent text-16 text-body outline-none"
+              />
+              {busy ? <Spinner /> : null}
+            </label>
+          </Sheet.Toolbar>
+          <Sheet.Body>
+            <div className="flex flex-col gap-1.5 pb-2">
+              <span className="px-1 text-11 font-bold uppercase tracking-[0.05em] text-ds-secondary">{cap}</span>
+              <div id={listId} role="listbox" aria-label="Doctors" className="flex flex-col gap-1.5">
+                {list.map((d) => {
+                  const on = it.doctor?.name === d.name;
+                  const close = d.name === it.match?.pick;
+                  return (
+                    <button
+                      key={d.name}
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      onClick={() =>
+                        onPick({
+                          name: d.name,
+                          label: d.label,
+                          meta: d.meta || '',
+                        })
+                      }
+                      className={cx(
+                        'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none',
+                        on ? 'border-brand-fill bg-brand-tint' : 'border-line bg-surface hover:bg-sunken',
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cx('flex size-9 shrink-0 items-center justify-center rounded-full text-12 font-semibold', on ? 'bg-brand-fill text-on-brand' : 'bg-sunken text-heading')}
+                      >
+                        {rxInitials(d.label)}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <b className="truncate text-14 leading-5 text-heading">{d.label}</b>
+                        {d.meta ? <span className="truncate text-12 leading-[17px] text-ds-secondary">{d.meta}</span> : null}
+                      </span>
+                      {close ? (
+                        <span className="inline-flex h-5 shrink-0 items-center gap-[3px] rounded-full bg-success-wash px-[7px] text-11 font-bold text-approved-text">
+                          <Icon name="sparkles" size="var(--fs-10, 10px)" />
+                          Closest
+                        </span>
+                      ) : null}
+                      {on ? <Icon name="check" size="var(--fs-14, 14px)" className="shrink-0 text-brand-text" /> : null}
+                    </button>
+                  );
+                })}
+                {!list.length ? (
+                  <p className="m-0 rounded-xl border border-dashed border-line-strong px-3 py-4 text-center text-13 text-ds-secondary">
+                    {found ? 'None of your doctors match. Check the spelling.' : 'No doctors are mapped to you in the ERP.'}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </Sheet.Body>
+          <Sheet.Footer>
+            <button type="button" onClick={onRetake} className={cx(BTN_SOFT, 'w-full')}>
+              <Icon name="camera" size="var(--fs-14, 14px)" />
+              Not here? Retake the photo
+            </button>
+          </Sheet.Footer>
+        </Sheet.Popup>
+      </Sheet.Root>
     </div>
   );
 }
@@ -312,7 +393,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
         <div className="flex items-center gap-3">
           <Thumb src={thumb} state="reading" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <b className="truncate text-15 font-semibold leading-5 text-heading">{it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…'}</b>
+            <b className="truncate text-[15px] font-semibold leading-5 text-heading">{it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…'}</b>
             <span className="truncate text-12 leading-[17px] text-ds-secondary">Finding the doctor and {product}</span>
           </span>
         </div>
@@ -330,7 +411,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
         <div className="flex items-center gap-3">
           <Thumb src={thumb} state="error" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <b className="truncate text-15 font-semibold leading-5 text-heading">The photo didn’t go through</b>
+            <b className="truncate text-[15px] font-semibold leading-5 text-heading">The photo didn’t go through</b>
             <span className="text-12 leading-[17px] text-danger-text">{it.err || 'Check your connection.'}</span>
           </span>
         </div>
@@ -362,7 +443,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       <div className="flex items-center gap-3">
         <Thumb src={thumb} state={s} onOpen={() => setZoom((z) => !z)} label={title} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <b className="truncate text-15 font-semibold leading-5 text-heading">{title}</b>
+          <b className="truncate text-[15px] font-semibold leading-5 text-heading">{title}</b>
           <ProductLine it={it} product={product} />
         </span>
       </div>
@@ -468,7 +549,8 @@ function SentBack({ r, onRedo }) {
   return (
     <article aria-label={`${r.subject?.label || 'A doctor'}, sent back to you`} className="flex flex-col gap-2 rounded-xl border border-danger-border bg-danger-wash px-3 py-2.5">
       <span className="text-13 leading-[18px] text-[#7f1d1d]">
-        <b className="font-semibold">{r.subject?.label || 'A doctor'}</b> · sent back{b.by_name ? ` by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : ''}
+        <b className="font-semibold">{r.subject?.label || 'A doctor'}</b> · sent back
+        {b.by_name ? ` by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : ''}
         {b.note ? `: “${b.note}”` : '.'}
       </span>
       <button type="button" onClick={onRedo} className="flex h-9 items-center gap-1.5 self-start rounded-lg border border-danger-text bg-surface px-3 text-13 font-medium text-danger-text">
@@ -496,7 +578,9 @@ function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
                 </span>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <Sheet.Title>{rx?.nf_title || `${product} not found`}</Sheet.Title>
-                  <p className="text-13 leading-[18px] text-ds-secondary">{rx?.nf_text || `The AI couldn’t see ${product} on this prescription. Do you want to send it anyway? Your manager will check it.`}</p>
+                  <p className="text-13 leading-[18px] text-ds-secondary">
+                    {rx?.nf_text || `The AI couldn’t see ${product} on this prescription. Do you want to send it anyway? Your manager will check it.`}
+                  </p>
                 </div>
               </div>
               <Sheet.Close />
@@ -586,26 +670,52 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       try {
         const file = await keptFile(it.key);
         if (!file) {
-          patch(it.id, { step: 'error', err: 'This phone no longer has the photo. Take it again.' });
+          patch(it.id, {
+            step: 'error',
+            err: 'This phone no longer has the photo. Take it again.',
+          });
           return;
         }
         let up;
         try {
           up = await api.uploadFile(file);
         } catch (e) {
-          patch(it.id, { step: 'error', err: e?.message || 'The photo could not be sent. Check your connection.' });
+          patch(it.id, {
+            step: 'error',
+            err: e?.message || 'The photo could not be sent. Check your connection.',
+          });
           return;
         }
         let st = null;
         try {
-          st = await api.aiJobStart({ response: `rx:${campaign}`, question: RX_Q, file_url: up.file_url, file_name: up.file_name, file_doc: up.file_doc, file });
+          st = await api.aiJobStart({
+            response: `rx:${campaign}`,
+            question: RX_Q,
+            file_url: up.file_url,
+            file_name: up.file_name,
+            file_doc: up.file_doc,
+            file,
+          });
         } catch {
           st = null;
         }
         if (st?.job) {
           fire(st.job);
-          patch(it.id, { temp: up.file_url, doc: up.file_doc || '', job: st.job, step: 'reading', since: Date.now() });
-        } else patch(it.id, { temp: up.file_url, doc: up.file_doc || '', job: '', step: 'failed', read: null });
+          patch(it.id, {
+            temp: up.file_url,
+            doc: up.file_doc || '',
+            job: st.job,
+            step: 'reading',
+            since: Date.now(),
+          });
+        } else
+          patch(it.id, {
+            temp: up.file_url,
+            doc: up.file_doc || '',
+            job: '',
+            step: 'failed',
+            read: null,
+          });
       } finally {
         flight.current.delete(it.id);
       }
@@ -623,8 +733,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       }
       patch(id, (x) => {
         const pick = m?.pick ? (m.doctors || []).find((d) => d.name === m.pick) : null;
-        if (x.doctor) return { match: m, how: pick && pick.name === x.doctor.name ? 'ai' : x.how || 'rep' };
-        return { match: m, ...(pick ? { doctor: { name: pick.name, label: pick.label, meta: pick.meta || '' }, how: 'ai' } : {}) };
+        if (x.doctor)
+          return {
+            match: m,
+            how: pick && pick.name === x.doctor.name ? 'ai' : x.how || 'rep',
+          };
+        return {
+          match: m,
+          ...(pick
+            ? {
+                doctor: {
+                  name: pick.name,
+                  label: pick.label,
+                  meta: pick.meta || '',
+                },
+                how: 'ai',
+              }
+            : {}),
+        };
       });
     },
     [api, campaign, patch],
@@ -632,13 +758,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* new photos start at once; photos left mid-way (the app was closed) carry on */
   useEffect(() => {
     items.filter((x) => x.step === 'upload').forEach((x) => startOne(x));
-    items.filter((x) => x.step === 'done' && !x.match && !flight.current.has(`m:${x.id}`)).forEach((x) => {
-      flight.current.add(`m:${x.id}`);
-      matchOne(x.id, x.read).finally(() => flight.current.delete(`m:${x.id}`));
-    });
+    items
+      .filter((x) => x.step === 'done' && !x.match && !flight.current.has(`m:${x.id}`))
+      .forEach((x) => {
+        flight.current.add(`m:${x.id}`);
+        matchOne(x.id, x.read).finally(() => flight.current.delete(`m:${x.id}`));
+      });
   }, [items, startOne, matchOne]);
   /* the reads: asked every few seconds while any is running (and run again from here when it stalls) */
-  const readingKey = items.filter((x) => x.step === 'reading' && x.job).map((x) => x.job).join('|');
+  const readingKey = items
+    .filter((x) => x.step === 'reading' && x.job)
+    .map((x) => x.job)
+    .join('|');
   useEffect(() => {
     if (!readingKey || typeof api.aiJobStatus !== 'function') return undefined;
     let gone = false;
@@ -649,7 +780,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         if (gone) return;
         if (st?.status === 'Done') {
           const r = st.result || {};
-          const read = { readable: r.readable !== false, reason: r.reason || '', state: r.state || '', why: r.why || '', fields: r.fields && typeof r.fields === 'object' ? r.fields : {} };
+          const read = {
+            readable: r.readable !== false,
+            reason: r.reason || '',
+            state: r.state || '',
+            why: r.why || '',
+            fields: r.fields && typeof r.fields === 'object' ? r.fields : {},
+          };
           if (r.skipped || r.failed) patch(x.id, { step: 'failed', read: null });
           else patch(x.id, { step: 'done', read });
         } else if (st?.status === 'Failed' || st?.status === 'Missing' || Date.now() - Number(x.since || 0) > JOB_WAIT_MS) {
@@ -672,8 +809,19 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       const key = rxFileKey(campaign, id);
       await keepFile(key, file).catch(() => {});
       const redo = camera?.redo || null;
-      const it = { id, at: new Date().toISOString(), key, name: file.name || 'prescription.jpg', size: file.size || 0, type: file.type || 'image/jpeg', step: 'upload', anyway: 0,
-        doctor: redo?.doctor || null, how: redo?.doctor ? 'rep' : '', redo: redo ? { response: redo.response, doctor: redo.doctor } : null };
+      const it = {
+        id,
+        at: new Date().toISOString(),
+        key,
+        name: file.name || 'prescription.jpg',
+        size: file.size || 0,
+        type: file.type || 'image/jpeg',
+        step: 'upload',
+        anyway: 0,
+        doctor: redo?.doctor || null,
+        how: redo?.doctor ? 'rep' : '',
+        redo: redo ? { response: redo.response, doctor: redo.doctor } : null,
+      };
       put((prev) => [...prev, it]);
       setCamera((c) => (c ? { ...c, session: [...(c.session || []), id] } : c));
       return id;
@@ -695,7 +843,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     setOpenPick(null);
     setCamera({ redo: it.redo || null, session: [] });
   };
-  const redoRow = (r) => setCamera({ redo: { response: r.response, doctor: r.subject ? { name: r.subject.name, label: r.subject.label, meta: '' } : null }, session: [] });
+  const redoRow = (r) =>
+    setCamera({
+      redo: {
+        response: r.response,
+        doctor: r.subject ? { name: r.subject.name, label: r.subject.label, meta: '' } : null,
+      },
+      session: [],
+    });
 
   const sent = useMemo(() => rxSent(survey.rows), [survey.rows]);
   const back = useMemo(() => (survey.rows || []).filter((r) => r.returned), [survey.rows]);
@@ -719,9 +874,23 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           const file = await keptFile(it.key);
           if (!file) throw new Error(`A photo for ${g.label} is no longer on this phone. Take it again.`);
           const up = await api.uploadFile(file);
-          files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep' });
+          files.push({
+            url: up.file_url,
+            name: up.file_name,
+            size: up.file_size ?? file.size,
+            read_of: it.temp || '',
+            job: it.job || '',
+            anyway: it.anyway ? 1 : 0,
+            how: it.how === 'ai' ? 'ai' : 'rep',
+          });
         }
-        await api.rxSend({ campaign, doctor: g.doctor, how: g.items[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(g.items[0]), files });
+        await api.rxSend({
+          campaign,
+          doctor: g.doctor,
+          how: g.items[0].how === 'ai' ? 'ai' : 'rep',
+          read: rxReadName(g.items[0]),
+          files,
+        });
         n += g.items.length;
         removeIds(g.items.map((x) => x.id));
       } catch (e) {
@@ -741,17 +910,39 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* ---- the screen ---- */
   const late = daysLeft(today, survey.due_date);
   const duePill = survey.due_date ? (
-    <span className={cx('inline-flex h-7 items-center whitespace-nowrap rounded-full border px-2 text-12 font-semibold', late != null && late < 0 ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-warning-border bg-warning-wash text-pending-text')}>
+    <span
+      className={cx(
+        'inline-flex h-6 items-center whitespace-nowrap rounded-full border px-2 text-12 font-semibold',
+        late != null && late < 0 ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-warning-border bg-warning-wash text-pending-text',
+      )}
+    >
       Due {shortDate(survey.due_date)}
     </span>
   ) : null;
   const history = view === 'history';
+  const [descOpen, setDescOpen] = useState(false);
+  const stripRef = useRef(null);
+  useEffect(() => {
+    // the open circle stays in view in the strip — sideways only, the page itself never moves
+    const box = stripRef.current;
+    const el = box?.querySelector('[aria-selected="true"]');
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.left >= b.left && r.right <= b.right) return;
+    box.scrollTo({ left: box.scrollLeft + (r.left - b.left) - (b.width - r.width) / 2, behavior: 'smooth' });
+  }, [sel]);
   // the words typed in Survey Center, tidied: stray line breaks and spaces read as one paragraph
-  const desc = String(survey.description || '').replace(/\s+/g, ' ').trim();
+  const desc = String(survey.description || '')
+    .replace(/\s+/g, ' ')
+    .trim();
   const shownNote = outerNotice || note;
   const bar = RX_BAR.filter(([k]) => c[k] > 0);
   const total = bar.reduce((t, [k]) => t + c[k], 0);
-  const camShots = (camera?.session || []).map((id) => items.find((x) => x.id === id)).filter(Boolean).map((x) => ({ id: x.id, src: thumbs[x.id] }));
+  const camShots = (camera?.session || [])
+    .map((id) => items.find((x) => x.id === id))
+    .filter(Boolean)
+    .map((x) => ({ id: x.id, src: thumbs[x.id] }));
   const nfItem = nfId ? items.find((x) => x.id === nfId) : null;
   const empty = !items.length && !sent.length;
   const picked = sel !== 'all' ? items.find((x) => x.id === sel) : null;
@@ -767,7 +958,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       openPick={openPick}
       setOpenPick={setOpenPick}
       onPick={(d) => {
-        patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+        patch(it.id, {
+          doctor: d,
+          how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep',
+        });
         setOpenPick(null);
       }}
       onRetake={() => retake(it)}
@@ -779,57 +973,83 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   );
   const photos = usePhotos(
     api,
-    history ? sent.filter((p) => p.file).slice(0, 40).map((p) => ({ url: p.file.url, response: p.row.response, mine: true })) : [],
+    history
+      ? sent
+          .filter((p) => p.file)
+          .slice(0, 40)
+          .map((p) => ({
+            url: p.file.url,
+            response: p.row.response,
+            mine: true,
+          }))
+      : [],
   );
 
   return (
     <div ref={rootRef} className="flex min-h-full shrink-0 flex-col">
-      {/* PINNED: the survey's words and the progress, in view on every screen of the survey */}
-      <header aria-label="The survey" className="sticky top-0 z-20 flex flex-col gap-3 border-b border-line bg-surface px-4 pb-3.5 pt-2 shadow-[0_2px_8px_rgba(16,24,40,0.05)]">
-        <div className="flex items-start gap-1.5">
-          <button type="button" onClick={onBack} aria-label="Back to surveys" className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-full text-heading transition-colors hover:bg-sunken active:bg-sunken">
-            <Icon name="chevron-left" size="var(--fs-18, 18px)" />
+      {/* THE TOP, the same as every survey (nothing pinned; it scrolls with the page) and on every view — To do, one
+          photo, History: back and the title (the product highlighted), the info card, then All and a circle per photo */}
+      <div className="flex flex-col gap-3 px-4 pt-3">
+        <header aria-label="The survey" className="flex items-center gap-2">
+          <button type="button" onClick={onBack} aria-label="Back" className="flex shrink-0 items-center text-heading transition-colors hover:text-brand-hover active:text-brand">
+            <Icon name="chevron-left" />
           </button>
-          <h1 className="m-0 line-clamp-2 min-w-0 flex-1 pt-[7px] text-18 font-semibold leading-[26px] text-heading [font-family:var(--font-display,inherit)] [text-wrap:balance]">{survey.title}</h1>
-        </div>
-        <section aria-label="Your prescriptions so far" className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-            <span className="min-w-0 text-13 leading-5 text-ds-secondary">
+          <h1 title={survey.title} className="m-0 min-w-0 flex-1 truncate text-16 font-semibold leading-7 text-heading">
+            {withProduct(survey.title, product, true)}
+          </h1>
+          <button
+            type="button"
+            aria-pressed={history}
+            aria-label={`History, ${c.sent + c.back} sent`}
+            onClick={() => {
+              setView(history ? 'todo' : 'history');
+              setOpenPick(null);
+            }}
+            className={cx(
+              'inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-13 font-medium transition-colors',
+              history ? 'bg-success text-on-brand' : 'bg-success-wash text-success',
+            )}
+          >
+            <Icon name="check" size="var(--fs-14)" />
+            History · <span className="tabular-nums">{c.sent + c.back}</span>
+          </button>
+        </header>
+
+        <section
+          aria-label="About this survey and your prescriptions so far"
+          className="flex flex-col gap-2 rounded-2xl border border-line bg-surface px-3 py-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+        >
+          {desc ? (
+            <button type="button" onClick={() => setDescOpen((o) => !o)} aria-expanded={descOpen} className="-mx-1 flex items-start gap-1.5 rounded-lg px-1 py-0.5 text-left hover:bg-sunken">
+              <Icon name="info-circle" size="var(--fs-12, 12px)" className="mt-[4px] shrink-0 text-brand-text" />
+              <span className={cx('min-w-0 flex-1 text-13 leading-[21px] text-body', !descOpen && 'line-clamp-2')}>{withProduct(desc, product)}</span>
+              <Icon name={descOpen ? 'chevron-up' : 'chevron-down'} size="var(--fs-10, 10px)" className="mt-[6px] shrink-0 text-ds-muted" />
+            </button>
+          ) : null}
+          <div className={cx('flex items-center justify-between gap-2', desc && 'border-t border-line pt-2')}>
+            <span className="min-w-0 truncate text-13 font-medium leading-5 text-ds-secondary">
               {c.photos ? (
                 <>
-                  <b className="text-16 font-semibold tabular-nums text-heading">{c.photos}</b> prescription{c.photos === 1 ? '' : 's'}
-                  <span aria-hidden="true" className="mx-1.5 text-ds-muted">·</span>
-                  <b className="font-semibold tabular-nums text-heading">{c.doctors}</b> doctor{c.doctors === 1 ? '' : 's'}
+                  <span className="text-16 font-semibold tabular-nums text-heading">{c.photos}</span> prescription{c.photos === 1 ? '' : 's'}
+                  <span aria-hidden="true" className="mx-1.5 text-ds-muted">
+                    ·
+                  </span>
+                  <span className="font-semibold tabular-nums text-heading">{c.doctors}</span> doctor{c.doctors === 1 ? '' : 's'}
                 </>
               ) : (
-                <b className="text-15 font-semibold text-heading">No prescriptions yet</b>
+                <span className="text-14 font-semibold text-heading">No prescriptions yet</span>
               )}
             </span>
-            <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {duePill}
-              <button
-                type="button"
-                aria-pressed={history}
-                aria-label={`History, ${c.sent + c.back} sent`}
-                onClick={() => {
-                  setView(history ? 'todo' : 'history');
-                  setOpenPick(null);
-                }}
-                className={cx('inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2 text-12 font-semibold transition-colors duration-200', history ? 'bg-success text-on-brand' : 'bg-success-wash text-success hover:brightness-95')}
-              >
-                <Icon name="history" size="var(--fs-12, 12px)" />
-                History · <span className="tabular-nums">{c.sent + c.back}</span>
-              </button>
-            </span>
+            {duePill}
           </div>
           {total ? (
             <>
-              <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-line">
+              <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-sunken">
                 {bar.map(([k, bg]) => (
                   <span key={k} className={cx(bg, 'transition-[flex-grow] duration-500 ease-out')} style={{ flex: `${c[k]} 0 0` }} />
                 ))}
               </div>
-              <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-12 leading-[17px] text-ds-secondary">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-12 leading-4 text-ds-secondary">
                 {bar.map(([k, bg, word]) => (
                   <span key={k} className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <i aria-hidden="true" className={cx('block size-2 rounded-full', bg)} />
@@ -842,11 +1062,81 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             <span className="text-12 leading-[17px] text-ds-secondary">Each photo shows here as it moves: ready, sent, approved.</span>
           )}
         </section>
-      </header>
 
-      <div className="flex flex-1 flex-col gap-3.5 px-4 pb-4 pt-3.5">
-        {/* the survey's words scroll away with the page, so the pinned head stays small */}
-        {desc && !history ? <p className="m-0 text-14 leading-[21px] text-ds-secondary [text-wrap:pretty]">{desc}</p> : null}
+        {/* All and a circle per photo — the same strip as every survey's doctors (RecordTabs' circles) */}
+        {!history && items.length ? (
+          <div ref={stripRef} className="ds-scroll-x -mx-1 flex gap-1 px-1 py-1">
+            <div role="tablist" aria-label="Prescriptions: All, or one at a time" className="flex gap-1">
+              {[{ id: 'all' }, ...items].map((x) => {
+                const on = sel === x.id;
+                const all = x.id === 'all';
+                const s = all ? '' : rxState(x);
+                const tone = on
+                  ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
+                  : all || s === 'reading' || s === 'error'
+                    ? 'border border-line-strong bg-surface text-heading'
+                    : s === 'ready'
+                      ? 'border border-success bg-success-wash text-success'
+                      : s === 'doctor'
+                        ? 'border border-warning-border bg-warning-wash text-pending-text'
+                        : 'border border-danger-border bg-danger-wash text-danger-text';
+                const name = all
+                  ? 'All'
+                  : s === 'reading'
+                    ? 'Reading…'
+                    : x.doctor
+                      ? rxFirst(x.doctor.label)
+                      : s === 'doctor'
+                        ? 'No name'
+                        : rxReadName(x)
+                          ? rxFirst(rxReadName(x).replace(/^dr\.?\s*/i, ''))
+                          : 'Not read';
+                return (
+                  <button
+                    key={x.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    aria-label={
+                      all
+                        ? `All prescriptions as a list, ${needN} need you`
+                        : `${x.doctor?.label || 'A prescription'}, ${s === 'ready' ? 'ready' : s === 'reading' ? 'being read' : s === 'doctor' ? 'choose the doctor' : `${product} not found`}`
+                    }
+                    title={x.doctor?.label || undefined}
+                    onClick={() => {
+                      setSel(all && on && items.length ? items[0].id : x.id);
+                      setOpenPick(null);
+                    }}
+                    className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
+                  >
+                    <span className="relative">
+                      <span className={cx('flex size-12 items-center justify-center rounded-full text-14 font-semibold transition-colors', tone)}>
+                        {all ? <Icon name="list" size="var(--fs-18)" /> : s === 'reading' ? <Spinner /> : x.doctor ? rxInitials(x.doctor.label) : '?'}
+                      </span>
+                      {all && needN ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand"
+                        >
+                          {needN}
+                        </span>
+                      ) : null}
+                      {!all && s === 'ready' && !on ? (
+                        <span aria-hidden="true" className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-page bg-success text-on-brand">
+                          <Icon name="check" size="var(--fs-8)" />
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className={cx('w-full truncate text-center text-11 leading-4', on ? 'font-semibold text-heading' : 'text-ds-secondary')}>{name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-3.5 px-4 pb-4 pt-3">
         {shownNote ? (
           <p role="status" className="m-0 flex items-center gap-2 rounded-lg bg-success-wash px-3 py-2 text-12 font-medium text-success">
             <Icon name="check-circle" size="sm" />
@@ -870,13 +1160,21 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           /* ---- HISTORY: "← To do", what was sent back, every sent prescription ---- */
           <>
             <div className="flex items-center justify-between gap-2">
-              <button type="button" onClick={() => setView('todo')} aria-label={`To do, ${needN + readyN + readingItems.length} left`} className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5">
+              <button
+                type="button"
+                onClick={() => setView('todo')}
+                aria-label={`To do, ${needN + readyN + readingItems.length} left`}
+                className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
+              >
                 <span className="relative">
                   <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-surface text-heading group-hover:bg-sunken">
                     <Icon name="arrow-left" size="var(--fs-16)" />
                   </span>
                   {needN + readyN + readingItems.length ? (
-                    <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand">
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand"
+                    >
                       {needN + readyN + readingItems.length}
                     </span>
                   ) : null}
@@ -912,7 +1210,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         <div className="flex items-center gap-3">
                           <Thumb src={src} state={p.status === 'rejected' || p.status === 'returned' ? 'notfound' : 'ready'} />
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <b className="truncate text-15 font-semibold leading-5 text-heading">{p.row.subject?.label || 'A doctor'}</b>
+                            <b className="truncate text-[15px] font-semibold leading-5 text-heading">{p.row.subject?.label || 'A doctor'}</b>
                             <span className="text-12 leading-[17px] text-ds-secondary">
                               {[m.date, m.how === 'ai' ? 'AI pick' : m.how === 'rep' ? 'picked by you' : '', rxWhen(m.at || p.row.submitted_on, today)].filter(Boolean).join(' · ')}
                             </span>
@@ -940,58 +1238,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ) : (
           /* ---- TO DO: All, a circle per photo, the photos by what is left to do ---- */
           <>
-            {!items.length ? (
-              <FirstPhoto product={product} more disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
-            ) : (
-              <div role="tablist" aria-label="Prescriptions: All, or one at a time" className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
-                {[{ id: 'all' }, ...items].map((x) => {
-                  const on = sel === x.id;
-                  const all = x.id === 'all';
-                  const s = all ? '' : rxState(x);
-                  const tone = on
-                    ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
-                    : all || s === 'reading' || s === 'error'
-                      ? 'border border-line-strong bg-surface text-heading'
-                      : s === 'ready'
-                        ? 'border border-success bg-success-wash text-success'
-                        : s === 'doctor'
-                          ? 'border border-warning-border bg-warning-wash text-pending-text'
-                          : 'border border-danger-border bg-danger-wash text-danger-text';
-                  const name = all ? 'All' : s === 'reading' ? 'Reading…' : x.doctor ? rxFirst(x.doctor.label) : s === 'doctor' ? 'No name' : rxReadName(x) ? rxFirst(rxReadName(x).replace(/^dr\.?\s*/i, '')) : 'Not read';
-                  return (
-                    <button
-                      key={x.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={on}
-                      aria-label={all ? `All prescriptions as a list, ${needN} need you` : `${x.doctor?.label || 'A prescription'}, ${s === 'ready' ? 'ready' : s === 'reading' ? 'being read' : s === 'doctor' ? 'choose the doctor' : `${product} not found`}`}
-                      onClick={() => {
-                        setSel(all && on && items.length ? items[0].id : x.id);
-                        setOpenPick(null);
-                      }}
-                      className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
-                    >
-                      <span className="relative">
-                        <span className={cx('flex size-12 items-center justify-center rounded-full text-14 font-semibold transition-colors', tone)}>
-                          {all ? <Icon name="list" size="var(--fs-18)" /> : s === 'reading' ? <Spinner /> : x.doctor ? rxInitials(x.doctor.label) : '?'}
-                        </span>
-                        {all && needN ? (
-                          <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand">
-                            {needN}
-                          </span>
-                        ) : null}
-                        {!all && s === 'ready' && !on ? (
-                          <span aria-hidden="true" className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-page bg-approved-text text-on-brand">
-                            <Icon name="check" size="var(--fs-8)" />
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className={cx('w-full truncate text-center text-11 leading-4', on ? 'font-semibold text-heading' : 'text-ds-secondary')}>{name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {!items.length ? <FirstPhoto product={product} more disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} /> : null}
 
             {picked ? (
               card(picked, true)
@@ -999,7 +1246,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               <div className="flex flex-col gap-[18px]">
                 {needItems.length || back.length ? (
                   <section aria-label="Needs you" className="flex flex-col gap-2">
-                    <GroupHead dot="bg-[#d48806]" title={`Needs you · ${needN}`} sub="Fix these to send them" />
+                    <GroupHead dot="bg-[#d48806]" title={`Needs you · ${needN}`} sub="They stay here until you fix them" />
                     {back.map((r) => (
                       <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
                     ))}
@@ -1026,19 +1273,26 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
 
       {/* THE BAR: Add photos · Send N ready (To do only, once there are photos) */}
       {!history && items.length ? (
-        <div className="sticky z-10 flex flex-col gap-2 border-t border-line bg-surface/95 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-4px_16px_rgba(16,24,40,0.06)] backdrop-blur-sm" style={{ bottom: navOver }}>
-          {needN ? (
-            <span className="flex items-center justify-center gap-1.5 text-12 leading-[17px] text-pending-text">
-              <i aria-hidden="true" className="block size-1.5 rounded-full bg-[#d48806]" />
-              {needN} still need{needN === 1 ? 's' : ''} you. They stay here until you fix them.
-            </span>
-          ) : null}
+        <div
+          className="sticky z-10 flex flex-col border-t border-line bg-surface px-4 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-4px_16px_rgba(16,24,40,0.06)]"
+          style={{ bottom: navOver }}
+        >
           <div className="flex gap-2.5">
-            <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-12 shrink-0 items-center gap-2 rounded-xl border border-brand-fill bg-surface px-4 text-15 font-medium text-brand-text transition-[background-color,transform] duration-150 ease-out hover:bg-brand-tint active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none">
+            <button
+              type="button"
+              disabled={survey.state === 'missed'}
+              onClick={() => setCamera({ redo: null, session: [] })}
+              className="flex h-11 shrink-0 items-center gap-2 rounded-xl border border-brand-fill bg-surface px-3.5 text-14 font-medium text-brand-text transition-[background-color,transform] duration-150 ease-out hover:bg-brand-tint active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none"
+            >
               <Icon name="camera" size="var(--fs-16, 16px)" />
               Add photos
             </button>
-            <button type="button" disabled={!readyN || sending || survey.state === 'missed'} onClick={send} className="flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-brand-fill text-15 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-brand-fill-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none motion-reduce:transition-none">
+            <button
+              type="button"
+              disabled={!readyN || sending || survey.state === 'missed'}
+              onClick={send}
+              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-brand-fill text-14 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-brand-fill-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none motion-reduce:transition-none"
+            >
               {sending ? <Spinner className="border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-14, 14px)" />}
               <span className="truncate">{sending ? 'Sending…' : readyN ? `Send ${readyN} ready` : 'Nothing ready yet'}</span>
             </button>
