@@ -447,9 +447,15 @@ export default function DataProviderViews({
           {/* `paging` is passed explicitly: this slot renders inside the engine's
               header, which is above DataViewContext in the tree. */}
           {showPaginatorInHeader ? <PageSizePill paging={paging} /> : null}
-          {headerActions ?? null}
         </div>
-        {inHeader ? switcher : null}
+        {/* Right end of the row, so slotted actions line up with the search
+            bar's right edge (justify-between on the outer row). */}
+        {headerActions || (inHeader && switcher) ? (
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
+            {headerActions ?? null}
+            {inHeader ? switcher : null}
+          </div>
+        ) : null}
       </div>
     );
   }, [compact, inHeader, switcher, showPaginatorInHeader, paging, headerActions]);
