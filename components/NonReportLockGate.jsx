@@ -158,7 +158,7 @@ function LockScreen({ data, conn }) {
           {form ? (
             <button
               type="button"
-              disabled={busy || reason.trim().length < 10}
+              disabled={busy || !reason.trim()}
               onClick={send}
               className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-blue-600 text-[15px] font-bold text-white disabled:bg-gray-200 disabled:text-gray-500"
             >
