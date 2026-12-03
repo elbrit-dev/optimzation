@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, cx } from '@/design-system';
-import { PhotoPop, usePhotos } from './ReadMedia';
+import { PhotoPop, PhotoThumb, usePhotos } from './ReadMedia';
 import { ApprovalLayout } from '@/app/approval-layout/components/ApprovalLayout';
 import { AIChecks } from '@/app/approval-layout/components/swipe/SwipeParts';
 import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
@@ -175,6 +175,23 @@ function SurveyDetail({ api, item, compact = false }) {
 
 /* ---- Edit and approve: the survey's own inputs, filled with the rep's answers ---- */
 
+/* 3 Dec 2026 · in Edit: the photo you are correcting, as a small "Tap to view" row that opens right there in the
+   sheet (zoom inside it) — never a new screen. A PDF stays a file row. */
+function EditorFile({ api, f, response }) {
+  const isImg = IMG_RX.test(f.name || f.url || '');
+  const photos = usePhotos(api, isImg && f.url ? [{ url: f.url, response }] : []);
+  const src = f.url ? photos.get(f.url) : null;
+  if (!isImg) {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
+        <Icon name="file-pdf" size="sm" className="shrink-0 text-brand-text" />
+        <span className="min-w-0 truncate">{f.name || 'File'}</span>
+      </span>
+    );
+  }
+  return <PhotoThumb src={src} name={f.name || 'Photo'} size={f.size ? `${Math.max(1, Math.round(f.size / 1024))} KB` : ''} loading={Boolean(f.url) && !src && photos.has(f.url)} />;
+}
+
 function SurveyEditor({ api, item, forms, value, onChange }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
@@ -198,7 +215,7 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
   const set = (id, v) => onChange((cur) => ({ ...cur, work: { ...(cur?.work || {}), [id]: v } }));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-12 text-ds-secondary">Change what’s wrong, then Save and approve. The rep and Tracking see what you changed.</p>
+      <p className="text-12 text-ds-secondary">Change what’s wrong, then Save. Nothing is approved until you tap ✓ or Approve. The rep and Tracking see what you changed.</p>
       {qs.map((q, i) => {
         const v = work[q.id];
         if (q.type === 'login') {
@@ -226,10 +243,7 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
               ) : null}
               {list.map((f) => (
                 <div key={f.url} className="flex min-w-0 flex-col gap-1.5">
-                  <span className="flex min-w-0 items-center gap-1.5 text-12 font-semibold text-heading">
-                    <Icon name={/\.pdf$/i.test(f.name || f.url) ? 'file-pdf' : 'image'} size="sm" className="shrink-0 text-brand-text" />
-                    <span className="min-w-0 truncate">{f.name || 'File'}</span>
-                  </span>
+                  <EditorFile api={api} f={f} response={row.response} />
                   {f.ai ? (
                     <AiCheck
                       f={f}

@@ -95,6 +95,31 @@ describe('To approve (the shared layout)', () => {
     expect(await screen.findByText('Approved with your changes.')).toBeTruthy();
   });
 
+  it('Edit shows the photo being corrected as a small row; a tap opens it right there in the sheet', async () => {
+    const user = userEvent.setup();
+    const made = URL.createObjectURL;
+    URL.createObjectURL = () => 'blob:rx';
+    const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
+    const orig = api.approval.bind(api);
+    vi.spyOn(api, 'approval').mockImplementation(async (a) => {
+      const r = await orig(a);
+      if (a.action === 'list' && r?.items?.length) r.items = r.items.map((x) => (x.response === 'SR-MOCK-A1' ? { ...x, answers: [...x.answers, { id: 'q9', label: 'Invoice photo', type: 'file_upload', answer: [{ url: '/private/files/rx.jpg', name: 'rx.jpg', size: 30720 }] }] } : x));
+      if (a.action === 'list' && r?.forms?.['SC-2026-0040']) r.forms = { ...r.forms, 'SC-2026-0040': [...r.forms['SC-2026-0040'], { id: 'q9', label: 'Invoice photo', type: 'file_upload' }] };
+      return r;
+    });
+    api.fileBlob = vi.fn(async () => new Blob(['x'], { type: 'image/jpeg' }));
+    render(<ApprovalQueue api={api} undoMs={10} />);
+    await user.click(await screen.findByText('Ganga Pharma Agencies'));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const row = await within(sheet).findByRole('button', { name: 'See the photo rx.jpg' });
+    expect(row.textContent).toMatch(/30 KB · Tap to view/);
+    await user.click(row);
+    expect(within(sheet).getByRole('button', { name: 'Hide the photo rx.jpg' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    URL.createObjectURL = made;
+  });
+
   it('List / Cards is remembered: rebuilt (the phone’s Back, a reload), it comes back as Cards', async () => {
     const user = userEvent.setup();
     const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
