@@ -48,7 +48,9 @@
 #   rep's holiday list, no Attendance On Leave / Absent, no Open or Approved
 #   leave application, on or after joining -- with no Completed doctor visit
 #   and no other-work event is NOT REPORTED. Only the field roster (branch
-#   ROSTER_BRANCH, designation not in ROSTER_EXCLUDE), as the Field Expense build.
+#   ROSTER_BRANCH, designation not in ROSTER_EXCLUDE), as the Field Expense build,
+#   AND sales below the GM: department LOCK_DEPT ("Sales") or one of its descendants,
+#   or LOCK_DEPTS_ALSO ("Sales - ELPL", the SMs / ZSMs); never LOCK_EXCLUDE (the GM).
 #   Any not-sent day blocks the rep's Planner (the app). LOCK_AT not-sent working
 #   days IN A ROW (holidays, offs and leave skipped; a reported, sent, approved
 #   or LOP day breaks the run) lock the whole app until the HR team unlocks it on
@@ -89,6 +91,9 @@ def main():
     # the Planner block and the app lock (3 Dec 2026)
     ROSTER_BRANCH = "Field Sales"                 # Field Expense Input "config" roster.branch
     ROSTER_EXCLUDE = ["Associate"]                # roster.excludeDesignations
+    LOCK_DEPT = "Sales"                           # the block and the lock: this department and its descendants (3 Dec 2026),
+    LOCK_DEPTS_ALSO = ["Sales - ELPL"]            # + the SMs' / ZSMs' own department (not under "Sales" in the tree)
+    LOCK_EXCLUDE = ["General Manager"]            # everyone below the GM -- never the GM
     LOCK_AT = 3                                   # not-sent working days in a row -> the app locks
     LOCK_PREFIX = "App lock · "
     HR_DEPTS = ["HR - ELPL"]                      # who unlocks: these designations in these departments
@@ -311,10 +316,19 @@ def main():
     def field_emp(code):
         # the field roster only: office staff are never blocked or locked
         e = frappe.db.get_value("Employee", code or "-", ["name", "employee_name", "user_id", "branch", "designation", "holiday_list",
-                                                         "date_of_joining", "status", "custom_role_profile", "reports_to"], as_dict=True)
+                                                         "date_of_joining", "status", "custom_role_profile", "reports_to", "department"], as_dict=True)
         if not e or e.status != "Active":
             return None
         if (e.branch or "") != ROSTER_BRANCH or (e.designation or "") in ROSTER_EXCLUDE:
+            return None
+        # sales only, below the GM (the owner, 3 Dec 2026): Sales and its descendants, and "Sales - ELPL"
+        if (e.designation or "") in LOCK_EXCLUDE:
+            return None
+        if (e.department or "") in LOCK_DEPTS_ALSO:
+            return e
+        top = frappe.db.get_value("Department", LOCK_DEPT, ["lft", "rgt"], as_dict=True)
+        dep = frappe.db.get_value("Department", e.department, ["lft", "rgt"], as_dict=True) if e.department else None
+        if not top or not dep or dep.lft < top.lft or dep.rgt > top.rgt:
             return None
         return e
 
