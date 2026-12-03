@@ -239,7 +239,7 @@ function ProductLine({ it, product }) {
 
 /* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
    ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
-function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change' }) {
+function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change', chips = false }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -279,9 +279,43 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
   const list = found ?? it.match?.doctors ?? [];
   const cap = found ? (busy ? 'Searching…' : `${found.length} found`) : it.match?.mine || !read ? 'Your doctors' : `Closest to “${read}”`;
   const listId = `rx-docs-${it.id}`;
+  /* the closest matches to what the photo says (the AI's list), for one tap; the rest are in the sheet */
+  const near = (it.match?.doctors || []).slice(0, 3);
+  const showChips = chips && !has && near.length > 0;
   return (
     <div className={compact && has ? 'shrink-0' : 'flex flex-col gap-1.5'}>
-      {compact && has ? (
+      {showChips ? (
+        <div className="flex flex-col gap-2">
+          <span className="text-12 font-semibold text-ds-secondary">{read && !it.match?.mine ? `Closest to “${read}”` : 'Your doctors'} · tap the right one</span>
+          <div className="flex flex-wrap gap-2">
+            {near.map((d, i) => (
+              <button
+                key={d.name}
+                type="button"
+                onClick={() => onPick({ name: d.name, label: d.label, meta: d.meta || '' })}
+                title={d.meta || d.label}
+                className={cx(
+                  'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-13 font-semibold text-heading transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
+                  i === 0 && d.name === it.match?.pick ? 'border-brand-fill bg-brand-tint' : 'border-line-strong bg-surface hover:bg-sunken',
+                )}
+              >
+                {i === 0 && d.name === it.match?.pick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
+                <span className="truncate">{d.label}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-line-strong bg-surface px-3 text-13 font-medium text-ds-secondary transition-colors hover:bg-sunken hover:text-heading"
+            >
+              <Icon name="search" size="var(--fs-12, 12px)" />
+              Other doctor
+            </button>
+          </div>
+        </div>
+      ) : compact && has ? (
         <button
           type="button"
           onClick={onOpen}
@@ -315,6 +349,8 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
               <Icon name="sparkles" size="var(--fs-10, 10px)" />
               AI pick
             </span>
+          ) : has && !compact ? (
+            <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-sunken px-[7px] text-11 font-bold text-ds-secondary">Picked by you</span>
           ) : null}
           <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
         </button>
@@ -632,7 +668,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
         {zoom && thumb ? <PhotoPop src={thumb} name={title} /> : null}
         {!it.doctor ? (
           <div className={UNDER}>
-            <DoctorSelect {...pickProps} />
+            <DoctorSelect {...pickProps} compact={false} chips />
           </div>
         ) : null}
         {s === 'notfound' ? (
@@ -1080,7 +1116,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           ? []
           : [
               { ok: found === true || Boolean(it.anyway), text: found === true ? `${product} is on it` : it.anyway ? `${product} not found · you’ll send it anyway` : `${product} not found` },
-              { ok: Boolean(it.doctor), text: it.doctor ? `Mapped to ${it.doctor.label}${aiPick ? ' · found by the AI' : ' · picked by you'}` : 'Not mapped yet: choose the doctor below' },
+              ...(it.doctor ? [] : [{ ok: false, text: 'Not mapped to a doctor yet' }]),
             ],
       media: thumbs[it.id] ? [{ id: it.id, kind: 'photo', label: 'Prescription', src: thumbs[it.id], alt: 'The prescription' }] : [],
     };
@@ -1577,9 +1613,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         onRetake: () => retake(it),
                       };
                       return (
-                        <div className="flex flex-col gap-2.5">
-                          {/* not mapped: the dropdown, big — that is the thing to do on this card */}
-                          {!it.doctor ? <DoctorSelect {...pick} /> : null}
+                        <div className="flex flex-col gap-3">
+                          {/* the doctor: the name (tap to change) — or, not mapped, the closest matches to tap */}
+                          <DoctorSelect {...pick} chips />
                           {it.anyway && rxFound(it) !== true ? (
                             <span className="flex items-center gap-1.5 text-12 font-medium text-pending-text">
                               <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
@@ -1589,14 +1625,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               </button>
                             </span>
                           ) : null}
-                          {/* one row of small pills: change the doctor (when one is mapped), retake, remove */}
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            {it.doctor ? <DoctorSelect {...pick} compact changeLabel="Change doctor" /> : null}
-                            <button type="button" onClick={() => retake(it)} className={PILL_GO}>
+                          <div className="flex items-center justify-center gap-5 text-12 font-semibold">
+                            <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
                               <Icon name="camera" size="var(--fs-12, 12px)" />
-                              Retake
+                              Retake photo
                             </button>
-                            <button type="button" onClick={() => removeIds([it.id])} className={cx(PILL_QUIET, 'hover:border-danger-text hover:text-danger-text')}>
+                            <button type="button" onClick={() => removeIds([it.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
+                              <Icon name="trash" size="var(--fs-12, 12px)" />
                               Remove
                             </button>
                           </div>
@@ -1607,51 +1642,30 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       const it = item ? items.find((x) => x.id === item.id) : null;
                       const st = it ? rxState(it) : '';
                       const nf = st === 'notfound' && Boolean(it?.doctor);
-                      const round = 'pointer-events-auto grid place-items-center rounded-full border shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40';
                       const main =
                         st === 'ready'
-                          ? {
-                              label: 'It’s right',
-                              on: approve,
-                              cls: 'border-success bg-success text-white',
-                              icon: <span className="text-[26px] font-extrabold leading-none">✓</span>,
-                              tone: 'text-success',
-                            }
+                          ? { label: 'It’s right', on: approve, icon: 'check', cls: 'border-success bg-success text-white shadow-[0_4px_12px_rgba(6,125,40,0.25)]' }
                           : nf
-                            ? {
-                                label: 'Send anyway',
-                                on: () => setNfId(it.id),
-                                cls: 'border-warning-border bg-warning-wash text-pending-text',
-                                icon: <Icon name="flag" size="var(--fs-18, 18px)" />,
-                                tone: 'text-pending-text',
-                              }
-                            : {
-                                label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor',
-                                on: null,
-                                cls: 'border-line bg-surface text-ds-muted',
-                                icon: <span className="text-[26px] font-extrabold leading-none">✓</span>,
-                                tone: 'text-ds-muted',
-                              };
+                            ? { label: 'Send anyway', on: () => setNfId(it.id), icon: 'send', cls: 'border-[#d48806] bg-[#d48806] text-white shadow-[0_4px_12px_rgba(212,136,6,0.25)]' }
+                            : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, icon: 'check', cls: 'border-line bg-sunken text-ds-muted' };
+                      const btn =
+                        'pointer-events-auto flex h-12 items-center justify-center gap-2 rounded-xl border text-14 font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed motion-reduce:transition-none';
                       return (
-                        <div className="pointer-events-none flex items-start justify-center gap-12">
-                          <span className="flex flex-col items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="Later: to the back of the deck"
-                              disabled={!canDecide}
-                              onClick={reject}
-                              className={cx(round, 'size-12 border-line bg-surface text-heading')}
-                            >
-                              <Icon name="replay" size="var(--fs-16, 16px)" />
-                            </button>
-                            <span className="text-11 font-semibold text-ds-secondary">Later</span>
-                          </span>
-                          <span className="flex flex-col items-center gap-1">
-                            <button type="button" aria-label={main.label} disabled={!canDecide || !main.on} onClick={main.on || undefined} className={cx(round, 'size-14', main.cls)}>
-                              {main.icon}
-                            </button>
-                            <span className={cx('text-11 font-semibold', main.tone)}>{main.label}</span>
-                          </span>
+                        <div className="pointer-events-none flex gap-2.5 px-3.5">
+                          <button
+                            type="button"
+                            aria-label="Later: to the back of the deck"
+                            disabled={!canDecide}
+                            onClick={reject}
+                            className={cx(btn, 'flex-1 border-line-strong bg-surface text-heading hover:bg-sunken')}
+                          >
+                            <Icon name="clock" size="var(--fs-14, 14px)" />
+                            Later
+                          </button>
+                          <button type="button" disabled={!canDecide || !main.on} onClick={main.on || undefined} className={cx(btn, 'flex-[1.6]', main.cls)}>
+                            <Icon name={main.icon} size="var(--fs-14, 14px)" />
+                            {main.label}
+                          </button>
                         </div>
                       );
                     }}
