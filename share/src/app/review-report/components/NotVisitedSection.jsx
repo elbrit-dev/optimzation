@@ -27,6 +27,8 @@ const day = (d) => `${Number(d.slice(8, 10))} ${monthShort(d.slice(0, 7))}`;
    last done visit before the month, anyone's, 12 months back. */
 const lastText = (v) => (v === undefined ? 'loading…' : v === false ? '—'
   : v.prev ? `${day(v.prev[0])} · ${v.prev[1] ?? ''}${v.prev[2] ? ` (${v.prev[2]})` : ''}` : 'none in 12 months');
+const lastHead = (v) => (v === undefined ? 'Last visit…' : v === false ? 'Last visit unknown'
+  : v.prev ? `Last visited ${day(v.prev[0])}${v.prev[1] ? ` · ${String(v.prev[1]).split(' ')[0]}` : ''}` : 'No visit in 12 months');
 
 function NotVisitedCard({ r, v, onOpen }) {
   return (
@@ -45,21 +47,18 @@ function NotVisitedCard({ r, v, onOpen }) {
         <StatusPill status={PILL[r.kind]}>{label(r.kind)}</StatusPill>
       </div>
 
+      {/* The pill says why; the big line is what the pill does not: when
+          the doctor was last seen, and for a planned doctor how the plan went. */}
       <div>
-        <div className="text-16 font-semibold text-heading">
-          {r.vacant
-            ? 'Seat vacant'
-            : r.planned
-              ? `${count(r.planned, 'visit')} planned${r.missed ? `, ${r.missed} missed` : ''}`
-              : 'Not on the plan'}
-        </div>
+        <div className="text-16 font-semibold text-heading">{lastHead(v)}</div>
+        {r.planned && !r.vacant ? (
+          <div className="text-11 text-ds-secondary">{count(r.planned, 'visit')} planned{r.missed ? `, ${r.missed} missed` : ''}</div>
+        ) : null}
       </div>
 
       <dl className="mt-auto grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 border-t border-[var(--border-subtle)] pt-2 text-11">
         <dt className="text-ds-muted">On list of</dt>
         <dd className="truncate text-ds-secondary">{r.seats.map(who).join(', ')}</dd>
-        <dt className="text-ds-muted">Last visited</dt>
-        <dd className="truncate text-ds-secondary">{lastText(v)}</dd>
         <dt className="text-ds-muted">Support</dt>
         <dd className="truncate text-ds-secondary">{r.support ? `${rupees(r.support)} this month` : <span className="text-ds-muted">none this month</span>}</dd>
       </dl>
