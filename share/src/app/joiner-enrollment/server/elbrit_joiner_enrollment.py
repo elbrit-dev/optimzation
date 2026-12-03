@@ -264,18 +264,27 @@ def select_options(meta, fieldname):
     return [o for o in field.options.split("\n") if o]
 
 
-def documents_of(employee):
-    files = frappe.get_all(
+def enroll_files(employee):
+    # Every "enroll-" File on the Employee, including the copies Frappe makes
+    # when an Attach field points at one (Employee.image -> the photo,
+    # custom_passport_attachment -> the passport): those have attached_to_field.
+    return frappe.get_all(
         "File",
         filters={"attached_to_doctype": "Employee", "attached_to_name": employee, "file_name": ["like", "enroll-%"]},
-        fields=["name", "file_name", "file_url"],
+        fields=["name", "file_name", "file_url", "attached_to_field"],
         order_by="creation asc",
         ignore_permissions=True,
     )
+
+
+def documents_of(employee):
+    # The joiner's uploads by kind - not the Attach-field copies, so a file is listed once.
     out = {}
     for kind in DOC_KINDS:
         out[kind] = []
-    for f in files:
+    for f in enroll_files(employee):
+        if f.attached_to_field:
+            continue
         for kind in DOC_KINDS:
             if f.file_name.startswith("enroll-" + kind + "-"):
                 out[kind].append({"name": f.name, "file_name": f.file_name[len("enroll-" + kind + "-"):], "file_url": f.file_url})
@@ -669,8 +678,9 @@ def upload(kind, filename, content):
         frappe.throw("Please upload a " + " / ".join(allowed) + " file.")
     doc = eligible_doc()
     if kind in ["photo", "passbook", "signature"]:
-        for old in documents_of(doc.name)[kind]:
-            frappe.get_doc("File", old["name"]).delete(ignore_permissions=True)
+        for old in enroll_files(doc.name):  # with the Attach-field copies
+            if old.file_name.startswith("enroll-" + kind + "-"):
+                frappe.get_doc("File", old.name).delete(ignore_permissions=True)
     f = frappe.get_doc({
         "doctype": "File",
         "file_name": "enroll-" + kind + "-" + filename,
