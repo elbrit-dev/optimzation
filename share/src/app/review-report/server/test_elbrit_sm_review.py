@@ -32,11 +32,11 @@ PROFILES = [
     D(name="BE9-OTHER", parent_role_profile="Sales", custom_department="Dept B", custom_territory="HQ-Nine"),
 ]
 EMPLOYEES = [
-    D(name="E1", employee_name="Sam Manager", custom_role_profile="SM1-TEST", user_id="sm@example.test", role_id=None),
-    D(name="E2", employee_name="Abe Area", custom_role_profile="ABM1-TEST", user_id="abm@example.test"),
-    D(name="E3", employee_name="Bea One", custom_role_profile="BE1-TEST-A", user_id="be1@example.test"),
-    D(name="E4", employee_name="Vacant_BE2", custom_role_profile="BE2-TEST-B", user_id=None),
-    D(name="E5", employee_name="Cy Three", custom_role_profile="BE3-TEST-C", user_id="be3@example.test"),
+    D(name="E1", employee_name="Sam Manager", status="Active", custom_role_profile="SM1-TEST", user_id="sm@example.test", role_id=None),
+    D(name="E2", employee_name="Abe Area", status="Active", custom_role_profile="ABM1-TEST", user_id="abm@example.test"),
+    D(name="E3", employee_name="Bea One", status="Active", custom_role_profile="BE1-TEST-A", user_id="be1@example.test"),
+    D(name="E4", employee_name="Vacant_BE2", status="Active", custom_role_profile="BE2-TEST-B", user_id=None),
+    D(name="E5", employee_name="Cy Three", status="Active", custom_role_profile="BE3-TEST-C", user_id="be3@example.test"),
 ]
 
 
@@ -72,6 +72,18 @@ class FakeDB:
             return [D(s=s_, d=d_, ln="Dr " + d_, dc=d_[3:], sp="cp", ct="A", te="HQ-One")
                     for s_, d_ in [("BE1-TEST-A", "DR-1"), ("BE1-TEST-A", "DR-2"), ("BE1-TEST-A", "DR-3"),
                                    ("BE2-TEST-B", "DR-4"), ("BE3-TEST-C", "DR-1"), ("BE9-OTHER", "DR-9")]]
+        if "SELECT DISTINCT rp.parent AS d" in q:
+            return [D(d=x) for x in values["docs"] if x in ("DR-1", "DR-2")]
+        if "SELECT DISTINCT ds.doctor AS d" in q:
+            return [D(d=x) for x in values["docs"] if x == "DR-3"]
+        if "SELECT DISTINCT doctor AS d FROM `tabDoctor Service`" in q:
+            return []
+        if "e.custom_doctor IN %(docs)s" in q:
+            assert values["a"] == "2025-08-01 00:00:00" and values["b"].startswith("2026-09-30"), values
+            return [D(doc="DR-1", rt="Employee", rn="E3", own="E3", m="2026-07", n=2, d=datetime.date(2026, 7, 2)),
+                    D(doc="DR-1", rt="User", rn="ABM@example.test", own="E3", m="2026-07", n=1, d=datetime.date(2026, 7, 20)),
+                    D(doc="DR-1", rt="Employee", rn="E3", own="E3", m="2026-08", n=1, d=datetime.date(2026, 8, 5)),
+                    D(doc="DR-2", rt=None, rn=None, own="E5", m="2026-03", n=1, d=datetime.date(2026, 3, 9))]
         if "p.reference_doctype AS rt" in q:
             assert values["a"] == "2026-08-01 00:00:00" and values["b"].startswith("2026-08-31")
             assert "ya" not in values and "AS last" not in q
@@ -134,8 +146,8 @@ def get_all(doctype, filters=None, fields=None, limit_page_length=None, **kw):
         if isinstance(filters, dict) and filters.get("user_id"):
             out = [e for e in out if e.user_id == filters["user_id"]]
         elif isinstance(filters, list):
-            seats = [f for f in filters if f[0] == "custom_role_profile"][0][2]
-            out = [e for e in out if e.custom_role_profile in seats]
+            f = filters[-1]
+            out = [e for e in out if getattr(e, f[0]) in f[2]]
         return [D(e) for e in out]
     raise AssertionError(doctype)
 
@@ -283,6 +295,16 @@ check(got == [["BE1-TEST-A", "DR-2", 2, 1], ["BE1-TEST-A", "DR-3", 0, 0],
               ["BE2-TEST-B", "DR-4", 0, 0], ["BE3-TEST-C", "DR-1", 0, 0]],
       "unvisited listed doctors: planned/missed by the seat's own holder; vacant seat all unvisited")
 check(cg["doctors"][[d[0] for d in cg["doctors"]].index("DR-2")][1] == "Dr DR-2", "coverage doctors named from Lead")
+dv, _ = run("sm@example.test", {"upto": "2026-09", "parts": "docvisits", "month": "2026-08", "docs": "DR-1,DR-2,DR-3,DR-9"})
+check("coverage" not in dv and "sales" not in dv and "doctorLastVisit" not in dv, "docvisits asked alone runs nothing else")
+dm = {m: i for i, m in enumerate(dv["months"])}
+got = dv["docVisits"]["doctors"]
+check(sorted(got) == ["DR-1", "DR-2", "DR-3"], "docvisits: only doctors the scope lists, supports or services")
+check(got["DR-1"]["last"] == ["2026-08-05", "2026-07-20", None, None], "docvisits: last visit per level, by Employee or login")
+check(sorted(got["DR-1"]["months"]) == sorted([[dm["2026-07"], 0, 2], [dm["2026-07"], 1, 1], [dm["2026-08"], 0, 1]]), "docvisits: done visits per month and level")
+check(got["DR-1"]["prev"] == ["2026-07-20", "Abe Area", "ABM"], "docvisits: last visit before the month, and who")
+check(got["DR-2"]["prev"] == ["2026-03-09", "Cy Three", "BE"] and got["DR-3"] == {"last": [None] * 4, "months": [], "prev": None},
+      "docvisits: plan owner when no participant; no visits -> empty")
 nc, _ = run("sm@example.test", {"upto": "2026-09", "parts": "tree,doctors"})
 check("coverage" not in nc, "coverage never by default")
 sys.exit(1 if check.failed else 0)

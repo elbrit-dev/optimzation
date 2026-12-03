@@ -6,6 +6,7 @@ import { NOT_VISITED_KINDS, doctorExtra, notVisited } from '../data/selectors';
 import { count, monthShort, pct, rupees } from '../data/format';
 import { Empty, Notice } from './bits';
 import { DoctorExtra } from './DoctorsSection';
+import { useWantVisits } from '../data/useDocVisits';
 
 /* Not visited — the doctors on each seat's list (the Lead's Sales Team role
  * profiles) that the seat's holder did not visit in the month: no done
@@ -21,8 +22,13 @@ const PILL = { planned: 'pending', unplanned: 'rejected', vacant: 'draft' };
 const PAGE = 40;
 const label = (id) => NOT_VISITED_KINDS.find((k) => k.id === id)?.label;
 const who = (x) => `${String(x.name ?? '').split(' / ')[0]}${x.tier ? ` (${x.tier})` : ''}`;
+const day = (d) => `${Number(d.slice(8, 10))} ${monthShort(d.slice(0, 7))}`;
+/* v: the doctor's docvisits (undefined loading, false failed); prev = the
+   last done visit before the month, anyone's, 12 months back. */
+const lastText = (v) => (v === undefined ? 'loading…' : v === false ? '—'
+  : v.prev ? `${day(v.prev[0])} · ${v.prev[1] ?? ''}${v.prev[2] ? ` (${v.prev[2]})` : ''}` : 'none in 12 months');
 
-function NotVisitedCard({ r, onOpen }) {
+function NotVisitedCard({ r, v, onOpen }) {
   return (
     <button
       type="button"
@@ -52,6 +58,8 @@ function NotVisitedCard({ r, onOpen }) {
       <dl className="mt-auto grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 border-t border-[var(--border-subtle)] pt-2 text-11">
         <dt className="text-ds-muted">On list of</dt>
         <dd className="truncate text-ds-secondary">{r.seats.map(who).join(', ')}</dd>
+        <dt className="text-ds-muted">Last visited</dt>
+        <dd className="truncate text-ds-secondary">{lastText(v)}</dd>
         <dt className="text-ds-muted">Support</dt>
         <dd className="truncate text-ds-secondary">{r.support ? `${rupees(r.support)} this month` : <span className="text-ds-muted">none this month</span>}</dd>
       </dl>
@@ -74,6 +82,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
     return data.rows.filter((r) => (kind === 'all' || r.kind === kind)
       && (!s || `${r.name} ${r.spec ?? ''} ${r.hq ?? ''} ${r.seats.map((x) => x.name).join(' ')}`.toLowerCase().includes(s)));
   }, [data, kind, q]);
+  const dv = useWantVisits([...rows.slice(0, shown).map((r) => r.doctor), ...(shownDoc ? [shownDoc.doctor] : [])]);
 
   if (!data) {
     if (error) {
@@ -139,7 +148,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
           <>
             <div className="grid gap-3 @2xl/report:grid-cols-2">
               {rows.slice(0, shown).map((r) => (
-                <NotVisitedCard key={r.doctor} r={r} onOpen={() => setDoc(r)} />
+                <NotVisitedCard key={r.doctor} r={r} v={dv?.get(r.doctor)} onOpen={() => setDoc(r)} />
               ))}
             </div>
             {rows.length > shown ? (
@@ -169,7 +178,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={PILL[shownDoc.kind]}>{label(shownDoc.kind)}</StatusPill>
                     <span className="text-12 text-ds-secondary">
-                      Not visited in {monthShort(months[mi])}
+                      Not visited in {monthShort(months[mi])} · last visited {lastText(dv?.get(shownDoc.doctor))}
                     </span>
                   </div>
                   <div>
@@ -188,7 +197,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
                       </p>
                     ) : null}
                   </div>
-                  <DoctorExtra extra={doctorExtra(ix, shownDoc.doctor, scope, mi)} visitsLoading={false} />
+                  <DoctorExtra extra={doctorExtra(ix, shownDoc.doctor, scope, mi, dv?.get(shownDoc.doctor))} />
                 </div>
               </Sheet.Body>
             </>

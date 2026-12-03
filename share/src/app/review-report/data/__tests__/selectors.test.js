@@ -379,6 +379,16 @@ describe('doctor drawer: this FY month by month', () => {
     expect(fy.find((r) => r.month === '2026-09').visits).toEqual([0, 0, 0, 2]);
     expect(doctorExtra(rich, 'DR-up', SM, M('2026-09')).fy[0].visits).toBeNull();
   });
+  it('visits from the lazy docvisits record: loading, failed, loaded', () => {
+    const v = { last: ['2026-09-03', null, '2026-07-11', null], months: [[M('2026-07'), 0, 3], [M('2026-07'), 2, 1]], prev: null };
+    const e = doctorExtra(rich, 'DR-up', SM, M('2026-09'), v);
+    expect(e.visitsKnown).toBe(true);
+    expect(e.lastVisit).toEqual(v.last);
+    expect(e.fy.find((r) => r.month === '2026-07').visits).toEqual([3, 0, 1, 0]);
+    expect(e.fy.find((r) => r.month === '2026-08').visits).toEqual([0, 0, 0, 0]);
+    expect(doctorExtra(rich, 'DR-up', SM, M('2026-09'), undefined)).toMatchObject({ visitsKnown: false, visitsFailed: false });
+    expect(doctorExtra(rich, 'DR-up', SM, M('2026-09'), false)).toMatchObject({ visitsKnown: false, visitsFailed: true, lastVisit: null });
+  });
 });
 
 describe('recurring / regular does not depend on the selected month', () => {

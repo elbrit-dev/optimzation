@@ -64,6 +64,9 @@
 #   coverage   (only when asked, with month=YYYY-MM) the doctors on each
 #              seat's list (Lead Sales Team role profiles) its holder did not
 #              visit that month — see the block.
+#   docvisits  (only when asked, with month and docs=…) the visit history of
+#              the doctors on screen — see the block. (doctorLastVisit /
+#              doctorVisits still come with doctors+effort, for older pages.)
 #   service    Doctor Service per month × seat × doctor × service × state:
 #              rows [month, s, doctor, service, state, amount, count]. Draft
 #              rows ARE kept: on production every FY 26-27 Doctor Service is
@@ -191,8 +194,10 @@ for i in range(len(months)):
     mi[months[i]] = i
 want = (form.get("parts") or "").split(",")
 parts = [p for p in ALL_PARTS if p in want]
-if "coverage" in want:          # never by default: asked for by the Not visited tab
-    parts.append("coverage")
+# Never by default: asked for by the Not visited tab.
+extra = [p for p in ["coverage", "docvisits"] if p in want]
+if extra:
+    parts = parts + extra
 else:
     parts = parts or ALL_PARTS
 with_drafts = str(form.get("drafts") or "0") == "1"
@@ -977,6 +982,104 @@ else:
         answer["coverage"] = {"month": cm, "seats": cseats, "doctors": cinfo, "rows": crow}
 
     mark("coverage")
+
+    # ---- DOCTOR VISITS (asked for alone: &parts=docvisits&month=YYYY-MM&docs=DR-1,DR-2)
+    # The visit history of the doctors on screen, fetched as cards scroll in
+    # (the whole scope's history was ~23 s; Event.custom_doctor is indexed,
+    # so a page of doctors is well under a second). Only doctors this scope
+    # lists, supports or services; at most 100 a call.
+    #   doctors {id: {"last":   [BE, ABM, RBM, SM] last done visit date by level,
+    #                 "months": [[month, level, n]] done visits per month,
+    #                 "prev":   [date, name, tier] last done visit before `month`
+    #                           (12 months back), anyone's}}
+    if "docvisits" in parts:
+        vm = form.get("month") or ""
+        if not valid_month(vm) or mi.get(vm) is None:
+            vm = months[-1]
+        asked = []
+        for d in (form.get("docs") or "").split(","):
+            if d and d not in asked and len(asked) < 100:
+                asked.append(d)
+        ok_doc = {}
+        if asked:
+            for part in chunks(seats):
+                q = {"seats": part, "docs": asked}
+                for r in frappe.db.sql("""
+                    SELECT DISTINCT rp.parent AS d FROM `tabRole Profile Multiselect` rp
+                    WHERE rp.parenttype = 'Lead' AND rp.parentfield = 'custom_role_profile'
+                      AND rp.role_profile_list IN %(seats)s AND rp.parent IN %(docs)s
+                """, q, as_dict=True):
+                    ok_doc[r.get("d")] = 1
+                rp = line_field("Support Items", "role_profile")
+                for r in frappe.db.sql("""
+                    SELECT DISTINCT ds.doctor AS d FROM `tabSupport Items` it
+                    INNER JOIN `tabDoctor Support` ds ON ds.name = it.parent
+                    WHERE it.""" + rp + """ IN %(seats)s AND ds.doctor IN %(docs)s
+                """, q, as_dict=True):
+                    ok_doc[r.get("d")] = 1
+                for r in frappe.db.sql("""
+                    SELECT DISTINCT doctor AS d FROM `tabDoctor Service`
+                    WHERE role_profile IN %(seats)s AND doctor IN %(docs)s
+                """, q, as_dict=True):
+                    ok_doc[r.get("d")] = 1
+        docs = [d for d in asked if ok_doc.get(d)]
+        out = {}
+        if docs:
+            emp_info = {}      # employee -> [name, tier]
+            by_user = {}
+            for e in frappe.get_all("Employee", fields=["name", "employee_name", "user_id", "custom_role_profile", "status"],
+                                    limit_page_length=0):
+                emp_info[e.get("name")] = [e.get("employee_name"), tier_of(e.get("custom_role_profile")) or None,
+                                           e.get("status") == "Active"]
+                if e.get("user_id"):
+                    by_user[str(e.get("user_id")).lower()] = e.get("name")
+            start = add_months(fy_start, -BASELINE_MONTHS)
+            if add_months(vm, -12) < start:
+                start = add_months(vm, -12)
+            for d in docs:
+                out[d] = {"last": [None, None, None, None], "months": {}, "prev": None}
+            for r in frappe.db.sql("""
+                SELECT e.custom_doctor AS doc, p.reference_doctype AS rt, p.reference_docname AS rn,
+                       e.custom_employee_id AS own, DATE_FORMAT(e.starts_on, '%%Y-%%m') AS m,
+                       COUNT(*) AS n, MAX(DATE(e.starts_on)) AS d
+                FROM `tabEvent` e
+                INNER JOIN `tabEvent Participants` p ON p.parent = e.name AND p.parenttype = 'Event'
+                WHERE e.custom_doctor IN %(docs)s AND e.event_category = 'Doctor Visit plan'
+                  AND e.starts_on BETWEEN %(a)s AND %(b)s AND """ + DONE + """
+                GROUP BY e.custom_doctor, p.reference_doctype, p.reference_docname, e.custom_employee_id,
+                         DATE_FORMAT(e.starts_on, '%%Y-%%m')
+            """, {"docs": docs, "a": first_day(start) + " 00:00:00", "b": to_end}, as_dict=True):
+                o = out.get(r.get("doc"))
+                if o is None or not r.get("d"):
+                    continue
+                who = None
+                if r.get("rt") == "Employee" and r.get("rn"):
+                    who = r.get("rn")
+                elif r.get("rt") == "User" and r.get("rn"):
+                    who = by_user.get(str(r.get("rn")).lower())
+                who = who or r.get("own")
+                info = emp_info.get(who)
+                d = str(r.get("d"))[:10]
+                m = r.get("m")
+                if m < vm and m >= add_months(vm, -12) and (o["prev"] is None or d > o["prev"][0]):
+                    o["prev"] = [d, info[0] if info else who, info[1] if info else None]
+                if not info or not info[2]:
+                    continue       # levels count Active people only, as before
+                t = tier_band(info[1])
+                if o["last"][t] is None or d > o["last"][t]:
+                    o["last"][t] = d
+                if mi.get(m) is not None:
+                    k = str(mi[m]) + "|" + str(t)
+                    o["months"][k] = o["months"].get(k, 0) + int(r.get("n") or 0)
+            for d in out:
+                rows = []
+                for k in out[d]["months"]:
+                    p = k.split("|")
+                    rows.append([int(p[0]), int(p[1]), out[d]["months"][k]])
+                out[d]["months"] = rows
+        answer["docVisits"] = {"month": vm, "doctors": out}
+
+    mark("docvisits")
 
     # ---- the doctors both blocks name
     if doctor_ids:

@@ -19,6 +19,10 @@ import { pct, rupees } from '../data/format';
 const hqName = (h) => String(h ?? '').replace(/^HQ-/, '');
 
 export function headline(r, tab) {
+  return headlineOf(r, tab);
+}
+
+function headlineOf(r, tab) {
   const sc = r.scorecard;
   if (tab === 'doctors') {
     if (!r.doctors) return { value: '—', sub: 'no support', rank: 0 };
@@ -103,7 +107,7 @@ function Row({ depth, name, sub, h, selected, hasKids, expanded, onToggle, onPic
   );
 }
 
-export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov = null }) {
+export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov = null, pending = false }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   /* Keep each picked seat's chain open (its ancestors; the seat itself
@@ -121,6 +125,7 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov
 
   /* The rows on screen, depth-first, siblings worst first for this tab. */
   const visible = useMemo(() => {
+    const headline = (r, t) => (pending ? { value: '…', sub: 'loading', rank: 0 } : headlineOf(r, t));
     if (lens === 'dept') {
       return ix.depts.map((d) => {
         const r = scopeRow(ix, scopeOf(ix, { kind: 'dept', id: d }), mi, cov);
@@ -156,7 +161,7 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov
     const tops = ix.roots.map((k) => ({ k, rank: headline(rowOf(k), tab).rank })).sort((a, b) => a.rank - b.rank);
     for (const { k } of tops) walk(k, 0);
     return out;
-  }, [ix, mi, tab, lens, expanded, cov]);
+  }, [ix, mi, tab, lens, expanded, cov, pending]);
 
   const toggle = (id) => setExpanded((prev) => {
     const next = new Set(prev);

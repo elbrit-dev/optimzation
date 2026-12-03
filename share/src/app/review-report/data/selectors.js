@@ -957,7 +957,10 @@ export function doctorStatus(ix, doctorId) {
   return first < ix.months[ix.fyStart] ? 'OLD' : 'NEW';
 }
 
-export function doctorExtra(ix, doctorId, scope, mi) {
+/* v: the doctor's visit history from useDocVisits (undefined while it
+   loads, false if it failed); without it the answer's own doctorLastVisit /
+   doctorVisits are used, when an older-style answer carries them. */
+export function doctorExtra(ix, doctorId, scope, mi, v) {
   const d = ix.docIndex?.get(doctorId) ?? -1;
   if (d < 0) return null;
   const first = ix.raw?.doctorFirst?.[d] ?? null;
@@ -984,7 +987,9 @@ export function doctorExtra(ix, doctorId, scope, mi) {
      nobody entered), done visits by level [BE, ABM, RBM, SM] (null = visits
      not loaded yet), service. */
   const has = supportMonths(ix);
-  const visits = visitsByDoctor(ix).get(d);
+  const fromRaw = v === undefined && (Array.isArray(ix.raw?.doctorLastVisit) || Array.isArray(ix.raw?.doctorVisits));
+  const visits = v ? visitsOf(v) : fromRaw ? visitsByDoctor(ix).get(d) : null;
+  const known = Boolean(v) || fromRaw;
   const svcBy = new Map();
   for (const x of service) {
     const m = ix.months.indexOf(x.month);
@@ -995,7 +1000,7 @@ export function doctorExtra(ix, doctorId, scope, mi) {
     fy.push({
       month: ix.months[i],
       support: has[i] ? support.get(i) ?? 0 : null,
-      visits: ix.raw?.doctorVisits ? visits?.get(i) ?? [0, 0, 0, 0] : null,
+      visits: known ? visits?.get(i) ?? [0, 0, 0, 0] : null,
       service: svcBy.get(i) ?? 0,
     });
   }
@@ -1003,14 +1008,29 @@ export function doctorExtra(ix, doctorId, scope, mi) {
     first,
     cadence: cadenceOf(allMonths),
     status: first == null ? null : first < fyFirst ? 'OLD' : 'NEW',
-    lastVisit: ix.raw?.doctorLastVisit?.[d] ?? null,
-    visitsKnown: Array.isArray(ix.raw?.doctorLastVisit),
+    lastVisit: v ? v.last : fromRaw ? ix.raw.doctorLastVisit?.[d] ?? null : null,
+    visitsKnown: known,
+    visitsFailed: v === false,
     service,
     serviceTotal,
     supportTotal,
     roi: doctorRoi(ix, service, support, mi),
     fy,
   };
+}
+
+/* One doctor's docvisits months [[month, level, n]] → month → [BE, ABM, RBM, SM]. */
+const VISITS_OF = new WeakMap();
+function visitsOf(v) {
+  if (!VISITS_OF.has(v)) {
+    const mm = new Map();
+    for (const [m, t, n] of v.months ?? []) {
+      if (!mm.has(m)) mm.set(m, [0, 0, 0, 0]);
+      mm.get(m)[t] += n;
+    }
+    VISITS_OF.set(v, mm);
+  }
+  return VISITS_OF.get(v);
 }
 
 /* doctorVisits [doctor, month, level, n] → doctor → month → [BE, ABM, RBM, SM],
