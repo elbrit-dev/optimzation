@@ -826,7 +826,6 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
         const removed = el && !choices.length ? outIdx.map((i) => all[i]) : [];
         const elCount = el ? all.filter((r) => r && r.elbrit_product).length : 0;
         /* 2 Dec 2026 · read-only (History, the approver): a key under the table when any cell was changed */
-        const anyEd = Boolean(disabled) && shown.some((i) => cols.some((c) => changed(k, i, c)));
         return (
           <div key={k} className="flex flex-col gap-1">
             <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
@@ -918,15 +917,6 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                   })}
                 </tbody>
             </StickyGrid>
-            {anyEd ? (
-              <p className="flex items-center gap-1.5 text-11 text-ds-muted">
-                <span aria-hidden="true" className="inline-flex items-baseline gap-1 border-l-2 border-warning bg-warning-wash/60 py-0.5 pl-1.5 pr-1 leading-tight">
-                  <s className="text-10 decoration-ds-muted/70">30</s>
-                  <b className="text-11 font-semibold text-heading">38</b>
-                </span>
-                Changed by the rep · struck out is what the AI read
-              </p>
-            ) : null}
             {/* 1 Dec 2026 · the lines the AI took out, each answered: Not an Elbrit product, or which Elbrit product */}
             {choices.length && outIdx.length ? (
               <RemovedLines

@@ -60,8 +60,8 @@ describe('History: a sent answer, as a card', () => {
     const a = api({ savedRead: vi.fn(async () => ({ ok: 1, readable: true, state: 'clear', why: '', fields: two() })) });
     const v = [{ url: '/private/files/e.jpg', name: 'e.jpg', size: 10, check: { edits: { fields: {}, rows: [[0, 'BRITORVA 20', 'tablets', '30', '60'], [1, 'BISOBRIT 5', 'tablets', null, '67']] } } }];
     const { container } = render(<QuestionCard q={file} index={0} value={v} readOnly flat api={a} response="SR-8" />);
-    expect(await screen.findByText(/Changed by the rep · struck out is what the AI read/)).toBeTruthy();
-    expect(container.textContent).toMatch(/was 3060/);
+    await waitFor(() => expect(container.textContent).toMatch(/was 3060/));
+    expect(container.textContent).not.toMatch(/struck out/);
     expect(container.textContent).toMatch(/added 67/);
     expect(container.querySelector('s')).toBeTruthy();
     expect(container.textContent).not.toMatch(/blank/);
