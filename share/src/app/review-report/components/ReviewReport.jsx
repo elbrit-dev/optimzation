@@ -12,7 +12,6 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
-  isOpen,
   resolvePicks,
   salesGrid,
   scopeOf,
@@ -22,7 +21,7 @@ import {
   stockists,
   trend,
 } from '../data/selectors';
-import { monthLong, monthShort } from '../data/format';
+import { monthLong } from '../data/format';
 import { OverviewSection } from './OverviewSection';
 import { EffortSection } from './EffortSection';
 import { InvestmentSection } from './InvestmentSection';
@@ -311,12 +310,6 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
             </nav>
           ) : null}
 
-          {isOpen(ix, mi) ? (
-            <p className="-mt-1 text-11 text-ds-muted">
-              {monthShort(month)} is still being entered (due on the 8th): secondary and doctor support count only what has been sent.
-            </p>
-          ) : null}
-
           {/* Eight tabs do not fit a phone: the row scrolls sideways. */}
           <div className="-mx-1 overflow-x-auto px-1">
             <Tabs items={showMockSheets ? [...TABS, MOCK_TAB] : TABS} value={tab} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
@@ -384,11 +377,6 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
           </div>
         </div>
       </div>
-
-      <p className="text-11 text-ds-muted">
-        From ERP via elbrit_sm_review{data?.meta?.ms != null ? ` in ${(data.meta.ms / 1000).toFixed(1)} s` : ''} · target and primary are kept by
-        department and HQ; where several BEs share an HQ, each gets an equal share of its target and a share of its primary by their secondary that month (marked alloc.).
-      </p>
     </>,
   );
 }

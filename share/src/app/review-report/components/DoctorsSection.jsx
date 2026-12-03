@@ -128,15 +128,9 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
     { key: 'all', label: 'All', count: buckets.rows.length },
   ];
   const base = buckets.baseline.map((i) => monthShort(months[i])).reverse().join(', ');
-  const isOpen = open && months[mi] >= open;
 
   return (
     <div className="flex flex-col gap-4">
-      {isOpen ? (
-        <Notice>
-          {monthShort(months[mi])} is still being entered — doctors not yet entered show as &ldquo;Dropped&rdquo;. Review a closed month for the final picture.
-        </Notice>
-      ) : null}
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-5">
         {BUCKETS.map((b) => (
           <Card key={b.id} padding="app" onClick={() => setBucket(b.id)} selected={bucket === b.id}>

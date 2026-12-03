@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Card, Metric, SectionLabel, SegmentedControl, Sheet, StatusPill, ListRow, useRetained } from '@/design-system';
 import { THRESHOLDS } from '../data/selectors';
 import { count, monthShort, ratio, rupees } from '../data/format';
-import { Empty, Notice } from './bits';
+import { Empty } from './bits';
 
 /* Stockists holding at least twice what they sold this month — summed over
  * every seat in scope, because one distributor carries lines for several
@@ -49,9 +49,6 @@ export function StockistsSection({ stock, months, mi, open }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {open && months[mi] >= open ? (
-        <Notice>{monthShort(months[mi])} is still being entered — only what has been sent is counted.</Notice>
-      ) : null}
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app"><Metric label={`At ${THRESHOLDS.overstock}× or more`} value={`${s.over} of ${s.stockists}`} caption="closing ≥ 2 × sold" tone="neutral" /></Card>
         <Card padding="app"><Metric label="Stock above 2×" value={rupees(s.excess)} caption="closing beyond two months of sales" tone="neutral" /></Card>
