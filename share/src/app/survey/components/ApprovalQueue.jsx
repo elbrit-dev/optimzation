@@ -115,12 +115,13 @@ function FileBlock({ api, f, where, read, response, inCard = false }) {
   );
 }
 
-/* 3 Dec 2026 · WHERE IT IS: a small timeline of what really happened, then who has it now, then who is next.
-     ✓ ABM approved · Ramesh K · 2 Dec, 10:30
-     ↶ Head office sent it back to ABM · "reason" · Meena S · 3 Dec
-     ● With ABM · now
-     ○ Head office · next
-   Built from the answer's history (and its last send-back, for answers sent back before the history kept those). */
+/* 3 Dec 2026 · WHERE IT IS, in one line: a step for each thing that really happened, then who has it now, then who
+   is next — left to right, like a delivery tracker.
+       ✓ ABM ──── ↶ Head office ──── ● ABM ──── ○ Head office
+       Approved    Sent back          Now        Next
+   Under it, one line says who did the picked step, when, and why (a send-back's reason). Tap a step to read it; the
+   latest thing that happened is picked first. Built from the answer's history: approvals (an approver's edits marked),
+   send-backs, the rep sending it again. */
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const whenOf = (at) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(at || ''));
@@ -129,60 +130,106 @@ const whenOf = (at) => {
 export function trailOf(row) {
   const levels = (row.levels || []).map((r) => r || 'Approver');
   const roleAt = (lv) => (lv === 'verify' ? row.verify || 'Verifier' : levels[Number(lv) || 0] || 'Approver');
+  const edits = Array.isArray(row.edits) ? row.edits.filter((e) => e && typeof e === 'object') : [];
+  const editedAt = (lv, at) => Boolean(at) && edits.some((e) => String(e.level ?? 0) === String(lv ?? 0) && e.at === at);
   const events = (Array.isArray(row.history) ? row.history : []).filter((h) => h && typeof h === 'object').map((h) => ({ ...h }));
   const back = row.back && typeof row.back === 'object' ? row.back : null;
   if (back && !events.some((h) => h.status === 'Sent back' && h.at === back.at)) events.push({ status: 'Sent back', role: back.role, by_name: back.by_name, note: back.note, at: back.at, to: back.to });
   events.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
-  const who = (h) => [h.by_name, whenOf(h.at)].filter(Boolean).join(' · ');
+  const by = (h, role) => `${h.by_name || role || 'Someone'}${h.by_name && role ? ` (${role})` : ''}`;
+  const when = (h) => (whenOf(h.at) ? ` · ${whenOf(h.at)}` : '');
   const steps = events
-    .map((h) =>
-      h.status === 'Sent back'
-        ? { kind: 'back', title: `${h.role || roleAt(h.level)} sent it back${h.to ? ` to ${h.to}` : ''}`, note: h.note || '', sub: who(h) }
-        : h.status === 'Returned'
-          ? { kind: 'back', title: 'Sent back to the rep', note: h.note || '', sub: who(h) }
-          : h.status === 'Approved'
-            ? { kind: 'done', title: `${roleAt(h.level)} approved`, sub: who(h) }
-            : null,
-    )
+    .map((h) => {
+      if (h.status === 'Sent back') {
+        const role = h.role || roleAt(h.level);
+        return { kind: 'back', who: role, what: 'Sent back', note: h.note || '', detail: `${by(h, role)} sent it back to ${h.to || 'redo'}${when(h)}` };
+      }
+      if (h.status === 'Returned') {
+        const role = h.role || '';
+        return { kind: 'back', who: role || 'Approver', what: 'To the rep', note: h.note || '', detail: `${by(h, role)} sent it back to the rep${when(h)}` };
+      }
+      if (h.status === 'Resent') return { kind: 'resent', who: 'Rep', what: 'Sent again', detail: `${h.by_name || 'The rep'} fixed it and sent it again${when(h)}` };
+      if (h.status === 'Approved') {
+        const role = roleAt(h.level);
+        const ed = editedAt(h.level, h.at);
+        return { kind: ed ? 'edit' : 'done', who: role, what: ed ? 'Edited ✓' : 'Approved', detail: `${by(h, role)} ${ed ? 'edited and approved it' : 'approved it'}${when(h)}` };
+      }
+      return null;
+    })
     .filter(Boolean);
   const cur = row.level ?? 0;
   /* decided for good: how it ended, nothing "now" or "next" */
   if (row.status === 'Approved' || row.status === 'Rejected') {
+    const role = roleAt(cur);
     const end = { by_name: row.by_name, at: row.at };
-    steps.push(row.status === 'Approved' ? { kind: 'done', title: `${roleAt(cur)} approved · final`, sub: who(end) } : { kind: 'rej', title: `${roleAt(cur)} rejected`, note: row.note || '', sub: who(end) });
+    if (row.status === 'Approved') {
+      const ed = editedAt(cur, row.at);
+      steps.push({ kind: ed ? 'edit' : 'done', who: role, what: 'Final ✓', detail: `${by(end, role)} ${ed ? 'edited and gave the final approval' : 'gave the final approval'}${when(end)}` });
+    } else steps.push({ kind: 'rej', who: role, what: 'Rejected', note: row.note || '', detail: `${by(end, role)} rejected it${when(end)}` });
     return steps;
   }
-  steps.push({ kind: 'now', title: `With ${roleAt(cur)}`, sub: 'Now' });
+  steps.push({ kind: 'now', who: roleAt(cur), what: 'Now', detail: `Waiting for ${roleAt(cur)} to decide` });
   const after = cur === 'verify' ? [] : levels.slice((Number(cur) || 0) + 1).concat(row.verify ? [row.verify] : []);
-  after.forEach((r, i) => steps.push({ kind: 'next', title: r, sub: i === 0 ? 'Next' : 'Then' }));
+  after.forEach((r, i) => steps.push({ kind: 'next', who: r, what: i === 0 ? 'Next' : 'Then', detail: `${r} decides after ${i === 0 ? roleAt(cur) : after[i - 1]}` }));
   return steps;
 }
 
-function ApprovalTrail({ row }) {
+/* the dot of each kind: a small coloured circle with its mark */
+const TRAIL_DOT = {
+  done: 'bg-success text-white',
+  edit: 'bg-success text-white',
+  resent: 'bg-brand-tint text-brand-text',
+  back: 'bg-warning-wash text-warning-text ring-1 ring-inset ring-warning-border',
+  rej: 'bg-danger-text text-white',
+  now: 'bg-on-brand text-brand',
+  next: 'bg-surface ring-1 ring-inset ring-line-strong',
+};
+const TRAIL_LINE = { back: 'bg-warning-border', next: 'bg-line', now: 'bg-success/60' };
+
+/* 3 Dec 2026 · ONE SLIM ROW: a small chip per step (its dot says what happened — ✓ approved, ✎ edited and approved,
+   ↶ sent back, ➤ sent again, ✕ rejected; the step it is at now is the filled one), joined by short lines; one line
+   under it says who did the picked step, when and why. Scrolls sideways when there are many. */
+export function ApprovalTrail({ row }) {
   const steps = trailOf(row);
-  const dot = {
-    done: 'bg-success text-white',
-    back: 'bg-warning-wash text-warning-text ring-1 ring-inset ring-warning-border',
-    now: 'bg-brand text-on-brand ring-4 ring-brand/15',
-    rej: 'bg-danger-text text-white',
-    next: 'bg-surface text-ds-muted ring-1 ring-inset ring-line-strong',
-  };
+  const nowAt = steps.findIndex((st) => st.kind === 'now');
+  const lastDone = (nowAt < 0 ? steps.length : nowAt) - 1;
+  const [pick, setPick] = useState(() => (lastDone >= 0 ? lastDone : Math.max(0, nowAt)));
+  const on = steps[Math.min(Math.max(pick, 0), steps.length - 1)];
+  const mark = (k) =>
+    k === 'done' ? '✓' : k === 'edit' ? <Icon name="pencil" size="var(--fs-8, 8px)" /> : k === 'rej' ? '✕' : k === 'back' ? <Icon name="replay" size="var(--fs-8, 8px)" /> : k === 'resent' ? <Icon name="send" size="var(--fs-8, 8px)" /> : k === 'now' ? <span className="size-1.5 rounded-full bg-current" /> : null;
   return (
-    <ol aria-label="Approval" className="flex flex-col rounded-xl border border-line-subtle bg-sunken/60 px-3 py-2.5">
-      {steps.map((st, i) => (
-        <li key={i} className="relative flex gap-2.5 pb-2.5 last:pb-0">
-          {i < steps.length - 1 ? <span aria-hidden="true" className={cx('absolute left-[9px] top-5 bottom-0 w-0.5', st.kind === 'next' || st.kind === 'now' ? 'bg-line' : st.kind === 'back' ? 'bg-warning-border' : 'bg-success/40')} /> : null}
-          <span aria-hidden="true" className={cx('relative z-[1] mt-px grid size-5 shrink-0 place-items-center rounded-full text-11 font-extrabold', dot[st.kind])}>
-            {st.kind === 'done' ? '✓' : st.kind === 'rej' ? '✕' : st.kind === 'back' ? <Icon name="replay" size="var(--fs-10)" /> : st.kind === 'now' ? <span className="size-1.5 rounded-full bg-current" /> : null}
-          </span>
-          <span className="flex min-w-0 flex-col leading-snug">
-            <span className={cx('text-13', st.kind === 'now' ? 'font-bold text-heading' : st.kind === 'next' ? 'text-ds-secondary' : st.kind === 'back' ? 'font-semibold text-warning-text' : st.kind === 'rej' ? 'font-semibold text-danger-text' : 'font-semibold text-heading')}>{st.title}</span>
-            {st.note ? <span className="text-12 text-heading">“{st.note}”</span> : null}
-            {st.sub ? <span className={cx('text-11', st.kind === 'now' ? 'font-semibold text-brand-text' : 'text-ds-muted')}>{st.sub}</span> : null}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <div className="flex flex-col gap-1">
+      <ol aria-label="Approval" className="-mx-0.5 flex items-center overflow-x-auto px-0.5 py-0.5 [scrollbar-width:none]">
+        {steps.map((st, i) => (
+          <li key={i} className="flex shrink-0 items-center">
+            {i ? <span aria-hidden="true" className={cx('h-0.5 w-2.5 shrink-0 rounded-full', TRAIL_LINE[st.kind] || 'bg-success/60')} /> : null}
+            <button
+              type="button"
+              aria-pressed={on === st}
+              title={`${st.what} · ${st.detail}`}
+              onClick={() => setPick(i)}
+              className={cx(
+                'flex h-6 shrink-0 items-center gap-1 rounded-full pl-0.5 pr-2 text-11 leading-none transition-colors',
+                st.kind === 'now' ? 'bg-brand font-semibold text-on-brand' : on === st ? 'bg-surface font-semibold text-heading ring-1 ring-line-strong' : st.kind === 'next' ? 'text-ds-muted hover:bg-surface' : 'font-medium text-heading hover:bg-surface',
+                st.kind === 'now' && on === st ? 'ring-2 ring-brand/25' : '',
+              )}
+            >
+              <span aria-hidden="true" className={cx('grid size-[18px] shrink-0 place-items-center rounded-full text-[9px] font-extrabold', TRAIL_DOT[st.kind])}>
+                {mark(st.kind)}
+              </span>
+              {st.who}
+              <span className="sr-only"> · {st.what}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {on ? (
+        <p className="text-11 leading-4 text-ds-secondary">
+          <b className="font-semibold text-heading">{on.what}</b> · {on.detail}
+          {on.note ? <span className="text-heading"> · “{on.note}”</span> : null}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

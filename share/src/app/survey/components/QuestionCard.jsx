@@ -808,11 +808,17 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
       ) : null}
 
       {lists.map(([k, all]) => {
-        const cols = [...new Set(all.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why').slice(0, 20);
+        const allCols = [...new Set(all.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))].filter((c) => c !== 'elbrit_product' && c !== 'unclear_why').slice(0, 20);
         const rowIssue = (i) => byId[`r:${k}:${i}`];
         const openRows = all.map((_, i) => i).filter((i) => rowIssue(i) && !rowIssue(i).solved);
         /* 29 Nov 2026 · a blank cell is its own issue (red until typed in; then yellow = edited by the rep) */
         const cellIssue = (i, c) => byId[`c:${k}:${i}:${c}`];
+        /* 3 Dec 2026 · Elbrit lines: what the file calls the product ("TELBRIT 40 STRIP 10S") goes small under the Elbrit
+           product, not in a column of its own — so the numbers (tablets, sales, closing …) fit on a phone. It stays a
+           column only while a line still has to have it filled in. */
+        const nameCol = el ? allCols.find((c) => /product|medicine|item|drug|name/i.test(c) && !/doctor|distributor|party|customer/i.test(c)) : null;
+        const cols = nameCol && !all.some((_, i) => cellIssue(i, nameCol) && !cellIssue(i, nameCol).solved) ? allCols.filter((c) => c !== nameCol) : allCols;
+        const sub = nameCol && !cols.includes(nameCol) ? nameCol : null;
         const blankRows = all.map((_, i) => i).filter((i) => cols.some((c) => cellIssue(i, c) && !cellIssue(i, c).solved));
         /* 29 Nov 2026 · every line is shown, always (no folding: a line fixed never jumps out of view); Take action
            scrolls the table to the line */
@@ -854,8 +860,9 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                     return (
                       <Fragment key={i}>
                         <tr data-issue={bad ? key(ri) : undefined} className={cx('border-t border-line', bad || line ? 'bg-danger-wash' : done ? 'text-ds-muted' : '')}>
-                          <td title={el ? all[i].elbrit_product || undefined : undefined} className={cx('sticky left-0 z-10 truncate border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
+                          <td title={el ? [all[i].elbrit_product, sub ? all[i][sub] : ''].filter(Boolean).join(' · ') || undefined : undefined} className={cx('sticky left-0 z-10 max-w-[150px] truncate border-r border-line px-2 py-1 font-semibold', bad || line ? 'bg-danger-wash text-danger-text shadow-[inset_3px_0_0_var(--color-danger-text)]' : 'bg-surface text-heading')}>
                             {el ? all[i].elbrit_product || (bad ? 'Not Elbrit' : done ? ri.res || '—' : '—') : i + 1}
+                            {sub && all[i][sub] != null && String(all[i][sub]).trim() ? <span className="block truncate text-10 font-normal leading-3 text-ds-muted">{String(all[i][sub])}</span> : null}
                           </td>
                           {cols.map((c) => {
                             const ci = cellIssue(i, c);
@@ -925,7 +932,7 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                   return {
                     i,
                     name: iss?.name || ROW_LABEL(origRows[i] || all[i]),
-                    detail: cols.filter((c) => all[i][c] != null && String(all[i][c]).trim() !== '' && String(all[i][c]) !== (iss?.name || '')).slice(0, 3).map((c) => `${readWord(c)} ${all[i][c]}`).join(' · '),
+                    detail: allCols.filter((c) => all[i][c] != null && String(all[i][c]).trim() !== '' && String(all[i][c]) !== (iss?.name || '')).slice(0, 3).map((c) => `${readWord(c)} ${all[i][c]}`).join(' · '),
                     answer: all[i].elbrit_product || (iss?.res === 'Not Elbrit' ? 'Not Elbrit' : ''),
                     issueKey: iss ? key(iss) : undefined,
                   };
@@ -1059,7 +1066,7 @@ function ElbritSelect({ choices, label, onPick, className, forWhat }) {
         }}
         className={cx('flex h-7 min-w-0 items-center justify-between gap-1 rounded-md border border-brand bg-brand-tint-weak pl-2 pr-1.5 text-11 font-semibold text-brand-text hover:bg-brand-tint', className)}
       >
-        <span className="truncate">Elbrit…</span>
+        <span className="truncate">Elbrit product…</span>
         <Icon name="chevron-down" size="var(--fs-10)" className="shrink-0" />
       </button>
       <Sheet.Root open={open} onOpenChange={setOpen}>
@@ -1140,44 +1147,49 @@ function RemovedLines({ rows, choices, disabled, onPick, onNot, onClear }) {
       <ul className="flex flex-col divide-y divide-line">
         {rows.map((r) => {
           const red = !r.answer && !disabled;
+          const ask = !r.answer && !disabled && !sel.includes(r.i);
           return (
-            <li key={r.i} data-issue={!r.answer ? r.issueKey : undefined} className={cx('relative flex items-center gap-1.5 py-1 pl-2.5 pr-1.5', sel.includes(r.i) ? 'bg-brand-tint-weak' : '')}>
+            /* 3 Dec 2026 · a line still to answer: its name and values on top (never squeezed to "D…"), the two choices
+               under it, side by side; an answered one stays on one line */
+            <li key={r.i} data-issue={!r.answer ? r.issueKey : undefined} className={cx('relative flex flex-col gap-1.5 py-1.5 pl-2.5 pr-2', sel.includes(r.i) ? 'bg-brand-tint-weak' : '')}>
               {/* still to answer: a thin red edge (no red fill — the row stays light) */}
-              {red ? <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[3px] rounded-r bg-danger-text" /> : null}
-              {!disabled && rows.length > 1 ? (
-                <input type="checkbox" aria-label={`Tick ${r.name}`} checked={sel.includes(r.i)} onChange={() => toggle(r.i)} className="size-4 shrink-0 cursor-pointer accent-brand" />
-              ) : null}
-              {/* the name and its values on one line */}
-              <span className="flex min-w-0 flex-1 items-baseline gap-1.5" title={r.detail ? `${r.name} · ${r.detail}` : r.name}>
-                <span className="truncate text-12 font-semibold text-heading">{r.name}</span>
-                {r.detail ? <span className="min-w-0 truncate text-10 text-ds-muted">{r.detail}</span> : null}
-              </span>
-              {r.answer ? (
-                <span className="flex min-w-0 shrink items-center gap-1.5 text-11 font-semibold">
-                  {r.answer === 'Not Elbrit' ? (
-                    <span className="truncate rounded-md bg-danger-wash px-1.5 py-0.5 text-danger-text">Not Elbrit</span>
-                  ) : (
-                    <span className="flex min-w-0 items-center gap-1 text-success">
-                      <Icon name="check" size="var(--fs-10)" className="shrink-0" />
-                      <span className="truncate">{r.answer}</span>
-                    </span>
-                  )}
-                  {disabled ? null : (
-                    <button type="button" onClick={() => onClear(r.i)} className="shrink-0 text-10 font-medium text-ds-muted underline">
-                      change
-                    </button>
-                  )}
+              {red ? <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-danger-text" /> : null}
+              <div className="flex min-w-0 items-center gap-2">
+                {!disabled && rows.length > 1 ? (
+                  <input type="checkbox" aria-label={`Tick ${r.name}`} checked={sel.includes(r.i)} onChange={() => toggle(r.i)} className="size-4 shrink-0 cursor-pointer accent-brand" />
+                ) : null}
+                <span className="flex min-w-0 flex-1 flex-col" title={r.detail ? `${r.name} · ${r.detail}` : r.name}>
+                  <span className="truncate text-12 font-semibold leading-4 text-heading">{r.name}</span>
+                  {r.detail ? <span className="truncate text-10 leading-3 text-ds-muted">{r.detail}</span> : null}
                 </span>
-              ) : disabled ? (
-                <span className="shrink-0 text-11 text-ds-muted">—</span>
-              ) : sel.includes(r.i) ? null /* ticked: the bar above decides for all of them (no Elbrit pick here) */ : (
-                <>
-                  <button type="button" onClick={() => onNot([r.i])} className={btn}>
+                {r.answer ? (
+                  <span className="flex min-w-0 max-w-[55%] shrink-0 items-center gap-1.5 text-11 font-semibold">
+                    {r.answer === 'Not Elbrit' ? (
+                      <span className="truncate rounded-md bg-danger-wash px-1.5 py-0.5 text-danger-text">Not Elbrit</span>
+                    ) : (
+                      <span className="flex min-w-0 items-center gap-1 text-success">
+                        <Icon name="check" size="var(--fs-10)" className="shrink-0" />
+                        <span className="truncate">{r.answer}</span>
+                      </span>
+                    )}
+                    {disabled ? null : (
+                      <button type="button" onClick={() => onClear(r.i)} className="shrink-0 text-10 font-medium text-ds-muted underline">
+                        change
+                      </button>
+                    )}
+                  </span>
+                ) : disabled ? (
+                  <span className="shrink-0 text-11 text-ds-muted">—</span>
+                ) : null}
+              </div>
+              {ask ? (
+                <div className={cx('grid grid-cols-2 gap-1.5', rows.length > 1 ? 'pl-6' : '')}>
+                  <button type="button" onClick={() => onNot([r.i])} className={cx(btn, 'w-full')}>
                     Not Elbrit
                   </button>
-                  <ElbritSelect choices={choices} label={`Elbrit product for ${r.name}`} forWhat={`For “${r.name}”${r.detail ? ` · ${r.detail}` : ''}`} onPick={(name) => onPick([r.i], name)} className="w-[96px]" />
-                </>
-              )}
+                  <ElbritSelect choices={choices} label={`Elbrit product for ${r.name}`} forWhat={`For “${r.name}”${r.detail ? ` · ${r.detail}` : ''}`} onPick={(name) => onPick([r.i], name)} className="w-full" />
+                </div>
+              ) : null}
             </li>
           );
         })}

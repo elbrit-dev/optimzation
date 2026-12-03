@@ -158,58 +158,70 @@ describe('To approve (the shared layout)', () => {
 });
 
 describe('where an answer is (the approval timeline)', () => {
+  const pick = (steps) => steps.map((s) => [s.kind, s.who, s.what]);
   it('nobody approved yet: with ABM now, Head office next — never "Approved by"', async () => {
     const { trailOf } = await import('../components/ApprovalQueue');
-    expect(trailOf({ levels: ['ABM', 'Head office'], level: 0, history: [] }).map((s) => [s.kind, s.title, s.sub])).toEqual([
-      ['now', 'With ABM', 'Now'],
+    expect(pick(trailOf({ levels: ['ABM', 'Head office'], level: 0, history: [] }))).toEqual([
+      ['now', 'ABM', 'Now'],
       ['next', 'Head office', 'Next'],
     ]);
   });
-  it('approved by ABM, sent back by Head office: both shown in order, then who has it now', async () => {
+  it('ABM edited and approved, Head office sent it back: in order, then who has it now', async () => {
     const { trailOf } = await import('../components/ApprovalQueue');
     const row = {
       levels: ['ABM', 'Head office'],
       level: 0,
+      edits: [{ label: 'Tablets', level: 0, by_name: 'Ramesh K', at: '2026-12-02 10:30:00' }],
       history: [{ status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-02 10:30:00' }],
       back: { role: 'Head office', by_name: 'Meena S', note: 'Total is off', at: '2026-12-03 09:05:00', to: 'Ramesh K' },
     };
-    expect(trailOf(row).map((s) => [s.kind, s.title])).toEqual([
-      ['done', 'ABM approved'],
-      ['back', 'Head office sent it back to Ramesh K'],
-      ['now', 'With ABM'],
-      ['next', 'Head office'],
+    const t = trailOf(row);
+    expect(pick(t)).toEqual([
+      ['edit', 'ABM', 'Edited ✓'],
+      ['back', 'Head office', 'Sent back'],
+      ['now', 'ABM', 'Now'],
+      ['next', 'Head office', 'Next'],
     ]);
-    expect(trailOf(row)[0].sub).toBe('Ramesh K · 2 Dec, 10:30');
-    expect(trailOf(row)[1].note).toBe('Total is off');
+    expect(t[0].detail).toBe('Ramesh K (ABM) edited and approved it · 2 Dec, 10:30');
+    expect(t[1].detail).toBe('Meena S (Head office) sent it back to Ramesh K · 3 Dec, 09:05');
+    expect(t[1].note).toBe('Total is off');
   });
-  it('sent back to the rep, then approved for good: the trail ends there (nothing now or next)', async () => {
+  it('sent back to the rep, sent again, approved for good: the trail ends there', async () => {
     const { trailOf } = await import('../components/ApprovalQueue');
     const row = {
       levels: ['ABM', 'RBM'], level: 1, status: 'Approved', by_name: 'Arun P', at: '2026-12-03 11:00:00',
-      history: [{ status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:05:31' }, { status: 'Returned', note: 'retake the photo', by_name: 'Ramesh K', at: '2026-12-03 00:05:32' }, { status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:05:33' }],
+      history: [
+        { status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:05:31' },
+        { status: 'Returned', note: 'retake the photo', by_name: 'Arun P', role: 'RBM', at: '2026-12-03 00:05:32' },
+        { status: 'Resent', by_name: 'Abhishek', at: '2026-12-03 00:07:00' },
+        { status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:08:33' },
+      ],
     };
-    expect(trailOf(row).map((s) => [s.kind, s.title])).toEqual([
-      ['done', 'ABM approved'],
-      ['back', 'Sent back to the rep'],
-      ['done', 'ABM approved'],
-      ['done', 'RBM approved · final'],
+    expect(pick(trailOf(row))).toEqual([
+      ['done', 'ABM', 'Approved'],
+      ['back', 'RBM', 'To the rep'],
+      ['resent', 'Rep', 'Sent again'],
+      ['done', 'ABM', 'Approved'],
+      ['done', 'RBM', 'Final ✓'],
     ]);
   });
-  it('the card shows the timeline instead of the old line', async () => {
+  it('the card shows the timeline in one line; a tap on a step says who and when', async () => {
     const user = userEvent.setup();
     const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
     const orig = api.approval.bind(api);
     vi.spyOn(api, 'approval').mockImplementation(async (a) => {
       const r = await orig(a);
-      if (a.action === 'list' && r?.items?.length) r.items = r.items.map((x) => (x.response === 'SR-MOCK-A1' ? { ...x, levels: ['ABM', 'Head office'], level: 0, history: [] } : x));
+      if (a.action === 'list' && r?.items?.length) r.items = r.items.map((x) => (x.response === 'SR-MOCK-A1' ? { ...x, levels: ['ABM', 'Head office'], level: 1, history: [{ status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-02 10:30:00' }] } : x));
       return r;
     });
     render(<ApprovalQueue api={api} undoMs={10} />);
     await user.click(await screen.findByText('Ganga Pharma Agencies'));
     const sheet = await screen.findByRole('dialog');
     const trail = within(sheet).getByRole('list', { name: 'Approval' });
-    expect(trail.textContent).toMatch(/With ABMNow/);
-    expect(trail.textContent).toMatch(/Head officeNext/);
+    expect(within(trail).getAllByRole('button').map((b) => b.textContent)).toEqual(['✓ABM · Approved', 'Head office · Now']);
+    expect(within(sheet).getByText(/Ramesh K \(ABM\) approved it · 2 Dec, 10:30/)).toBeTruthy();
+    await user.click(within(trail).getAllByRole('button')[1]);
+    expect(within(sheet).getByText(/Waiting for Head office to decide/)).toBeTruthy();
     expect(sheet.textContent).not.toMatch(/Approved by/);
   });
 });

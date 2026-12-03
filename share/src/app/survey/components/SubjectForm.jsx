@@ -449,7 +449,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         <p role="alert" className="flex items-start gap-2 rounded-lg bg-warning-wash px-3 py-2.5 text-12 text-warning-text">
           <Icon name="replay" size="sm" className="mt-px shrink-0" />
           <span>
-            <b className="font-semibold">Returned{row.returned.by_name ? ` by ${row.returned.by_name}` : ''}</b>
+            <b className="font-semibold">Returned{row.returned.by_name ? ` by ${row.returned.by_name}${row.returned.by_role ? ` (${row.returned.by_role})` : ''}` : row.returned.by_role ? ` by ${row.returned.by_role}` : ''}</b>
             {row.returned.note ? ` — “${row.returned.note}” ` : '. '}Fix it and send it again.
           </span>
         </p>
