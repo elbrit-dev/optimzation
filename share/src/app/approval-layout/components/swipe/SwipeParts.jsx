@@ -110,7 +110,9 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
 /* One item as a card: its evidence on top (PhotoStrip), what it is, the AI checks and — scrolling inside the card —
    all its details (`detail`: what the AI read, every fact, a survey's answers). While dragged (dx) the APPROVE /
    REJECT stamp fades in. Room at the bottom for the floating ✕ ✓. */
-export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null }) {
+/* 3 Dec 2026 · mediaBasis: how much of the card the photo takes (a class, default 46%) — the prescriptions deck gives
+   the photo a little less so the doctor field stays clear of the floating buttons */
+export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]' }) {
   const t = item.type || {};
   const pull = Math.min(1, Math.abs(dx) / 110);
   return (
@@ -119,7 +121,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
       className={cx('absolute inset-0 flex flex-col overflow-hidden rounded-[22px] bg-surface shadow-pop', !front && 'pointer-events-none opacity-80')}
     >
       {/* no photo or map answers: a slim band (the score, the stamps) instead of an empty photo area */}
-      <div className={cx('relative shrink-0', (item.media || []).length ? 'basis-[46%]' : 'h-16 bg-sunken')}>
+      <div className={cx('relative shrink-0', (item.media || []).length ? mediaBasis : 'h-16 bg-sunken')}>
         {(item.media || []).length ? (
           <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} />
         ) : item.score ? (
@@ -242,7 +244,7 @@ const BACK_MS = 420;
    back with a spring. Sideways moves on the card's scrolling details reach the deck too (touch-action pan-y). */
 /* 3 Dec 2026 · `locked`: the front card is being edited in place, so it doesn't swipe (typing, scrolling the inputs)
    and the arrow keys stay in the inputs; ✓ still flies it off. */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, className }) {
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -382,7 +384,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
             <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
-              <SwipeCard key={next.id} item={next} front={false} />
+              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} />
             </div>
           ) : null}
           <div
@@ -401,7 +403,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} />
           </div>
           {/* how many are left, on the side of the deck */}
           {items.length > 1 ? (
