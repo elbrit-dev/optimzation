@@ -12,21 +12,25 @@
    (19 Nov 2026: no joint working, venue, time or attendees -- HQ always)
    -- sent as one request (lib/field-expenses/nonreport-days.js) to the rep's
    manager. On approval the ERP makes the events and the day is recalculated;
-   a rejection says why and the day can be sent again (21 Nov 2026). A day
-   whose only work is a meeting with no HQ is here too: the rep gives it its HQ. */
+   a rejection says why -- and is LOP, final: the day can't be sent again (3 Dec
+   2026). A day whose only work is a meeting with no HQ is here too: the rep
+   gives it its HQ.
+   PLANNER BLOCK (3 Dec 2026): any past working day of the running month not
+   reported and not sent opens this same sheet over the Planner by itself, with
+   no close (NonReportBlock); the ERP works those days out live. */
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Briefcase, CalendarX2, Check, ChevronRight, Loader2, Palmtree, Stethoscope } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
-import { ModalTitle } from "@calendar/components/ui/responsive-modal";
+import { Modal, ModalContent, ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
 import { RHFDoctorCardSelector } from "@calendar/components/RHFDoctorCardSelector";
 import { fetchDoctorsByRoles } from "@calendar/components/calendar/module/event/services/master-data.service";
 import { resolveLoggedInRoleId, resolveSeatHqs } from "@calendar/lib/employeeHeirachy";
 import { dayLabel } from "@calendar/lib/field-expenses/field-days";
-import { DONE, OTHER_KINDS, dayState, fetchHqless, fetchRoute, loadNonReport, sendNonReport, useNonReportTasks } from "@calendar/lib/field-expenses/nonreport-days";
+import { DONE, OTHER_KINDS, blockingDays, dayState, fetchHqless, fetchRoute, loadNonReport, sendNonReport, useNonReportTasks, useNrStatus } from "@calendar/lib/field-expenses/nonreport-days";
 import { HELP_STATUS, askedText, htmlText } from "@calendar/lib/field-expenses/trip-help";
 import { LeaveTypeCards } from "@calendar/components/calendar/leave/LeaveTypeCards";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
@@ -62,17 +66,17 @@ const byDate = (tasks) => {
 };
 /* the days still to show: a day whose request the manager approved is
    gone at once (19 Nov 2026), without waiting for the month's rebuild */
-const openDays = (days, map) => (days || []).filter((d) => dayState(map.get(d.date)) !== "done");
+const openDays = (days, map) => (days || []).filter((d) => !["done", "lop"].includes(dayState(map.get(d.date))));
 
 /* what the day shows: not added yet / sent (the latest open Task's state) / done */
 function dayPill(list) {
   const st = dayState(list);
   if (st === "none") return { tone: "rose", label: "Not added" };
   if (st === "done") return { tone: "green", label: "Approved" };
-  if (st === "rejected") return { tone: "rose", label: "Rejected" };
+  if (st === "lop") return { tone: "rose", label: "LOP" };
   return { tone: "amber", label: "Waiting" };
 }
-const toAdd = (st) => st === "none" || st === "rejected";
+const toAdd = (st) => st === "none";
 
 /* ---------- the card in the strip ---------- */
 
@@ -117,11 +121,16 @@ export function NonReportCard() {
 
 /* ---------- the sheet ---------- */
 
-export function NonReportSheet() {
+/* block: { month, days: [date] } -- the Planner block's days (the running month, worked out live) */
+export function NonReportSheet({ block = null, top = null }) {
   const f = useFieldExpenses();
-  const nr = useNonReportTasks(f.month, true);
+  const month = block ? block.month : f.month;
+  const nr = useNonReportTasks(month, true);
   const map = useMemo(() => byDate(nr.tasks), [nr.tasks]);
-  const days = openDays(f.nonReported, map);
+  const source = useMemo(() => (block ? block.days.map((date) => ({ date })) : f.nonReported), [block, f.nonReported]);
+  const days = openDays(source, map);
+  // rejected days: LOP, final -- a line each, never a chip
+  const lop = useMemo(() => [...map.entries()].filter(([, list]) => dayState(list) === "lop").map(([date, list]) => ({ date, by: list[0]?.decided_by_name })).sort((a, b) => a.date.localeCompare(b.date)), [map]);
   const isLeft = (d) => toAdd(dayState(map.get(d)));
   // the day on screen: the one asked for, else the first still to add (and
   // never one that has just been marked done)
@@ -143,14 +152,15 @@ export function NonReportSheet() {
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-4 [&>*]:shrink-0">
-        <div className="pr-10">
+        {top}
+        <div className={block ? "" : "pr-10"}>
           <ModalTitle className="text-[22px] font-extrabold leading-tight tracking-tight text-gray-900">Non-reported days</ModalTitle>
           <p className="mt-0.5 text-[13.5px] font-semibold text-gray-500">
-            {monthName(f.month)} · approved by your manager · {left ? `${left} of ${days.length} to add` : "all sent"}
+            {monthName(month)} · {left ? `${left} of ${days.length} to add` : "all sent"}
           </p>
         </div>
         {nr.status === "error" && (
-          <button type="button" onClick={() => loadNonReport(f.month, true)} className="rounded-xl bg-rose-50 px-3 py-2 text-left text-[12px] font-semibold text-rose-700">
+          <button type="button" onClick={() => loadNonReport(month, true)} className="rounded-xl bg-rose-50 px-3 py-2 text-left text-[12px] font-semibold text-rose-700">
             Couldn&apos;t load what you sent: {errText(nr.error)} — tap to try again
           </button>
         )}
@@ -194,11 +204,17 @@ export function NonReportSheet() {
               <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-rose-400" /> to add</span>
               <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-amber-400" /> with your manager</span>
             </p>
+            {lop.map((x) => (
+              <p key={x.date} className="-mt-1 flex items-center gap-2 text-[11.5px] text-gray-500">
+                <Pill tone="rose">LOP</Pill>
+                {dayLabel(x.date)} · rejected{x.by ? ` by ${x.by}` : ""}
+              </p>
+            ))}
             {date && <DayBody key={date} date={date} tasks={map.get(date) || []} draft={draft} setDraft={setDraft} />}
           </>
         )}
       </div>
-      {date && days.length > 0 && <SendBar date={date} tasks={map.get(date) || []} draft={draft} onSent={sent} />}
+      {date && days.length > 0 && <SendBar month={month} date={date} tasks={map.get(date) || []} draft={draft} onSent={sent} />}
     </div>
   );
 }
@@ -421,8 +437,7 @@ const Section = ({ kind, children }) => (
 );
 
 /* the sticky bottom: what goes, and Send */
-function SendBar({ date, tasks, draft, onSent }) {
-  const f = useFieldExpenses();
+function SendBar({ month, date, tasks, draft, onSent }) {
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   useEffect(() => setTried(false), [date]);
@@ -450,7 +465,7 @@ function SendBar({ date, tasks, draft, onSent }) {
     setBusy(true);
     try {
       const entries = list.map((e) => ({ ...e, ...(e.title != null ? { title: e.title.trim() } : {}), ...(e.note != null ? { note: e.note.trim() } : {}) }));
-      const t = await sendNonReport({ month: f.month, date, entries });
+      const t = await sendNonReport({ month, date, entries });
       toast.success(`${dayLabel(date)} sent to ${t?.approver_names || "your manager"}`);
       setTried(false);
       onSent();
@@ -490,7 +505,7 @@ function SentTask({ t }) {
     t.status === "Completed"
       ? { label: "Approved", tone: "green" }
       : t.status === "Cancelled"
-        ? { label: "Rejected", tone: "rose" }
+        ? { label: "LOP", tone: "rose" }
         : HELP_STATUS[t.status]
           ? { ...HELP_STATUS[t.status], label: "Waiting" }
           : { label: t.status, tone: "gray" };
@@ -512,7 +527,7 @@ function SentTask({ t }) {
       ) : t.status === "Cancelled" ? (
         <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[12.5px] text-rose-800">
           Rejected by <b>{t.decided_by_name || "your manager"}</b>
-          {t.note ? ` — “${t.note}”` : ""} · you can send the day again
+          {t.note ? ` — “${t.note}”` : ""} · LOP
         </p>
       ) : t.approver_names ? (
         <p className="text-[12px] text-gray-500">
@@ -520,7 +535,7 @@ function SentTask({ t }) {
           {t.escalation_names ? ` · ${t.escalation_names} can decide after 2 days` : ""}
         </p>
       ) : null}
-      {(t.replies || []).filter((r) => !/^(Approved|Rejected): /.test(htmlText(r.content))).map((r, i) => (
+      {(t.replies || []).filter((r) => !/^(Approved|Rejected|Rejected \(LOP\)): /.test(htmlText(r.content))).map((r, i) => (
         <div key={i} className={cn("rounded-lg px-2.5 py-1.5 text-[12.5px]", r.mine ? "bg-gray-50 text-gray-700" : "bg-blue-50 text-blue-900")}>
           <b className="font-bold">{r.mine ? "You" : r.by}</b> <small className="text-[11px] text-gray-500">{when(r.at)}</small>
           <p className="whitespace-pre-line">{htmlText(r.content)}</p>
@@ -741,7 +756,7 @@ export function NonReportDayRow({ date }) {
   const { tasks } = useNonReportTasks(f.month, true);
   const list = tasks.filter((t) => t.date === date);
   const row = f.dayOf(date);
-  if (dayState(list) === "done") return null;
+  if (["done", "lop"].includes(dayState(list))) return null;
   const pill = dayPill(list);
   return (
     <button
@@ -756,5 +771,44 @@ export function NonReportDayRow({ date }) {
       </span>
       <Pill tone={pill.tone}>{pill.label}</Pill>
     </button>
+  );
+}
+
+/* ---------- the Planner block (3 Dec 2026) ----------
+   Any past working day of the running month not reported and not sent: the
+   sheet above opens over the Planner by itself and can't be closed until those
+   days are sent. Days with the manager don't block; LOP days don't either. */
+export function NonReportBlock() {
+  const f = useFieldExpenses();
+  const st = useNrStatus(!!f.enabled);
+  const data = st.data;
+  const days = blockingDays(data);
+  const block = useMemo(() => (data?.month ? { month: data.month, days } : null), [data?.month, days.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!f.enabled || !block || !days.length || data?.locked) return null;
+  const lockAt = data.lock_at || 3;
+  const run = Math.min(data.run || 0, lockAt);
+  const top = data.unlocked_until ? (
+    <div className="rounded-xl bg-green-50 px-3 py-2 text-[12.5px] font-semibold text-green-800">
+      Unlocked by HR · send these by {dayLabel(data.unlocked_until)} or it locks again
+    </div>
+  ) : (
+    <div className="flex flex-col gap-1.5 rounded-xl bg-amber-50 px-3 py-2">
+      <b className="text-[12.5px] font-bold text-amber-800">Send to open the Planner · {lockAt} in a row locks the app</b>
+      <span className="flex gap-1" aria-label={`${run} of ${lockAt} in a row`}>
+        {Array.from({ length: lockAt }, (_, i) => (
+          <i key={i} className={cn("h-1.5 flex-1 rounded-full", i < run ? (run >= lockAt - 1 ? "bg-amber-500" : "bg-blue-500") : "bg-gray-200")} />
+        ))}
+      </span>
+    </div>
+  );
+  const cls =
+    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+  // can't be closed: no close button, a swipe or back does nothing
+  return (
+    <Modal open onOpenChange={() => {}}>
+      <ModalContent className={cls} hideClose>
+        <NonReportSheet block={block} top={top} />
+      </ModalContent>
+    </Modal>
   );
 }

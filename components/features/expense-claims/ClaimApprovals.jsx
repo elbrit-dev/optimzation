@@ -1460,7 +1460,7 @@ function NonRepSheet({ conn, req: r, desk, onClose, onDone }) {
       setBusy(decision === "Approve" ? "Approving…" : "Rejecting…");
       await decideNonReport(conn, r.id, decision, note.trim());
       const isLeave = r.entries.some((e) => e.type === "leave");
-      onDone(decision === "Approve" ? `${r.employeeName} · ${shortDate(r.date)} approved — ${isLeave ? "leave application raised for their leave approver" : "added to their calendar, TA/DA updates in a few minutes"}` : `${r.employeeName} · ${shortDate(r.date)} rejected`);
+      onDone(decision === "Approve" ? `${r.employeeName} · ${shortDate(r.date)} approved — ${isLeave ? "leave application raised for their leave approver" : "added to their calendar, TA/DA updates in a few minutes"}` : `${r.employeeName} · ${shortDate(r.date)} rejected — LOP`);
     } catch (e) {
       setBusy("");
       setError(e.message);
@@ -1475,9 +1475,9 @@ function NonRepSheet({ conn, req: r, desk, onClose, onDone }) {
       body="#f4f5f7"
       footer={rejecting ? <>
         <button type="button" className="ec-ghost" disabled={!!busy} onClick={() => { setRejecting(false); setError(""); }} style={{ ...btn.ghost, flex: 1 }}>Back</button>
-        <button type="button" disabled={!!busy} onClick={() => go("Reject")} style={{ ...btn.primary, flex: 1.4, background: "#d92d20", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>{busy ? <><Spinner />{busy}</> : "Reject day"}</button>
+        <button type="button" disabled={!!busy} onClick={() => go("Reject")} style={{ ...btn.primary, flex: 1.4, background: "#d92d20", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>{busy ? <><Spinner />{busy}</> : "Reject · LOP"}</button>
       </> : <>
-        <button type="button" className="ec-ghost" disabled={!!busy} onClick={() => setRejecting(true)} style={{ ...btn.ghost, flex: 1, color: "#b42318" }}>Reject</button>
+        <button type="button" className="ec-ghost" disabled={!!busy} onClick={() => setRejecting(true)} style={{ ...btn.ghost, flex: 1, color: "#b42318" }}>Reject · LOP</button>
         <button type="button" className="ec-cta" disabled={!!busy} onClick={() => go("Approve")} style={{ ...btn.primary, flex: 1.4, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           {busy ? <><Spinner />{busy}</> : "Approve"}
         </button>

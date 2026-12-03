@@ -8,6 +8,7 @@ import PwaBackGuard from '../components/PwaBackGuard';
 import UpdateCheck from '../components/UpdateCheck';
 import { CORE_VERSION, plasmicVersionOf } from '../lib/coreVersion';
 import MaintenanceGate from '../components/MaintenanceGate';
+import NonReportLockGate from '../components/NonReportLockGate';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Head from 'next/head';
 import { Roboto, Work_Sans } from 'next/font/google';
@@ -506,7 +507,10 @@ function MyApp({ Component, pageProps }) {
         <UpdateCheck plasmicVersion={plasmicVersionOf(pageProps)} />
 
         <MaintenanceGate>
-          <Component {...pageProps} />
+          {/* 3 working days in a row not reported: the whole app locks until HR unlocks it (3 Dec 2026) */}
+          <NonReportLockGate>
+            <Component {...pageProps} />
+          </NonReportLockGate>
         </MaintenanceGate>
       </DataProvider>
     </DataProvider>

@@ -18,8 +18,10 @@ import {
   approveCabClaim,
   cabBillCheck,
   decideCarRequest,
+  decideLock,
   decideNonReport,
   decideTrip,
+  fetchLockQueue,
   fetchCarQueue,
   fetchClaimsByRemark,
   fetchNonReportQueue,
@@ -73,7 +75,7 @@ const firstName = (n) => String(n || "").split(/\s+/)[0];
 export function viewOfUrl() {
   if (typeof window === "undefined") return null;
   const v = new URLSearchParams(window.location.search).get("view");
-  return v === "tada" || v === "nonrep" || v === "cars" ? v : null;
+  return v === "tada" || v === "nonrep" || v === "cars" || v === "unlock" ? v : null;
 }
 
 /* ------------------------------ shared pieces ------------------------------ */
@@ -1154,7 +1156,8 @@ function NrBody({ r, busy, onApprove, onReject }) {
           </p>
         ))}
       {r.status === "waiting" ? (
-        <Actions busy={busy} backLabel="Reject" okLabel="Approve day" onOk={onApprove} onBack={onReject} />
+        // a rejected day is LOP -- final (3 Dec 2026)
+        <Actions busy={busy} backLabel="Reject · LOP" okLabel="Approve day" onOk={onApprove} onBack={onReject} />
       ) : (
         r.note && <p className="mt-1 text-[11.5px] text-gray-500">{r.note}</p>
       )}
@@ -1193,7 +1196,7 @@ function NonRepView({ conn }) {
     setMsg(null);
     try {
       await decideNonReport(conn, r.id, decision, note);
-      setMsg({ ok: true, text: `${firstName(r.employeeName)} · ${dd(r.date)} ${decision === "Approve" ? "approved — TA/DA updates in a few minutes" : "rejected"}` });
+      setMsg({ ok: true, text: `${firstName(r.employeeName)} · ${dd(r.date)} ${decision === "Approve" ? "approved — TA/DA updates in a few minutes" : "rejected — LOP"}` });
       load();
     } catch (e) {
       setMsg({ ok: false, text: errText(e) });
@@ -1233,6 +1236,127 @@ function NonRepView({ conn }) {
           />
           </Body>
         </>
+      )}
+    </Page>
+  );
+}
+
+/* ---------------------------- app unlock (HR) ---------------------------- */
+
+/* 3 Dec 2026: a rep locked out (3 working days in a row not reported) asks HR. HR marks each day
+   themselves -- LOP or a leave type -- which settles it (no Planner block, no lock), or leaves it for
+   the rep to send and unlocks the app for a few days. */
+function UnlockCard({ r, leaveTypes, busy, onSave }) {
+  const days = r.days_now || [];
+  const [marks, setMarks] = useState({});
+  const [n, setN] = useState(3);
+  const [note, setNote] = useState("");
+  const left = days.filter((d) => marks[d] === "rep").length;
+  const opts = ["LOP", ...leaveTypes.filter((t) => t !== "Leave Without Pay"), "rep"];
+  return (
+    <div className="mx-4 mt-3 flex flex-col gap-2.5 rounded-2xl border border-gray-200 bg-white p-3">
+      <div className="flex items-center gap-2.5">
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-full text-[12px] font-bold text-white" style={{ background: colorOf(r.employee_name) }}>
+          {initials(r.employee_name)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[14px] text-gray-900">{r.employee_name}</b>
+          <small className="block truncate text-[11.5px] text-gray-500">
+            {[r.designation, r.manager_name ? `reports to ${r.manager_name}` : null, r.history > 1 ? `lock #${r.history}` : null].filter(Boolean).join(" · ")}
+          </small>
+        </span>
+      </div>
+      <p className="rounded-lg bg-gray-50 px-2.5 py-2 text-[13px] leading-snug text-gray-800">“{r.reason}”</p>
+      {days.length ? (
+        <div className="flex flex-col divide-y divide-gray-100">
+          {days.map((d) => (
+            <label key={d} className="flex items-center gap-2 py-1.5">
+              <b className="w-24 flex-none text-[13px] text-gray-900">{`${WD[dOf(d).getDay()].slice(0, 1)}${WD[dOf(d).getDay()].slice(1).toLowerCase()} ${dd(d)}`}</b>
+              <select
+                value={marks[d] || ""}
+                onChange={(e) => setMarks((m) => ({ ...m, [d]: e.target.value }))}
+                className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-[13px]"
+              >
+                <option value="" disabled>
+                  Mark as…
+                </option>
+                {opts.map((o) => (
+                  <option key={o} value={o}>
+                    {o === "rep" ? "They send it" : o}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[12.5px] text-gray-500">No day is left to settle — they sent them.</p>
+      )}
+      {left > 0 && (
+        <div className="flex items-center gap-2">
+          <small className="flex-1 text-[12px] text-gray-600">Unlock for them to send {left === 1 ? "it" : `the ${left}`}</small>
+          {[1, 3, 7].map((x) => (
+            <button key={x} type="button" onClick={() => setN(x)} className={cn("rounded-lg border px-2.5 py-1 text-[12.5px] font-bold", n === x ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-300 text-gray-700")}>
+              {x} day{x > 1 ? "s" : ""}
+            </button>
+          ))}
+        </div>
+      )}
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-[13px]" />
+      <button
+        type="button"
+        disabled={!!busy || days.some((d) => !marks[d])}
+        onClick={() => onSave(marks, left ? n : 0, note)}
+        className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-green-600 text-[14px] font-bold text-white disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+        Save & unlock
+      </button>
+    </div>
+  );
+}
+function UnlockView({ conn }) {
+  const [data, setData] = useState({ status: "loading" });
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const load = useCallback(() => {
+    fetchLockQueue(conn)
+      .then((m) => setData({ status: "ready", ...m }))
+      .catch((e) => setData({ status: "error", error: e?.status === 403 ? "Only HR unlocks the app." : errText(e) }));
+  }, [conn]);
+  useEffect(() => load(), [load]);
+  const save = async (r, marks, days, note) => {
+    setBusy(r.name);
+    setMsg(null);
+    try {
+      await decideLock(conn, r.name, marks, days, note);
+      setMsg({ ok: true, text: `${firstName(r.employee_name)} unlocked` });
+      load();
+    } catch (e) {
+      setMsg({ ok: false, text: errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Page title="Unlock">
+      {data.status === "loading" && <Loading />}
+      {data.status === "error" && <Err msg={data.error} onRetry={load} />}
+      {msg && <p className={cn("mx-4 mt-2 rounded-lg px-3 py-2 text-[12.5px]", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</p>}
+      {data.status === "ready" && !data.pending.length && <Empty>No one is locked.</Empty>}
+      {data.status === "ready" &&
+        data.pending.map((r) => <UnlockCard key={r.name} r={r} leaveTypes={data.leaveTypes} busy={busy === r.name} onSave={(m, d, n) => save(r, m, d, n)} />)}
+      {data.status === "ready" && data.recent.length > 0 && (
+        <div className="mx-4 mb-6 mt-5">
+          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">Last 30 days</p>
+          {data.recent.map((r) => (
+            <p key={r.name} className="border-b border-gray-100 py-1.5 text-[12.5px] text-gray-700">
+              <b className="text-gray-900">{r.employee_name}</b> · {r.by_name || "HR"}
+              {(r.marks || []).length ? ` · ${r.marks.map((x) => `${dd(x.date)} ${x.mark}`).join(", ")}` : ""}
+              {r.until ? ` · send by ${dd(r.until)}` : ""}
+            </p>
+          ))}
+        </div>
       )}
     </Page>
   );
@@ -1422,7 +1546,7 @@ export default function ApprovalView({ view, url, token, className }) {
       className={className}
       style={box ? { width: box.width, marginLeft: box.marginLeft, maxWidth: "none" } : !wide ? { width: "100vw", marginLeft: "calc(50% - 50vw)", maxWidth: "none" } : undefined}
     >
-      {view === "tada" ? <TaDaView conn={conn} /> : view === "nonrep" ? <NonRepView conn={conn} /> : <CarsView conn={conn} />}
+      {view === "tada" ? <TaDaView conn={conn} /> : view === "nonrep" ? <NonRepView conn={conn} /> : view === "unlock" ? <UnlockView conn={conn} /> : <CarsView conn={conn} />}
     </div>
   );
 }

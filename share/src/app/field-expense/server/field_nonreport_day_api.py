@@ -40,6 +40,33 @@
 #   action=decide   name, decision (Approve | Reject), note
 #     -> { ok, task, events: [names], recalc }
 #
+# PLANNER BLOCK + APP LOCK (3 Dec 2026, the owner):
+#   A REJECTED day is LOP -- final: it can't be sent again, it doesn't block the
+#   Planner and it doesn't count toward the lock.
+#   The running month's days are worked out LIVE here (the month's Field Expense
+#   Days are not saved until it is pulled): a past working day -- not on the
+#   rep's holiday list, no Attendance On Leave / Absent, no Open or Approved
+#   leave application, on or after joining -- with no Completed doctor visit
+#   and no other-work event is NOT REPORTED. Only the field roster (branch
+#   ROSTER_BRANCH, designation not in ROSTER_EXCLUDE), as the Field Expense build.
+#   Any not-sent day blocks the rep's Planner (the app). LOCK_AT not-sent working
+#   days IN A ROW (holidays, offs and leave skipped; a reported, sent, approved
+#   or LOP day breaks the run) lock the whole app until the HR team unlocks it on
+#   the rep's reason (a Task "App lock · ..." in the same project).
+#
+#   action=status  [employee: System Manager only]   the caller's running month
+#     -> { field, month, today, lock_at, run, locked, unlocked_until, days: [{ date, state }], lock }
+#        state: none (not sent) | open (with the manager) | lop (rejected); reported days are left out
+#        lock:  { name, status: waiting | unlocked | kept, reason, sent_at, until, note, by_name } | null
+#   action=lock_reason  reason          the locked rep: send (or edit) the reason to HR -> status
+#   action=lock_queue                   HR: open unlock requests (each with its days not reported NOW) + the last
+#                                       30 days decided -> { pending, recent, hr, leave_types }
+#   action=lock_decide  name, marks (JSON { date: "LOP" | "rep" | <Leave Type> }), days (1 | 3 | 7), note   HR
+#       HR marks each day themselves (3 Dec 2026, the owner): LOP or a leave type -- recorded on a Completed
+#       "Non-reported day" Task for the day, so it no longer blocks the Planner or counts toward the lock.
+#       "rep" leaves the day for the rep to send: the app is unlocked for `days` days to do it.
+#       -> { ok, request, marked: [{ date, mark, task }] }
+#
 #   task = { name, status, date, subject, creation, modified, completed_on, employee,
 #            employee_name, entries, approver_names, escalation_names, can, decided_by,
 #            decided_by_name, decision, note, events, description, replies }
@@ -59,6 +86,14 @@ def main():
     ESCALATE_AFTER_DAYS = 2
     VISIT_TIME = "10:00:00"
     SM_CODES = ["SM", "ZSM"]                      # the planner shares events up to the SM
+    # the Planner block and the app lock (3 Dec 2026)
+    ROSTER_BRANCH = "Field Sales"                 # Field Expense Input "config" roster.branch
+    ROSTER_EXCLUDE = ["Associate"]                # roster.excludeDesignations
+    LOCK_AT = 3                                   # not-sent working days in a row -> the app locks
+    LOCK_PREFIX = "App lock · "
+    HR_DEPTS = ["HR - ELPL"]                      # who unlocks: these designations in these departments
+    HR_DESIGNATIONS = ["Senior HR Manager", "HR Manager", "HR Executive"]
+    UNLOCK_DAYS = [1, 3, 7]
 
 
     def nr_engine():
@@ -248,7 +283,7 @@ def main():
                 "employee": d.get("employee"), "employee_name": d.get("employee_name"),
                 "entries": d.get("entries") or [],
                 "approver_names": NR["names"](rt.get("approvers")), "escalation_names": NR["names"](rt.get("escalation")) if rt.get("escalation") else "",
-                "can": who, "decision": dec.get("decision"), "decided_by": dec.get("by"), "decided_by_name": dec.get("by_name"),
+                "can": who, "lop": 1 if r.status == "Cancelled" else 0, "decision": dec.get("decision"), "decided_by": dec.get("by"), "decided_by_name": dec.get("by_name"),
                 "note": dec.get("note"), "events": dec.get("events") or [],
                 "description": r.description, "replies": replies.get(r.name, [])}
 
@@ -273,6 +308,145 @@ def main():
                               fields=["name", "custom_other_type", "subject"], limit_page_length=20)
 
 
+    def field_emp(code):
+        # the field roster only: office staff are never blocked or locked
+        e = frappe.db.get_value("Employee", code or "-", ["name", "employee_name", "user_id", "branch", "designation", "holiday_list",
+                                                         "date_of_joining", "status", "custom_role_profile", "reports_to"], as_dict=True)
+        if not e or e.status != "Active":
+            return None
+        if (e.branch or "") != ROSTER_BRANCH or (e.designation or "") in ROSTER_EXCLUDE:
+            return None
+        return e
+
+
+    def live_days(e, month):
+        # the month's past working days that are NOT reported -> [{date, state}], oldest first
+        first = month + "-01"
+        last = str(frappe.utils.get_last_day(first))
+        yday = str(frappe.utils.add_days(today, -1))
+        if yday < last:
+            last = yday
+        start = first
+        doj = str(e.date_of_joining or "")[:10]
+        if doj and doj > start:
+            start = doj
+        if last < start or not e.holiday_list:
+            return []
+        off = {}
+        for h in frappe.get_all("Holiday", filters={"parent": e.holiday_list, "parenttype": "Holiday List",
+                                                    "holiday_date": ["between", [start, last]]}, fields=["holiday_date"], limit_page_length=0):
+            off[str(h.holiday_date)] = 1
+        for a in frappe.get_all("Attendance", filters={"employee": e.name, "docstatus": ["!=", 2], "attendance_date": ["between", [start, last]],
+                                                       "status": ["in", ["On Leave", "Absent"]]}, fields=["attendance_date"], limit_page_length=0):
+            off[str(a.attendance_date)] = 1
+        for l in frappe.get_all("Leave Application", filters={"employee": e.name, "docstatus": ["!=", 2], "status": ["in", ["Open", "Approved"]],
+                                                              "from_date": ["<=", last], "to_date": [">=", start]},
+                                fields=["from_date", "to_date"], limit_page_length=0):
+            d = str(l.from_date)
+            n = 0
+            while d <= str(l.to_date) and n < 400:
+                off[d] = 1
+                d = str(frappe.utils.add_days(d, 1))
+                n = n + 1
+        worked = {}
+        t0 = start + " 00:00:00"
+        t1 = last + " 23:59:59"
+        for r in frappe.db.sql("""select distinct date(e.starts_on) from `tabEvent` e
+                join `tabEvent Participants` p on p.parent = e.name and p.parenttype = 'Event'
+                where p.reference_docname = %s and e.status = 'Completed' and ifnull(e.event_category, '') != 'Other'
+                  and e.starts_on between %s and %s""", (e.name, t0, t1)):
+            worked[str(r[0])] = 1
+        for r in frappe.db.sql("""select distinct date(e.starts_on) from `tabEvent` e
+                left join `tabEvent Participants` p on p.parent = e.name and p.parenttype = 'Event'
+                where e.event_category = 'Other' and e.status != 'Cancelled'
+                  and (e.custom_employee_id = %s or p.reference_docname = %s)
+                  and e.starts_on between %s and %s""", (e.name, e.name, t0, t1)):
+            worked[str(r[0])] = 1
+        tst = {}
+        for t in frappe.get_all("Task", filters={"project": PROJECT, "subject": ["like", PREFIX + "%"], "exp_start_date": ["between", [start, last]],
+                                                 "description": ["like", "%&quot;employee&quot;: &quot;" + e.name + "&quot;%"]},
+                                fields=["exp_start_date", "status"], limit_page_length=0):
+            k = str(t.exp_start_date)
+            st = "open" if t.status in OPEN else ("done" if t.status == "Completed" else "lop")
+            was = tst.get(k)
+            if was == "open" or (was == "done" and st == "lop"):
+                continue
+            tst[k] = st
+        out = []
+        d = start
+        n = 0
+        while d <= last and n < 40:
+            if not off.get(d) and not worked.get(d):
+                st = tst.get(d) or "none"
+                # approved, or marked by HR: settled -- it breaks a run like a reported day
+                out.append({"date": d, "state": "reported" if st == "done" else st})
+            elif not off.get(d):
+                out.append({"date": d, "state": "reported"})
+            d = str(frappe.utils.add_days(d, 1))
+            n = n + 1
+        return out
+
+
+    def run_of(days):
+        # the longest run of not-sent working days (reported / sent / LOP days break it)
+        best = 0
+        cur = 0
+        for x in days:
+            cur = cur + 1 if x["state"] == "none" else 0
+            if cur > best:
+                best = cur
+        return best
+
+
+    def hr_users():
+        out = []
+        for x in frappe.get_all("Employee", filters={"status": "Active", "department": ["in", HR_DEPTS], "designation": ["in", HR_DESIGNATIONS]},
+                                fields=["user_id"], limit_page_length=0):
+            if x.user_id and x.user_id not in out:
+                out.append(x.user_id)
+        return out
+
+
+    def is_hr(u):
+        if u == "Administrator" or u in hr_users():
+            return True
+        return bool(frappe.db.exists("Has Role", {"parent": u, "parenttype": "User", "role": "System Manager"}))
+
+
+    def lock_tasks(code, month):
+        return frappe.get_all("Task", filters={"project": PROJECT, "subject": ["like", LOCK_PREFIX + "%"],
+                                               "exp_start_date": ["between", [month + "-01", str(frappe.utils.get_last_day(month + "-01"))]],
+                                               "description": ["like", "%&quot;employee&quot;: &quot;" + code + "&quot;%"]},
+                              fields=TASK_FIELDS, order_by="creation desc", limit_page_length=20)
+
+
+    def lock_shape(r):
+        d = task_data(r.description)
+        dec = d.get("decision") or {}
+        return {"name": r.name, "status": "waiting" if r.status in OPEN else ("unlocked" if r.status == "Completed" else "kept"),
+                "employee": d.get("employee"), "employee_name": d.get("employee_name"), "designation": d.get("designation"),
+                "manager_name": d.get("manager_name"), "month": d.get("month"), "days": d.get("days") or [], "reason": d.get("reason"),
+                "sent_at": str(r.creation), "edited_at": d.get("edited_at"), "until": dec.get("until"), "unlock_days": dec.get("days"), "marks": dec.get("marks") or [],
+                "note": dec.get("note"), "by_name": dec.get("by_name"), "decided_on": dec.get("on"), "history": d.get("history") or 0}
+
+
+    def my_status(e):
+        month = today[:7]
+        days = live_days(e, month)
+        run = run_of(days)
+        lt = lock_tasks(e.name, month)
+        lock = lock_shape(lt[0]) if lt else None
+        until = None
+        if lock and lock["status"] == "unlocked" and lock.get("until") and str(lock["until"]) >= today:
+            until = str(lock["until"])
+        shown = []
+        for x in days:
+            if x["state"] != "reported":
+                shown.append(x)
+        return {"field": 1, "month": month, "today": today, "lock_at": LOCK_AT, "run": run,
+                "locked": 1 if (run >= LOCK_AT and not until) else 0, "unlocked_until": until, "days": shown, "lock": lock}
+
+
     if action == "raise":
         if not emp:
             frappe.throw("No active employee is linked to this login.")
@@ -287,8 +461,20 @@ def main():
             except Exception:
                 paid = False
         # NON-Reported, or a working day with work logged but nothing paid (a meeting with no HQ)
-        if not fed or not (fed.day_type == "NON-Reported" or (fed.kind == "working" and not paid and fed.other_work)):
+        ok_day = bool(fed) and (fed.day_type == "NON-Reported" or (fed.kind == "working" and not paid and fed.other_work))
+        if not fed:
+            # a month not saved yet (the running month): worked out live (3 Dec 2026)
+            fe = field_emp(emp.name)
+            if fe:
+                for x in live_days(fe, day[:7]):
+                    if x["date"] == day and x["state"] in ["none", "open"]:
+                        ok_day = True
+        if not ok_day:
             frappe.throw("This day is not a non-reported day for you.")
+        # a rejected day is LOP -- final (3 Dec 2026)
+        if frappe.get_all("Task", filters={"project": PROJECT, "exp_start_date": day, "subject": ["like", PREFIX + "%"], "status": "Cancelled",
+                                           "description": ["like", "%&quot;employee&quot;: &quot;" + emp.name + "&quot;%"]}, limit_page_length=1):
+            frappe.throw("Your manager rejected this day — it is LOP and can't be sent again.")
         rt = NR["route"](emp.name)
         if not rt.get("approvers"):
             frappe.throw("No manager found above your seat to approve this. Ask HR to check your reporting.")
@@ -404,7 +590,7 @@ def main():
         if n_leave:
             bits.append("leave")
         subject = (PREFIX + label + " · " + " + ".join(bits) + " — " + str(emp.employee_name or "") + " (" + emp.name + ")")[:140]
-        data = {"employee": emp.name, "employee_name": emp.employee_name, "date": day, "field_expense_day": fed.name, "entries": clean_entries}
+        data = {"employee": emp.name, "employee_name": emp.employee_name, "date": day, "field_expense_day": fed.name if fed else None, "entries": clean_entries}
         body = ("<p><b>" + esc(emp.employee_name) + " (" + esc(emp.name) + ") reports for " + label + ":</b></p>"
                 + "<p>" + esc(chr(10).join(lines)).replace(chr(10), "<br>") + "</p>" + "".join(sections)
                 + "<p>Waiting for " + esc(NR["names"](rt.get("approvers"))) + " to approve in the app (Claims → Non-reported days). "
@@ -574,10 +760,11 @@ def main():
                                              "read": 1, "write": 1, "share": 0, "notify_by_email": 0})
                         sh.flags.ignore_share_permission = True
                         sh.insert(ignore_permissions=True)
-        d["decision"] = {"decision": decision, "by": user, "by_name": me_name, "as": who, "on": frappe.utils.now(), "note": note, "events": made}
+        d["decision"] = {"decision": decision, "by": user, "by_name": me_name, "as": who, "on": frappe.utils.now(), "note": note, "events": made,
+                         "lop": 1 if decision == "Reject" else 0}
         desc = str(r.description or "")
         k = desc.rfind("<pre>")
-        desc = (desc[:k] if k >= 0 else desc) + ("<p><b>" + ("Approved" if decision == "Approve" else "Rejected") + "</b> by " + esc(me_name or user)
+        desc = (desc[:k] if k >= 0 else desc) + ("<p><b>" + ("Approved" if decision == "Approve" else "Rejected — LOP") + "</b> by " + esc(me_name or user)
                                                  + (" — " + esc(note) if note else "") + (" · events " + esc(", ".join(made)) if made else "") + "</p>"
                                                  + "<pre>" + esc(json.dumps(d, indent=1)) + "</pre>")
         frappe.db.set_value("Task", r.name, {"status": "Completed" if decision == "Approve" else "Cancelled", "completed_by": user,
@@ -586,7 +773,7 @@ def main():
             frappe.db.set_value("ToDo", td, "status", "Closed")
         if note:
             frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Task", "reference_name": r.name,
-                            "content": ("Approved: " if decision == "Approve" else "Rejected: ") + esc(note)}).insert(ignore_permissions=True)
+                            "content": ("Approved: " if decision == "Approve" else "Rejected (LOP): ") + esc(note)}).insert(ignore_permissions=True)
         # re-run the month on the engine service: only days whose figures changed are saved
         recalc = None
         if decision == "Approve":
@@ -602,6 +789,159 @@ def main():
                 recalc = {"error": "engine not reached — the nightly run will pick it up"}
         r2 = frappe.db.get_value("Task", r.name, TASK_FIELDS, as_dict=True)
         frappe.response["message"] = {"ok": 1, "task": shape(r2, replies_of([r.name]), user), "events": made, "recalc": recalc}
+
+    elif action == "status":
+        # employee=: anyone's, for a System Manager (a read-only check)
+        who = emp.name if emp else None
+        if fd.get("employee") and frappe.db.exists("Has Role", {"parent": user, "parenttype": "User", "role": "System Manager"}):
+            who = str(fd.get("employee"))
+        e = field_emp(who) if who else None
+        frappe.response["message"] = my_status(e) if e else {"field": 0, "locked": 0, "days": []}
+
+    elif action == "lock_reason":
+        e = field_emp(emp.name) if emp else None
+        if not e:
+            frappe.throw("No field employee is linked to this login.")
+        reason = " ".join(str(fd.get("reason") or "").split())[:1000]
+        if len(reason) < 10:
+            frappe.throw("Say why these days weren't reported.")
+        stt = my_status(e)
+        lk = stt.get("lock")
+        if lk and lk["status"] == "waiting":
+            r = frappe.db.get_value("Task", lk["name"], TASK_FIELDS, as_dict=True)
+            d = task_data(r.description)
+            d["reason"] = reason
+            d["edited_at"] = frappe.utils.now()
+            desc = str(r.description or "")
+            k = desc.rfind("<pre>")
+            frappe.db.set_value("Task", r.name, "description", (desc[:k] if k >= 0 else desc) + "<pre>" + esc(json.dumps(d, indent=1)) + "</pre>")
+            frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Task", "reference_name": r.name,
+                            "content": "Reason edited: " + esc(reason)}).insert(ignore_permissions=True)
+        else:
+            if not stt.get("locked"):
+                frappe.throw("Your app is not locked.")
+            nd = []
+            for x in stt.get("days") or []:
+                if x["state"] == "none":
+                    nd.append(x["date"])
+            mgr = NR["route"](e.name)
+            hist = len(frappe.get_all("Task", filters={"project": PROJECT, "subject": ["like", LOCK_PREFIX + "%"],
+                                                      "description": ["like", "%&quot;employee&quot;: &quot;" + e.name + "&quot;%"]}, pluck="name"))
+            data = {"employee": e.name, "employee_name": e.employee_name, "designation": e.designation, "month": stt["month"],
+                    "manager_name": NR["names"](mgr.get("approvers")) if mgr.get("approvers") else "", "days": nd, "reason": reason, "history": hist}
+            subject = (LOCK_PREFIX + str(e.employee_name or "") + " (" + e.name + ") · " + str(len(nd)) + " days not reported")[:140]
+            body = ("<p><b>" + esc(e.employee_name) + " (" + esc(e.name) + ")</b> — the app is locked: " + str(len(nd)) + " working days not reported ("
+                    + esc(", ".join(nd)) + ").</p><p>Reason: " + esc(reason) + "</p><p>HR unlocks it in the app (Approvals → Unlock).</p>"
+                    + "<pre>" + esc(json.dumps(data, indent=1)) + "</pre>")
+            t = frappe.get_doc({"doctype": "Task", "subject": subject, "project": PROJECT, "status": "Open", "priority": "High",
+                                "exp_start_date": today, "exp_end_date": today, "description": body}).insert(ignore_permissions=True)
+            for u in hr_users():
+                frappe.get_doc({"doctype": "ToDo", "allocated_to": u, "reference_type": "Task", "reference_name": t.name,
+                                "description": subject, "priority": "High", "date": today, "assigned_by": user}).insert(ignore_permissions=True)
+                sh = frappe.get_doc({"doctype": "DocShare", "share_doctype": "Task", "share_name": t.name, "user": u,
+                                     "read": 1, "write": 0, "share": 0, "notify_by_email": 0})
+                sh.flags.ignore_share_permission = True
+                sh.insert(ignore_permissions=True)
+        frappe.response["message"] = my_status(e)
+
+    elif action == "lock_queue":
+        if not is_hr(user):
+            frappe.throw("Only HR unlocks the app.", frappe.PermissionError)
+        rows = frappe.get_all("Task", filters={"project": PROJECT, "subject": ["like", LOCK_PREFIX + "%"], "status": ["in", OPEN]},
+                              fields=TASK_FIELDS, order_by="creation asc", limit_page_length=500)
+        since = frappe.utils.add_days(today, -30)
+        done = frappe.get_all("Task", filters={"project": PROJECT, "subject": ["like", LOCK_PREFIX + "%"], "status": ["in", ["Completed", "Cancelled"]],
+                                               "modified": [">=", since]}, fields=TASK_FIELDS, order_by="modified desc", limit_page_length=100)
+        pend = []
+        for r in rows:
+            x = lock_shape(r)
+            fe = field_emp(x.get("employee"))
+            now_days = []
+            if fe:
+                for y in live_days(fe, today[:7]):
+                    if y["state"] == "none":
+                        now_days.append(y["date"])
+            x["days_now"] = now_days
+            pend.append(x)
+        lts = frappe.get_all("Leave Type", fields=["name"], order_by="name asc", limit_page_length=100, pluck="name")
+        frappe.response["message"] = {"pending": pend, "recent": [lock_shape(r) for r in done], "hr": 1, "leave_types": lts}
+
+    elif action == "lock_decide":
+        if not is_hr(user):
+            frappe.throw("Only HR unlocks the app.", frappe.PermissionError)
+        name = str(fd.get("name") or "")
+        note = " ".join(str(fd.get("note") or "").split())[:1000]
+        r = frappe.db.get_value("Task", name, TASK_FIELDS, as_dict=True) if name else None
+        if not r or not str(r.subject or "").startswith(LOCK_PREFIX):
+            frappe.throw("Not an unlock request.")
+        if r.status not in OPEN:
+            frappe.throw("Already decided.")
+        d = task_data(r.description)
+        fe = field_emp(d.get("employee"))
+        if not fe:
+            frappe.throw("This employee is no longer on the field roster.")
+        raw = fd.get("marks") or "{}"
+        marks = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(marks, dict):
+            frappe.throw("Mark each day.")
+        open_days = []
+        for y in live_days(fe, today[:7]):
+            if y["state"] == "none":
+                open_days.append(y["date"])
+        lts = frappe.get_all("Leave Type", fields=["name"], limit_page_length=200, pluck="name")
+        for dd in open_days:
+            m = str(marks.get(dd) or "")
+            if not m:
+                frappe.throw("Mark " + dd + ": LOP, a leave type, or for the employee to send.")
+            if m not in ["LOP", "rep"] and m not in lts:
+                frappe.throw("Unknown leave type: " + m)
+        left = []
+        for dd in open_days:
+            if str(marks.get(dd)) == "rep":
+                left.append(dd)
+        nd = 0
+        try:
+            nd = int(fd.get("days") or 0)
+        except Exception:
+            nd = 0
+        if left and nd not in UNLOCK_DAYS:
+            frappe.throw("Unlock for 1, 3 or 7 days for the employee to send the rest.")
+        me_name = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "employee_name") or user
+        marked = []
+        for dd in open_days:
+            m = str(marks.get(dd))
+            if m == "rep":
+                continue
+            label = str(int(dd[8:])) + " " + MONTHS[int(dd[5:7]) - 1] + " " + dd[:4]
+            subj = (PREFIX + label + " · " + m + " (HR) — " + str(fe.employee_name or "") + " (" + fe.name + ")")[:140]
+            data = {"employee": fe.name, "employee_name": fe.employee_name, "date": dd, "field_expense_day": None, "entries": [],
+                    "hr_mark": m, "lock_request": r.name,
+                    "decision": {"decision": "HR mark", "by": user, "by_name": me_name, "on": frappe.utils.now(), "note": m + (" — " + note if note else ""),
+                                 "events": [], "hr_mark": m}}
+            body = ("<p><b>" + esc(fe.employee_name) + " (" + esc(fe.name) + ")</b> — " + label + " not reported. Marked <b>" + esc(m)
+                    + "</b> by " + esc(me_name) + " (HR, unlock request " + esc(r.name) + ").</p><pre>" + esc(json.dumps(data, indent=1)) + "</pre>")
+            t = frappe.get_doc({"doctype": "Task", "subject": subj, "project": PROJECT, "status": "Completed", "priority": "Medium",
+                                "exp_start_date": dd, "exp_end_date": dd, "completed_by": user, "completed_on": today,
+                                "description": body}).insert(ignore_permissions=True)
+            marked.append({"date": dd, "mark": m, "task": t.name})
+        until = str(frappe.utils.add_days(today, nd)) if left else None
+        d["decision"] = {"decision": "Unlock", "by": user, "by_name": me_name, "on": frappe.utils.now(), "note": note,
+                         "days": nd if left else 0, "until": until, "marks": marked, "left": left}
+        bits = []
+        for x in marked:
+            bits.append(x["date"] + " " + x["mark"])
+        desc = str(r.description or "")
+        k = desc.rfind("<pre>")
+        desc = (desc[:k] if k >= 0 else desc) + ("<p><b>Unlocked</b> by " + esc(me_name) + (" — marked " + esc(", ".join(bits)) if bits else "")
+                                                 + (" — " + str(len(left)) + " day(s) for the employee to send by " + esc(until) if left else "")
+                                                 + (" — " + esc(note) if note else "") + "</p><pre>" + esc(json.dumps(d, indent=1)) + "</pre>")
+        frappe.db.set_value("Task", r.name, {"status": "Completed", "completed_by": user, "completed_on": today, "description": desc})
+        for td in frappe.get_all("ToDo", filters={"reference_type": "Task", "reference_name": r.name, "status": "Open"}, pluck="name"):
+            frappe.db.set_value("ToDo", td, "status", "Closed")
+        frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Task", "reference_name": r.name,
+                        "content": "Unlocked" + (" — marked " + esc(", ".join(bits)) if bits else "") + (": " + esc(note) if note else "")}).insert(ignore_permissions=True)
+        r2 = frappe.db.get_value("Task", r.name, TASK_FIELDS, as_dict=True)
+        frappe.response["message"] = {"ok": 1, "request": lock_shape(r2), "marked": marked}
 
     else:
         frappe.throw("Unknown action.")

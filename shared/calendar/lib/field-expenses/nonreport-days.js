@@ -21,12 +21,13 @@ const erpOrigin = () => {
 };
 const tokenHeader = (t) => (/^(token|bearer)\s/i.test(String(t || "")) ? t : `token ${t}`);
 
-async function call(params) {
+/* conn: { origin, token } for a caller outside the calendar (the app lock gate); the calendar's own login otherwise */
+async function call(params, conn = null) {
   let res;
   try {
-    res = await fetch(`${erpOrigin()}/api/method/field_nonreport_day`, {
+    res = await fetch(`${conn?.origin || erpOrigin()}/api/method/field_nonreport_day`, {
       method: "POST",
-      headers: { Authorization: tokenHeader(AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      headers: { Authorization: tokenHeader(conn?.token || AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams(params),
     });
   } catch {
@@ -111,17 +112,76 @@ export async function sendNonReport({ month, date, entries }) {
     state.set(month, { ...cur, status: "ready", tasks: [task, ...(cur.tasks || [])], at: cur.at || Date.now() });
     emit();
   }
+  // the running month's block / lock may have lifted
+  loadNrStatus(nrConn, true);
   return task;
 }
 
 /* the day's status from its requests: none | open (waiting for the manager) |
-   done (approved) | rejected (the latest was rejected -- it may be sent again) */
+   done (approved, or marked by HR) | lop (rejected -- LOP, final: it can't be sent again, 3 Dec 2026) */
 export const DONE = new Set(["Completed", "Cancelled"]);
 export function dayState(tasks) {
   if (!tasks?.length) return "none";
   if (tasks.some((t) => !DONE.has(t.status))) return "open";
   if (tasks.some((t) => t.status === "Completed")) return "done";
-  return "rejected";
+  return "lop";
 }
 
 export const OTHER_KINDS = ["Meeting", "Admin Day", "Chemist Day", "Conference"];
+
+/* ---------- the running month: Planner block + app lock (3 Dec 2026) ----------
+   The ERP works the month's days out live (action=status): any past working day
+   not reported and not sent blocks the Planner; LOCK_AT of them in a row lock the
+   whole app until HR unlocks it on the rep's reason (components/NonReportLockGate.jsx).
+   status: { field, month, today, lock_at, run, locked, unlocked_until,
+             days: [{ date, state: none | open | lop }], lock: { status: waiting | unlocked | kept, reason, ... } | null } */
+const nr = { status: "idle", data: null, error: null, at: 0, key: "" };
+const nrSubs = new Set();
+const nrEmit = () => nrSubs.forEach((f) => f());
+const NR_STALE_MS = 2 * 60 * 1000;
+let nrConn = null;
+
+export function loadNrStatus(conn = nrConn, force = false) {
+  if (conn) nrConn = conn;
+  const key = String(conn?.token || AUTH_CONFIG.authToken || "");
+  if (!key) return;
+  if (!force && nr.key === key && (nr.status === "loading" || (nr.status === "ready" && Date.now() - nr.at < NR_STALE_MS))) return;
+  const same = nr.key === key;
+  Object.assign(nr, { status: "loading", key, error: null, data: same ? nr.data : null });
+  nrEmit();
+  call({ action: "status" }, conn)
+    .then((data) => Object.assign(nr, { status: "ready", data, at: Date.now() }))
+    // a failed read never blocks or locks anyone
+    .catch((error) => Object.assign(nr, { status: "error", error }))
+    .finally(nrEmit);
+}
+
+const nrSnap = { v: null };
+export function useNrStatus(enabled = true, conn = null) {
+  useEffect(() => {
+    if (enabled) loadNrStatus(conn || nrConn);
+  }, [enabled, conn]);
+  return useSyncExternalStore(
+    (f) => {
+      nrSubs.add(f);
+      return () => nrSubs.delete(f);
+    },
+    () => {
+      if (!nrSnap.v || nrSnap.v.status !== nr.status || nrSnap.v.data !== nr.data || nrSnap.v.error !== nr.error) nrSnap.v = { status: nr.status, data: nr.data, error: nr.error };
+      return nrSnap.v;
+    },
+    () => EMPTY_NR
+  );
+}
+const EMPTY_NR = { status: "idle", data: null, error: null };
+
+/* the locked rep's reason, to HR (sent again = edited) -> the new status */
+export async function sendLockReason(reason, conn = nrConn) {
+  const data = await call({ action: "lock_reason", reason }, conn);
+  Object.assign(nr, { status: "ready", data, at: Date.now() });
+  nrEmit();
+  return data;
+}
+
+/* the days that block the Planner: not reported, not sent */
+export const blockingDays = (data) => (data?.field ? (data.days || []).filter((d) => d.state === "none").map((d) => d.date) : []);

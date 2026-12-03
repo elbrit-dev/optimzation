@@ -12,6 +12,7 @@ import { AgendaSidebar } from "@calendar/components/calendar/views/agenda-view/a
 import NotificationToast from "@calendar/components/calendar/notification/NotificationToast";
 import { FieldExpensesProvider } from "@calendar/components/calendar/field/field-context";
 import { FieldStrip } from "@calendar/components/calendar/field/field-ui";
+import { NonReportBlock } from "@calendar/components/calendar/field/field-nonreport";
 export function Calendar({
   enableGoogleCalendarSync = false,
   eventTypes,
@@ -32,6 +33,8 @@ export function Calendar({
           {isMobile ? <MobileCalendarHeader /> : <CalendarHeader />}
           {/* Field layer: this month's trips with TA · DA, from Field expenses */}
           <FieldStrip />
+          {/* past days of this month not reported: the Planner waits for them (3 Dec 2026) */}
+          <NonReportBlock />
           {/* ===== Desktop Split Layout ===== */}
           <div className="flex flex-1 overflow-hidden">
             {!isMobile && (

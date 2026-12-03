@@ -31,7 +31,8 @@ const ModalPortal = Drawer.Portal;
 
 const ModalOverlay = ({ className, ...props }) => <Drawer.Backdrop className={className} {...props} />;
 
-const ModalContent = ({ side: _side, className, children, ...props }) => (
+// hideClose: a sheet that can't be closed (the Planner block, 3 Dec 2026) -- the caller also ignores onOpenChange
+const ModalContent = ({ side: _side, className, children, hideClose = false, ...props }) => (
   <Drawer.VirtualKeyboardProvider>
     <Drawer.Portal>
       <Drawer.Backdrop />
@@ -45,10 +46,10 @@ const ModalContent = ({ side: _side, className, children, ...props }) => (
         <Drawer.Popup {...props} className={cn("bg-white p-4 overflow-y-auto md:max-h-[calc(100dvh_-_48px)]", className)}>
           <Drawer.Handle />
           {children}
-          <Drawer.Close className="absolute right-2 top-2 flex size-11 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+          {!hideClose && <Drawer.Close className="absolute right-2 top-2 flex size-11 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
             <X className="h-4 w-4" />
             <span className="sr-only">Close</span>
-          </Drawer.Close>
+          </Drawer.Close>}
         </Drawer.Popup>
       </Drawer.Viewport>
     </Drawer.Portal>
