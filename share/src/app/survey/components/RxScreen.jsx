@@ -6,7 +6,6 @@ import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
 import { RX_BAR, RX_Q, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen } from '../data/rx';
 import { RxCamera } from './RxCamera';
-import { useBottomNavGap } from './SubjectForm';
 import { PhotoPop, usePhotos } from './ReadMedia';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
@@ -73,6 +72,44 @@ function useThumbs(items) {
 }
 
 /* ---- small parts ---- */
+
+/* one look for every card and button on this screen: soft radius, a gentle rise on entry, a press you can feel */
+const CARD = 'flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none';
+const BTN = 'flex h-11 items-center justify-center gap-1.5 rounded-xl border text-14 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
+const BTN_SOFT = `${BTN} border-brand-fill text-brand-text hover:bg-brand-tint`;
+const BTN_PLAIN = `${BTN} border-line-strong text-heading hover:bg-sunken`;
+
+/* how much of this screen the app's bottom nav covers: the screen's scroll area may end above the nav (app-uat) or run
+   under it (a page that scrolls the window). The bar sits exactly on the nav either way, with nothing showing below it. */
+function useNavOverlap(ref) {
+  const [px, setPx] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const measure = () => {
+      let navTop = window.innerHeight;
+      document.querySelectorAll('nav').forEach((n) => {
+        const r = n.getBoundingClientRect();
+        if (window.getComputedStyle(n).position === 'fixed' && r.height > 0 && r.height < 160 && Math.abs(r.bottom - window.innerHeight) < 3 && r.width >= window.innerWidth * 0.6) navTop = Math.min(navTop, r.top);
+      });
+      let p = ref.current?.parentElement || null;
+      while (p && p !== document.body && p !== document.documentElement) {
+        const o = window.getComputedStyle(p).overflowY;
+        if (o === 'auto' || o === 'scroll') break;
+        p = p.parentElement;
+      }
+      const bottom = p && p !== document.body && p !== document.documentElement ? p.getBoundingClientRect().bottom : window.innerHeight;
+      setPx(Math.max(0, Math.round(bottom - navTop)));
+    };
+    measure();
+    const timers = [window.setTimeout(measure, 300), window.setTimeout(measure, 1500)];
+    window.addEventListener('resize', measure);
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      window.removeEventListener('resize', measure);
+    };
+  }, [ref]);
+  return `${px}px`;
+}
 
 function Spinner({ className }) {
   return <span aria-hidden="true" className={cx('block size-[18px] animate-spin rounded-full border-[2.5px] border-line-strong border-t-brand-fill motion-reduce:animate-none', className)} />;
@@ -202,7 +239,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
         aria-controls={open ? listId : undefined}
         aria-label={`Doctor: ${has ? it.doctor.label : 'not chosen'}. ${has ? 'Change it' : 'Choose the doctor'}`}
         className={cx(
-          'flex h-[46px] w-full items-center gap-2 rounded-lg border pl-3 pr-2.5 text-left transition-colors',
+          'flex h-12 w-full items-center gap-2 rounded-xl border pl-3.5 pr-3 text-left transition-[border-color,background-color,box-shadow] duration-200 active:scale-[0.99]',
           open ? 'border-2 border-brand-fill' : has ? 'border-line-strong bg-surface' : 'border-warning-border bg-warning-wash',
         )}
       >
@@ -217,7 +254,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
         <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
       </button>
       {open ? (
-        <div className="flex flex-col overflow-hidden rounded-[10px] border border-line bg-surface shadow-[0_6px_18px_rgba(23,37,84,0.12)]">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_8px_24px_rgba(23,37,84,0.12)] transition-[opacity,transform] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none">
           <label className="flex h-[42px] shrink-0 items-center gap-2 border-b border-line px-3 text-ds-muted">
             <Icon name="search" size="var(--fs-14, 14px)" />
             <span className="sr-only">Search your doctors</span>
@@ -271,7 +308,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   const [zoom, setZoom] = useState(false);
   if (s === 'reading') {
     return (
-      <article aria-label="A photo the AI is still reading" className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+      <article aria-label="A photo the AI is still reading" className={CARD}>
         <div className="flex items-center gap-3">
           <Thumb src={thumb} state="reading" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -289,7 +326,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   }
   if (s === 'error') {
     return (
-      <article aria-label="A photo that couldn't be sent" className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+      <article aria-label="A photo that couldn't be sent" className={CARD}>
         <div className="flex items-center gap-3">
           <Thumb src={thumb} state="error" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -298,11 +335,11 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
           </span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={onRetry} className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-brand-fill text-14 font-medium text-brand-text">
+          <button type="button" onClick={onRetry} className={BTN_SOFT}>
             <Icon name="replay" size="var(--fs-14, 14px)" />
             Try again
           </button>
-          <button type="button" onClick={onRemove} className="flex h-11 items-center justify-center rounded-lg border border-line text-14 font-medium text-heading">
+          <button type="button" onClick={onRemove} className={BTN_PLAIN}>
             Remove it
           </button>
         </div>
@@ -321,7 +358,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
         ? `It says “${read}” and ${fit} of your doctors fit. The AI picked the closest; change it only if it’s wrong.`
         : '';
   return (
-    <article aria-label={`${title}${s === 'ready' ? ', ready' : s === 'notfound' ? `, ${product} not found` : ', choose the doctor'}`} className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+    <article aria-label={`${title}${s === 'ready' ? ', ready' : s === 'notfound' ? `, ${product} not found` : ', choose the doctor'}`} className={CARD}>
       <div className="flex items-center gap-3">
         <Thumb src={thumb} state={s} onOpen={() => setZoom((z) => !z)} label={title} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -341,12 +378,12 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
                 : `The AI couldn’t see ${product} on this photo. Retake it if it’s blurry or cut off.`}
           </span>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onRetake} className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-brand-fill text-14 font-medium text-brand-text">
+            <button type="button" onClick={onRetake} className={BTN_SOFT}>
               <Icon name="replay" size="var(--fs-14, 14px)" />
               Retake photo
             </button>
-            <button type="button" onClick={onAnyway} className="flex h-11 items-center justify-center rounded-lg border border-line text-14 font-medium text-heading">
-              Send anyway…
+            <button type="button" onClick={onAnyway} className={BTN_PLAIN}>
+              Send anyway
             </button>
           </div>
         </>
@@ -376,6 +413,52 @@ function GroupHead({ dot, title, sub }) {
       <b className="text-14 leading-5 text-heading">{title}</b>
       {sub ? <span className="text-12 leading-[17px] text-ds-secondary">{sub}</span> : null}
     </div>
+  );
+}
+
+/* nothing on the phone yet: one card — what happens to a photo, and the one button, Photo.
+   more = some were sent already (the words say "next" instead of "first") */
+function FirstPhoto({ product, disabled, onPhoto, more = false }) {
+  const steps = [
+    ['camera', 'Photo', 'One prescription per photo'],
+    ['sparkles', 'The AI reads it', `Finds the doctor and ${product || 'the product'}`],
+    ['send', 'You send', 'Your manager approves'],
+  ];
+  return (
+    <section
+      aria-label="Take a photo"
+      className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1.5 starting:opacity-0 motion-reduce:transition-none"
+    >
+      <div className="flex flex-col gap-1">
+        <b className="text-16 font-semibold leading-[22px] text-heading">{more ? 'Take the next photos' : 'Take your first photo'}</b>
+        <span className="text-13 leading-[19px] text-ds-secondary">Take as many as you have. Each one shows here with the doctor the AI found.</span>
+      </div>
+      <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {steps.map(([icon, title, sub], i) => (
+          <li key={title} className="flex items-center gap-3">
+            <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-text">
+              <Icon name={icon} size="var(--fs-14, 14px)" />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-14 font-medium leading-5 text-heading">
+                <span className="sr-only">Step {i + 1}: </span>
+                {title}
+              </span>
+              <span className="text-12 leading-[17px] text-ds-secondary">{sub}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onPhoto}
+        className="flex h-[52px] items-center justify-center gap-2.5 rounded-xl bg-brand-fill text-16 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-brand-fill-hover active:scale-[0.98] active:shadow-none disabled:opacity-50 disabled:shadow-none motion-reduce:transition-none"
+      >
+        <Icon name="camera" size="var(--fs-18, 18px)" />
+        Photo
+      </button>
+    </section>
   );
 }
 
@@ -490,7 +573,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     noteTimer.current = window.setTimeout(() => setNote(null), 5000);
   };
   useEffect(() => () => window.clearTimeout(noteTimer.current), []);
-  const navGap = useBottomNavGap('0px');
+  const rootRef = useRef(null);
+  const navOver = useNavOverlap(rootRef);
 
   /* ---- each photo: sent to the ERP as a temporary copy, read by the AI as a job, its doctor matched ---- */
   const flight = useRef(new Set());
@@ -657,11 +741,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* ---- the screen ---- */
   const late = daysLeft(today, survey.due_date);
   const duePill = survey.due_date ? (
-    <span className={cx('inline-flex h-7 items-center whitespace-nowrap rounded-full border px-[9px] text-12 font-medium', late != null && late < 0 ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-warning-border bg-warning-wash text-pending-text')}>
+    <span className={cx('inline-flex h-7 items-center whitespace-nowrap rounded-full border px-2 text-12 font-semibold', late != null && late < 0 ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-warning-border bg-warning-wash text-pending-text')}>
       Due {shortDate(survey.due_date)}
     </span>
   ) : null;
   const history = view === 'history';
+  // the words typed in Survey Center, tidied: stray line breaks and spaces read as one paragraph
+  const desc = String(survey.description || '').replace(/\s+/g, ' ').trim();
   const shownNote = outerNotice || note;
   const bar = RX_BAR.filter(([k]) => c[k] > 0);
   const total = bar.reduce((t, [k]) => t + c[k], 0);
@@ -697,63 +783,70 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   );
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div ref={rootRef} className="flex min-h-full shrink-0 flex-col">
       {/* PINNED: the survey's words and the progress, in view on every screen of the survey */}
-      <header aria-label="The survey" className="sticky top-0 z-20 flex flex-col gap-2 border-b border-line bg-surface px-3.5 pb-3 pt-1 shadow-[0_2px_6px_rgba(0,0,0,0.04)]">
-        <button type="button" onClick={onBack} className="flex min-h-9 items-center gap-1 self-start text-left text-heading hover:text-brand-text">
-          <Icon name="chevron-left" />
-          <span className="text-[19px] font-medium leading-[26px] [font-family:var(--font-display,inherit)]">{survey.title}</span>
-        </button>
-        {survey.description ? <p className="m-0 text-14 leading-5 text-body">{survey.description}</p> : null}
-        <section aria-label="Your prescriptions so far" className="flex flex-col gap-[7px]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="whitespace-nowrap text-13 font-medium text-ds-secondary">
+      <header aria-label="The survey" className="sticky top-0 z-20 flex flex-col gap-3 border-b border-line bg-surface px-4 pb-3.5 pt-2 shadow-[0_2px_8px_rgba(16,24,40,0.05)]">
+        <div className="flex items-start gap-1.5">
+          <button type="button" onClick={onBack} aria-label="Back to surveys" className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-full text-heading transition-colors hover:bg-sunken active:bg-sunken">
+            <Icon name="chevron-left" size="var(--fs-18, 18px)" />
+          </button>
+          <h1 className="m-0 line-clamp-2 min-w-0 flex-1 pt-[7px] text-18 font-semibold leading-[26px] text-heading [font-family:var(--font-display,inherit)] [text-wrap:balance]">{survey.title}</h1>
+        </div>
+        <section aria-label="Your prescriptions so far" className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+            <span className="min-w-0 text-13 leading-5 text-ds-secondary">
               {c.photos ? (
                 <>
-                  <b className="text-16 font-semibold text-heading">{c.photos}</b> prescription{c.photos === 1 ? '' : 's'} · <b className="font-semibold text-heading">{c.doctors}</b> doctor{c.doctors === 1 ? '' : 's'}
+                  <b className="text-16 font-semibold tabular-nums text-heading">{c.photos}</b> prescription{c.photos === 1 ? '' : 's'}
+                  <span aria-hidden="true" className="mx-1.5 text-ds-muted">·</span>
+                  <b className="font-semibold tabular-nums text-heading">{c.doctors}</b> doctor{c.doctors === 1 ? '' : 's'}
                 </>
               ) : (
-                <b className="text-16 font-semibold text-heading">No prescriptions yet</b>
+                <b className="text-15 font-semibold text-heading">No prescriptions yet</b>
               )}
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
+            <span className="ml-auto flex shrink-0 items-center gap-1.5">
               {duePill}
               <button
                 type="button"
                 aria-pressed={history}
-                aria-label={`History, ${c.sent} sent`}
+                aria-label={`History, ${c.sent + c.back} sent`}
                 onClick={() => {
                   setView(history ? 'todo' : 'history');
                   setOpenPick(null);
                 }}
-                className={cx('inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-[9px] text-13 font-medium transition-colors', history ? 'bg-success text-on-brand' : 'bg-success-wash text-success')}
+                className={cx('inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2 text-12 font-semibold transition-colors duration-200', history ? 'bg-success text-on-brand' : 'bg-success-wash text-success hover:brightness-95')}
               >
-                <Icon name="check" size="var(--fs-14)" />
-                History · {c.sent}
+                <Icon name="history" size="var(--fs-12, 12px)" />
+                History · <span className="tabular-nums">{c.sent + c.back}</span>
               </button>
             </span>
           </div>
-          <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-[#ececec]">
-            {bar.map(([k, bg]) => (
-              <span key={k} className={bg} style={{ flex: `${c[k]} 0 0` }} />
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-12 leading-[17px] text-[#3d3d3d]">
-            {total ? (
-              bar.map(([k, bg, word]) => (
-                <span key={k} className="inline-flex items-center gap-[5px] whitespace-nowrap">
-                  <i aria-hidden="true" className={cx('block size-2 rounded-full', bg)} />
-                  <b className="font-semibold text-heading">{c[k]}</b> {word}
-                </span>
-              ))
-            ) : (
-              <span>Each photo shows here as it moves: ready, sent, approved.</span>
-            )}
-          </div>
+          {total ? (
+            <>
+              <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-line">
+                {bar.map(([k, bg]) => (
+                  <span key={k} className={cx(bg, 'transition-[flex-grow] duration-500 ease-out')} style={{ flex: `${c[k]} 0 0` }} />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-12 leading-[17px] text-ds-secondary">
+                {bar.map(([k, bg, word]) => (
+                  <span key={k} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <i aria-hidden="true" className={cx('block size-2 rounded-full', bg)} />
+                    <b className="font-semibold tabular-nums text-heading">{c[k]}</b> {word}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <span className="text-12 leading-[17px] text-ds-secondary">Each photo shows here as it moves: ready, sent, approved.</span>
+          )}
         </section>
       </header>
 
-      <div className="flex flex-1 flex-col gap-3.5 px-3.5 pb-4 pt-3">
+      <div className="flex flex-1 flex-col gap-3.5 px-4 pb-4 pt-3.5">
+        {/* the survey's words scroll away with the page, so the pinned head stays small */}
+        {desc && !history ? <p className="m-0 text-14 leading-[21px] text-ds-secondary [text-wrap:pretty]">{desc}</p> : null}
         {shownNote ? (
           <p role="status" className="m-0 flex items-center gap-2 rounded-lg bg-success-wash px-3 py-2 text-12 font-medium text-success">
             <Icon name="check-circle" size="sm" />
@@ -810,12 +903,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         ? ['bg-success-wash text-approved-text', 'Approved']
                         : p.status === 'rejected'
                           ? ['bg-danger-wash text-danger-text', 'Rejected']
-                          : ['bg-brand-tint text-brand-text', `Waiting${role ? ` · ${role}` : ''}`];
+                          : p.status === 'returned'
+                            ? ['bg-danger-wash text-danger-text', 'Sent back']
+                            : ['bg-brand-tint text-brand-text', `Waiting${role ? ` · ${role}` : ''}`];
                     const src = photos.get(p.file.url);
                     return (
-                      <article key={p.key} aria-label={`${p.row.subject?.label || 'Prescription'}, ${pill[1]}`} className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+                      <article key={p.key} aria-label={`${p.row.subject?.label || 'Prescription'}, ${pill[1]}`} className={CARD}>
                         <div className="flex items-center gap-3">
-                          <Thumb src={src} state={p.status === 'rejected' ? 'notfound' : 'ready'} />
+                          <Thumb src={src} state={p.status === 'rejected' || p.status === 'returned' ? 'notfound' : 'ready'} />
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <b className="truncate text-15 font-semibold leading-5 text-heading">{p.row.subject?.label || 'A doctor'}</b>
                             <span className="text-12 leading-[17px] text-ds-secondary">
@@ -841,31 +936,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </>
         ) : empty ? (
           /* ---- FIRST TIME: one button, Photo ---- */
-          <>
-            <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface p-4">
-              <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-14 items-center justify-center gap-2.5 rounded-xl bg-brand-fill text-18 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:opacity-50">
-                <Icon name="camera" size="var(--fs-20, 20px)" />
-                Photo
-              </button>
-              <span className="text-center text-13 leading-[18px] text-ds-secondary">Take as many as you have. One prescription per photo.</span>
-            </div>
-            <div className="flex flex-col items-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-line-strong px-[18px] py-[22px] text-center">
-              <Icon name="file" size="var(--fs-24, 24px)" className="text-ds-muted" />
-              <b className="text-15 font-semibold leading-5 text-heading">No prescriptions yet</b>
-              <span className="text-13 leading-[19px] text-ds-secondary">Each photo you take shows here, with the doctor the AI found.</span>
-            </div>
-          </>
+          <FirstPhoto product={product} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
         ) : (
           /* ---- TO DO: All, a circle per photo, the photos by what is left to do ---- */
           <>
             {!items.length ? (
-              <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface p-4">
-                <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-14 items-center justify-center gap-2.5 rounded-xl bg-brand-fill text-18 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:opacity-50">
-                  <Icon name="camera" size="var(--fs-20, 20px)" />
-                  Photo
-                </button>
-                <span className="text-center text-13 leading-[18px] text-ds-secondary">Take as many as you have. One prescription per photo.</span>
-              </div>
+              <FirstPhoto product={product} more disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
             ) : (
               <div role="tablist" aria-label="Prescriptions: All, or one at a time" className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
                 {[{ id: 'all' }, ...items].map((x) => {
@@ -950,21 +1026,26 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
 
       {/* THE BAR: Add photos · Send N ready (To do only, once there are photos) */}
       {!history && items.length ? (
-        <div className="sticky z-10 flex flex-col gap-2 border-t border-line bg-surface px-3.5 py-2.5" style={{ bottom: navGap }}>
-          {needN ? <span className="text-center text-12 leading-[17px] text-ds-secondary">{needN} still need{needN === 1 ? 's' : ''} you. They stay here until you fix them.</span> : null}
+        <div className="sticky z-10 flex flex-col gap-2 border-t border-line bg-surface/95 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-4px_16px_rgba(16,24,40,0.06)] backdrop-blur-sm" style={{ bottom: navOver }}>
+          {needN ? (
+            <span className="flex items-center justify-center gap-1.5 text-12 leading-[17px] text-pending-text">
+              <i aria-hidden="true" className="block size-1.5 rounded-full bg-[#d48806]" />
+              {needN} still need{needN === 1 ? 's' : ''} you. They stay here until you fix them.
+            </span>
+          ) : null}
           <div className="flex gap-2.5">
-            <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-12 shrink-0 items-center gap-1.5 rounded-[10px] border border-brand-fill px-3.5 text-15 font-medium text-brand-text disabled:opacity-50">
-              <Icon name="camera" size="var(--fs-18, 18px)" />
+            <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-12 shrink-0 items-center gap-2 rounded-xl border border-brand-fill bg-surface px-4 text-15 font-medium text-brand-text transition-[background-color,transform] duration-150 ease-out hover:bg-brand-tint active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none">
+              <Icon name="camera" size="var(--fs-16, 16px)" />
               Add photos
             </button>
-            <button type="button" disabled={!readyN || sending || survey.state === 'missed'} onClick={send} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-[10px] bg-brand-fill text-16 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:cursor-not-allowed disabled:bg-line-strong">
-              {sending ? <Spinner className="border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-16, 16px)" />}
-              {sending ? 'Sending…' : `Send ${readyN} ready`}
+            <button type="button" disabled={!readyN || sending || survey.state === 'missed'} onClick={send} className="flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-brand-fill text-15 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-brand-fill-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none motion-reduce:transition-none">
+              {sending ? <Spinner className="border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-14, 14px)" />}
+              <span className="truncate">{sending ? 'Sending…' : readyN ? `Send ${readyN} ready` : 'Nothing ready yet'}</span>
             </button>
           </div>
         </div>
       ) : (
-        <div style={{ height: navGap }} aria-hidden="true" />
+        <div style={{ height: navOver }} aria-hidden="true" />
       )}
 
       <RxCamera
