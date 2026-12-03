@@ -115,6 +115,77 @@ function FileBlock({ api, f, where, read, response, inCard = false }) {
   );
 }
 
+/* 3 Dec 2026 · WHERE IT IS: a small timeline of what really happened, then who has it now, then who is next.
+     ✓ ABM approved · Ramesh K · 2 Dec, 10:30
+     ↶ Head office sent it back to ABM · "reason" · Meena S · 3 Dec
+     ● With ABM · now
+     ○ Head office · next
+   Built from the answer's history (and its last send-back, for answers sent back before the history kept those). */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const whenOf = (at) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(at || ''));
+  return m ? `${+m[3]} ${MON[+m[2] - 1]}, ${m[4]}:${m[5]}` : '';
+};
+export function trailOf(row) {
+  const levels = (row.levels || []).map((r) => r || 'Approver');
+  const roleAt = (lv) => (lv === 'verify' ? row.verify || 'Verifier' : levels[Number(lv) || 0] || 'Approver');
+  const events = (Array.isArray(row.history) ? row.history : []).filter((h) => h && typeof h === 'object').map((h) => ({ ...h }));
+  const back = row.back && typeof row.back === 'object' ? row.back : null;
+  if (back && !events.some((h) => h.status === 'Sent back' && h.at === back.at)) events.push({ status: 'Sent back', role: back.role, by_name: back.by_name, note: back.note, at: back.at, to: back.to });
+  events.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  const who = (h) => [h.by_name, whenOf(h.at)].filter(Boolean).join(' · ');
+  const steps = events
+    .map((h) =>
+      h.status === 'Sent back'
+        ? { kind: 'back', title: `${h.role || roleAt(h.level)} sent it back${h.to ? ` to ${h.to}` : ''}`, note: h.note || '', sub: who(h) }
+        : h.status === 'Returned'
+          ? { kind: 'back', title: 'Sent back to the rep', note: h.note || '', sub: who(h) }
+          : h.status === 'Approved'
+            ? { kind: 'done', title: `${roleAt(h.level)} approved`, sub: who(h) }
+            : null,
+    )
+    .filter(Boolean);
+  const cur = row.level ?? 0;
+  /* decided for good: how it ended, nothing "now" or "next" */
+  if (row.status === 'Approved' || row.status === 'Rejected') {
+    const end = { by_name: row.by_name, at: row.at };
+    steps.push(row.status === 'Approved' ? { kind: 'done', title: `${roleAt(cur)} approved · final`, sub: who(end) } : { kind: 'rej', title: `${roleAt(cur)} rejected`, note: row.note || '', sub: who(end) });
+    return steps;
+  }
+  steps.push({ kind: 'now', title: `With ${roleAt(cur)}`, sub: 'Now' });
+  const after = cur === 'verify' ? [] : levels.slice((Number(cur) || 0) + 1).concat(row.verify ? [row.verify] : []);
+  after.forEach((r, i) => steps.push({ kind: 'next', title: r, sub: i === 0 ? 'Next' : 'Then' }));
+  return steps;
+}
+
+function ApprovalTrail({ row }) {
+  const steps = trailOf(row);
+  const dot = {
+    done: 'bg-success text-white',
+    back: 'bg-warning-wash text-warning-text ring-1 ring-inset ring-warning-border',
+    now: 'bg-brand text-on-brand ring-4 ring-brand/15',
+    rej: 'bg-danger-text text-white',
+    next: 'bg-surface text-ds-muted ring-1 ring-inset ring-line-strong',
+  };
+  return (
+    <ol aria-label="Approval" className="flex flex-col rounded-xl border border-line-subtle bg-sunken/60 px-3 py-2.5">
+      {steps.map((st, i) => (
+        <li key={i} className="relative flex gap-2.5 pb-2.5 last:pb-0">
+          {i < steps.length - 1 ? <span aria-hidden="true" className={cx('absolute left-[9px] top-5 bottom-0 w-0.5', st.kind === 'next' || st.kind === 'now' ? 'bg-line' : st.kind === 'back' ? 'bg-warning-border' : 'bg-success/40')} /> : null}
+          <span aria-hidden="true" className={cx('relative z-[1] mt-px grid size-5 shrink-0 place-items-center rounded-full text-11 font-extrabold', dot[st.kind])}>
+            {st.kind === 'done' ? '✓' : st.kind === 'rej' ? '✕' : st.kind === 'back' ? <Icon name="replay" size="var(--fs-10)" /> : st.kind === 'now' ? <span className="size-1.5 rounded-full bg-current" /> : null}
+          </span>
+          <span className="flex min-w-0 flex-col leading-snug">
+            <span className={cx('text-13', st.kind === 'now' ? 'font-bold text-heading' : st.kind === 'next' ? 'text-ds-secondary' : st.kind === 'back' ? 'font-semibold text-warning-text' : st.kind === 'rej' ? 'font-semibold text-danger-text' : 'font-semibold text-heading')}>{st.title}</span>
+            {st.note ? <span className="text-12 text-heading">“{st.note}”</span> : null}
+            {st.sub ? <span className={cx('text-11', st.kind === 'now' ? 'font-semibold text-brand-text' : 'text-ds-muted')}>{st.sub}</span> : null}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function SurveyDetail({ api, item, compact = false }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
@@ -124,7 +195,7 @@ function SurveyDetail({ api, item, compact = false }) {
   const chain = (row.levels || []).filter(Boolean);
   return (
     <div className="flex flex-col gap-3">
-      {item.sentBack ? (
+      {item.sentBack && chain.length < 2 ? (
         <div className="flex items-start gap-2 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
           <Icon name="replay" size="sm" className="mt-0.5" />
           <span>
@@ -134,11 +205,7 @@ function SurveyDetail({ api, item, compact = false }) {
         </div>
       ) : null}
       {compact ? null : <AIChecks checks={item.checks || []} />}
-      {chain.length > 1 ? (
-        <p className="text-12 text-ds-secondary">
-          Approved by {chain.join(' → ')} · now with <b className="font-semibold text-heading">{row.level === 'verify' ? 'the verifier' : row.level_role || chain[0]}</b>
-        </p>
-      ) : null}
+      {chain.length > 1 ? <ApprovalTrail row={row} /> : null}
       {edits.length ? (
         <div className="flex flex-col gap-1 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
           {edits.slice(-6).map((e, i) => (

@@ -157,6 +157,63 @@ describe('To approve (the shared layout)', () => {
   });
 });
 
+describe('where an answer is (the approval timeline)', () => {
+  it('nobody approved yet: with ABM now, Head office next — never "Approved by"', async () => {
+    const { trailOf } = await import('../components/ApprovalQueue');
+    expect(trailOf({ levels: ['ABM', 'Head office'], level: 0, history: [] }).map((s) => [s.kind, s.title, s.sub])).toEqual([
+      ['now', 'With ABM', 'Now'],
+      ['next', 'Head office', 'Next'],
+    ]);
+  });
+  it('approved by ABM, sent back by Head office: both shown in order, then who has it now', async () => {
+    const { trailOf } = await import('../components/ApprovalQueue');
+    const row = {
+      levels: ['ABM', 'Head office'],
+      level: 0,
+      history: [{ status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-02 10:30:00' }],
+      back: { role: 'Head office', by_name: 'Meena S', note: 'Total is off', at: '2026-12-03 09:05:00', to: 'Ramesh K' },
+    };
+    expect(trailOf(row).map((s) => [s.kind, s.title])).toEqual([
+      ['done', 'ABM approved'],
+      ['back', 'Head office sent it back to Ramesh K'],
+      ['now', 'With ABM'],
+      ['next', 'Head office'],
+    ]);
+    expect(trailOf(row)[0].sub).toBe('Ramesh K · 2 Dec, 10:30');
+    expect(trailOf(row)[1].note).toBe('Total is off');
+  });
+  it('sent back to the rep, then approved for good: the trail ends there (nothing now or next)', async () => {
+    const { trailOf } = await import('../components/ApprovalQueue');
+    const row = {
+      levels: ['ABM', 'RBM'], level: 1, status: 'Approved', by_name: 'Arun P', at: '2026-12-03 11:00:00',
+      history: [{ status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:05:31' }, { status: 'Returned', note: 'retake the photo', by_name: 'Ramesh K', at: '2026-12-03 00:05:32' }, { status: 'Approved', level: 0, by_name: 'Ramesh K', at: '2026-12-03 00:05:33' }],
+    };
+    expect(trailOf(row).map((s) => [s.kind, s.title])).toEqual([
+      ['done', 'ABM approved'],
+      ['back', 'Sent back to the rep'],
+      ['done', 'ABM approved'],
+      ['done', 'RBM approved · final'],
+    ]);
+  });
+  it('the card shows the timeline instead of the old line', async () => {
+    const user = userEvent.setup();
+    const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
+    const orig = api.approval.bind(api);
+    vi.spyOn(api, 'approval').mockImplementation(async (a) => {
+      const r = await orig(a);
+      if (a.action === 'list' && r?.items?.length) r.items = r.items.map((x) => (x.response === 'SR-MOCK-A1' ? { ...x, levels: ['ABM', 'Head office'], level: 0, history: [] } : x));
+      return r;
+    });
+    render(<ApprovalQueue api={api} undoMs={10} />);
+    await user.click(await screen.findByText('Ganga Pharma Agencies'));
+    const sheet = await screen.findByRole('dialog');
+    const trail = within(sheet).getByRole('list', { name: 'Approval' });
+    expect(trail.textContent).toMatch(/With ABMNow/);
+    expect(trail.textContent).toMatch(/Head officeNext/);
+    expect(sheet.textContent).not.toMatch(/Approved by/);
+  });
+});
+
 describe('survey answers as layout items', () => {
   const row = {
     response: 'SR-1', campaign: 'C1', title: 'Prescription Survey', rep: 'Ravi', rep_id: 'E1', rep_hq: 'Lucknow', submitted_on: '2026-11-30 10:00', status: 'Pending', can_edit: 1,
