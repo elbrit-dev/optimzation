@@ -255,9 +255,18 @@ describe('<JoinerEnrollment>', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('says so when no employee is linked to the login', async () => {
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'no-employee', delay: 0 })} />);
-    expect(await screen.findByText(/couldn’t find your employee record/)).toBeTruthy();
+  it('shows nothing when no employee is linked to the login, and reports not needed', async () => {
+    const onStatus = vi.fn();
+    const { container } = render(<JoinerEnrollment client={createMockClient({ scenario: 'no-employee', delay: 0 })} onStatus={onStatus} />);
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ eligible: false, needed: false, missing: [] }));
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('shows nothing while loading (no "Joining details" flash before the gate decides)', async () => {
+    const { container } = render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 50 })} />);
+    expect(container.innerHTML).toBe('');
+    expect(screen.queryByText(/Joining details|Loading your details/)).toBeNull();
+    await screen.findByRole('button', { name: /enrollment form/i });
   });
 
   it('refuses to submit an incomplete form and says where', async () => {
@@ -389,9 +398,15 @@ describe('<JoinerEnrollment>', () => {
     expect(validate(form, {}, { submit: true })['doc.passbook']).toBe('Upload your bank passbook or cancelled cheque.');
   });
 
-  it('asks for a token when not signed in', () => {
-    render(<JoinerEnrollment />);
-    expect(screen.getByText('Not signed in')).toBeTruthy();
+  it('shows nothing without a token, and reports not needed after a short grace', async () => {
+    vi.useFakeTimers();
+    const onStatus = vi.fn();
+    const { container } = render(<JoinerEnrollment onStatus={onStatus} />);
+    expect(container.innerHTML).toBe('');
+    expect(onStatus).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2100);
+    expect(onStatus).toHaveBeenCalledWith({ eligible: false, needed: false, missing: [], error: 'not signed in' });
+    vi.useRealTimers();
   });
 });
 

@@ -61,7 +61,7 @@ export function JoinerEnrollment({
   const [answer, setAnswer] = useState(null);
   const [started, setStarted] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const [reload, setReload] = useState(0);
+  const signedInNow = Boolean(clientProp || mockScenario || gqlToken?.trim());
   /* Once the form has been shown, it stays (a submit makes needed false, and the thank-you card must remain). */
   const shownRef = useRef(false);
 
@@ -88,6 +88,13 @@ export function JoinerEnrollment({
     return () => { alive = false; };
   }, [clientProp, mockScenario, gqlToken, gqlEnvironment]);
 
+  /* No token after a short grace (Plasmic may bind it a tick after mount): not needed. */
+  useEffect(() => {
+    if (signedInNow) return undefined;
+    const t = setTimeout(() => onStatus?.({ eligible: false, needed: false, missing: [], error: 'not signed in' }), 2000);
+    return () => clearTimeout(t);
+  }, [signedInNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ---- load ---- */
   useEffect(() => {
     if (!client) return undefined;
@@ -108,26 +115,19 @@ export function JoinerEnrollment({
         onStatus?.({ eligible: false, needed: false, missing: [], error: e.message });
       });
     return () => { alive = false; };
-  }, [client, reload]);
+  }, [client]);
 
-  const signedIn = Boolean(clientProp || mockScenario || gqlToken?.trim());
   /* Show only to an eligible joiner with something still to fill in (the ERP's `needed`). */
   const visible = Boolean(answer?.eligible) && (answer.needed !== false || shownRef.current);
   if (visible) shownRef.current = true;
 
+  /* Nothing at all until the ERP says the form is needed: not signed in, loading, a load error, no
+     employee record, not a joiner, nothing missing. As the login -> home gate the page goes home on
+     onStatus without anything flashing on screen first. */
+  if (!visible) return null;
+
   let body;
-  if (!signedIn) {
-    body = <Notice icon="lock" title="Not signed in" text="Sign in to fill in your joining details." />;
-  } else if (loadError) {
-    body = <Notice icon="exclamation-triangle" tone="danger" title="Could not load your details" text={loadError} action={<Button type="default" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />;
-  } else if (!answer) {
-    body = <Notice icon="pi pi-spin pi-spinner" title="Loading your details…" />;
-  } else if (!answer.employee) {
-    body = <Notice icon="user" title="We couldn’t find your employee record" text={`No employee record is linked to ${answer.user}. Please contact HR to get it linked.`} />;
-  } else if (!visible) {
-    /* Not a new joiner after the cutoff, or nothing left to fill in: the form is not shown at all. */
-    return null;
-  } else if (showWelcome && !started && !answer.submitted_on) {
+  if (showWelcome && !started && !answer.submitted_on) {
     /* First the welcome screen; its button opens the form. */
     return (
       <div data-surface="app" className={cx('flex min-h-full flex-col p-3', className)} style={THEME}>
@@ -318,18 +318,6 @@ function WelcomeScreen({ answer, onBack, onStart }) {
   );
 }
 
-function Notice({ icon, title, text, tone, action }) {
-  return (
-    <Card padding="app">
-      <div role={tone === 'danger' ? 'alert' : 'status'} className="flex flex-col items-start gap-2 py-2">
-        <span className={cx('text-[length:var(--fs-16)]', tone === 'danger' ? 'text-danger-text' : 'text-ds-secondary')}><Icon name={icon} /></span>
-        <h2 className="m-0 text-[length:var(--fs-14)] font-semibold text-heading">{title}</h2>
-        {text ? <p className="m-0 text-[length:var(--fs-12)] text-body">{text}</p> : null}
-        {action}
-      </div>
-    </Card>
-  );
-}
 
 function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDone, onExit }) {
   const [form, setForm] = useState(() => fromServer(answer));
