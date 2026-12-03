@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AiCheck, QuestionCard } from '../components/QuestionCard';
 import { aiCheck, aiFlags, answerProblem, reviewFile, toPayload } from '../data/shape';
 
@@ -312,6 +312,23 @@ describe('No Elbrit product on the file', () => {
     expect(c.edits.rows).toEqual([[0, 'TELMIBRIT 40', 'elbrit_product', '', 'TELMIBRIT 40']]);
     expect(c.removed).toEqual(['Glimi M2']);
   });
+
+  /* 3 Dec 2026 · Select: only the lines to do, tick boxes, one Not Elbrit for all at the bottom, then Undo */
+  it('Select ticks the lines to do, marks them Not Elbrit together, and Undo takes it back', async () => {
+    let got = null;
+    render(<QuestionCard q={rx} index={0} value={val()} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByText('Not matched to Elbrit · 2 to do')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Ticked lines' })).getByRole('button', { name: 'Not Elbrit' }));
+    expect(got[0].ai.res['p:rows:0']).toBe('Not Elbrit');
+    expect(got[0].ai.res['p:rows:1']).toBe('Not Elbrit');
+    expect(screen.getByText('2 marked Not Elbrit')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(got[0].ai.res['p:rows:0']).toBe('');
+    expect(got[0].ai.res['p:rows:1']).toBe('');
+  });
 });
 
 /* 1 Dec 2026 · a file with Elbrit lines and lines the AI took out: only the taken-out ones ask */
@@ -542,14 +559,13 @@ describe('Answering many lines at once', () => {
     const v = [{ url: '/private/files/m.jpg', name: 'm.jpg', size: 1, ai: { state: 'clear', why: '', redo: 0, fields: many(), orig: many() } }];
     let got = null;
     const { rerender } = render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    fireEvent.click(screen.getByLabelText('Tick Telma 40'));
-    fireEvent.click(screen.getByLabelText('Tick Glimi M2'));
-    expect(screen.getByText('2 ticked')).toBeTruthy();
-    expect(screen.queryByLabelText('Elbrit product for the ticked lines')).toBeNull();
-    /* 2 Dec 2026 · a ticked line has no Elbrit choice of its own (the bar decides for the ticked lines) */
-    expect(screen.queryByLabelText('Elbrit product for Telma 40')).toBeNull();
-    expect(screen.getByLabelText('Elbrit product for Pan 40')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Untick all'));
+    /* 3 Dec 2026 · Select shows only the lines to do, each with a tick box; the bar at the bottom marks them */
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(screen.getByLabelText(/Telma 40/));
+    fireEvent.click(screen.getByLabelText(/Glimi M2/));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.queryByLabelText('Elbrit product for Pan 40')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop selecting' }));
     fireEvent.click(screen.getByLabelText('Elbrit product for Telma 40'));
     fireEvent.change(await screen.findByLabelText('Search Elbrit products'), { target: { value: 'telmi' } });
     expect(screen.queryByRole('button', { name: 'GLIMIBRIT M2' })).toBeNull();
@@ -559,11 +575,11 @@ describe('Answering many lines at once', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'TELMIBRIT 40' }));
     expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
     rerender(<QuestionCard q={file} index={0} value={got} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} />);
-    expect(screen.getByText('2/3 done')).toBeTruthy();
-    fireEvent.click(screen.getAllByLabelText('Tick all lines')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Not Elbrit for the ticked lines' }));
-    expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual([null, null, null]);
-    expect(Object.values(got[0].ai.res)).toEqual(['Not Elbrit', 'Not Elbrit', 'Not Elbrit']);
+    expect(screen.getByText('1 to do')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull(); /* one line left: no Select */
+    fireEvent.click(screen.getAllByRole('button', { name: 'Not Elbrit', pressed: false })[2]);
+    expect(got[0].ai.fields.rows.map((r) => r.elbrit_product)).toEqual(['TELMIBRIT 40', 'TELMIBRIT 40', null]);
+    expect(got[0].ai.res['p:rows:2']).toBe('Not Elbrit');
     expect(answerProblem(file, got)).toBeNull();
   });
 });
