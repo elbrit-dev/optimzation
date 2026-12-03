@@ -67,12 +67,14 @@ class FakeDB:
             return [D(name="ITEM A", item_name="Item A Tab", brand="BRAND A")]
         if "`tabLeave Application`" in q:
             return [D(emp="E3", f="2026-08-01", t="2026-08-03", half=0)]   # Sat, Sun, Mon -> 2 days
-        if "SELECT DISTINCT role_profile_list AS s, parent AS d" in q:
-            return [D(s="BE1-TEST-A", d="DR-1"), D(s="BE1-TEST-A", d="DR-2"), D(s="BE1-TEST-A", d="DR-3"),
-                    D(s="BE2-TEST-B", d="DR-4"), D(s="BE3-TEST-C", d="DR-1"), D(s="BE9-OTHER", d="DR-9")]
+        if "SELECT DISTINCT rp.role_profile_list AS s, rp.parent AS d" in q:
+            assert "l.status = 'Active'" in q
+            return [D(s=s_, d=d_, ln="Dr " + d_, dc=d_[3:], sp="cp", ct="A", te="HQ-One")
+                    for s_, d_ in [("BE1-TEST-A", "DR-1"), ("BE1-TEST-A", "DR-2"), ("BE1-TEST-A", "DR-3"),
+                                   ("BE2-TEST-B", "DR-4"), ("BE3-TEST-C", "DR-1"), ("BE9-OTHER", "DR-9")]]
         if "p.reference_doctype AS rt" in q:
             assert values["a"] == "2026-08-01 00:00:00" and values["b"].startswith("2026-08-31")
-            assert values["ya"] == "2026-05-01 00:00:00"
+            assert "ya" not in values and "AS last" not in q
             return [D(rt="Employee", rn="E3", own="E3", doc="DR-1", done=1, planned=1, missed=0, last=None),
                     D(rt="Employee", rn="E3", own="E3", doc="DR-2", done=0, planned=2, missed=1, last=datetime.date(2026, 7, 10)),
                     D(rt="User", rn="BE1@Example.test", own="E1", doc="DR-3", done=0, planned=0, missed=0, last=datetime.date(2026, 5, 1)),
@@ -277,9 +279,9 @@ check(cg["month"] == "2026-08", "coverage for the month asked")
 check(cg["seats"] == {str(cs["BE1-TEST-A"]): [3, 1], str(cs["BE2-TEST-B"]): [1, 0], str(cs["BE3-TEST-C"]): [1, 0]},
       "listed and visited per seat; a seat outside the scope is dropped")
 got = sorted([[cv["tree"][r[0]]["id"], cg["doctors"][r[1]][0]] + r[2:] for r in cg["rows"]])
-check(got == [["BE1-TEST-A", "DR-2", 2, 1, "2026-07-10"], ["BE1-TEST-A", "DR-3", 0, 0, "2026-05-01"],
-              ["BE2-TEST-B", "DR-4", 0, 0, None], ["BE3-TEST-C", "DR-1", 0, 0, "2026-06-01"]],
-      "unvisited listed doctors: planned/missed, last visit by the seat's own holder; vacant seat all unvisited")
+check(got == [["BE1-TEST-A", "DR-2", 2, 1], ["BE1-TEST-A", "DR-3", 0, 0],
+              ["BE2-TEST-B", "DR-4", 0, 0], ["BE3-TEST-C", "DR-1", 0, 0]],
+      "unvisited listed doctors: planned/missed by the seat's own holder; vacant seat all unvisited")
 check(cg["doctors"][[d[0] for d in cg["doctors"]].index("DR-2")][1] == "Dr DR-2", "coverage doctors named from Lead")
 nc, _ = run("sm@example.test", {"upto": "2026-09", "parts": "tree,doctors"})
 check("coverage" not in nc, "coverage never by default")

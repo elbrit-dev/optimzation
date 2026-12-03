@@ -564,16 +564,18 @@ else:
         if not with_drafts:
             draft_count("doctors", drafts)
 
-        # Doctors each seat is assigned (the Lead's seat list) — a seat's
-        # doctors with no support at all show only here.
+        mark("doctorRows")
+        # Doctors each seat is assigned (the Lead's seat list, Active Leads
+        # only) — a seat's doctors with no support at all show only here.
         assigned = {}
         for part in chunks(seats):
             for r in frappe.db.sql("""
-                SELECT role_profile_list AS s, COUNT(DISTINCT parent) AS n
-                FROM `tabRole Profile Multiselect`
-                WHERE parenttype = 'Lead' AND parentfield = 'custom_role_profile'
-                  AND role_profile_list IN %(seats)s
-                GROUP BY role_profile_list
+                SELECT rp.role_profile_list AS s, COUNT(DISTINCT rp.parent) AS n
+                FROM `tabRole Profile Multiselect` rp
+                INNER JOIN `tabLead` l ON l.name = rp.parent AND l.status = 'Active'
+                WHERE rp.parenttype = 'Lead' AND rp.parentfield = 'custom_role_profile'
+                  AND rp.role_profile_list IN %(seats)s
+                GROUP BY rp.role_profile_list
             """, {"seats": part}, as_dict=True):
                 assigned[str(si_of[r.get("s")])] = int(r.get("n") or 0)
         answer["doctors"] = {"rows": rows, "assigned": assigned, "from": support_from}
@@ -866,35 +868,41 @@ else:
 
     # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM)
     # The doctors on each seat's list — the Lead's Sales Team role profiles
-    # (custom_role_profile) — that the seat's holder did NOT visit that month.
+    # (custom_role_profile), Active Leads only (~8k Inactive ones still list a
+    # seat) — that the seat's holder did NOT visit that month.
     # A visit is the Effort block's: a done participant row of a Doctor Visit
     # plan, by the holder (alone or joint). A vacant seat has no holder, so
     # its whole list is unvisited; the screen says so.
     #   seats    {s: [listed, visited]}  every seat in scope with a list
     #   doctors  [[id, name, code, specialty, category, hq]]
-    #   rows     [s, doctor, planned, missed, lastVisit]  only the unvisited:
-    #            planned = plans for the month (none done), missed = those on
-    #            days already gone, lastVisit = the holder's last done visit
-    #            in the 3 months before (null: none — "3+ months")
+    #   rows     [s, doctor, planned, missed]  only the unvisited: planned =
+    #            plans for the month (none done), missed = those on days
+    #            already gone. Only the month is read — no history.
     if "coverage" in parts:
         cm = form.get("month") or ""
         if not valid_month(cm) or mi.get(cm) is None:
             cm = months[-1]
         listed = {}            # seat|doctor -> 1
         per_seat = {}
+        lead_of = {}           # doctor -> [id, name, code, specialty, category, hq]
         for part in chunks(seats):
             for r in frappe.db.sql("""
-                SELECT DISTINCT role_profile_list AS s, parent AS d
-                FROM `tabRole Profile Multiselect`
-                WHERE parenttype = 'Lead' AND parentfield = 'custom_role_profile'
-                  AND role_profile_list IN %(seats)s
+                SELECT DISTINCT rp.role_profile_list AS s, rp.parent AS d, l.lead_name AS ln,
+                       l.custom_doctor_code AS dc, l.custom_specialty AS sp, l.custom_category AS ct, l.territory AS te
+                FROM `tabRole Profile Multiselect` rp
+                INNER JOIN `tabLead` l ON l.name = rp.parent AND l.status = 'Active'
+                WHERE rp.parenttype = 'Lead' AND rp.parentfield = 'custom_role_profile'
+                  AND rp.role_profile_list IN %(seats)s
             """, {"seats": part}, as_dict=True):
                 if si_of.get(r.get("s")) is None or not r.get("d"):
                     continue
                 listed[r.get("s") + "|" + r.get("d")] = 1
+                if r.get("d") not in lead_of:
+                    lead_of[r.get("d")] = [r.get("d"), r.get("ln") or r.get("d"), r.get("dc"),
+                                           (r.get("sp") or "").upper() or None, r.get("ct"), r.get("te")]
                 per_seat[r.get("s")] = per_seat.get(r.get("s"), 0) + 1
+        mark("covList")
         seen = {}              # seat|doctor -> [done, planned, missed]
-        last_seen = {}         # seat|doctor -> last done visit date
         cov_emps = []
         for s in seats:
             for h in holders.get(s) or []:
@@ -914,25 +922,21 @@ else:
         for e in frappe.get_all("Employee", fields=["name", "user_id"], limit_page_length=0):
             if e.get("user_id"):
                 emp_by_user[str(e.get("user_id")).lower()] = e.get("name")
-        # ONE scan: the month (done / planned / missed) and the 3 months
-        # before it (the last done visit) — "not visited in 3+ months" needs
-        # no more history than that.
+        # The month only: done / planned / missed per person and doctor.
         for part in chunks(cov_emps):
             users = [u for u in users_of if users_of[u] in part]
             q = {"emps": part, "users": users or ["-"],
                  "a": first_day(cm) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
-                 "ya": first_day(add_months(cm, -3)) + " 00:00:00", "today": today + " 00:00:00"}
+                 "today": today + " 00:00:00"}
             for r in frappe.db.sql("""
                 SELECT p.reference_doctype AS rt, p.reference_docname AS rn, e.custom_employee_id AS own,
                        e.custom_doctor AS doc,
-                       SUM(CASE WHEN e.starts_on >= %(a)s AND """ + DONE + """ THEN 1 ELSE 0 END) AS done,
-                       SUM(CASE WHEN e.starts_on >= %(a)s THEN 1 ELSE 0 END) AS planned,
-                       SUM(CASE WHEN e.starts_on >= %(a)s AND p.custom_visit_time IS NULL
-                                 AND e.starts_on < %(today)s THEN 1 ELSE 0 END) AS missed,
-                       MAX(CASE WHEN e.starts_on < %(a)s AND """ + DONE + """ THEN DATE(e.starts_on) END) AS last
+                       SUM(CASE WHEN """ + DONE + """ THEN 1 ELSE 0 END) AS done,
+                       COUNT(*) AS planned,
+                       SUM(CASE WHEN p.custom_visit_time IS NULL AND e.starts_on < %(today)s THEN 1 ELSE 0 END) AS missed
                 FROM `tabEvent` e
                 INNER JOIN `tabEvent Participants` p ON p.parent = e.name AND p.parenttype = 'Event'
-                WHERE e.event_category = 'Doctor Visit plan' AND e.starts_on BETWEEN %(ya)s AND %(b)s
+                WHERE e.event_category = 'Doctor Visit plan' AND e.starts_on BETWEEN %(a)s AND %(b)s
                   AND e.custom_doctor IS NOT NULL AND """ + MINE + """
                 GROUP BY p.reference_doctype, p.reference_docname, e.custom_employee_id, e.custom_doctor
             """, q, as_dict=True):
@@ -950,10 +954,7 @@ else:
                 c[1] = c[1] + int(r.get("planned") or 0)
                 c[2] = c[2] + int(r.get("missed") or 0)
                 seen[k] = c
-                if r.get("last"):
-                    d = str(r.get("last"))[:10]
-                    if k not in last_seen or d > last_seen[k]:
-                        last_seen[k] = d
+        mark("covVisits")
         cov_ids = []
         cov_i = {}
         crow = []
@@ -968,19 +969,8 @@ else:
             if cov_i.get(d) is None:
                 cov_i[d] = len(cov_ids)
                 cov_ids.append(d)
-            crow.append([si_of[s], cov_i[d], c[1], c[2], last_seen.get(k)])
-        cinfo = [None] * len(cov_ids)
-        for part in chunks(cov_ids):
-            for r in frappe.db.sql("""
-                SELECT name, lead_name, custom_doctor_code, custom_specialty, custom_category, territory
-                FROM `tabLead` WHERE name IN %(ids)s
-            """, {"ids": part}, as_dict=True):
-                cinfo[cov_i[r.get("name")]] = [r.get("name"), r.get("lead_name"), r.get("custom_doctor_code"),
-                                               (r.get("custom_specialty") or "").upper() or None,
-                                               r.get("custom_category"), r.get("territory")]
-        for i in range(len(cov_ids)):
-            if cinfo[i] is None:
-                cinfo[i] = [cov_ids[i], cov_ids[i], None, None, None, None]
+            crow.append([si_of[s], cov_i[d], c[1], c[2]])
+        cinfo = [lead_of.get(d) or [d, d, None, None, None, None] for d in cov_ids]
         cseats = {}
         for s in per_seat:
             cseats[str(si_of[s])] = [per_seat[s], visited.get(s, 0)]

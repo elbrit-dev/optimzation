@@ -404,11 +404,11 @@ describe('not visited', () => {
       seats: { 0: [10, 9], 1: [20, 15], 2: [5, 0], 3: [8, 8] },
       doctors: [['DR-1', 'Dr One', '1', 'CP', 'A', 'HQ-1'], ['DR-2', 'Dr Two', '2', null, null, 'HQ-2'], ['DR-3', 'Dr Three', null, null, null, null], ['DR-4', 'Dr Four', null, null, null, null]],
       rows: [
-        [1, 0, 2, 1, '2026-07-20'],   // Bea: planned, missed
-        [0, 0, 0, 0, '2026-04-02'],   // Cy: same doctor, not planned, long
-        [1, 1, 0, 0, null],           // Bea: never seen
-        [2, 2, 0, 0, null],           // vacant BE2
-        [3, 3, 1, 1, '2026-08-01'],   // BE9 — outside ABM1
+        [1, 0, 2, 1],   // Bea: planned, missed
+        [0, 0, 0, 0],   // Cy: same doctor, not planned
+        [1, 1, 0, 0],   // Bea: not planned
+        [2, 2, 0, 0],   // vacant BE2
+        [3, 3, 1, 1],   // BE9 — outside ABM1
       ],
     },
   };
@@ -419,14 +419,14 @@ describe('not visited', () => {
     expect(coverageSummary(ix, cov, scopeOf(ix, { kind: 'seat', id: 'BE9' }))).toMatchObject({ listed: 8, notVisited: 0 });
     expect(coverageSummary(ix, null, ABM)).toBeNull();
   });
-  it('one row per doctor: planned / not planned / long / vacant, vacant last', () => {
+  it('one row per doctor: planned / not planned / vacant, vacant last', () => {
     const n = notVisited(ix, cov, ABM, M('2026-08'));
-    expect(n.rows.map((r) => [r.doctor, r.kind, r.long, r.seats.map((x) => x.name)])).toEqual([
-      ['DR-2', 'unplanned', true, ['Bea']],
-      ['DR-1', 'planned', false, ['Bea', 'Cy']],
-      ['DR-3', 'vacant', false, ['Vacant · BE2']],
+    expect(n.rows.map((r) => [r.doctor, r.kind, r.seats.map((x) => x.name)])).toEqual([
+      ['DR-1', 'planned', ['Bea', 'Cy']],
+      ['DR-2', 'unplanned', ['Bea']],
+      ['DR-3', 'vacant', ['Vacant · BE2']],
     ]);
-    expect(n.rows[1]).toMatchObject({ planned: 2, missed: 1, last: '2026-07-20' });
-    expect(n.summary).toMatchObject({ doctors: 3, planned: 1, unplanned: 1, long: 1, vacant: 1, notVisited: 11 });
+    expect(n.rows[0]).toMatchObject({ planned: 2, missed: 1 });
+    expect(n.summary).toMatchObject({ doctors: 3, planned: 1, unplanned: 1, vacant: 1, notVisited: 11 });
   });
 });

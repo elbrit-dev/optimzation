@@ -15,12 +15,10 @@ import { DoctorExtra } from './DoctorsSection';
  *
  *   Planned, not met   a visit was planned that month, never made
  *   Not planned        not even on the plan
- *   Not visited 3+ months  no visit by the holder in the 3 months before either
  *   Vacant seat        nobody holds the seat, so nobody could visit */
 
 const PILL = { planned: 'pending', unplanned: 'rejected', vacant: 'draft' };
 const PAGE = 40;
-const day = (d) => (d ? `${Number(d.slice(8, 10))} ${monthShort(d.slice(0, 7))}` : null);
 const label = (id) => NOT_VISITED_KINDS.find((k) => k.id === id)?.label;
 const who = (x) => `${String(x.name ?? '').split(' / ')[0]}${x.tier ? ` (${x.tier})` : ''}`;
 
@@ -42,14 +40,12 @@ function NotVisitedCard({ r, onOpen }) {
       </div>
 
       <div>
-        <div className="text-18 font-semibold text-heading">{r.last ? `Last visited ${day(r.last)}` : 'No visit in 3+ months'}</div>
-        <div className="text-11 text-ds-secondary">
+        <div className="text-16 font-semibold text-heading">
           {r.vacant
-            ? 'the seat has no one in it'
+            ? 'Seat vacant'
             : r.planned
               ? `${count(r.planned, 'visit')} planned${r.missed ? `, ${r.missed} missed` : ''}`
-              : 'not on the plan this month'}
-          {r.long ? <span className="font-medium text-danger-text"> · 3+ months</span> : null}
+              : 'Not on the plan'}
         </div>
       </div>
 
@@ -75,7 +71,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
   const rows = useMemo(() => {
     if (!data) return [];
     const s = q.trim().toLowerCase();
-    return data.rows.filter((r) => (kind === 'all' || (kind === 'long' ? r.long : r.kind === kind))
+    return data.rows.filter((r) => (kind === 'all' || r.kind === kind)
       && (!s || `${r.name} ${r.spec ?? ''} ${r.hq ?? ''} ${r.seats.map((x) => x.name).join(' ')}`.toLowerCase().includes(s)));
   }, [data, kind, q]);
 
@@ -121,10 +117,10 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
           <div className="text-20 font-semibold text-heading tabular-nums">{S.unplanned}</div>
           <div className="text-12 text-ds-secondary">{S.supportAtRisk ? `${rupees(S.supportAtRisk)} support at stake` : 'doctors'}</div>
         </Card>
-        <Card padding="app" onClick={() => setKind('long')} selected={kind === 'long'}>
-          <div className="text-11 text-ds-secondary">Not visited 3+ months</div>
-          <div className="text-20 font-semibold text-heading tabular-nums">{S.long}</div>
-          <div className="text-12 text-ds-secondary">{S.vacant ? `+ ${S.vacant} on vacant seats` : 'doctors'}</div>
+        <Card padding="app" onClick={() => setKind('vacant')} selected={kind === 'vacant'}>
+          <div className="text-11 text-ds-secondary">Vacant seat</div>
+          <div className="text-20 font-semibold text-heading tabular-nums">{S.vacant}</div>
+          <div className="text-12 text-ds-secondary">no one to visit</div>
         </Card>
       </div>
       <p className="-mt-2 text-11 text-ds-muted">
@@ -177,7 +173,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={PILL[shownDoc.kind]}>{label(shownDoc.kind)}</StatusPill>
                     <span className="text-12 text-ds-secondary">
-                      Not visited in {monthShort(months[mi])} · {shownDoc.last ? `last visited ${day(shownDoc.last)}` : 'no visit in 3+ months'}
+                      Not visited in {monthShort(months[mi])}
                     </span>
                   </div>
                   <div>

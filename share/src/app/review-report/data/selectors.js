@@ -728,7 +728,6 @@ export function hqDayTable(ix, scope, own, kind) {
 export const NOT_VISITED_KINDS = [
   { id: 'planned', label: 'Planned, not met' },
   { id: 'unplanned', label: 'Not planned' },
-  { id: 'long', label: 'Not visited 3+ months' },
   { id: 'vacant', label: 'Vacant seat' },
 ];
 
@@ -757,21 +756,19 @@ export function notVisited(ix, cov, scope, mi) {
   const C = cov?.coverage;
   if (!C) return null;
   const map = seatsOf(ix, cov);
-  const longAgo = `${addMonths(C.month, -3)}-01`;
   const per = new Map();
-  for (const [cs, d, planned, missed, last] of C.rows) {
+  for (const [cs, d, planned, missed] of C.rows) {
     const s = map[cs];
     if (!scope.seats.has(s)) continue;
     let r = per.get(d);
     if (!r) {
-      r = { seats: [], planned: 0, missed: 0, last: null };
+      r = { seats: [], planned: 0, missed: 0 };
       per.set(d, r);
     }
     const node = ix.tree[s];
     r.seats.push({ seat: s, name: node?.vacant ? `Vacant · ${node.id}` : node?.name, tier: node?.tier ?? null, vacant: Boolean(node?.vacant) });
     r.planned += planned;
     r.missed += missed;
-    if (last && (!r.last || last > r.last)) r.last = last;
   }
 
   /* This month's doctor support in scope, to put the valuable doctors first. */
@@ -795,16 +792,13 @@ export function notVisited(ix, cov, scope, mi) {
       seats: r.seats,
       planned: r.planned,
       missed: r.missed,
-      last: r.last,
       vacant,
       kind: vacant ? 'vacant' : r.planned ? 'planned' : 'unplanned',
-      long: !vacant && (!r.last || r.last < longAgo),
       support: k == null ? 0 : support.get(k) ?? 0,
     });
   }
   rows.sort((a, b) => Number(a.vacant) - Number(b.vacant)
     || b.support - a.support
-    || String(a.last ?? '').localeCompare(String(b.last ?? ''))
     || String(a.name).localeCompare(String(b.name)));
 
   const count = (f) => rows.filter(f).length;
@@ -816,17 +810,12 @@ export function notVisited(ix, cov, scope, mi) {
       doctors: rows.length,
       planned: count((r) => r.kind === 'planned'),
       unplanned: count((r) => r.kind === 'unplanned'),
-      long: count((r) => r.long),
       vacant: count((r) => r.vacant),
       supportAtRisk: rows.reduce((t, r) => t + r.support, 0),
     },
   };
 }
 
-function addMonths(m, n) {
-  const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
 
 /* ---- investment (Doctor Service) ---------------------------------------- */
 
