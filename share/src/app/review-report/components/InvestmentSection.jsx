@@ -6,6 +6,7 @@ import { LEVELS, doctorExtra, investment } from '../data/selectors';
 import { count, monthShort, pct, ratio, rupees } from '../data/format';
 import { Empty, Roi } from './bits';
 import { DoctorExtra } from './DoctorsSection';
+import { useWantVisits } from '../data/useDocVisits';
 import { MonthGrid } from './MonthGrid';
 
 /* The Tot. Invest. sheet and the investment side of SERVICE DETAILS, from
@@ -100,13 +101,13 @@ function SpendCard({ d, extra, onOpen }) {
         <dt className="text-ds-muted">Support</dt>
         <dd className="truncate text-ds-secondary">{rupees(d.support)} this FY</dd>
         <dt className="text-ds-muted">Last visit</dt>
-        <dd className="truncate text-ds-secondary">{visits == null ? 'loading…' : visits.length ? visits.join(' · ') : 'none since Jan'}</dd>
+        <dd className="truncate text-ds-secondary">{visits == null ? (extra?.visitsFailed ? '—' : 'loading…') : visits.length ? visits.join(' · ') : 'none since Jan'}</dd>
       </dl>
     </button>
   );
 }
 
-export function InvestmentSection({ ix, scope, mi, open, onMonth, visitsLoading }) {
+export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = false }) {
   const inv = useMemo(() => investment(ix, scope, mi), [ix, scope, mi]);
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(PAGE);
@@ -123,6 +124,9 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, visitsLoading 
   useEffect(() => setShown(PAGE), [q, inv]);
   const at = (i) => inv.months.find((m) => m.i === i);
   const roi = inv.ytd ? inv.supportYtd / inv.ytd : null;
+  const dv = useWantVisits([...doctors.slice(0, shown).map((d) => d.doctor), ...(shownPick ? [shownPick.doctor] : [])]);
+
+  if (loading) return <Empty>Loading doctor service…</Empty>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -239,7 +243,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, visitsLoading 
           <>
             <div className="grid gap-3 @2xl/report:grid-cols-2">
               {doctors.slice(0, shown).map((d) => (
-                <SpendCard key={d.doctor} d={d} extra={doctorExtra(ix, d.doctor, scope, mi)} onOpen={() => setPick(d)} />
+                <SpendCard key={d.doctor} d={d} extra={doctorExtra(ix, d.doctor, scope, mi, dv?.get(d.doctor))} onOpen={() => setPick(d)} />
               ))}
             </div>
             {doctors.length > shown ? (
@@ -269,7 +273,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, visitsLoading 
               </Sheet.Header>
               <Sheet.Body>
                 <div className="flex flex-col gap-4 p-4">
-                  <DoctorExtra extra={doctorExtra(ix, shownPick.doctor, scope, mi)} visitsLoading={visitsLoading} />
+                  <DoctorExtra extra={doctorExtra(ix, shownPick.doctor, scope, mi, dv?.get(shownPick.doctor))} />
                 </div>
               </Sheet.Body>
             </>

@@ -5,6 +5,7 @@ import { Button, Card, ChipRow, Field, Icon, SectionLabel, Sheet, StatusPill, us
 import { BUCKETS, LEVELS, doctorExtra } from '../data/selectors';
 import { count, monthShort, rupees } from '../data/format';
 import { Delta, Empty, Notice, Roi, Spark } from './bits';
+import { useWantVisits } from '../data/useDocVisits';
 
 /* Doctor support for the month against each doctor's own recent average —
  * the paper review's SERVICE DETAILS sheet turned around: instead of 587 rows
@@ -69,7 +70,7 @@ function DoctorCard({ r, extra, months, from, onOpen }) {
           ) : null}
         </dd>
         <dt className="text-ds-muted">Last visit</dt>
-        <dd className="truncate text-ds-secondary">{visits == null ? 'loading…' : visits.length ? visits.join(' · ') : 'none since Jan'}</dd>
+        <dd className="truncate text-ds-secondary">{visits == null ? (extra?.visitsFailed ? '—' : 'loading…') : visits.length ? visits.join(' · ') : 'none since Jan'}</dd>
         <dt className="text-ds-muted">Service</dt>
         <dd className="truncate text-ds-secondary">
           {extra?.serviceTotal ? `${rupees(extra.serviceTotal)} this FY` : 'none this FY'}
@@ -92,7 +93,7 @@ function DoctorCard({ r, extra, months, from, onOpen }) {
   );
 }
 
-export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, visitsLoading }) {
+export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, loading = false }) {
   const [bucket, setBucket] = useState('down');
   const [q, setQ] = useState('');
   const [doc, setDoc] = useState(null);
@@ -107,6 +108,10 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
       && (!s || `${r.name} ${r.spec ?? ''} ${r.hq ?? ''} ${r.seats.join(' ')}`.toLowerCase().includes(s)));
     return bucket === 'up' || bucket === 'new' ? [...list].reverse() : list;
   }, [buckets, bucket, q]);
+  /* Visit history for the cards on screen and the open doctor only. */
+  const dv = useWantVisits([...rows.slice(0, shown).map((r) => r.doctor), ...(shownDoc ? [shownDoc.doctor] : [])]);
+
+  if (loading) return <Empty>Loading doctor support…</Empty>;
 
   if (buckets.missing) {
     return (
@@ -128,15 +133,9 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
     { key: 'all', label: 'All', count: buckets.rows.length },
   ];
   const base = buckets.baseline.map((i) => monthShort(months[i])).reverse().join(', ');
-  const isOpen = open && months[mi] >= open;
 
   return (
     <div className="flex flex-col gap-4">
-      {isOpen ? (
-        <Notice>
-          {monthShort(months[mi])} is still being entered — doctors not yet entered show as &ldquo;Dropped&rdquo;. Review a closed month for the final picture.
-        </Notice>
-      ) : null}
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-5">
         {BUCKETS.map((b) => (
           <Card key={b.id} padding="app" onClick={() => setBucket(b.id)} selected={bucket === b.id}>
@@ -169,7 +168,7 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
                 <DoctorCard
                   key={r.doctor}
                   r={r}
-                  extra={doctorExtra(ix, r.doctor, scope, mi)}
+                  extra={doctorExtra(ix, r.doctor, scope, mi, dv?.get(r.doctor))}
                   months={months}
                   from={buckets.seriesFrom}
                   onOpen={() => setDoc(r)}
@@ -207,7 +206,7 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
                     </span>
                   </div>
                   {shownDoc.seats.length ? <p className="text-12 text-ds-secondary">Supported through {shownDoc.seats.join(', ')}</p> : null}
-                  <DoctorExtra extra={doctorExtra(ix, shownDoc.doctor, scope, mi)} visitsLoading={visitsLoading} />
+                  <DoctorExtra extra={doctorExtra(ix, shownDoc.doctor, scope, mi, dv?.get(shownDoc.doctor))} />
                 </div>
               </Sheet.Body>
             </>
@@ -273,8 +272,9 @@ function FyTable({ rows, visitsLoading }) {
   );
 }
 
-export function DoctorExtra({ extra, visitsLoading }) {
+export function DoctorExtra({ extra }) {
   if (!extra) return null;
+  const visitsLoading = !extra.visitsKnown && !extra.visitsFailed;
   const lv = extra.lastVisit;
   return (
     <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-3 text-13">
@@ -297,7 +297,7 @@ export function DoctorExtra({ extra, visitsLoading }) {
             ))}
           </div>
         ) : (
-          <p className="text-12 text-ds-muted">{visitsLoading ? 'Loading visits…' : 'Visits not loaded.'}</p>
+          <p className="text-12 text-ds-muted">{visitsLoading ? 'Loading visits…' : 'Visits could not be loaded.'}</p>
         )}
       </div>
       {extra.roi ? (

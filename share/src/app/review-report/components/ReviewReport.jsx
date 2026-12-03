@@ -4,15 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Icon, SegmentedControl, Tabs, cx } from '@/design-system';
 import FyMonthPicker from '@/components/FyMonthPicker';
 import { useReview } from '../data/useReview';
+import { DocVisitsContext, useDocVisits } from '../data/useDocVisits';
 import {
   attention,
   chainOf,
+  coverageSummary,
   defaultMonth,
   deptShort,
   doctorBuckets,
   hqRows,
   indexAnswer,
-  isOpen,
   resolvePicks,
   salesGrid,
   scopeOf,
@@ -22,7 +23,7 @@ import {
   stockists,
   trend,
 } from '../data/selectors';
-import { monthLong, monthShort } from '../data/format';
+import { monthLong } from '../data/format';
 import { OverviewSection } from './OverviewSection';
 import { EffortSection } from './EffortSection';
 import { InvestmentSection } from './InvestmentSection';
@@ -30,6 +31,7 @@ import { ProductsSection } from './ProductsSection';
 import { MoreSection } from './MoreSection';
 import { SalesSection } from './SalesSection';
 import { DoctorsSection } from './DoctorsSection';
+import { NotVisitedSection } from './NotVisitedSection';
 import { StockistsSection } from './StockistsSection';
 import { ScopeTree } from './ScopeTree';
 import { Notice } from './bits';
@@ -61,6 +63,7 @@ const TABS = [
   { id: 'sales', label: 'Sales' },
   { id: 'effort', label: 'Effort' },
   { id: 'doctors', label: 'Doctors' },
+  { id: 'missed', label: 'Not visited' },
   { id: 'stockists', label: 'Stockists' },
   { id: 'investment', label: 'Investment' },
   { id: 'products', label: 'Products' },
@@ -69,12 +72,28 @@ const TABS = [
    exists on MOCK data (data/mocks.js) and shows only with showMockSheets. */
 const MOCK_TAB = { id: 'more', label: 'Other sheets · mock' };
 
-/* Two calls. The core (≈2 s on production) draws the page; the rest —
-   visits, leave and products (≈8 s) — follows in the background and
-   replaces it with a superset, so nothing on screen changes but the gaps
-   filling in. */
-const CORE = 'tree,sales,secondary,doctors,service';
-const ALL = `${CORE},effort,products`;
+/* One call per block group, all started together, none repeating another
+   (whole company on production: sales ≈4 s, doctors ≈13 s, products ≈10 s,
+   effort ≈30 s). Sales + secondary draw the page; each tab waits only for
+   its own block. A doctor's visit history is not in any of them: the cards
+   on screen ask for theirs (useDocVisits). */
+const BASE = 'tree,sales,secondary';
+const DOCTORS = 'tree,doctors,service';
+const PRODUCTS = 'tree,products';
+const EFFORT = 'tree,effort';
+
+/* The blocks of the side calls laid over the base answer. */
+function mergeAnswer(base, docs, prod, eff) {
+  if (!base) return null;
+  const out = { ...base };
+  if (docs) {
+    for (const k of ['doctors', 'service', 'doctorIds', 'doctorInfo', 'doctorFirst']) if (docs[k] !== undefined) out[k] = docs[k];
+    out.meta = { ...base.meta, draftLines: { ...base.meta?.draftLines, ...docs.meta?.draftLines } };
+  }
+  if (prod?.products) out.products = prod.products;
+  if (eff?.effort) out.effort = eff.effort;
+  return out;
+}
 
 const LENSES = [
   { id: 'team', label: 'Team' },
@@ -92,11 +111,15 @@ function lastFullMonth(now = new Date()) {
 export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, includeDrafts = false, title = 'Monthly review', showMockSheets = false }) {
   const [until] = useState(() => upto || lastFullMonth());
   const ask = { gqlEnvironment, gqlToken, root, fy, upto: upto || until, drafts: includeDrafts };
-  const core = useReview({ ...ask, parts: CORE });
-  const full = useReview({ ...ask, parts: ALL, enabled: Boolean(core.data) });
-  const data = full.data ?? core.data;
+  const core = useReview({ ...ask, parts: BASE });
+  const docs = useReview({ ...ask, parts: DOCTORS });
+  const prod = useReview({ ...ask, parts: PRODUCTS });
+  const eff = useReview({ ...ask, parts: EFFORT });
+  const data = useMemo(() => mergeAnswer(core.data, docs.data, prod.data, eff.data), [core.data, docs.data, prod.data, eff.data]);
   const { error, loading, reload } = core;
-  const restLoading = Boolean(core.data) && !full.data && !full.error;
+  const doctorsLoading = !docs.data && !docs.error;
+  const effortLoading = !eff.data && !eff.error;
+  const productsLoading = !prod.data && !prod.error;
   const ix = useMemo(() => (data ? indexAnswer(data) : null), [data]);
 
   const [lens, setLens] = useState('team');
@@ -107,6 +130,14 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   /* The tree panel on a phone: closed shows only the current pick, so the
      numbers are not pushed below the fold. From @5xl it is always open. */
   const [treeOpen, setTreeOpen] = useState(false);
+
+  /* Not visited: each seat's doctor list against its holder's visits, one
+     month per call (whole company ≈7 s). Started with the page — the
+     Overview shows its headline — and kept up with the month. */
+  const covMonth = ix && mi != null ? ix.months[mi] : null;
+  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, enabled: Boolean(covMonth) });
+  const cov = covCall.data?.coverage?.month === covMonth ? covCall.data : null;
+  const docVisits = useDocVisits(ask, covMonth);
 
   /* Another root, FY or month range starts over at its top. The background
      answer (same root, more blocks) must NOT: it would throw away a pick
@@ -135,12 +166,13 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
       trend: trend(ix, scope),
       grid: salesGrid(ix, scope),
       doctors: doctorBuckets(ix, scope, mi),
+      coverage: cov ? coverageSummary(ix, cov, scope) : null,
       stock: stockists(ix, scope, mi),
       hqs: hqRows(ix, scope, mi),
       attention: attention(ix, scope, mi),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ix, ready, deptLens, dept, pickKey, mi]);
+  }, [ix, ready, deptLens, dept, pickKey, mi, cov]);
 
   const seatOnly = (id) => setPicks([{ id, includeSubtree: true }]);
   const pick = (s) => {
@@ -149,11 +181,13 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   };
 
   const shell = (children) => (
-    <div data-surface="app" className="@container/report min-h-full bg-sunken">
-      <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-3 @2xl/report:max-w-3xl @2xl/report:gap-5 @2xl/report:p-5 @5xl/report:max-w-6xl @5xl/report:p-6">
-        {children}
+    <DocVisitsContext.Provider value={docVisits}>
+      <div data-surface="app" className="@container/report min-h-full bg-sunken">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-3 @2xl/report:max-w-3xl @2xl/report:gap-5 @2xl/report:p-5 @5xl/report:max-w-6xl @5xl/report:p-6">
+          {children}
+        </div>
       </div>
-    </div>
+    </DocVisitsContext.Provider>
   );
 
   if (error && !data) {
@@ -264,6 +298,8 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 dept={dept}
                 onSeat={choose(seatOnly)}
                 onDept={choose(setDept)}
+                cov={cov}
+                pending={(tab === 'doctors' && doctorsLoading) || (tab === 'missed' && !cov)}
               />
             </div>
           </Card>
@@ -291,18 +327,18 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
             </nav>
           ) : null}
 
-          {isOpen(ix, mi) ? (
-            <p className="-mt-1 text-11 text-ds-muted">
-              {monthShort(month)} is still being entered (due on the 10th): secondary and doctor support count only what has been sent.
-            </p>
-          ) : null}
-
           {/* Eight tabs do not fit a phone: the row scrolls sideways. */}
           <div className="-mx-1 overflow-x-auto px-1">
             <Tabs items={showMockSheets ? [...TABS, MOCK_TAB] : TABS} value={tab} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
           </div>
-          {full.error ? (
-            <Notice>Visits, leave and products could not be loaded: {full.error.message ?? String(full.error)}</Notice>
+          {docs.error && ['overview', 'doctors', 'investment'].includes(tab) ? (
+            <Notice>Doctor support and service could not be loaded: {docs.error.message ?? String(docs.error)}</Notice>
+          ) : null}
+          {eff.error && tab === 'effort' ? (
+            <Notice>Visits and leave could not be loaded: {eff.error.message ?? String(eff.error)}</Notice>
+          ) : null}
+          {prod.error && tab === 'products' ? (
+            <Notice>Products could not be loaded: {prod.error.message ?? String(prod.error)}</Notice>
           ) : null}
           <div>
             {tab === 'overview' ? (
@@ -310,6 +346,10 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 sc={view.sc}
                 shared={view.shared}
                 doctors={view.doctors}
+                doctorsLoading={doctorsLoading}
+                coverage={view.coverage}
+                coverageLoading={!cov && !covCall.error}
+                onCoverage={() => setTab('missed')}
                 stock={view.stock}
                 trendData={view.trend}
                 month={month}
@@ -332,28 +372,34 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 mi={mi}
                 open={ix.open}
                 onMonth={setMi}
-                visitsLoading={restLoading}
+                loading={doctorsLoading}
+              />
+            ) : null}
+            {tab === 'missed' ? (
+              <NotVisitedSection
+                ix={ix}
+                cov={cov}
+                scope={view.scope}
+                months={ix.months}
+                mi={mi}
+                error={covCall.error}
+                onRetry={covCall.reload}
               />
             ) : null}
             {tab === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
             {tab === 'effort' ? (
-              <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={restLoading} />
+              <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={effortLoading} />
             ) : null}
             {tab === 'investment' ? (
-              <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} visitsLoading={restLoading} />
+              <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
             ) : null}
             {tab === 'products' ? (
-              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={restLoading} />
+              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={productsLoading} />
             ) : null}
             {tab === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
           </div>
         </div>
       </div>
-
-      <p className="text-11 text-ds-muted">
-        From ERP via elbrit_sm_review{data?.meta?.ms != null ? ` in ${(data.meta.ms / 1000).toFixed(1)} s` : ''} · target and primary are kept by
-        department and HQ; where several BEs share an HQ, each gets an equal share of its target and a share of its primary by their secondary that month (marked alloc.).
-      </p>
     </>,
   );
 }

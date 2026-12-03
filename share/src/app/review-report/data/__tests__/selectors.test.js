@@ -145,8 +145,8 @@ describe('scope and sales', () => {
 });
 
 describe('months', () => {
-  it('defaults to the last closed month', () => {
-    expect(ix.months[defaultMonth(ix)]).toBe('2026-08');
+  it('defaults to the window\'s last month, open or not', () => {
+    expect(ix.months[defaultMonth(ix)]).toBe('2026-09');
   });
   it('baseline skips months with no data', () => {
     const has = months.map((m) => m !== '2026-08');
@@ -285,6 +285,21 @@ describe('products and doctor status', () => {
     expect(L.items.find((x) => x.code === 'B1').share).toBe(0.2);
     expect(L.brands).toEqual(['BRAND A']);
   });
+  it('primary keyed by dept + HQ (products asked alone) maps onto the pairs', () => {
+    const alone = indexAnswer({
+      ...answer,
+      products: {
+        items: [['A1', 'Item A', 'BRAND A']],
+        rows: [],
+        pairKeys: [['Dept B - ELPL', 'HQ-9'], ['Dept A - ELPL', 'HQ-1'], ['Dept A - ELPL', 'HQ-Elsewhere']],
+        primary: [[M('2026-08'), 1, 0, 50, 5000], [M('2026-08'), 0, 0, 9, 900], [M('2026-08'), 2, 0, 1, 100]],
+      },
+    });
+    const abm = productList(alone, scopeOf(alone, { kind: 'seat', id: 'ABM1' }), M('2026-08'));
+    expect(abm.totalPri).toBe(5000);
+    const all = productList(alone, scopeOf(alone, { kind: 'seat', id: 'SM1' }), M('2026-08'));
+    expect(all.totalPri).toBe(5900);
+  });
   it('OLD when first supported before April of the FY', () => {
     expect(doctorStatus(rich, 'DR-up')).toBe('OLD');
     expect(doctorStatus(rich, 'DR-down')).toBe('NEW');
@@ -364,6 +379,16 @@ describe('doctor drawer: this FY month by month', () => {
     expect(fy.find((r) => r.month === '2026-09').visits).toEqual([0, 0, 0, 2]);
     expect(doctorExtra(rich, 'DR-up', SM, M('2026-09')).fy[0].visits).toBeNull();
   });
+  it('visits from the lazy docvisits record: loading, failed, loaded', () => {
+    const v = { last: ['2026-09-03', null, '2026-07-11', null], months: [[M('2026-07'), 0, 3], [M('2026-07'), 2, 1]], prev: null };
+    const e = doctorExtra(rich, 'DR-up', SM, M('2026-09'), v);
+    expect(e.visitsKnown).toBe(true);
+    expect(e.lastVisit).toEqual(v.last);
+    expect(e.fy.find((r) => r.month === '2026-07').visits).toEqual([3, 0, 1, 0]);
+    expect(e.fy.find((r) => r.month === '2026-08').visits).toEqual([0, 0, 0, 0]);
+    expect(doctorExtra(rich, 'DR-up', SM, M('2026-09'), undefined)).toMatchObject({ visitsKnown: false, visitsFailed: false });
+    expect(doctorExtra(rich, 'DR-up', SM, M('2026-09'), false)).toMatchObject({ visitsKnown: false, visitsFailed: true, lastVisit: null });
+  });
 });
 
 describe('recurring / regular does not depend on the selected month', () => {
@@ -373,5 +398,45 @@ describe('recurring / regular does not depend on the selected month', () => {
     expect(apr.months.find((m) => m.month === '2026-07')).toMatchObject({ recurring: 5000, regular: 0 });
     expect(apr.split).toMatchObject({ recurring: 0, regular: 0 }); // YTD to April: nothing spent yet
     expect(doctorExtra(rich, 'DR-up', SM, M('2026-04')).cadence.label).toBe('Monthly');
+  });
+});
+
+/* ---- not visited (coverage) ---- */
+import { coverageSummary, notVisited } from '../selectors';
+
+describe('not visited', () => {
+  // The coverage answer's tree, in another order than the page's: seat
+  // indexes must be mapped by id.
+  const cov = {
+    tree: [{ id: 'BE3' }, { id: 'BE1' }, { id: 'BE2' }, { id: 'BE9' }],
+    coverage: {
+      month: '2026-08',
+      seats: { 0: [10, 9], 1: [20, 15], 2: [5, 0], 3: [8, 8] },
+      doctors: [['DR-1', 'Dr One', '1', 'CP', 'A', 'HQ-1'], ['DR-2', 'Dr Two', '2', null, null, 'HQ-2'], ['DR-3', 'Dr Three', null, null, null, null], ['DR-4', 'Dr Four', null, null, null, null]],
+      rows: [
+        [1, 0, 2, 1],   // Bea: planned, missed
+        [0, 0, 0, 0],   // Cy: same doctor, not planned
+        [1, 1, 0, 0],   // Bea: not planned
+        [2, 2, 0, 0],   // vacant BE2
+        [3, 3, 1, 1],   // BE9 — outside ABM1
+      ],
+    },
+  };
+  const ABM = scopeOf(ix, { kind: 'seat', id: 'ABM1' });
+
+  it('listed vs visited per scope, seats mapped by id', () => {
+    expect(coverageSummary(ix, cov, ABM)).toEqual({ listed: 35, visited: 24, notVisited: 11, share: 24 / 35 });
+    expect(coverageSummary(ix, cov, scopeOf(ix, { kind: 'seat', id: 'BE9' }))).toMatchObject({ listed: 8, notVisited: 0 });
+    expect(coverageSummary(ix, null, ABM)).toBeNull();
+  });
+  it('one row per doctor: planned / not planned / vacant, vacant last', () => {
+    const n = notVisited(ix, cov, ABM, M('2026-08'));
+    expect(n.rows.map((r) => [r.doctor, r.kind, r.seats.map((x) => x.name)])).toEqual([
+      ['DR-1', 'planned', ['Bea', 'Cy']],
+      ['DR-2', 'unplanned', ['Bea']],
+      ['DR-3', 'vacant', ['Vacant · BE2']],
+    ]);
+    expect(n.rows[0]).toMatchObject({ planned: 2, missed: 1 });
+    expect(n.summary).toMatchObject({ doctors: 3, planned: 1, unplanned: 1, vacant: 1, notVisited: 11 });
   });
 });

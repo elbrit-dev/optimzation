@@ -68,7 +68,6 @@ export function MonthRows({ data, selected, onSelect, open }) {
       <ul className="-mx-2 flex flex-col">
         {[...data].reverse().map((d) => {
           const on = d.i === selected;
-          const live = open && d.month >= open;
           return (
             <li key={d.month}>
               <button
@@ -80,7 +79,6 @@ export function MonthRows({ data, selected, onSelect, open }) {
               >
                 <span className={cx('text-12', on ? 'font-semibold text-heading' : 'text-ds-secondary')}>
                   {monthShort(d.month)}
-                  {live ? '*' : ''}
                 </span>
                 <span className={cx('text-12 font-semibold tabular-nums', tone(d.ach))}>{d.ach == null ? '—' : pct(d.ach)}</span>
 
@@ -114,7 +112,7 @@ export function MonthRows({ data, selected, onSelect, open }) {
         })}
       </ul>
       <p className="mt-1 text-10 text-ds-muted">
-        ₹{open ? ' · * still being entered' : ''}
+        ₹
       </p>
     </div>
   );

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, ChipRow, Field, Icon, Metric, SegmentedControl, cx } from '@/design-system';
 import { productList } from '../data/selectors';
 import { monthShort, pct, ratio, rupees } from '../data/format';
-import { Empty, Notice, Spark } from './bits';
+import { Empty, Spark } from './bits';
 
 /* Every product the scope moved this FY, ranked — the New Prod. / Incent.
  * Prod. sheets widened to the whole range, from ERP: secondary (sold by
@@ -60,7 +60,6 @@ export function ProductsSection({ ix, scope, mi, open, loading }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {open && ix.months[mi] >= open ? <Notice>{m} is still being entered — secondary counts only what has been sent.</Notice> : null}
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app"><Metric label={`Secondary · ${m}`} value={rupees(list.total)} caption={`${sold} products sold`} tone="neutral" /></Card>
         <Card padding="app"><Metric label={`Primary · ${m}`} value={rupees(list.totalPri)} caption={list.total ? `${ratio(list.totalPri / list.total)} of secondary` : ''} tone="neutral" /></Card>

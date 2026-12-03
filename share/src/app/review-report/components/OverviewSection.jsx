@@ -8,7 +8,7 @@ import { Notice } from './bits';
 /* The page a review opens on: the month in eight numbers, the year in one
    chart, and what to look at first. Every number is also in a tab — this
    only picks the headlines. */
-export function OverviewSection({ sc, shared, doctors, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
+export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, coverage, coverageLoading = false, onCoverage, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
   const net = doctors && !doctors.missing
     ? Object.values(doctors.summary).reduce((t, b) => t + b.delta, 0)
     : null;
@@ -59,8 +59,8 @@ export function OverviewSection({ sc, shared, doctors, stock, trendData, month, 
         <Card padding="app">
           <Metric
             label="Doctor support"
-            value={doctors?.missing ? 'Not entered' : net == null ? '—' : rupees(net, { sign: true })}
-            caption={doctors?.missing ? `No entries for ${monthShort(month)}` : lost != null ? `${lost} doctors down or dropped` : ''}
+            value={doctorsLoading ? '…' : doctors?.missing ? 'Not entered' : net == null ? '—' : rupees(net, { sign: true })}
+            caption={doctorsLoading ? 'loading' : doctors?.missing ? `No entries for ${monthShort(month)}` : lost != null ? `${lost} doctors down or dropped` : ''}
             tone="neutral"
           />
         </Card>
@@ -70,6 +70,19 @@ export function OverviewSection({ sc, shared, doctors, stock, trendData, month, 
             value={stock?.missing ? '—' : `${stock.summary.over} of ${stock.summary.stockists}`}
             caption={stock?.missing ? 'No secondary entered' : `${rupees(stock.summary.excess)} above 2× · ${stock.summary.chronic} chronic`}
             tone="neutral"
+          />
+        </Card>
+        {/* Listed doctors the seat holders did not visit this month — the
+            Not visited tab's headline, a full row so it reads as coverage. */}
+        <Card padding="app" onClick={onCoverage} className="col-span-2 @2xl/report:col-span-4">
+          <Metric
+            label="Doctors visited"
+            value={coverage?.listed ? pct(coverage.share) : coverage ? '—' : '…'}
+            caption={coverage?.listed
+              ? `${coverage.notVisited.toLocaleString('en-IN')} of ${coverage.listed.toLocaleString('en-IN')} listed doctors not visited in ${monthShort(month)}`
+              : coverage ? 'No doctor lists in this scope' : coverageLoading ? 'loading the doctor lists' : 'Doctor lists could not be loaded'}
+            tone={coverage?.share == null ? 'neutral' : coverage.share >= 0.9 ? 'success' : coverage.share >= 0.7 ? 'warning' : 'danger'}
+            progress={coverage?.listed ? { value: coverage.visited, max: coverage.listed } : undefined}
           />
         </Card>
       </div>

@@ -86,7 +86,6 @@ export function SalesSection({ grid, mi, open, shared, hqs }) {
   const m = monthShort(sel.month);
   const lyMonth = `${monthShort(sel.month).slice(0, 3)} ${String(Number(sel.month.slice(2, 4)) - 1).padStart(2, '0')}`;
   const nMonths = grid.filter((g) => g.i <= mi).length;
-  const live = open && sel.month >= open;
 
   return (
     <div className="flex flex-col gap-4">
@@ -95,7 +94,6 @@ export function SalesSection({ grid, mi, open, shared, hqs }) {
           {shared.hq} is shared by {shared.with} BEs: target here is split equally between them, primary by each BE&apos;s share of the month&apos;s secondary. The whole HQ is counted at {shared.owner?.name}.
         </Notice>
       ) : null}
-      {live ? <Notice>{m} is still being entered — secondary counts only what has been sent.</Notice> : null}
 
       <div className="grid gap-3 @2xl/report:grid-cols-2">
         {sc.hasSales ? (

@@ -373,15 +373,11 @@ export function trend(ix, scope) {
 
 /* ---- months ------------------------------------------------------------- */
 
-/* The last month whose entries have closed (before meta.open), inside the
-   FY — the month a review is held on. */
+/* The window's last month — the page asks up to last month, so in December
+   it opens on November, even while November's entries are still open (the
+   month shows as provisional then). */
 export function defaultMonth(ix) {
-  let i = ix.months.length - 1;
-  if (ix.open) {
-    const o = ix.months.indexOf(ix.open);
-    if (o > 0) i = o - 1;
-  }
-  return Math.max(ix.fyStart, Math.min(i, ix.months.length - 1));
+  return Math.max(ix.fyStart, ix.months.length - 1);
 }
 
 export function isOpen(ix, mi) {
@@ -543,7 +539,7 @@ export function childRows(ix, scope, mi) {
 }
 
 /* The headline numbers of one scope — a tree node, a child, a department. */
-export function scopeRow(ix, c, mi) {
+export function scopeRow(ix, c, mi, cov = null) {
   const db = doctorBuckets(ix, c, mi);
   const st = stockists(ix, c, mi);
   return {
@@ -555,6 +551,7 @@ export function scopeRow(ix, c, mi) {
     doctors: db.missing ? null : db.summary,
     stock: st.missing ? null : st.summary,
     gap: entryGap(ix, c, mi),
+    coverage: coverageSummary(ix, cov, c),
     leaf: c.sel?.kind === 'dept' || !(ix.kids.get(ix.byId.get(c.sel.id)) ?? []).length,
   };
 }
@@ -716,6 +713,110 @@ export function hqDayTable(ix, scope, own, kind) {
   return rows;
 }
 
+/* ---- not visited: listed doctors the seat's holder did not see ----------
+ *
+ * The `coverage` answer (asked for alone, one month — useReview with
+ * parts 'tree,coverage' and month): every seat's list is the doctors whose
+ * Lead names the seat in its Sales Team role profiles; a doctor is visited
+ * when the seat's holder made a done visit that month (alone or joint).
+ *   seats    {s: [listed, visited]}
+ *   doctors  [[id, name, code, specialty, category, hq]]
+ *   rows     [s, doctor, planned, missed, lastVisit] — the unvisited only
+ * Seat indexes are the coverage answer's own tree; `seatsOf` maps them onto
+ * the page's (the same root gives the same tree, but never assume it). */
+
+export const NOT_VISITED_KINDS = [
+  { id: 'planned', label: 'Planned, not met' },
+  { id: 'unplanned', label: 'Not planned' },
+  { id: 'vacant', label: 'Vacant seat' },
+];
+
+const COV_SEATS = new WeakMap();
+function seatsOf(ix, cov) {
+  if (!COV_SEATS.has(cov)) COV_SEATS.set(cov, (cov.tree ?? []).map((t) => ix.byId.get(t.id) ?? -1));
+  return COV_SEATS.get(cov);
+}
+
+/* cov: the whole coverage answer, or null while it loads. */
+export function coverageSummary(ix, cov, scope) {
+  const C = cov?.coverage;
+  if (!C) return null;
+  const map = seatsOf(ix, cov);
+  let listed = 0;
+  let visited = 0;
+  for (const [s, [l, v]] of Object.entries(C.seats)) {
+    if (!scope.seats.has(map[Number(s)])) continue;
+    listed += l;
+    visited += v;
+  }
+  return { listed, visited, notVisited: listed - visited, share: listed ? visited / listed : null };
+}
+
+export function notVisited(ix, cov, scope, mi) {
+  const C = cov?.coverage;
+  if (!C) return null;
+  const map = seatsOf(ix, cov);
+  const per = new Map();
+  for (const [cs, d, planned, missed] of C.rows) {
+    const s = map[cs];
+    if (!scope.seats.has(s)) continue;
+    let r = per.get(d);
+    if (!r) {
+      r = { seats: [], planned: 0, missed: 0 };
+      per.set(d, r);
+    }
+    const node = ix.tree[s];
+    r.seats.push({ seat: s, name: node?.vacant ? `Vacant · ${node.id}` : node?.name, tier: node?.tier ?? null, vacant: Boolean(node?.vacant) });
+    r.planned += planned;
+    r.missed += missed;
+  }
+
+  /* This month's doctor support in scope, to put the valuable doctors first. */
+  const support = new Map();
+  for (const [m, s, d, a] of ix.supRows) {
+    if (m === mi && scope.seats.has(s)) support.set(d, (support.get(d) ?? 0) + a);
+  }
+
+  const rows = [];
+  for (const [d, r] of per) {
+    const [id, name, code, spec, category, hq] = C.doctors[d] ?? [];
+    const vacant = r.seats.every((x) => x.vacant);
+    const k = ix.docIndex?.get(id);
+    rows.push({
+      doctor: id,
+      name: name ?? id,
+      code: code ?? null,
+      spec: spec ?? null,
+      category: category ?? null,
+      hq: hq ?? null,
+      seats: r.seats,
+      planned: r.planned,
+      missed: r.missed,
+      vacant,
+      kind: vacant ? 'vacant' : r.planned ? 'planned' : 'unplanned',
+      support: k == null ? 0 : support.get(k) ?? 0,
+    });
+  }
+  rows.sort((a, b) => Number(a.vacant) - Number(b.vacant)
+    || b.support - a.support
+    || String(a.name).localeCompare(String(b.name)));
+
+  const count = (f) => rows.filter(f).length;
+  return {
+    month: C.month,
+    rows,
+    summary: {
+      ...coverageSummary(ix, cov, scope),
+      doctors: rows.length,
+      planned: count((r) => r.kind === 'planned'),
+      unplanned: count((r) => r.kind === 'unplanned'),
+      vacant: count((r) => r.vacant),
+      supportAtRisk: rows.reduce((t, r) => t + r.support, 0),
+    },
+  };
+}
+
+
 /* ---- investment (Doctor Service) ---------------------------------------- */
 
 /* RECURRING vs REGULAR — by how often a doctor is serviced, as the business
@@ -856,7 +957,10 @@ export function doctorStatus(ix, doctorId) {
   return first < ix.months[ix.fyStart] ? 'OLD' : 'NEW';
 }
 
-export function doctorExtra(ix, doctorId, scope, mi) {
+/* v: the doctor's visit history from useDocVisits (undefined while it
+   loads, false if it failed); without it the answer's own doctorLastVisit /
+   doctorVisits are used, when an older-style answer carries them. */
+export function doctorExtra(ix, doctorId, scope, mi, v) {
   const d = ix.docIndex?.get(doctorId) ?? -1;
   if (d < 0) return null;
   const first = ix.raw?.doctorFirst?.[d] ?? null;
@@ -883,7 +987,9 @@ export function doctorExtra(ix, doctorId, scope, mi) {
      nobody entered), done visits by level [BE, ABM, RBM, SM] (null = visits
      not loaded yet), service. */
   const has = supportMonths(ix);
-  const visits = visitsByDoctor(ix).get(d);
+  const fromRaw = v === undefined && (Array.isArray(ix.raw?.doctorLastVisit) || Array.isArray(ix.raw?.doctorVisits));
+  const visits = v ? visitsOf(v) : fromRaw ? visitsByDoctor(ix).get(d) : null;
+  const known = Boolean(v) || fromRaw;
   const svcBy = new Map();
   for (const x of service) {
     const m = ix.months.indexOf(x.month);
@@ -894,7 +1000,7 @@ export function doctorExtra(ix, doctorId, scope, mi) {
     fy.push({
       month: ix.months[i],
       support: has[i] ? support.get(i) ?? 0 : null,
-      visits: ix.raw?.doctorVisits ? visits?.get(i) ?? [0, 0, 0, 0] : null,
+      visits: known ? visits?.get(i) ?? [0, 0, 0, 0] : null,
       service: svcBy.get(i) ?? 0,
     });
   }
@@ -902,14 +1008,29 @@ export function doctorExtra(ix, doctorId, scope, mi) {
     first,
     cadence: cadenceOf(allMonths),
     status: first == null ? null : first < fyFirst ? 'OLD' : 'NEW',
-    lastVisit: ix.raw?.doctorLastVisit?.[d] ?? null,
-    visitsKnown: Array.isArray(ix.raw?.doctorLastVisit),
+    lastVisit: v ? v.last : fromRaw ? ix.raw.doctorLastVisit?.[d] ?? null : null,
+    visitsKnown: known,
+    visitsFailed: v === false,
     service,
     serviceTotal,
     supportTotal,
     roi: doctorRoi(ix, service, support, mi),
     fy,
   };
+}
+
+/* One doctor's docvisits months [[month, level, n]] → month → [BE, ABM, RBM, SM]. */
+const VISITS_OF = new WeakMap();
+function visitsOf(v) {
+  if (!VISITS_OF.has(v)) {
+    const mm = new Map();
+    for (const [m, t, n] of v.months ?? []) {
+      if (!mm.has(m)) mm.set(m, [0, 0, 0, 0]);
+      mm.get(m)[t] += n;
+    }
+    VISITS_OF.set(v, mm);
+  }
+  return VISITS_OF.get(v);
 }
 
 /* doctorVisits [doctor, month, level, n] → doctor → month → [BE, ABM, RBM, SM],
@@ -976,6 +1097,15 @@ export function doctorRoi(ix, service, support, mi) {
    this month's secondary ₹ and strips, last month, the change, YTD, share of
    the scope's secondary this month, primary ₹ and strips, primary ÷
    secondary, and a month-by-month secondary series (FY to the month). */
+const PAIR_KEYS = new WeakMap();
+function pairKeyMap(ix, P) {
+  if (!PAIR_KEYS.has(ix)) {
+    const at = new Map(ix.pairs.map((p, i) => [`${p.dept}|${p.hq}`, i]));
+    PAIR_KEYS.set(ix, P.pairKeys.map(([d, h]) => at.get(`${d}|${h}`) ?? -1));
+  }
+  return PAIR_KEYS.get(ix);
+}
+
 export function productList(ix, scope, mi) {
   const P = ix.raw?.products;
   if (!P) return null;
@@ -991,7 +1121,11 @@ export function productList(ix, scope, mi) {
     r.sec.set(m, (r.sec.get(m) ?? 0) + v);
     r.secQ.set(m, (r.secQ.get(m) ?? 0) + q);
   }
-  for (const [m, p, k, q, v] of P.primary) {
+  /* primary rows index pairKeys [[dept, hq]] (products asked alone); an
+     older script indexed sales.pairs directly. */
+  const pairAt = P.pairKeys ? pairKeyMap(ix, P) : null;
+  for (const [m, pk, k, q, v] of P.primary) {
+    const p = pairAt ? pairAt[pk] : pk;
     if (m < ix.fyStart || m > mi || !pairs.has(p)) continue;
     const r = get(k);
     r.pri.set(m, (r.pri.get(m) ?? 0) + v);

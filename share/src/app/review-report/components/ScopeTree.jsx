@@ -19,11 +19,26 @@ import { pct, rupees } from '../data/format';
 const hqName = (h) => String(h ?? '').replace(/^HQ-/, '');
 
 export function headline(r, tab) {
+  return headlineOf(r, tab);
+}
+
+function headlineOf(r, tab) {
   const sc = r.scorecard;
   if (tab === 'doctors') {
     if (!r.doctors) return { value: '—', sub: 'no support', rank: 0 };
     const d = r.doctors.down.delta + r.doctors.dropped.delta + r.doctors.up.delta + r.doctors.new.delta;
     return { value: rupees(d, { sign: true }), sub: `${r.doctors.down.count + r.doctors.dropped.count} down`, rank: d, tone: d < 0 ? 'danger' : 'ok' };
+  }
+  if (tab === 'missed') {
+    if (!r.coverage) return { value: '…', sub: 'loading', rank: 0 };
+    const c = r.coverage;
+    if (!c.listed) return { value: '—', sub: 'no doctor list', rank: 2 };
+    return {
+      value: pct(c.share),
+      sub: `${c.notVisited.toLocaleString('en-IN')} not visited`,
+      rank: c.share,
+      tone: c.share < 0.7 ? 'danger' : c.share < 0.9 ? 'warn' : 'good',
+    };
   }
   if (tab === 'stockists') {
     if (!r.stock) return { value: '—', sub: 'no secondary', rank: 0 };
@@ -92,7 +107,7 @@ function Row({ depth, name, sub, h, selected, hasKids, expanded, onToggle, onPic
   );
 }
 
-export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept }) {
+export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov = null, pending = false }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   /* Keep each picked seat's chain open (its ancestors; the seat itself
@@ -110,16 +125,17 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept }) {
 
   /* The rows on screen, depth-first, siblings worst first for this tab. */
   const visible = useMemo(() => {
+    const headline = (r, t) => (pending ? { value: '…', sub: 'loading', rank: 0 } : headlineOf(r, t));
     if (lens === 'dept') {
       return ix.depts.map((d) => {
-        const r = scopeRow(ix, scopeOf(ix, { kind: 'dept', id: d }), mi);
+        const r = scopeRow(ix, scopeOf(ix, { kind: 'dept', id: d }), mi, cov);
         return { key: d, depth: 0, kind: 'dept', name: deptShort(d), sub: `${r.scorecard.be} BEs`, h: headline(r, tab) };
       });
     }
     const out = [];
     const rows = new Map();
     const rowOf = (i) => {
-      if (!rows.has(i)) rows.set(i, scopeRow(ix, scopeOf(ix, { kind: 'seat', id: ix.tree[i].id }), mi));
+      if (!rows.has(i)) rows.set(i, scopeRow(ix, scopeOf(ix, { kind: 'seat', id: ix.tree[i].id }), mi, cov));
       return rows.get(i);
     };
     const walk = (i, depth) => {
@@ -145,7 +161,7 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept }) {
     const tops = ix.roots.map((k) => ({ k, rank: headline(rowOf(k), tab).rank })).sort((a, b) => a.rank - b.rank);
     for (const { k } of tops) walk(k, 0);
     return out;
-  }, [ix, mi, tab, lens, expanded]);
+  }, [ix, mi, tab, lens, expanded, cov, pending]);
 
   const toggle = (id) => setExpanded((prev) => {
     const next = new Set(prev);

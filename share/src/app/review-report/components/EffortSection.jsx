@@ -14,8 +14,8 @@ import { MonthGrid } from './MonthGrid';
  * each person's distinct doctors (a doctor two people visit counts twice). */
 
 const VIEWS = [
-  { id: 'own', label: 'Own' },
   { id: 'team', label: 'Team' },
+  { id: 'own', label: 'Own' },
 ];
 
 const n0 = (v) => (v == null ? '—' : Math.round(v).toLocaleString('en-IN'));
@@ -24,7 +24,7 @@ const n1 = (v) => (v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString(
 export function EffortSection({ ix, scope, mi, open, onMonth, loading }) {
   // A department, or several picks, has no seat of its own: only the team's effort.
   const isDept = scope.sel?.kind !== 'seat';
-  const [view, setView] = useState('own');
+  const [view, setView] = useState('team');
   const own = !isDept && view === 'own';
 
   if (!ix.raw?.effort) {
