@@ -1301,6 +1301,41 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           />
         ) : null}
 
+        {/* what's left, and the two actions — in the page (nothing floats over the list) */}
+        {!history && items.length ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-13 font-semibold tabular-nums">
+              {look === 'cards' ? (
+                <span className="text-heading">{deckItems.length ? `${deckItems.length} to check` : 'All checked'}</span>
+              ) : needN ? (
+                <span className="text-pending-text">{needN} need you</span>
+              ) : (
+                <span className="text-success">All ready</span>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={survey.state === 'missed'}
+                onClick={() => setCamera({ redo: null, session: [] })}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-fill bg-surface px-3 text-13 font-medium text-brand-text transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.97] disabled:opacity-50"
+              >
+                <Icon name="camera" size="var(--fs-12, 12px)" />
+                Add photos
+              </button>
+              <button
+                type="button"
+                disabled={!readyN || sending || survey.state === 'missed'}
+                onClick={send}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-fill px-3.5 text-13 font-semibold text-on-brand shadow-[0_2px_8px_rgba(9,88,217,0.25)] transition-[background-color,transform] duration-150 hover:bg-brand-fill-hover active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
+              >
+                {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-12, 12px)" />}
+                {sending ? 'Sending…' : readyN ? `Send ${readyN}` : 'Send'}
+              </button>
+            </span>
+          </div>
+        ) : null}
+
         {/* All and a circle per photo — the same strip as every survey's doctors (RecordTabs' circles) */}
         {!history && items.length && look === 'list' ? (
           <div ref={stripRef} className="ds-scroll-x -mx-1 flex gap-1 px-1 py-1">
@@ -1485,29 +1520,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 {back.map((r) => (
                   <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
                 ))}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 whitespace-nowrap text-13 font-semibold tabular-nums text-heading">{deckItems.length ? `${deckItems.length} to check` : 'All checked'}</span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={survey.state === 'missed'}
-                      onClick={() => setCamera({ redo: null, session: [] })}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-fill bg-surface px-3 text-13 font-medium text-brand-text transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.97] disabled:opacity-50"
-                    >
-                      <Icon name="camera" size="var(--fs-12, 12px)" />
-                      Add photos
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!readyN || sending || survey.state === 'missed'}
-                      onClick={send}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-fill px-3.5 text-13 font-semibold text-on-brand transition-[background-color,transform] duration-150 hover:bg-brand-fill-hover active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted"
-                    >
-                      {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-12, 12px)" />}
-                      {sending ? 'Sending…' : `Send ${readyN}`}
-                    </button>
-                  </span>
-                </div>
                 <div className="flex h-[min(580px,calc(100dvh-190px))] min-h-[460px] flex-col pr-2">
                   <SwipeDeck
                     items={deckItems.map(toDeckCard)}
@@ -1658,36 +1670,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         )}
       </div>
 
-      {/* THE BAR: Add photos · Send N ready (To do only, once there are photos) */}
-      {!history && items.length && look === 'list' ? (
-        <div
-          className="sticky z-10 flex flex-col border-t border-line bg-surface px-4 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-4px_16px_rgba(16,24,40,0.06)]"
-          style={{ bottom: navOver }}
-        >
-          <div className="flex gap-2.5">
-            <button
-              type="button"
-              disabled={survey.state === 'missed'}
-              onClick={() => setCamera({ redo: null, session: [] })}
-              className="flex h-11 shrink-0 items-center gap-2 rounded-xl border border-brand-fill bg-surface px-3.5 text-14 font-medium text-brand-text transition-[background-color,transform] duration-150 ease-out hover:bg-brand-tint active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none"
-            >
-              <Icon name="camera" size="var(--fs-16, 16px)" />
-              Add photos
-            </button>
-            <button
-              type="button"
-              disabled={!readyN || sending || survey.state === 'missed'}
-              onClick={send}
-              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-brand-fill text-14 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-brand-fill-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none motion-reduce:transition-none"
-            >
-              {sending ? <Spinner className="border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-14, 14px)" />}
-              <span className="truncate">{sending ? 'Sending…' : readyN ? `Send ${readyN} ready` : 'Nothing ready yet'}</span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div style={{ height: navOver }} aria-hidden="true" />
-      )}
+      <div style={{ height: navOver }} aria-hidden="true" />
 
       <RxCamera
         open={Boolean(camera)}
