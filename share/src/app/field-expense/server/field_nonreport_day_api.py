@@ -444,6 +444,27 @@ def main():
                 "note": dec.get("note"), "by_name": dec.get("by_name"), "decided_on": dec.get("on"), "history": d.get("history") or 0}
 
 
+    def lop_leave(emp_row, day, leave_type, why):
+        # LOP / a leave type as a real leave: an APPROVED, submitted Leave Application for the day, owned by
+        # the rep -- it shows in the Planner and goes to payroll / the balance (the owner, 3 Dec 2026).
+        # A month whose salary is already processed takes none (HRMS refuses it): recorded only -> None.
+        if frappe.db.exists("Salary Slip", {"employee": emp_row.name, "docstatus": 1, "start_date": ["<=", day], "end_date": [">=", day]}):
+            return None
+        la = frappe.get_doc({"doctype": "Leave Application", "employee": emp_row.name, "leave_type": leave_type,
+                             "from_date": day, "to_date": day, "half_day": 0, "posting_date": today, "status": "Open",
+                             "description": why})
+        la.flags.ignore_permissions = True
+        la.insert(ignore_permissions=True)
+        # the "Leave Approval" workflow (state field = status): Open -> Approved is its Approve step,
+        # allowed to All -- a new one can't start Approved
+        la.status = "Approved"
+        la.flags.ignore_permissions = True
+        la.submit()
+        if emp_row.user_id:
+            frappe.db.set_value("Leave Application", la.name, "owner", emp_row.user_id, update_modified=False)
+        return la.name
+
+
     def my_status(e):
         month = today[:7]
         days = live_days(e, month)
@@ -775,8 +796,12 @@ def main():
                                              "read": 1, "write": 1, "share": 0, "notify_by_email": 0})
                         sh.flags.ignore_share_permission = True
                         sh.insert(ignore_permissions=True)
+        lwp = None
+        if decision == "Reject":
+            # rejected = LOP: a Leave Without Pay application for the day, approved (3 Dec 2026)
+            lwp = lop_leave(rep, day, "Leave Without Pay", "Not reported — rejected by " + str(me_name or user) + " (" + r.name + "): " + note)
         d["decision"] = {"decision": decision, "by": user, "by_name": me_name, "as": who, "on": frappe.utils.now(), "note": note, "events": made,
-                         "lop": 1 if decision == "Reject" else 0}
+                         "lop": 1 if decision == "Reject" else 0, "leave_application": lwp}
         desc = str(r.description or "")
         k = desc.rfind("<pre>")
         desc = (desc[:k] if k >= 0 else desc) + ("<p><b>" + ("Approved" if decision == "Approve" else "Rejected — LOP") + "</b> by " + esc(me_name or user)
@@ -929,9 +954,11 @@ def main():
             if m == "rep":
                 continue
             label = str(int(dd[8:])) + " " + MONTHS[int(dd[5:7]) - 1] + " " + dd[:4]
+            la_name = lop_leave(fe, dd, "Leave Without Pay" if m == "LOP" else m,
+                                "Not reported — marked " + m + " by " + str(me_name) + " (HR, " + r.name + ")" + (": " + note if note else ""))
             subj = (PREFIX + label + " · " + m + " (HR) — " + str(fe.employee_name or "") + " (" + fe.name + ")")[:140]
             data = {"employee": fe.name, "employee_name": fe.employee_name, "date": dd, "field_expense_day": None, "entries": [],
-                    "hr_mark": m, "lock_request": r.name,
+                    "hr_mark": m, "lock_request": r.name, "leave_application": la_name,
                     "decision": {"decision": "HR mark", "by": user, "by_name": me_name, "on": frappe.utils.now(), "note": m + (" — " + note if note else ""),
                                  "events": [], "hr_mark": m}}
             body = ("<p><b>" + esc(fe.employee_name) + " (" + esc(fe.name) + ")</b> — " + label + " not reported. Marked <b>" + esc(m)
@@ -939,7 +966,7 @@ def main():
             t = frappe.get_doc({"doctype": "Task", "subject": subj, "project": PROJECT, "status": "Completed", "priority": "Medium",
                                 "exp_start_date": dd, "exp_end_date": dd, "completed_by": user, "completed_on": today,
                                 "description": body}).insert(ignore_permissions=True)
-            marked.append({"date": dd, "mark": m, "task": t.name})
+            marked.append({"date": dd, "mark": m, "task": t.name, "leave_application": la_name})
         until = str(frappe.utils.add_days(today, nd)) if left else None
         d["decision"] = {"decision": "Unlock", "by": user, "by_name": me_name, "on": frappe.utils.now(), "note": note,
                          "days": nd if left else 0, "until": until, "marks": marked, "left": left}
