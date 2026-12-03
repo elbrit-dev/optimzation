@@ -1089,7 +1089,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const needN = needItems.length + back.length;
   /* the deck keeps the photos' order (a card you just fixed stays in front for its ✓); Later sends one to the back */
   const deckItems = items
-    .filter((x) => !x.ok)
+    .filter((x) => !x.ok && !x.sending)
     .map((x, i) => [x, i])
     .sort((a, b) => (a[0].later || 0) - (b[0].later || 0) || a[1] - b[1])
     .map((p) => p[0]);
@@ -1122,6 +1122,35 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     };
   };
 
+  /* one doctor's photos, up to the ERP and into that doctor's answer (throws when it can't) */
+  const sendGroup = async (doctor, label, its) => {
+    const files = [];
+    for (const it of its) {
+      const file = await keptFile(it.key);
+      if (!file) throw new Error(`A photo for ${label} is no longer on this phone. Take it again.`);
+      const up = await api.uploadFile(file);
+      files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep' });
+    }
+    await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
+    removeIds(its.map((x) => x.id));
+  };
+  /* 4 Dec 2026 · a card's ✓ (and Send anyway) sends that prescription now: Send means sent */
+  const sendOne = async (it) => {
+    if (!it?.doctor?.name) return false;
+    patch(it.id, { sending: 1 });
+    setError(null);
+    try {
+      await sendGroup(it.doctor.name, it.doctor.label, [it]);
+      await onChanged?.();
+      say(`Sent: ${it.doctor.label}. Your manager checks it next.`);
+      return true;
+    } catch (e) {
+      patch(it.id, { sending: 0 });
+      setError(`${it.doctor.label}: ${e?.message || 'could not send'}`);
+      return false;
+    }
+  };
+
   const send = async () => {
     setSending(true);
     setError(null);
@@ -1129,30 +1158,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const errs = [];
     for (const g of groups) {
       try {
-        const files = [];
-        for (const it of g.items) {
-          const file = await keptFile(it.key);
-          if (!file) throw new Error(`A photo for ${g.label} is no longer on this phone. Take it again.`);
-          const up = await api.uploadFile(file);
-          files.push({
-            url: up.file_url,
-            name: up.file_name,
-            size: up.file_size ?? file.size,
-            read_of: it.temp || '',
-            job: it.job || '',
-            anyway: it.anyway ? 1 : 0,
-            how: it.how === 'ai' ? 'ai' : 'rep',
-          });
-        }
-        await api.rxSend({
-          campaign,
-          doctor: g.doctor,
-          how: g.items[0].how === 'ai' ? 'ai' : 'rep',
-          read: rxReadName(g.items[0]),
-          files,
-        });
+        await sendGroup(g.doctor, g.label, g.items);
         n += g.items.length;
-        removeIds(g.items.map((x) => x.id));
       } catch (e) {
         errs.push(`${g.label}: ${e?.message || 'could not send'}`);
       }
@@ -1356,7 +1363,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               setSel('all');
               setOpenPick(null);
             }}
-            hint={look === 'cards' ? 'Swipe right when it’s right · left for later' : 'Tap a circle to see one photo'}
+            hint={look === 'cards' ? 'Swipe right to send · left for later' : 'Tap a circle to see one photo'}
           />
         ) : null}
 
@@ -1584,11 +1591,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                   <SwipeDeck
                     items={deckItems.map(toDeckCard)}
                     mediaBasis="basis-[38%]"
+                    stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
                     locked={Boolean(deckItems[0]) && rxState(deckItems[0]) !== 'ready'}
                     onApprove={(id) => {
                       const it = items.find((x) => x.id === id);
                       if (!it) return;
-                      if (rxState(it) === 'ready') patch(id, { ok: 1 });
+                      if (rxState(it) === 'ready') sendOne(it);
                       else {
                         patch(id, { later: Date.now() });
                         say(rxState(it) === 'reading' ? 'Still reading that one. It waits at the back of the deck.' : 'That one needs you first. It waits at the back of the deck.');
@@ -1647,7 +1655,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       const nf = st === 'notfound' && Boolean(it?.doctor);
                       const main =
                         st === 'ready'
-                          ? { label: 'It’s right', on: approve, tone: 'text-success', word: 'text-success' }
+                          ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
                           : nf
                             ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
                             : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, tone: 'text-ds-muted', word: 'text-ds-muted' };
@@ -1679,7 +1687,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     empty={
                       readyN
                         ? { title: 'All checked', text: `${readyN} ready to send. Your manager approves them next.`, action: { label: `Send ${readyN} ready`, onClick: send } }
-                        : { title: 'Nothing to check', text: 'Take photos to add prescriptions.', action: { label: 'Add photos', onClick: () => setCamera({ redo: null, session: [] }) } }
+                        : {
+                            title: 'All sent',
+                            text: 'Your manager approves them next. History shows where each one is.',
+                            action: { label: 'Add photos', onClick: () => setCamera({ redo: null, session: [] }) },
+                          }
                     }
                   />
                 </div>
@@ -1740,7 +1752,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         onClose={() => setNfId(null)}
         onRetake={() => nfItem && retake(nfItem)}
         onAnyway={() => {
-          if (nfItem) patch(nfItem.id, { anyway: 1, ok: 1 });
+          if (nfItem) {
+            patch(nfItem.id, { anyway: 1 });
+            if (nfItem.doctor) sendOne({ ...nfItem, anyway: 1 });
+          }
           setNfId(null);
         }}
       />

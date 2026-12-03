@@ -112,7 +112,9 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
    REJECT stamp fades in. Room at the bottom for the floating ✕ ✓. */
 /* 3 Dec 2026 · mediaBasis: how much of the card the photo takes (a class, default 46%) — the prescriptions deck gives
    the photo a little less so the doctor field stays clear of the floating buttons */
-export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]' }) {
+/* 4 Dec 2026 · stamps: the words on the card as it leaves (right / left); the prescriptions deck says SENT / LATER */
+const STAMPS = { right: 'APPROVE', left: 'REJECT', leftTone: 'danger' };
+export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS }) {
   const t = item.type || {};
   const pull = Math.min(1, Math.abs(dx) / 110);
   return (
@@ -130,10 +132,10 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         {front ? (
           <>
             <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
-              APPROVE
+              {stamps.right}
             </span>
-            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className="pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 border-danger-text px-3 py-0.5 text-24 font-black tracking-wider text-danger-text">
-              REJECT
+            <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className={cx('pointer-events-none absolute right-4 top-3 z-[3] rotate-[14deg] rounded-lg border-4 px-3 py-0.5 text-24 font-black tracking-wider', stamps.leftTone === 'neutral' ? 'border-heading text-heading' : 'border-danger-text text-danger-text')}>
+              {stamps.left}
             </span>
           </>
         ) : null}
@@ -244,7 +246,7 @@ const BACK_MS = 420;
    back with a spring. Sideways moves on the card's scrolling details reach the deck too (touch-action pan-y). */
 /* 3 Dec 2026 · `locked`: the front card is being edited in place, so it doesn't swipe (typing, scrolling the inputs)
    and the arrow keys stay in the inputs; ✓ still flies it off. */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, className }) {
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -384,7 +386,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
             <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
-              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} />
+              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} />
             </div>
           ) : null}
           <div
@@ -403,7 +405,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} stamps={stamps} />
           </div>
           {/* how many are left, on the side of the deck */}
           {items.length > 1 ? (
