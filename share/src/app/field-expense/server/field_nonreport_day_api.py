@@ -448,6 +448,7 @@ def main():
         month = today[:7]
         days = live_days(e, month)
         run = run_of(days)
+        lock_at = LOCK_AT
         lt = lock_tasks(e.name, month)
         lock = lock_shape(lt[0]) if lt else None
         until = None
@@ -457,8 +458,8 @@ def main():
         for x in days:
             if x["state"] != "reported":
                 shown.append(x)
-        return {"field": 1, "month": month, "today": today, "lock_at": LOCK_AT, "run": run,
-                "locked": 1 if (run >= LOCK_AT and not until) else 0, "unlocked_until": until, "days": shown, "lock": lock}
+        return {"field": 1, "month": month, "today": today, "lock_at": lock_at, "run": run,
+                "locked": 1 if (run >= lock_at and not until) else 0, "unlocked_until": until, "days": shown, "lock": lock}
 
 
     if action == "raise":
@@ -816,8 +817,9 @@ def main():
         e = field_emp(emp.name) if emp else None
         if not e:
             frappe.throw("No field employee is linked to this login.")
-        reason = " ".join(str(fd.get("reason") or "").split())[:1000]
-        if len(reason) < 10:
+        # no length limits on the reason (the owner, 3 Dec 2026) -- only not empty
+        reason = str(fd.get("reason") or "").strip()
+        if not reason:
             frappe.throw("Say why these days weren't reported.")
         stt = my_status(e)
         lk = stt.get("lock")
