@@ -209,8 +209,63 @@ const MOTION_CSS = `
 .je-wave { transform-origin: 70% 70%; animation: je-wave 1.6s ease-in-out 1s 1 both; }
 .je-float { animation: je-float 7s ease-in-out infinite; animation-delay: var(--je-delay, 0ms); }
 .je-glow { border-radius: 9999px; animation: je-rise 560ms cubic-bezier(.2,.7,.2,1) both, je-glow 2.4s ease-in-out 2.4s infinite; animation-delay: var(--je-delay, 0ms), 2.4s; }
-@media (prefers-reduced-motion: reduce) { .je-rise, .je-pop, .je-wave, .je-float, .je-glow { animation: none; } }
+@keyframes je-draw { to { stroke-dashoffset: 0; } }
+@keyframes je-ring { 0% { box-shadow: 0 0 0 0 rgb(22 163 74 / .45); } 100% { box-shadow: 0 0 0 22px rgb(22 163 74 / 0); } }
+.je-tick { animation: je-pop 640ms cubic-bezier(.2,.7,.2,1) both, je-ring 1.4s ease-out 500ms 2; }
+.je-tick path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: je-draw 520ms ease-out 380ms forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .je-rise, .je-pop, .je-wave, .je-float, .je-glow, .je-tick { animation: none; }
+  .je-tick path { animation: none; stroke-dashoffset: 0; }
+}
 `;
+
+/* How long the tick shows on its own after a submit, before Continue appears. */
+export const CONTINUE_AFTER_MS = 2500;
+
+/* The app's home page (the dashboard), for Continue when the page binds no onDone. */
+function goHome() {
+  if (typeof window !== 'undefined') window.location.assign('/');
+}
+
+/* After a submit: a big green tick and "Submitted"; Continue (to the dashboard) appears after a few
+   seconds. Opened again later (already submitted), Continue is there at once. */
+function SubmittedCard({ sentOn, justSent, onContinue, onEdit }) {
+  const [ready, setReady] = useState(!justSent);
+  useEffect(() => {
+    if (!justSent) { setReady(true); return undefined; }
+    setReady(false);
+    const t = setTimeout(() => setReady(true), CONTINUE_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [justSent]);
+  return (
+    <Card padding="app">
+      <div role="status" className="flex min-h-[60vh] flex-col items-center justify-center gap-3 py-6 text-center">
+        <div
+          className="je-tick flex items-center justify-center rounded-full"
+          style={{ width: 112, height: 112, background: 'var(--approved-fill, #16a34a)' }}
+          aria-hidden="true"
+        >
+          <svg width="60" height="60" viewBox="0 0 24 24" fill="none">
+            <path d="M5 12.5l4.5 4.5L19 7.5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+        <h2 className="je-rise m-0 text-[length:var(--fs-20,22px)] font-semibold text-heading" style={{ '--je-delay': '500ms' }}>Submitted</h2>
+        <p className="je-rise m-0 text-[length:var(--fs-14)] text-body" style={{ '--je-delay': '650ms' }}>
+          Thank you — your details are with HR.
+        </p>
+        <p className="je-rise m-0 text-[length:var(--fs-12)] text-ds-muted" style={{ '--je-delay': '750ms' }}>
+          Sent {sentOn ? formatDate(sentOn) : 'just now'}.
+        </p>
+        {ready ? (
+          <div className="je-rise mt-3 flex w-full max-w-[320px] flex-col gap-2">
+            <Button type="primary" block onClick={onContinue}>Continue</Button>
+            <Button type="text" icon={<Icon name="pencil" />} onClick={onEdit}>Edit my details</Button>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
 
 /* Welcome screen styles: design tokens, inline. */
 const S = {
@@ -328,6 +383,8 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
   const [busy, setBusy] = useState(null); // 'save' | 'submit' | null
   const [message, setMessage] = useState(null); // { tone, text }
   const [editing, setEditing] = useState(!answer.submitted_on);
+  /* Set by a submit: the big tick shows on its own for a few seconds before Continue appears. */
+  const [justSent, setJustSent] = useState(false);
   const [barHeight, setBarHeight] = useState(0);
   /* The form is three steps: 0 your details, 1 documents, 2 declaration. */
   const [step, setStep] = useState(0);
@@ -491,6 +548,7 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
       setDocuments(next.documents ?? documents);
       setDirty(false);
       if (submit) {
+        setJustSent(true);
         setEditing(false);
         onSubmitted?.({ employee: next.employee, live: client.live !== false });
         topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -507,19 +565,12 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
   if (!editing) {
     return (
       <div ref={topRef}>
-        <Card padding="app">
-          <div role="status" className="flex flex-col items-start gap-2 py-2">
-            <StatusPill status="approved">Submitted</StatusPill>
-            <h2 className="m-0 text-[length:var(--fs-14)] font-semibold text-heading">Thank you — your details are with HR</h2>
-            <p className="m-0 text-[length:var(--fs-12)] text-body">
-              Sent {answer.submitted_on ? formatDate(answer.submitted_on) : 'just now'}.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {onDone ? <Button type="primary" onClick={() => onDone()}>Continue</Button> : null}
-              <Button type="default" icon={<Icon name="pencil" />} onClick={() => setEditing(true)}>Edit my details</Button>
-            </div>
-          </div>
-        </Card>
+        <SubmittedCard
+          sentOn={answer.submitted_on}
+          justSent={justSent}
+          onContinue={() => (onDone ? onDone() : goHome())}
+          onEdit={() => { setJustSent(false); setEditing(true); }}
+        />
       </div>
     );
   }

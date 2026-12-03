@@ -8,7 +8,7 @@ vi.mock('@/app/graphql-playground/constants', () => ({
   getEndpointConfigFromUrlKeyAsync: async () => ({ endpointUrl: 'https://erp.test/api/method/graphql' }),
 }));
 
-const { JoinerEnrollment } = await import('../components/JoinerEnrollment');
+const { JoinerEnrollment, CONTINUE_AFTER_MS } = await import('../components/JoinerEnrollment');
 
 /* The welcome screen comes first; its button opens the form. */
 const openForm = async () => fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
@@ -318,8 +318,24 @@ describe('<JoinerEnrollment>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
     expect(await screen.findByText(/your details are with HR/)).toBeTruthy();
     expect(onStatus).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    // The big tick shows on its own first; Continue appears a few seconds later.
+    expect(screen.getByText('Submitted')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }, { timeout: CONTINUE_AFTER_MS + 1500 }));
     expect(onDone).toHaveBeenCalledTimes(1);
+  }, 15000);
+
+  it('a form submitted earlier shows Continue at once; without onDone it opens the dashboard', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } });
+    try {
+      render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+      expect(assign).toHaveBeenCalledWith('/');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
   });
 
   it('as a gate: a failed load reports needed: false so nobody is stuck', async () => {
