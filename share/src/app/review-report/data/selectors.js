@@ -373,15 +373,11 @@ export function trend(ix, scope) {
 
 /* ---- months ------------------------------------------------------------- */
 
-/* The last month whose entries have closed (before meta.open), inside the
-   FY — the month a review is held on. */
+/* The window's last month — the page asks up to last month, so in December
+   it opens on November, even while November's entries are still open (the
+   month shows as provisional then). */
 export function defaultMonth(ix) {
-  let i = ix.months.length - 1;
-  if (ix.open) {
-    const o = ix.months.indexOf(ix.open);
-    if (o > 0) i = o - 1;
-  }
-  return Math.max(ix.fyStart, Math.min(i, ix.months.length - 1));
+  return Math.max(ix.fyStart, ix.months.length - 1);
 }
 
 export function isOpen(ix, mi) {

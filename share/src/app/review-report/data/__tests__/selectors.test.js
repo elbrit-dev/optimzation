@@ -145,8 +145,8 @@ describe('scope and sales', () => {
 });
 
 describe('months', () => {
-  it('defaults to the last closed month', () => {
-    expect(ix.months[defaultMonth(ix)]).toBe('2026-08');
+  it('defaults to the window\'s last month, open or not', () => {
+    expect(ix.months[defaultMonth(ix)]).toBe('2026-09');
   });
   it('baseline skips months with no data', () => {
     const has = months.map((m) => m !== '2026-08');
