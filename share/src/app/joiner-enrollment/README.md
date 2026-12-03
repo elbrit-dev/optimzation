@@ -100,7 +100,9 @@ change who the login gate sends to the form.
 
 **Passport** (optional): Personal details asks for the passport number, date of issue and date of expiry
 (Employee's own `passport_number`, `date_of_issue`, `valid_upto`; expiry must be after issue), and Documents
-has an optional Passport upload (kind `passport`). Languages known has **Others**, a box for a language not in
+has an optional Passport upload (kind `passport`). The first passport file is also linked in an Attach field,
+`custom_passport_attachment` (Custom Field on Employee and on Employee Enrollment; also a column in the
+Enrollment list); the server script fills it on upload and on save, where the field exists. Languages known has **Others**, a box for a language not in
 the list. The emergency contact number is labelled Mobile number.
 
 **Easier controls** (data/fields.js marks them; components/JoinerEnrollment.jsx draws them):

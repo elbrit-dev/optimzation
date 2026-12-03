@@ -185,6 +185,25 @@ def rows_of(t, emp, enr):
 
 DOC_KINDS = ["photo", "passbook", "driving_licence", "passport", "signature"]
 DOCS_REQUIRED = [["photo", "Photo"], ["driving_licence", "Driving licence"], ["passbook", "Bank passbook / cancelled cheque"]]
+# The passport (optional; the first file uploaded, i.e. the photo page) is also
+# shown in an Attach field on the Employee and on the Employee Enrollment, where
+# the field exists (Custom Field custom_passport_attachment on both).
+PASSPORT_FIELD = "custom_passport_attachment"
+
+
+def passport_url(employee):
+    files = documents_of(employee)["passport"]
+    return files[0]["file_url"] if files else None
+
+
+def link_passport(employee):
+    url = passport_url(employee)
+    if not url:
+        return
+    if frappe.get_meta("Employee").has_field(PASSPORT_FIELD):
+        frappe.db.set_value("Employee", employee, PASSPORT_FIELD, url)
+    if frappe.db.exists(ENROLLMENT, employee) and frappe.get_meta(ENROLLMENT).has_field(PASSPORT_FIELD):
+        frappe.db.set_value(ENROLLMENT, employee, PASSPORT_FIELD, url)
 
 
 def pick(row, keys):
@@ -628,6 +647,7 @@ def save(data, submit):
 
     doc.save(ignore_permissions=True)
     enr.save(ignore_permissions=True)
+    link_passport(doc.name)  # the Enrollment may be new: link a passport uploaded before it existed
     if submit:
         doc.add_comment("Comment", SUBMITTED_NOTE)
     return answer(doc.name)
@@ -663,6 +683,8 @@ def upload(kind, filename, content):
     f.insert(ignore_permissions=True)
     if kind == "photo":
         frappe.db.set_value("Employee", doc.name, "image", f.file_url)
+    if kind == "passport":
+        link_passport(doc.name)
     return {"kind": kind, "file": {"name": f.name, "file_name": filename, "file_url": f.file_url}}
 
 
