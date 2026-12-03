@@ -43,6 +43,7 @@ import ProductStockSheet from "./components/ProductStockSheet";
 import CatalogLetterSection from "./components/CatalogLetterSection";
 import CatalogLetterGroup from "./components/CatalogLetterGroup";
 import DoctorCard from "./components/DoctorCard";
+import DoctorListDownload from "./components/DoctorListDownload";
 import DoctorDetail from "./components/DoctorDetail";
 import HomeNavRings from "./components/HomeNavRings";
 import ProgressRing from "./components/ProgressRing";
@@ -1802,6 +1803,23 @@ PLASMIC.registerComponent(DoctorDetail, {
     },
   },
   importPath: "./components/DoctorDetail",
+});
+
+PLASMIC.registerComponent(DoctorListDownload, {
+  name: "DoctorListDownload",
+  displayName: "Doctor List Download",
+  description:
+    "A \"Download\" pill that saves the FULL doctor list (every active doctor the signed-in user can see, not just the loaded page) as Excel: Dr Code, Dr Name, Dr City, Dr HQ, Speciality, Category, Role Profile, Department, Emp Name, Emp Code — one row per doctor per role-profile seat. Reads with the user's own token, so ERP permissions decide which doctors are included. Drop it into the Doctors DataProvider (Views) \"Header actions\" slot to sit next to the \"20 / page\" pill.",
+  props: {
+    erpUrl: { type: "string", defaultValue: "https://erp.elbrit.org/api/method/graphql", description: "ERP GraphQL endpoint." },
+    authToken: { type: "string", description: "Signed-in user's ERP token (bind localStorage.getItem(\"token\")). Empty = read localStorage \"token\" itself." },
+    label: { type: "string", defaultValue: "Download" },
+    fileName: { type: "string", defaultValue: "Doctor List", description: "File name; today's date is appended." },
+    batchSize: { type: "number", defaultValue: 2000, advanced: true, description: "Doctors fetched per request." },
+    filter: { type: "object", advanced: true, description: "GraphQL DBFilterInput list. Default: status = ACTIVE (same as the Doctors query)." },
+  },
+  importPath: "./components/DoctorListDownload",
+  isDefaultExport: true,
 });
 
 PLASMIC.registerComponent(DoctorCard, {

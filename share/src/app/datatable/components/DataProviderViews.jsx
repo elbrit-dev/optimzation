@@ -146,6 +146,9 @@ export default function DataProviderViews({
   // queries; name it differently for a query that uses e.g. `limit`.
   pageSizeVariable = 'first',
   showPageSizeControl = true,
+  // Slot: extra controls (e.g. a Download button) drawn on the control row
+  // right after the page-size pill.
+  headerActions,
   showLoadMore = true,
   // 'header' = size pill on the control row, 'bottom' = Load more under the
   // content, 'both' = each in its place.
@@ -444,25 +447,28 @@ export default function DataProviderViews({
           {/* `paging` is passed explicitly: this slot renders inside the engine's
               header, which is above DataViewContext in the tree. */}
           {showPaginatorInHeader ? <PageSizePill paging={paging} /> : null}
+          {headerActions ?? null}
         </div>
         {inHeader ? switcher : null}
       </div>
     );
-  }, [compact, inHeader, switcher, showPaginatorInHeader, paging]);
+  }, [compact, inHeader, switcher, showPaginatorInHeader, paging, headerActions]);
 
   // Non-compact: the engine renders its own controls, so the size pill joins the
   // switcher on the right rather than duplicating a control row.
   const headerRight = useMemo(() => {
     if (compact) return null;
     const pill = showPaginatorInHeader ? <PageSizePill paging={paging} /> : null;
-    if (!pill) return inHeader ? switcher : null;
+    const actions = headerActions ?? null;
+    if (!pill && !actions) return inHeader ? switcher : null;
     return (
       <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
         {pill}
+        {actions}
         {inHeader ? switcher : null}
       </div>
     );
-  }, [compact, inHeader, switcher, showPaginatorInHeader, paging]);
+  }, [compact, inHeader, switcher, showPaginatorInHeader, paging, headerActions]);
 
   const hasServerOpsVariables = Object.keys(serverOpsVariables).length > 0;
   const usesOverrides = (enableServerPaging && pageSizeVariable) || hasServerOpsVariables;
