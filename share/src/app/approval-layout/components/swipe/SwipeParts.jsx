@@ -157,18 +157,10 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
 
 /* ✕ and ✓ — the same decisions as the swipe, floating over the bottom of the card (Undo is in the toast) */
 /* 2 Dec 2026 · onEdit: an Edit button between ✕ and ✓ — Edit and approve for the front card (when it can be edited) */
-/* note: a short line above the buttons (e.g. "Your changes · ✓ approves them") */
-export function SwipeActions({ onReject, onApprove, onEdit = null, note = null, canDecide = true, className }) {
+export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = true, className }) {
   const round = 'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35';
   return (
-    <div className={cx('pointer-events-none flex flex-col items-center gap-2', className)}>
-      {note ? (
-        <span role="status" className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-warning-wash px-3 py-1 text-12 font-semibold text-warning-text shadow-pop">
-          <Icon name="pencil" size="sm" />
-          {note}
-        </span>
-      ) : null}
-    <div className={cx('flex items-center justify-center', onEdit ? 'gap-8' : 'gap-16')}>
+    <div className={cx('pointer-events-none flex items-center justify-center', onEdit ? 'gap-8' : 'gap-16', className)}>
       <button type="button" aria-label="Reject" disabled={!canDecide} onClick={onReject} className={cx(round, 'text-24 font-extrabold text-danger-text')}>
         ✕
       </button>
@@ -180,7 +172,6 @@ export function SwipeActions({ onReject, onApprove, onEdit = null, note = null, 
       <button type="button" aria-label="Approve" disabled={!canDecide} onClick={onApprove} className={cx(round, 'text-28 font-extrabold text-success')}>
         ✓
       </button>
-    </div>
     </div>
   );
 }

@@ -182,8 +182,8 @@ export function ApprovalLayout({
   toCard = defaultToCard,
   /* 1 Dec 2026 · the screen's own editor for Edit and approve (anything the item has, not only a few fields):
        { can(item) → bool, init(item) → value, render({ item, value, onChange }) → node, changed(item, value) → bool }
-     Edit and approve swaps the sheet's content for render(); Done keeps the changes on the answer (it still waits);
-     Approve / ✓ then sends onEditApprove(id, value) — 3 Dec 2026: an edit never approves by itself. */
+     Edit swaps the sheet's content for render(); its ✓ Approve sends onEditApprove(id, value), its ← goes back to
+     the card / list with nothing kept — 3 Dec 2026: nothing is approved without that ✓ tap. */
   editor = null,
 }) {
   const s = useApprovalLayout({
@@ -232,28 +232,7 @@ export function ApprovalLayout({
 
   const sheetStatus = s.sheetItem ? statusOf(s.sheetItem, s.viewerLevel) : null;
   const [editing, setEditing] = useState(null); // { id, value }
-  /* 3 Dec 2026 · Edit doesn't approve: Done keeps the changes on the answer (it still waits); ✓ / Approve then approves
-     WITH them; Reject drops them. { id: value } */
-  const [held, setHeld] = useState({});
-  const dropHeld = (ids) =>
-    setHeld((h) => {
-      const n = { ...h };
-      [].concat(ids).forEach((id) => delete n[id]);
-      return n;
-    });
-  const approveIds = (ids) => {
-    const list = [].concat(ids);
-    const withEdits = list.filter((id) => held[id] != null);
-    withEdits.forEach((id) => s.editAndApprove(id, held[id]));
-    const rest = list.filter((id) => held[id] == null);
-    if (rest.length) s.approve(rest);
-    if (withEdits.length) dropHeld(withEdits);
-  };
-  const rejectOne = (id, reason, meta) => {
-    dropHeld(id);
-    s.reject(id, reason, meta);
-  };
-  const startEdit = (it) => setEditing({ id: it.id, value: held[it.id] != null ? held[it.id] : editor.init ? editor.init(it) : null });
+  const startEdit = (it) => setEditing({ id: it.id, value: editor.init ? editor.init(it) : null });
   const sheetId = s.sheetItem?.id ?? null;
   useEffect(() => setEditing(null), [sheetId]);
   /* 2 Dec 2026 · Edit on a card: open that answer straight into Edit and approve (after the reset above) */
@@ -275,7 +254,7 @@ export function ApprovalLayout({
   const canEditor = Boolean(editor && s.sheetItem && (editor.can ? editor.can(s.sheetItem) : true));
   const scopeNeed = needIds(s.inScope);
   const barAction = bulk
-    ? { label: bulk.label ?? 'Approve all', count: scopeNeed.length, onClick: () => approveIds(scopeNeed) }
+    ? { label: bulk.label ?? 'Approve all', count: scopeNeed.length, onClick: () => s.approve(scopeNeed) }
     : { label: 'Review', count: scopeNeed.length, onClick: () => s.setFilter('need') };
 
   return (
@@ -324,7 +303,7 @@ export function ApprovalLayout({
               <div className="flex h-[560px] flex-col pr-2">
               <SwipeDeck
                 items={deck}
-                onApprove={(id) => approveIds([id])}
+                onApprove={(id) => s.approve([id])}
                 onReject={(id) => setReasonFor(id)}
                 renderDetail={(id) => {
                   const it = need.find((x) => x.id === id);
@@ -337,7 +316,6 @@ export function ApprovalLayout({
                     onReject={reject}
                     onApprove={approve}
                     onEdit={item && canEditItem(need.find((x) => x.id === item.id)) ? () => editCard(item.id) : null}
-                    note={item && held[item.id] != null ? 'Your changes · ✓ approves them' : null}
                   />
                 )}
                 empty={{ text: `${s.scopeCounts.done} approved · ${s.scopeCounts.bad} rejected` }}
@@ -362,7 +340,7 @@ export function ApprovalLayout({
               subs={s.subs}
               onSubBy={s.setSubBy}
               showAmount={showAmount}
-              approveAll={bulk ? { label: bulk.label ?? 'Approve all', count: groupNeed.length, onClick: () => approveIds(groupNeed) } : null}
+              approveAll={bulk ? { label: bulk.label ?? 'Approve all', count: groupNeed.length, onClick: () => s.approve(groupNeed) } : null}
             >
               {groupItems(g.shown, s.subBy, s.viewerLevel).map((sub) => {
                 const subNeed = needIds(sub.items);
@@ -374,7 +352,7 @@ export function ApprovalLayout({
                     need={subNeed.length}
                     amount={sub.counts.amount}
                     showAmount={showAmount}
-                    onApprove={bulk ? () => approveIds(subNeed) : null}
+                    onApprove={bulk ? () => s.approve(subNeed) : null}
                   >
                     {sub.items.map((it) => (
                       <ApprovalListRow
@@ -430,7 +408,7 @@ export function ApprovalLayout({
           return reasonGroupsFor(it, typeof reasons === 'function' ? reasons(it) : reasons);
         })()}
         onPick={(r, meta) => {
-          rejectOne(reasonFor, r, meta);
+          s.reject(reasonFor, r, meta);
           setReasonFor(null);
         }}
         onClose={() => setReasonFor(null)}
@@ -443,47 +421,46 @@ export function ApprovalLayout({
         onClose={s.closeSheet}
         footer={
           isEditing ? (
-            /* 3 Dec 2026 · one button: Save keeps the changes (nothing is approved) and goes straight back to where
-               you were — the card, or the list. Approve / ✓ there approves WITH them. */
-            <button
-              type="button"
-              className={cx(L.sbtn, L.sPrimary, 'w-full')}
-              onClick={() => {
-                const v = editing.value;
-                const id = s.sheetItem.id;
-                if (editor.changed && !editor.changed(s.sheetItem, v)) dropHeld(id);
-                else setHeld((h) => ({ ...h, [id]: v }));
-                setEditing(null);
-                s.closeSheet();
-              }}
-            >
-              <Icon name="check" />
-              Save
-            </button>
+            /* 3 Dec 2026 · two buttons: ← goes back to the card (or the list), nothing kept; ✓ Approve approves WITH
+               the changes (no change: a plain approve). Nothing is approved without that tap. */
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+              <button
+                type="button"
+                aria-label="Back"
+                className={cx(L.sbtn, L.sDefault, 'w-14 px-0')}
+                onClick={() => {
+                  setEditing(null);
+                  s.closeSheet();
+                }}
+              >
+                <Icon name="arrow-left" />
+              </button>
+              <button
+                type="button"
+                className={cx(L.sbtn, L.sPrimary)}
+                onClick={() => {
+                  const v = editing.value;
+                  const it = s.sheetItem;
+                  setEditing(null);
+                  if (editor.changed && !editor.changed(it, v)) s.approve([it.id]);
+                  else s.editAndApprove(it.id, v);
+                }}
+              >
+                <Icon name="check" />
+                Approve
+              </button>
+            </div>
           ) : s.sheetItem ? (
-            <div className="flex flex-col gap-2">
-            {held[s.sheetItem.id] != null ? (
-              <p role="status" className="flex items-center gap-2 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
-                <Icon name="pencil" size="sm" className="shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <b className="font-semibold">Your changes</b> · not approved yet
-                </span>
-                <button type="button" onClick={() => dropHeld(s.sheetItem.id)} className="shrink-0 font-semibold underline underline-offset-2">
-                  Discard
-                </button>
-              </p>
-            ) : null}
             <DecisionFooter
               item={s.sheetItem}
               reasonGroups={reasonGroupsFor(s.sheetItem, typeof reasons === 'function' ? reasons(s.sheetItem) : reasons)}
               editFields={editFields}
               startIn={sheetStart}
-              onApprove={() => approveIds([s.sheetItem.id])}
+              onApprove={() => s.approve([s.sheetItem.id])}
               onEditApprove={editFields.length ? (values) => s.editAndApprove(s.sheetItem.id, values) : null}
               onEditStart={canEditor ? () => startEdit(s.sheetItem) : null}
-              onReject={(reason, meta) => rejectOne(s.sheetItem.id, reason, meta)}
+              onReject={(reason, meta) => s.reject(s.sheetItem.id, reason, meta)}
             />
-            </div>
           ) : null
         }
       >
