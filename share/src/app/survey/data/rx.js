@@ -64,11 +64,24 @@ export const rxNeedsYou = (it) => ['error', 'notfound', 'doctor'].includes(rxSta
 
 /* a doctor's name for a circle: "Dr Sanjay Gupta" -> "SG" · "Sanjay" */
 export const rxInitials = (label) => {
-  const w = String(label ?? '').replace(/^Dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean);
+  const w = String(label ?? '')
+    .replace(/^Dr\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (!w.length) return '?';
   return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[w.length - 1][0]).toUpperCase();
 };
-export const rxFirst = (label) => String(label ?? '').replace(/^Dr\.?\s+/i, '').trim().split(/\s+/)[0] || '';
+/* a circle's short name: the first name, or the surname when the first word is only an initial ("Dr A K Gupta" → "Gupta") */
+export const rxFirst = (label) => {
+  const w = String(label ?? '')
+    .replace(/^Dr\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!w.length) return '';
+  return w[0].replace(/\./g, '').length <= 2 && w.length > 1 ? w[w.length - 1] : w[0];
+};
 
 /* the rep's sent prescriptions, one per photo, from survey_my_list's rows (each row = one doctor's answer) */
 export function rxSent(rows) {

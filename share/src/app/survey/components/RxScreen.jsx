@@ -84,8 +84,13 @@ const BTN_PLAIN = `${BTN} border-line-strong text-heading hover:bg-sunken`;
 /* 3 Dec 2026 · the List's rows: compact — one line per photo, a small action only when something is left to do */
 const ROW =
   'flex flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none';
-const BTN_SM =
-  'flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border text-13 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
+/* a row's small actions: pills under the doctor's name (the photo's width in from the left) */
+const PILL =
+  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-12 font-semibold transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none';
+const PILL_GO = `${PILL} border-brand-fill bg-surface text-brand-text hover:bg-brand-tint`;
+const PILL_WARN = `${PILL} border-warning-border bg-warning-wash text-pending-text hover:border-[#d48806]`;
+const PILL_QUIET = `${PILL} border-line-strong bg-surface text-heading hover:bg-sunken`;
+const UNDER = 'pl-[46px]';
 
 /* how much of this screen the app's bottom nav covers: the screen's scroll area may end above the nav (app-uat) or run
    under it (a page that scrolls the window). The bar sits exactly on the nav either way, with nothing showing below it. */
@@ -234,7 +239,7 @@ function ProductLine({ it, product }) {
 
 /* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
    ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
-function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false }) {
+function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change' }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -285,7 +290,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
           aria-label={`Doctor: ${it.doctor.label}. Change it`}
           className="inline-flex h-8 items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading transition-colors hover:bg-sunken active:scale-[0.97]"
         >
-          Change
+          {changeLabel}
           <Icon name="chevron-down" size="var(--fs-10, 10px)" className="text-ds-secondary" />
         </button>
       ) : (
@@ -440,13 +445,13 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
             <span className="truncate text-12 leading-4 text-danger-text">{it.err || 'Check your connection.'}</span>
           </span>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={onRetry} className={cx(BTN_SM, 'border-brand-fill text-brand-text hover:bg-brand-tint')}>
+        <div className={cx('flex flex-wrap items-center gap-2', UNDER)}>
+          <button type="button" onClick={onRetry} className={PILL_GO}>
             <Icon name="replay" size="var(--fs-12, 12px)" />
             Try again
           </button>
-          <button type="button" onClick={onRemove} className={cx(BTN_SM, 'border-line-strong text-heading hover:bg-sunken')}>
-            Remove it
+          <button type="button" onClick={onRemove} className={PILL_QUIET}>
+            Remove
           </button>
         </div>
       </article>
@@ -625,20 +630,25 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
           {it.doctor && s !== 'notfound' ? <DoctorSelect {...pickProps} /> : null}
         </div>
         {zoom && thumb ? <PhotoPop src={thumb} name={title} /> : null}
-        {!it.doctor ? <DoctorSelect {...pickProps} /> : null}
+        {!it.doctor ? (
+          <div className={UNDER}>
+            <DoctorSelect {...pickProps} />
+          </div>
+        ) : null}
         {s === 'notfound' ? (
-          <div className="flex gap-2">
-            <button type="button" onClick={onRetake} className={cx(BTN_SM, 'border-brand-fill text-brand-text hover:bg-brand-tint')}>
-              <Icon name="replay" size="var(--fs-12, 12px)" />
+          <div className={cx('flex flex-wrap items-center gap-2', UNDER)}>
+            <button type="button" onClick={onRetake} className={PILL_GO}>
+              <Icon name="camera" size="var(--fs-12, 12px)" />
               Retake
             </button>
-            <button type="button" onClick={onAnyway} className={cx(BTN_SM, 'border-line-strong text-heading hover:bg-sunken')}>
+            <button type="button" onClick={onAnyway} className={PILL_WARN}>
+              <Icon name="send" size="var(--fs-12, 12px)" />
               Send anyway
             </button>
           </div>
         ) : null}
         {it.anyway && found !== true ? (
-          <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1 text-12 font-medium text-pending-text">
+          <span className={cx('flex items-center gap-1.5 text-12 font-medium text-pending-text', UNDER)}>
             <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
             <span className="min-w-0 flex-1 truncate">Goes marked “{product} not found”</span>
             <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
@@ -732,7 +742,7 @@ function SentBack({ r, onRedo }) {
         {b.by_name ? ` by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : ''}
         {b.note ? `: “${b.note}”` : '.'}
       </span>
-      <button type="button" onClick={onRedo} className="flex h-9 items-center gap-1.5 self-start rounded-lg border border-danger-text bg-surface px-3 text-13 font-medium text-danger-text">
+      <button type="button" onClick={onRedo} className={cx(PILL, 'self-start border-danger-text bg-surface text-danger-text hover:bg-danger-wash')}>
         <Icon name="replay" size="var(--fs-14, 14px)" />
         Upload again
       </button>
@@ -1201,7 +1211,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   );
 
   return (
-    <div ref={rootRef} className="flex min-h-full shrink-0 flex-col">
+    <div ref={rootRef} className="mx-auto flex min-h-full w-full max-w-[640px] shrink-0 flex-col">
       {/* THE TOP, the same as every survey (nothing pinned; it scrolls with the page) and on every view — To do, one
           photo, History: back and the title (the product highlighted), the info card, then All and a circle per photo */}
       <div className="flex flex-col gap-3 px-4 pt-3">
@@ -1471,7 +1481,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             {items.length && look === 'cards' ? (
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
-              <div className="flex flex-col gap-2.5">
+              <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
                 {back.map((r) => (
                   <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
                 ))}
@@ -1518,24 +1528,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       if (!it) return null;
                       const st = rxState(it);
                       if (st === 'reading' || st === 'error') return card(it, false, true);
+                      const pick = {
+                        api,
+                        campaign,
+                        it,
+                        open: openPick === it.id,
+                        onOpen: () => setOpenPick(openPick === it.id ? null : it.id),
+                        onPick: (d) => {
+                          patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+                          setOpenPick(null);
+                        },
+                        onRetake: () => retake(it),
+                      };
                       return (
                         <div className="flex flex-col gap-2.5">
-                          {st !== 'notfound' || !it.doctor ? (
-                            <DoctorSelect
-                              api={api}
-                              campaign={campaign}
-                              it={it}
-                              open={openPick === it.id}
-                              onOpen={() => setOpenPick(openPick === it.id ? null : it.id)}
-                              onPick={(d) => {
-                                patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
-                                setOpenPick(null);
-                              }}
-                              onRetake={() => retake(it)}
-                            />
-                          ) : null}
+                          {/* not mapped: the dropdown, big — that is the thing to do on this card */}
+                          {!it.doctor ? <DoctorSelect {...pick} /> : null}
                           {it.anyway && rxFound(it) !== true ? (
-                            <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
+                            <span className="flex items-center gap-1.5 text-12 font-medium text-pending-text">
                               <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
                               <span className="min-w-0 flex-1">Goes marked “{product} not found”.</span>
                               <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="shrink-0 font-semibold text-brand-text">
@@ -1543,16 +1553,15 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               </button>
                             </span>
                           ) : null}
-                          <div className="flex items-center justify-center gap-4 text-13 font-medium">
-                            <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text">
+                          {/* one row of small pills: change the doctor (when one is mapped), retake, remove */}
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            {it.doctor ? <DoctorSelect {...pick} compact changeLabel="Change doctor" /> : null}
+                            <button type="button" onClick={() => retake(it)} className={PILL_GO}>
                               <Icon name="camera" size="var(--fs-12, 12px)" />
-                              Retake photo
+                              Retake
                             </button>
-                            <span aria-hidden="true" className="text-ds-muted">
-                              ·
-                            </span>
-                            <button type="button" onClick={() => removeIds([it.id])} className="text-ds-secondary hover:text-danger-text">
-                              Remove it
+                            <button type="button" onClick={() => removeIds([it.id])} className={cx(PILL_QUIET, 'hover:border-danger-text hover:text-danger-text')}>
+                              Remove
                             </button>
                           </div>
                         </div>
