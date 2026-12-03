@@ -59,7 +59,7 @@ function NotVisitedCard({ r, onOpen }) {
   );
 }
 
-export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onRetry }) {
+export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }) {
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
   const [doc, setDoc] = useState(null);
@@ -88,7 +88,6 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
   }
 
   const S = data.summary;
-  const isOpen = open && months[mi] >= open;
   const items = [
     { key: 'all', label: 'All', count: S.doctors },
     ...NOT_VISITED_KINDS.map((k) => ({ key: k.id, label: k.label, count: S[k.id] })),
@@ -96,9 +95,6 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, open, error, onR
 
   return (
     <div className="flex flex-col gap-4">
-      {isOpen ? (
-        <Notice>{monthShort(months[mi])} is not over — doctors still to be visited this month show as not visited.</Notice>
-      ) : null}
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app" onClick={() => setKind('all')} selected={kind === 'all'}>
           <div className="text-11 text-ds-secondary">Not visited</div>

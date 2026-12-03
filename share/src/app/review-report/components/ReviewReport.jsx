@@ -358,7 +358,6 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 scope={view.scope}
                 months={ix.months}
                 mi={mi}
-                open={ix.open}
                 error={covCall.error}
                 onRetry={covCall.reload}
               />
