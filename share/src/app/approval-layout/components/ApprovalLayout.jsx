@@ -18,7 +18,7 @@ import { ApprovalListRow } from './ApprovalListRow';
 import { ApproveBar } from './ApproveBar';
 import { DecisionSheet } from './DecisionSheet';
 import { DecisionFooter } from './DecisionFooter';
-import { AIChecks, DeckStats, PhotoStrip, ReasonSheet, SwipeActions, SwipeDeck, ViewSwitch } from './swipe/SwipeParts';
+import { AIChecks, DeckStats, EditActions, PhotoStrip, ReasonSheet, SwipeActions, SwipeDeck, ViewSwitch } from './swipe/SwipeParts';
 import { UndoToast } from './UndoToast';
 import { AIRead } from './AIRead';
 import { reasonGroupsFor } from '../data/reasons';
@@ -244,12 +244,19 @@ export function ApprovalLayout({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetId, editNext]);
   const canEditItem = (it) => Boolean(it && ((editor && (editor.can ? editor.can(it) : true)) || (!editor && editFields.length)));
+  /* 3 Dec 2026 · Edit on a card edits that card in place (no sheet): ← puts it back as it was, ✓ approves with the
+     changes. Without an editor (plain edit fields) it opens the sheet as before. */
+  const [cardEdit, setCardEdit] = useState(null); // { id, value }
+  const cardEditSent = useRef(null); // the value ✓ sent, read when the card has flown
   const editCard = (id) => {
-    if (editor) {
+    const it = s.items.find((x) => x.id === id);
+    if (editor && it) setCardEdit({ id, value: editor.init ? editor.init(it) : null });
+    else if (editor) {
       setEditNext(id);
       open(id, 'decide');
     } else open(id, 'edit');
   };
+  useEffect(() => setCardEdit(null), [view, s.group, s.viewerLevel]);
   const isEditing = Boolean(editor && editing && editing.id === sheetId && s.sheetItem);
   const canEditor = Boolean(editor && s.sheetItem && (editor.can ? editor.can(s.sheetItem) : true));
   const scopeNeed = needIds(s.inScope);
@@ -303,21 +310,42 @@ export function ApprovalLayout({
               <div className="flex h-[560px] flex-col pr-2">
               <SwipeDeck
                 items={deck}
-                onApprove={(id) => s.approve([id])}
+                locked={Boolean(cardEdit && front && cardEdit.id === front.id)}
+                onApprove={(id) => {
+                  const sent = cardEditSent.current;
+                  cardEditSent.current = null;
+                  setCardEdit(null);
+                  const it = need.find((x) => x.id === id);
+                  if (sent && sent.id === id && it && !(editor.changed && !editor.changed(it, sent.value))) s.editAndApprove(id, sent.value);
+                  else s.approve([id]);
+                }}
                 onReject={(id) => setReasonFor(id)}
                 renderDetail={(id) => {
                   const it = need.find((x) => x.id === id);
+                  if (it && editor && cardEdit && cardEdit.id === id)
+                    return editor.render({ item: it, value: cardEdit.value, onChange: (fn) => setCardEdit((e) => (e ? { ...e, value: typeof fn === 'function' ? fn(e.value) : fn } : e)) });
                   return it ? (renderDetail ? renderDetail(it, { card: true }) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
                 }}
                 holding={reasonFor != null}
-                actions={({ approve, reject, canDecide, item }) => (
+                actions={({ approve, reject, canDecide, item }) =>
+                  cardEdit && item && cardEdit.id === item.id ? (
+                    <EditActions
+                      onBack={() => setCardEdit(null)}
+                      onApprove={() => {
+                        if (!canDecide) return;
+                        cardEditSent.current = cardEdit;
+                        approve();
+                      }}
+                    />
+                  ) : (
                   <SwipeActions
                     canDecide={canDecide}
                     onReject={reject}
                     onApprove={approve}
                     onEdit={item && canEditItem(need.find((x) => x.id === item.id)) ? () => editCard(item.id) : null}
                   />
-                )}
+                  )
+                }
                 empty={{ text: `${s.scopeCounts.done} approved · ${s.scopeCounts.bad} rejected` }}
               />
               </div>
@@ -421,35 +449,22 @@ export function ApprovalLayout({
         onClose={s.closeSheet}
         footer={
           isEditing ? (
-            /* 3 Dec 2026 · two buttons: ← goes back to the card (or the list), nothing kept; ✓ Approve approves WITH
-               the changes (no change: a plain approve). Nothing is approved without that tap. */
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-              <button
-                type="button"
-                aria-label="Back"
-                className={cx(L.sbtn, L.sDefault, 'w-14 px-0')}
-                onClick={() => {
-                  setEditing(null);
-                  s.closeSheet();
-                }}
-              >
-                <Icon name="arrow-left" />
-              </button>
-              <button
-                type="button"
-                className={cx(L.sbtn, L.sPrimary)}
-                onClick={() => {
-                  const v = editing.value;
-                  const it = s.sheetItem;
-                  setEditing(null);
-                  if (editor.changed && !editor.changed(it, v)) s.approve([it.id]);
-                  else s.editAndApprove(it.id, v);
-                }}
-              >
-                <Icon name="check" />
-                Approve
-              </button>
-            </div>
+            /* 3 Dec 2026 · the same two round buttons as on a card: ← back (nothing kept), ✓ approves WITH the
+               changes (no change: a plain approve). Nothing is approved without that tap. */
+            <EditActions
+              className="py-1"
+              onBack={() => {
+                setEditing(null);
+                s.closeSheet();
+              }}
+              onApprove={() => {
+                const v = editing.value;
+                const it = s.sheetItem;
+                setEditing(null);
+                if (editor.changed && !editor.changed(it, v)) s.approve([it.id]);
+                else s.editAndApprove(it.id, v);
+              }}
+            />
           ) : s.sheetItem ? (
             <DecisionFooter
               item={s.sheetItem}

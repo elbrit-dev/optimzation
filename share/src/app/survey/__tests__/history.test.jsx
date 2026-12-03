@@ -55,14 +55,15 @@ describe('History: a sent answer, as a card', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('a changed cell: the new value first, then "was …" — or "added" when the AI read nothing (never "blank")', async () => {
+  it('a changed cell: what the AI read struck out, then the new value — or just the new value when the AI read nothing (never "blank")', async () => {
     const two = () => ({ doctor_name: 'Dr A Kumar', rows: [{ medicine: 'BRITORVA 20', tablets: '30', elbrit_product: 'BRITORVA 20' }, { medicine: 'BISOBRIT 5', tablets: null, elbrit_product: 'BISOBRIT 5' }] });
     const a = api({ savedRead: vi.fn(async () => ({ ok: 1, readable: true, state: 'clear', why: '', fields: two() })) });
     const v = [{ url: '/private/files/e.jpg', name: 'e.jpg', size: 10, check: { edits: { fields: {}, rows: [[0, 'BRITORVA 20', 'tablets', '30', '60'], [1, 'BISOBRIT 5', 'tablets', null, '67']] } } }];
     const { container } = render(<QuestionCard q={file} index={0} value={v} readOnly flat api={a} response="SR-8" />);
-    expect(await screen.findByText('Changed by the rep · “was” is what the AI read')).toBeTruthy();
-    expect(container.textContent).toMatch(/60was 30/);
-    expect(container.textContent).toMatch(/67added/);
+    expect(await screen.findByText(/Changed by the rep · struck out is what the AI read/)).toBeTruthy();
+    expect(container.textContent).toMatch(/was 3060/);
+    expect(container.textContent).toMatch(/added 67/);
+    expect(container.querySelector('s')).toBeTruthy();
     expect(container.textContent).not.toMatch(/blank/);
   });
 

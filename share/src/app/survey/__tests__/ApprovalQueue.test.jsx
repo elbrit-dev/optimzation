@@ -90,7 +90,7 @@ describe('To approve (the shared layout)', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Edit' }));
     expect(within(sheet).getByDisplayValue('38')).toBeTruthy();
     fireEvent.change(within(sheet).getByDisplayValue('38'), { target: { value: '40' } });
-    await user.click(within(sheet).getByRole('button', { name: 'Approve' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Approve with your changes' }));
     await waitFor(() => expect(decided(spy)[0]).toMatchObject({ response: 'SR-MOCK-A1', decision: 'edit_approve' }));
     expect(JSON.parse(decided(spy)[0].answers)).toEqual([{ id: 'q1', answer: '40' }]);
     expect(await screen.findByText('Approved with your changes.')).toBeTruthy();
@@ -133,23 +133,23 @@ describe('To approve (the shared layout)', () => {
     window.sessionStorage.removeItem('approval-layout-view');
   });
 
-  it('Cards: the pencil edits; ← goes back to the card (still Cards); ✓ Approve approves with the changes', async () => {
+  it('Cards: the pencil edits inside the card (no sheet); ← puts it back; ✓ approves with the changes', async () => {
     const user = userEvent.setup();
     const { spy } = setup();
     await screen.findByText('Ganga Pharma Agencies');
     await user.click(screen.getByRole('tab', { name: 'Cards' }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    let sheet = await screen.findByRole('dialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(decided(spy)).toEqual([]);
-    expect(screen.getByRole('tab', { name: 'Cards' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    sheet = await screen.findByRole('dialog');
-    const box = within(sheet).queryByDisplayValue('38') || within(sheet).getByDisplayValue('12');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const box = screen.queryByDisplayValue('38') || screen.getByDisplayValue('12');
     const was = box.value;
     fireEvent.change(box, { target: { value: String(Number(was) + 2) } });
-    await user.click(within(sheet).getByRole('button', { name: 'Approve' }));
+    await user.click(screen.getByRole('button', { name: 'Approve with your changes' }));
     await waitFor(() => expect(decided(spy)[0]).toMatchObject({ decision: 'edit_approve' }));
     expect(JSON.parse(decided(spy)[0].answers)[0].answer).toBe(String(Number(was) + 2));
     expect(screen.getByRole('tab', { name: 'Cards' }).getAttribute('aria-selected')).toBe('true');

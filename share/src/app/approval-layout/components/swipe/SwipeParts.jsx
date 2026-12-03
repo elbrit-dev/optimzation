@@ -176,6 +176,22 @@ export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = t
   );
 }
 
+/* 3 Dec 2026 · while editing: two small round buttons, no words. ← back (nothing kept), ✓ approve with the changes.
+   The same pair on a card and in the sheet. */
+export function EditActions({ onBack, onApprove, className }) {
+  const round = 'pointer-events-auto grid size-12 place-items-center rounded-full border shadow-pop transition-transform active:scale-95';
+  return (
+    <div className={cx('pointer-events-none flex items-center justify-center gap-10', className)}>
+      <button type="button" aria-label="Back" onClick={onBack} className={cx(round, 'border-line bg-surface text-heading')}>
+        <Icon name="arrow-left" />
+      </button>
+      <button type="button" aria-label="Approve with your changes" onClick={onApprove} className={cx(round, 'border-success bg-success text-24 font-extrabold text-white')}>
+        ✓
+      </button>
+    </div>
+  );
+}
+
 /* Above the deck: which card of how many, and what has been done — ✓ approved, ✕ rejected, ⚑ flagged still to do.
    After a decision the line becomes the Undo toast (`toast`) for a few seconds. */
 export function DeckStats({ at = 0, total = 0, approved = 0, rejected = 0, flagged = 0, toast = null }) {
@@ -224,7 +240,9 @@ const BACK_MS = 420;
    springs back. ✓ and ✕ fly the card off the same way a swipe does (`actions` can be a function given
    { approve, reject, canDecide }). After ✕ the parent asks why (`holding` while it does); "Keep it" brings the card
    back with a spring. Sideways moves on the card's scrolling details reach the deck too (touch-action pan-y). */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, className }) {
+/* 3 Dec 2026 · `locked`: the front card is being edited in place, so it doesn't swipe (typing, scrolling the inputs)
+   and the arrow keys stay in the inputs; ✓ still flies it off. */
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -309,7 +327,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
   };
 
   const down = (e) => {
-    if (!front || flown.current || e.button > 0) return;
+    if (!front || flown.current || e.button > 0 || locked) return;
     const now = performance.now();
     drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, lastX: e.clientX, lastT: now, v: 0 };
     moved.current = false;
@@ -354,6 +372,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
       tabIndex={front ? 0 : -1}
       aria-label={front ? `${front.title}. Right arrow approves, left arrow rejects.` : 'Nothing left'}
       onKeyDown={(e) => {
+        if (locked) return;
         if (e.key === 'ArrowRight') decide(1);
         if (e.key === 'ArrowLeft') decide(-1);
       }}
@@ -369,7 +388,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           <div
             key={front.id}
             ref={card}
-            className={cx('absolute inset-0 touch-pan-y select-none will-change-transform', L.deckIn)}
+            className={cx('absolute inset-0 touch-pan-y will-change-transform', !locked && 'select-none', L.deckIn)}
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}

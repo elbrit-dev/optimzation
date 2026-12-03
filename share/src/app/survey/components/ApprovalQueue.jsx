@@ -215,7 +215,7 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
   const set = (id, v) => onChange((cur) => ({ ...cur, work: { ...(cur?.work || {}), [id]: v } }));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-12 text-ds-secondary">Change what’s wrong, then Save. Nothing is approved until you tap ✓ or Approve. The rep and Tracking see what you changed.</p>
+      <p className="text-12 text-ds-secondary">Change what’s wrong, then ✓ approves it with your changes. ← goes back, nothing kept. The rep and Tracking see what you changed.</p>
       {qs.map((q, i) => {
         const v = work[q.id];
         if (q.type === 'login') {

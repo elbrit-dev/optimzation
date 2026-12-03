@@ -866,25 +866,22 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                               <td key={c} data-issue={blankBad ? key(ci) : undefined} className="px-1 py-0.5">
                                 {disabled ? (
                                   ed ? (
-                                    /* 2 Dec 2026 · changed by the rep: their value first (amber, a pencil), under it what the AI read
-                                       ("was 30"), or "added" when the AI read nothing — never the word "blank" */
+                                    /* 3 Dec 2026 · changed by the rep, read like a tracked change on one line: an amber edge, what
+                                       the AI read struck out and faint, the rep's value in bold. Added (the AI read nothing): the
+                                       edge and the value. Same height as every other cell — no boxes, no labels. */
                                     <span
-                                      className="inline-flex flex-col items-start rounded-md bg-warning-wash px-1.5 py-0.5 leading-tight ring-1 ring-inset ring-warning-border"
+                                      className="inline-flex items-baseline gap-1 whitespace-nowrap border-l-2 border-warning bg-warning-wash/60 py-0.5 pl-1.5 pr-1 leading-tight"
                                       title={String(was(k, i, c) ?? '').trim() ? `Changed by the rep · the AI read ${was(k, i, c)}` : 'Added by the rep · the AI read nothing here'}
                                     >
-                                      <b className="flex items-center gap-1 text-12 font-semibold text-warning-text">
-                                        <Icon name="pencil" size="var(--fs-10)" className="shrink-0" />
-                                        {all[i][c] == null || String(all[i][c]) === '' ? '—' : String(all[i][c])}
-                                      </b>
-                                      <span className="text-10 text-ds-muted">
-                                        {String(was(k, i, c) ?? '').trim() ? (
-                                          <>
-                                            was <s>{String(was(k, i, c))}</s>
-                                          </>
-                                        ) : (
-                                          'added'
-                                        )}
-                                      </span>
+                                      {String(was(k, i, c) ?? '').trim() ? (
+                                        <s className="text-11 text-ds-muted decoration-ds-muted/70">
+                                          <span className="sr-only">was </span>
+                                          {String(was(k, i, c))}
+                                        </s>
+                                      ) : (
+                                        <span className="sr-only">added </span>
+                                      )}
+                                      <b className="text-12 font-semibold text-heading">{all[i][c] == null || String(all[i][c]) === '' ? '—' : String(all[i][c])}</b>
                                     </span>
                                   ) : (
                                     <span className="rounded px-1 text-heading">{all[i][c] == null ? '' : String(all[i][c])}</span>
@@ -923,10 +920,11 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
             </StickyGrid>
             {anyEd ? (
               <p className="flex items-center gap-1.5 text-11 text-ds-muted">
-                <span aria-hidden="true" className="inline-grid size-4 place-items-center rounded bg-warning-wash text-warning-text ring-1 ring-inset ring-warning-border">
-                  <Icon name="pencil" size="var(--fs-10)" />
+                <span aria-hidden="true" className="inline-flex items-baseline gap-1 border-l-2 border-warning bg-warning-wash/60 py-0.5 pl-1.5 pr-1 leading-tight">
+                  <s className="text-10 decoration-ds-muted/70">30</s>
+                  <b className="text-11 font-semibold text-heading">38</b>
                 </span>
-                Changed by the rep · “was” is what the AI read
+                Changed by the rep · struck out is what the AI read
               </p>
             ) : null}
             {/* 1 Dec 2026 · the lines the AI took out, each answered: Not an Elbrit product, or which Elbrit product */}
