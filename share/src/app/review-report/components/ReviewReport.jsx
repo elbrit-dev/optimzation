@@ -313,7 +313,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
 
           {isOpen(ix, mi) ? (
             <p className="-mt-1 text-11 text-ds-muted">
-              {monthShort(month)} is still being entered (due on the 10th): secondary and doctor support count only what has been sent.
+              {monthShort(month)} is still being entered (due on the 8th): secondary and doctor support count only what has been sent.
             </p>
           ) : null}
 
