@@ -9,17 +9,17 @@ import React, { useCallback, useRef, useState } from "react";
  * permissions decide which doctors land in the file — a rep gets their own
  * doctors, an admin gets everyone.
  *
- * Paged with Relay cursors (first/after) so a 45k-row list is fetched in
- * batches instead of one request the server may time out on.
+ * Paged by key, not by cursor: `after` together with a filter throws "Filter
+ * must be a tuple or list" on our ERP (see DATAPROVIDER_VIEWS.md). So each
+ * batch is sorted by name and asks for `name > last name seen`.
  */
 
 const PILL_BASE =
   "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-gray-200 bg-white text-[11px] font-semibold text-slate-800 sm:gap-1.5 sm:text-xs";
 const PILL_HEIGHT = { height: "1.75rem" };
 
-const QUERY = `query DoctorListDownload($first: Int, $after: String, $filter: [DBFilterInput]) {
-  Leads(first: $first, after: $after, filter: $filter, sortBy: {field: NAME, direction: ASC}) {
-    pageInfo { hasNextPage endCursor }
+const QUERY = `query DoctorListDownload($first: Int, $filter: [DBFilterInput]) {
+  Leads(first: $first, filter: $filter, sortBy: {field: NAME, direction: ASC}) {
     edges { node {
       name lead_name city custom_specialty__name custom_category__name
       territory { name }
@@ -123,21 +123,21 @@ export default function DoctorListDownload({
     try {
       const rows = [];
       let doctors = 0;
-      let after = null;
+      let last = null;
       const size = Math.max(100, Math.min(5000, Number(batchSize) || 2000));
-      // Guard against a server that keeps saying hasNextPage with the same cursor.
+      const base = Array.isArray(filter) && filter.length ? filter : DEFAULT_FILTER;
+      // Guard against a server that ignores the key filter and repeats a batch.
       for (let guard = 0; guard < 500; guard += 1) {
         const page = await gql(erpUrl, token, {
           first: size,
-          after,
-          filter: Array.isArray(filter) && filter.length ? filter : DEFAULT_FILTER,
+          filter: last == null ? base : [...base, { fieldname: "name", operator: "GT", value: last }],
         });
-        const edges = page?.edges ?? [];
-        edges.forEach((e) => { if (e?.node) { doctors += 1; rows.push(...toRows(e.node)); } });
+        const nodes = (page?.edges ?? []).map((e) => e?.node).filter(Boolean);
+        nodes.forEach((n) => { doctors += 1; rows.push(...toRows(n)); });
         setProgress(doctors.toLocaleString("en-IN"));
-        const next = page?.pageInfo?.endCursor;
-        if (!page?.pageInfo?.hasNextPage || !next || next === after || edges.length === 0) break;
-        after = next;
+        const next = nodes.length ? nodes[nodes.length - 1].name : null;
+        if (nodes.length < size || !next || next === last) break;
+        last = next;
       }
 
       const XLSX = await import("xlsx");
