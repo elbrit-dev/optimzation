@@ -1,0 +1,40 @@
+{
+ "doctype": "DocType",
+ "name": "Employee EPS Family Member",
+ "module": "HR",
+ "custom": 1,
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "member_name",
+   "fieldtype": "Data",
+   "label": "Name of family member",
+   "reqd": 1,
+   "in_list_view": 1,
+   "idx": 1
+  },
+  {
+   "fieldname": "address",
+   "fieldtype": "Small Text",
+   "label": "Address",
+   "idx": 2
+  },
+  {
+   "fieldname": "date_of_birth",
+   "fieldtype": "Date",
+   "label": "Date of birth",
+   "in_list_view": 1,
+   "idx": 3
+  },
+  {
+   "fieldname": "relationship",
+   "fieldtype": "Data",
+   "label": "Relationship with member",
+   "in_list_view": 1,
+   "idx": 4
+  }
+ ],
+ "permissions": []
+}

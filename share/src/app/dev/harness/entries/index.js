@@ -11,7 +11,8 @@ import { doctorServiceApprovalHarness, doctorServiceEntryHarness } from './docto
 import { doctorServiceFormHarness } from './doctorServiceForm';
 import { leaveApprovalHarness } from './leaveApproval';
 
-export const HARNESS_ENTRIES = [visitHarness, secondaryEntryHarness, secondaryApprovalHarness, doctorSupportEntryHarness, doctorSupportApprovalHarness, doctorServiceEntryHarness, doctorServiceApprovalHarness, doctorServiceFormHarness, leaveApprovalHarness, ringNavHarness, reviewReportHarness];
+import { joinerEnrollmentHarness } from './joinerEnrollment';
+export const HARNESS_ENTRIES = [visitHarness, secondaryEntryHarness, secondaryApprovalHarness, doctorSupportEntryHarness, doctorSupportApprovalHarness, doctorServiceEntryHarness, doctorServiceApprovalHarness, doctorServiceFormHarness, leaveApprovalHarness, ringNavHarness, reviewReportHarness, joinerEnrollmentHarness];
 
 export function harnessEntry(id) {
   return HARNESS_ENTRIES.find((e) => e.id === id) ?? null;
