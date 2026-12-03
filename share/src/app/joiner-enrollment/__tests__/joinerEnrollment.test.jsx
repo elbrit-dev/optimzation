@@ -285,11 +285,13 @@ describe('<JoinerEnrollment>', () => {
     const onSubmitted = vi.fn();
     render(<JoinerEnrollment client={client} onSubmitted={onSubmitted} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-    // 1 Personal → 2 Bank & family → 3 EPF → 4 Documents → 5 Declaration, waiting for each step.
+    // 1 Personal → 2 Bank & family → 3 EPF → 4 Medical insurance → 5 Documents → 6 Declaration, waiting for each step.
     for (const arrived of ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/]) {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
       await screen.findByLabelText(arrived);
     }
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Medical insurance covered person');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText(/Up to 5 MB each/);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -309,6 +311,8 @@ describe('<JoinerEnrollment>', () => {
       await screen.findByLabelText(arrived);
     }
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Medical insurance covered person');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText(/Up to 5 MB each/);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
@@ -325,12 +329,12 @@ describe('<JoinerEnrollment>', () => {
     await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ eligible: false, needed: false, missing: [], error: 'ERP down' }));
   });
 
-  it('goes through the five steps with Next and Back', async () => {
+  it('goes through the six steps with Next and Back', async () => {
     render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
     const steps = screen.getByRole('list', { name: 'Enrollment steps' });
-    const current = () => within(steps).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'step').textContent;
-    expect(within(steps).getAllByRole('button')).toHaveLength(5);
+    const current = () => within(steps).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'step').getAttribute('aria-label');
+    expect(within(steps).getAllByRole('button')).toHaveLength(6);
     expect(current()).toMatch(/Personal details/);
     expect(screen.getByLabelText('Religion')).toBeTruthy(); // step 1: personal, contact, driving licence
     expect(screen.queryByLabelText('Bank name')).toBeNull();
@@ -343,6 +347,12 @@ describe('<JoinerEnrollment>', () => {
     expect(await screen.findByLabelText(/Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/)).toBeTruthy(); // step 3: EPF
     expect(screen.getByText('Part A: EPF (Employee Provident Fund) nominees')).toBeTruthy();
     expect(current()).toMatch(/EPF/);
+    expect(screen.queryByLabelText('Medical insurance covered person')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByLabelText('Medical insurance covered person')).toBeTruthy(); // step 4: medical insurance
+    expect(current()).toMatch(/Medical insurance/);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByText('Part A: EPF (Employee Provident Fund) nominees');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText('Bank name')).toBeTruthy();
   });
@@ -510,10 +520,10 @@ describe('easier controls', () => {
 async function openStep(client, n) {
   render(<JoinerEnrollment client={client} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-  const arrive = ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/, /Up to 5 MB each/, /^I declare/];
+  const arrive = ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/, 'Medical insurance covered person', /Up to 5 MB each/, /^I declare/];
   for (let i = 0; i < n; i += 1) {
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-    if (i < 2) await screen.findByLabelText(arrive[i]);
+    if (i < 3) await screen.findByLabelText(arrive[i]);
     else await screen.findByText(arrive[i]);
   }
 }
@@ -540,7 +550,7 @@ describe('abbreviations, document view and e-signature', () => {
     const createObjectURL = vi.fn(() => 'blob:licence');
     globalThis.URL.createObjectURL = createObjectURL;
     globalThis.URL.revokeObjectURL = vi.fn();
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
     const input = document.querySelectorAll('input[type="file"]')[2]; // driving licence
     const file = new File(['png'], 'licence-back.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
@@ -551,7 +561,7 @@ describe('abbreviations, document view and e-signature', () => {
   });
 
   it('says so when an earlier upload cannot be opened', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
     fireEvent.click(screen.getByRole('button', { name: 'View passbook.pdf' }));
     expect(await screen.findByText('The sample has no file to show.')).toBeTruthy();
   });
@@ -561,7 +571,7 @@ describe('abbreviations, document view and e-signature', () => {
     client.load = (load => async () => ({ ...(await load()), documents: { ...(await load()).documents, signature: [] } }))(client.load);
     const upload = vi.spyOn(client, 'upload');
     const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) { cb(new Blob(['png'], { type: 'image/png' })); });
-    await openStep(client, 4);
+    await openStep(client, 5);
     const save = screen.getByRole('button', { name: 'Save signature' });
     expect(save.disabled).toBe(true); // nothing drawn yet
     const pad = screen.getByRole('img', { name: 'Signature pad' });
@@ -606,7 +616,7 @@ describe('passport, other languages, emergency mobile', () => {
     expect(screen.getByLabelText(/^Passport date of issue/)).toBeTruthy();
     expect(screen.getByLabelText(/^Passport date of expiry/)).toBeTruthy();
     cleanup();
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 3);
+    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
     expect(screen.getByText('Passport (optional)')).toBeTruthy();
   });
 
@@ -641,12 +651,15 @@ describe('medical insurance', () => {
     expect(check()).toEqual({}); // single, nominee filled in
 
     form.values.custom_insurance_nominee_name = '';
+    form.values.custom_insurance_covered = '';
     expect(check().custom_insurance_nominee_name).toMatch(/required/);
+    expect(check().custom_insurance_covered).toMatch(/required/);
 
     form.values.marital_status = 'Married';
     Object.assign(form.values, { custom_spouse_name: 'P Devi', custom_spouse_age: '27', custom_spouse_occupation: 'Teacher', custom_marriage_date: '2024-05-01' });
     expect(Object.keys(check())).toEqual(expect.arrayContaining(['custom_spouse_date_of_birth', 'custom_children']));
     expect(check().custom_insurance_nominee_name).toBeUndefined(); // no nominee when married
+    expect(check().custom_insurance_covered).toBeUndefined();
 
     form.values.custom_spouse_date_of_birth = '1999-01-02';
     form.values.custom_children = 'No kids';
@@ -675,8 +688,13 @@ describe('medical insurance', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-    expect(await screen.findByText('Medical insurance')).toBeTruthy();
+    await screen.findByText('Part A: EPF (Employee Provident Fund) nominees');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByLabelText('Medical insurance covered person')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Nominee' })).toBeTruthy(); // single
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nominee' }), { target: { value: 'Father' } });
+    expect(screen.getByLabelText("Nominee's name").value).toBe('R Kumar'); // from Family details
+    expect(screen.getByLabelText("Nominee's gender").value).toBe('Male');
     expect(screen.queryByLabelText('Children')).toBeNull();
     cleanup();
 
@@ -689,6 +707,8 @@ describe('medical insurance', () => {
     fireEvent.change(screen.getByLabelText("Spouse's age"), { target: { value: '27' } });
     fireEvent.change(screen.getByLabelText("Spouse's occupation"), { target: { value: 'Teacher' } });
     fireEvent.change(screen.getByLabelText('Marriage date'), { target: { value: '2024-05-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Part A: EPF (Employee Provident Fund) nominees');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.change(await screen.findByLabelText('Children'), { target: { value: '2' } });
     expect(screen.getByRole('group', { name: 'Child 1' })).toBeTruthy();

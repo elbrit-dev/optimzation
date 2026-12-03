@@ -38,10 +38,30 @@
  {
   "doctype": "Custom Field",
   "dt": "Employee Enrollment",
+  "fieldname": "insurance_covered",
+  "label": "Medical Insurance Covered Person",
+  "fieldtype": "Select",
+  "options": "\nFather\nMother\nBoth",
+  "insert_after": "children",
+  "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "insurance_nominee",
+  "label": "Nominee",
+  "fieldtype": "Select",
+  "options": "\nFather\nMother",
+  "insert_after": "insurance_covered",
+  "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
   "fieldname": "insurance_nominee_name",
   "label": "Nominee's Name",
   "fieldtype": "Data",
-  "insert_after": "children",
+  "insert_after": "insurance_nominee",
   "depends_on": "eval:!doc.children && !doc.spouse_date_of_birth"
  },
  {

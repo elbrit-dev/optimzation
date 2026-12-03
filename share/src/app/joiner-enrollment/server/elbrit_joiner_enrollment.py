@@ -112,6 +112,7 @@ FIELDS = [
     "custom_child1_name", "custom_child1_gender", "custom_child1_date_of_birth",
     "custom_child2_name", "custom_child2_gender", "custom_child2_date_of_birth",
     "custom_child3_name", "custom_child3_gender", "custom_child3_date_of_birth",
+    "custom_insurance_covered", "custom_insurance_nominee",
     "custom_insurance_nominee_name", "custom_insurance_nominee_gender", "custom_insurance_nominee_date_of_birth",
 ]
 CHECKS = [
@@ -147,8 +148,8 @@ REQUIRED_WHEN = [
 for n in [1, 2, 3]:
     for part in ["name", "gender", "date_of_birth"]:
         REQUIRED_WHEN.append(["custom_child" + str(n) + "_" + part, "custom_children", [str(k) for k in [1, 2, 3] if k >= n]])
-for part in ["name", "gender", "date_of_birth"]:
-    REQUIRED_WHEN.append(["custom_insurance_nominee_" + part, "marital_status", ["Single", "Divorced", "Widowed"]])
+for part in ["covered", "nominee", "nominee_name", "nominee_gender", "nominee_date_of_birth"]:
+    REQUIRED_WHEN.append(["custom_insurance_" + part, "marital_status", ["Single", "Divorced", "Widowed"]])
 for earlier in ["custom_epf_earlier_member", "custom_eps_earlier_member"]:
     for dep in ["custom_previous_pf_number", "custom_previous_exit_date"]:
         REQUIRED_WHEN.append([dep, earlier, [1]])

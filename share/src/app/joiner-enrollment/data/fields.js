@@ -24,6 +24,15 @@ const married = (values) => values?.marital_status === 'Married';
 /* Single, divorced or widowed: medical insurance names a nominee instead of a spouse and children. */
 const notMarried = (values) => Boolean(values?.marital_status) && values.marital_status !== 'Married';
 export const CHILDREN = ['No kids', '1', '2', '3'];
+/* Not married: whom the medical insurance covers, and which parent is the nominee. */
+export const INSURANCE_COVERED = ['Father', 'Mother', 'Both'];
+export const INSURANCE_NOMINEES = ['Father', 'Mother'];
+/* Picking Father / Mother as the nominee fills in that parent's name (Family details) and gender. */
+export function nomineeFromFamily(who, values) {
+  if (who === 'Father') return { custom_insurance_nominee_name: values?.custom_father_name ?? '', custom_insurance_nominee_gender: 'Male' };
+  if (who === 'Mother') return { custom_insurance_nominee_name: values?.custom_mother_name ?? '', custom_insurance_nominee_gender: 'Female' };
+  return {};
+}
 /* Child n's details are asked when married with at least n children. */
 const hasChild = (n) => (values) => married(values) && Number(values?.custom_children) >= n;
 const child = (n) => [
@@ -212,6 +221,8 @@ export const SECTIONS = [
       ...child(1),
       ...child(2),
       ...child(3),
+      f('custom_insurance_covered', 'Medical insurance covered person', { type: 'select', choices: INSURANCE_COVERED, when: notMarried, onlyWhen: true }),
+      f('custom_insurance_nominee', 'Nominee', { type: 'select', choices: INSURANCE_NOMINEES, when: notMarried, onlyWhen: true, hint: 'Fills in the name and gender below from Family details.' }),
       f('custom_insurance_nominee_name', "Nominee's name", { when: notMarried, onlyWhen: true, group: 'nominee', short: 'Name' }),
       f('custom_insurance_nominee_gender', "Nominee's gender", { type: 'select', options: 'gender', when: notMarried, onlyWhen: true, group: 'nominee', short: 'Gender' }),
       f('custom_insurance_nominee_date_of_birth', "Nominee's date of birth", { type: 'date', notFuture: true, when: notMarried, onlyWhen: true, group: 'nominee', short: 'Date of birth' }),

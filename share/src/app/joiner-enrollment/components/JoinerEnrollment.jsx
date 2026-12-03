@@ -7,7 +7,7 @@ import { PinnedBar, PinnedBarSpacer } from '@/app/secondary-entry/components/Pin
 import { createErpClient, createMockClient } from '../data/client';
 import {
   BANKS, DECLARATION, DOCUMENTS, GROUPS, SECTION, SIGNATURE_KIND, TABLE,
-  ageOn, documentRequired, emptyRow, familyMembers, formatDate, isRequired, isShown, fromServer, joinTags, partTitle, progress,
+  ageOn, documentRequired, emptyRow, familyMembers, formatDate, isRequired, isShown, fromServer, joinTags, nomineeFromFamily, partTitle, progress,
   sectionOf, splitTags, toPayload, validate,
 } from '../data/fields';
 
@@ -432,7 +432,8 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
   const ifscEdited = useRef(false);
   const setValue = (name, v) => {
     if (name === 'ifsc_code') ifscEdited.current = true;
-    change((f) => ({ ...f, values: { ...f.values, [name]: v } }));
+    /* Picking Father / Mother as the insurance nominee fills in their name (from Family details) and gender. */
+    change((f) => ({ ...f, values: { ...f.values, [name]: v, ...(name === 'custom_insurance_nominee' ? nomineeFromFamily(v, f.values) : {}) } }));
   };
   const setRow = (list, i, name, v) => change((f) => ({ ...f, [list]: f[list].map((r, j) => (j === i ? { ...r, [name]: v } : r)) }));
   const patchRow = (list, i, patch) => change((f) => ({ ...f, [list]: f[list].map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
@@ -666,12 +667,18 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
           {section('nomination')}
           {table('epf_nominees')}
           {table('eps_family')}
+        </div>
+      ) : null}
+
+      {/* 4 Medical insurance */}
+      {step === 3 ? (
+        <div key="step-insurance" className="je-rise flex flex-col gap-3">
           {section('insurance')}
         </div>
       ) : null}
 
-      {/* 4 Documents */}
-      {step === 3 ? (
+      {/* 5 Documents */}
+      {step === 4 ? (
       <section key="step-documents" aria-labelledby="je-documents" className="je-rise flex flex-col gap-2">
         <SectionLabel id="je-documents">Documents</SectionLabel>
         <Card padding="app">
@@ -693,8 +700,8 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
       </section>
       ) : null}
 
-      {/* 5 Declaration */}
-      {step === 4 ? (
+      {/* 6 Declaration */}
+      {step === 5 ? (
       <section key="step-declaration" aria-labelledby="je-declaration" className="je-rise flex flex-col gap-2">
         <SectionLabel id="je-declaration">Declaration</SectionLabel>
         <Card padding="app">
@@ -757,26 +764,28 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
   );
 }
 
-/* The form's five steps, and which step each part (section, table, documents, declaration) is on. */
+/* The form's six steps, and which step each part (section, table, documents, declaration) is on. */
 const STEPS = [
-  { title: 'Personal details' },
+  { title: 'Personal details', short: 'Personal' },
   { title: 'Bank & family' },
   { title: 'EPF' },
-  { title: 'Documents' },
-  { title: 'Declaration' },
+  { title: 'Medical insurance', short: 'Insurance' },
+  { title: 'Documents', short: 'Docs' },
+  { title: 'Declaration', short: 'Sign' },
 ];
 const STEP_OF_PART = {
   personal: 0, contact: 0, ids: 0, other: 0, education: 0, experience: 0, current: 0, permanent: 0,
   bank: 1, family: 1, emergency: 1,
-  epf: 2, nomination: 2, epf_nominees: 2, eps_family: 2, insurance: 2,
-  documents: 3,
-  declaration: 4,
+  epf: 2, nomination: 2, epf_nominees: 2, eps_family: 2,
+  insurance: 3,
+  documents: 4,
+  declaration: 5,
 };
 function stepOfKey(key) {
   return STEP_OF_PART[sectionOf(key)] ?? 0;
 }
 
-/* 1 — 2 — 3 — 4 — 5 across the top of the form, in equal columns so five fit on a phone:
+/* 1 — 2 — … — 6 across the top of the form, in equal columns so all six fit on a phone:
    done steps get a tick (and can be revisited), the current one is red. */
 function Stepper({ step, onPick }) {
   return (
@@ -805,6 +814,7 @@ function Stepper({ step, onPick }) {
                 onClick={() => onPick(i)}
                 disabled={!done}
                 aria-current={current ? 'step' : undefined}
+                aria-label={`Step ${i + 1}: ${s.title}`}
                 style={{
                   position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, width: '100%',
                   border: 0, background: 'none', padding: '0 2px', cursor: done ? 'pointer' : 'default',
@@ -827,7 +837,7 @@ function Stepper({ step, onPick }) {
                   className={current ? 'text-heading' : 'text-ds-muted'}
                   style={{ fontSize: 'var(--fs-11)', lineHeight: 1.25, fontWeight: current ? 600 : 500, textAlign: 'center' }}
                 >
-                  {s.title}
+                  {s.short ?? s.title}
                 </span>
               </button>
             </li>
