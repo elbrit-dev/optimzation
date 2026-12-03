@@ -1522,6 +1522,37 @@ function FileUpload({ q, value, onChange, disabled, onUpload, api, response }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staleKey]);
 
+  /* 3 Dec 2026 · a file already sent (a returned answer opened to fix): it comes back with only what was sent (its
+     `check`), so the AI check was gone. The read the ERP kept is fetched once and put back on the file with the
+     corrections already made on it — the rep's, and an approver's from Edit and approve — so the AI check shows as it
+     was sent and can be changed again. */
+  const sentOf = (f) => Boolean(q?.ai?.schema && f?.url && !f.ai && !f.job && !aiReading(f));
+  const sentKey = files.filter(sentOf).map((f) => f.url).join('|');
+  useEffect(() => {
+    if (!sentKey || !response || typeof api?.savedRead !== 'function') return undefined;
+    let gone = false;
+    const now = valueRef.current.filter(sentOf);
+    Promise.all(now.map((f) => Promise.resolve(api.savedRead({ response, question: q.id, file_url: f.url })).catch(() => null).then((r) => [f.url, r]))).then((got) => {
+      if (gone) return;
+      const done = {};
+      for (const [u, r] of got) if (r && !r.pending && !r.failed && (r.fields || r.readable === false)) done[u] = r;
+      if (!Object.keys(done).length) return;
+      landed?.();
+      onChange(
+        valueRef.current.map((x) => {
+          const r = done[x.url];
+          if (!r || x.ai) return x;
+          const back = r.fields ? reviewFile(x, r) : null;
+          return { ...x, ai: { ...aiOfRead(r), ...(back ? back.ai : {}) } };
+        }),
+      );
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentKey, response]);
+
   /* 29 Nov 2026 · files checked as a job on our server (f.job): while this screen is open it keeps the check going
      (api.aiJobRun, a call held open) and asks how far it is every 3 s; once the rep has left, the ERP's every-minute
      tick runs it. The result lands on the file as before (aiOfRead). */

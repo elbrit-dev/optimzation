@@ -119,6 +119,18 @@ describe('A file saved while it was being read', () => {
     expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS' });
   });
 
+  it('a returned answer: its sent file gets the kept read back, with the corrections already made on it', async () => {
+    let got = null;
+    const asked = [];
+    const api = { savedRead: (a) => { asked.push(a); return Promise.resolve({ readable: true, state: 'none', why: '', redo: 0, fields: { distributor_name: 'FOCUS', invoice_no: '12' } }); } };
+    const v = [{ url: '/private/files/s.pdf', name: 's.pdf', size: 9, check: { edits: { fields: { invoice_no: ['12', '21'] }, rows: [] } } }];
+    render(<QuestionCard q={file} index={0} value={v} onChange={(x) => { got = x; }} onUpload={() => Promise.resolve({})} api={api} response="SR-2" />);
+    await waitFor(() => expect(got).not.toBeNull());
+    expect(asked).toEqual([{ response: 'SR-2', question: 'q5', file_url: '/private/files/s.pdf' }]);
+    expect(got[0].ai.fields).toEqual({ distributor_name: 'FOCUS', invoice_no: '21' });
+    expect(got[0].ai.orig).toEqual({ distributor_name: 'FOCUS', invoice_no: '12' });
+  });
+
   it('a read still not there after 5 minutes counts as not finished (the rep says why)', async () => {
     let got = null;
     const api = { savedRead: () => Promise.resolve({ pending: 1 }) };
