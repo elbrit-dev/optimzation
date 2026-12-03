@@ -138,14 +138,18 @@ export function trailOf(row) {
   events.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
   const by = (h, role) => `${h.by_name || role || 'Someone'}${h.by_name && role ? ` (${role})` : ''}`;
   const when = (h) => (whenOf(h.at) ? ` · ${whenOf(h.at)}` : '');
+  let lastApproved = -1;
   const steps = events
     .map((h) => {
+      if (h.status === 'Approved') lastApproved = Number(h.level) || 0;
       if (h.status === 'Sent back') {
         const role = h.role || roleAt(h.level);
         return { kind: 'back', who: role, what: 'Sent back', note: h.note || '', detail: `${by(h, role)} sent it back to ${h.to || 'redo'}${when(h)}` };
       }
       if (h.status === 'Returned') {
-        const role = h.role || '';
+        /* returned before the role was kept: the level after the last approval (nobody approved yet: the first) */
+        const role = h.role || (h.level != null ? roleAt(h.level) : roleAt(lastApproved + 1));
+        lastApproved = -1;
         return { kind: 'back', who: role || 'Approver', what: 'To the rep', note: h.note || '', detail: `${by(h, role)} sent it back to the rep${when(h)}` };
       }
       if (h.status === 'Resent') return { kind: 'resent', who: 'Rep', what: 'Sent again', detail: `${h.by_name || 'The rep'} fixed it and sent it again${when(h)}` };
@@ -184,6 +188,7 @@ const TRAIL_DOT = {
   now: 'bg-on-brand text-brand',
   next: 'bg-surface ring-1 ring-inset ring-line-strong',
 };
+const TRAIL_WORD = { done: 'text-success', edit: 'text-success', resent: 'text-brand-text', back: 'text-warning-text', rej: 'text-danger-text', now: 'text-brand-text', next: 'text-ds-secondary' };
 const TRAIL_LINE = { back: 'bg-warning-border', next: 'bg-line', now: 'bg-success/60' };
 
 /* 3 Dec 2026 · ONE SLIM ROW: a small chip per step (its dot says what happened — ✓ approved, ✎ edited and approved,
@@ -192,14 +197,30 @@ const TRAIL_LINE = { back: 'bg-warning-border', next: 'bg-line', now: 'bg-succes
 export function ApprovalTrail({ row }) {
   const steps = trailOf(row);
   const nowAt = steps.findIndex((st) => st.kind === 'now');
-  const lastDone = (nowAt < 0 ? steps.length : nowAt) - 1;
-  const [pick, setPick] = useState(() => (lastDone >= 0 ? lastDone : Math.max(0, nowAt)));
+  /* where it is now is said first; a decided one, how it ended */
+  const [pick, setPick] = useState(() => (nowAt >= 0 ? nowAt : steps.length - 1));
   const on = steps[Math.min(Math.max(pick, 0), steps.length - 1)];
+  /* a row longer than the card: the step it is at now is scrolled into view, and the cut edges fade */
+  const rowRef = useRef(null);
+  const [edge, setEdge] = useState({ l: false, r: false });
+  const look = () => {
+    const el = rowRef.current;
+    if (!el) return;
+    setEdge({ l: el.scrollLeft > 2, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  };
+  useEffect(() => {
+    const el = rowRef.current;
+    const chip = el && nowAt >= 0 ? el.querySelectorAll('li')[nowAt] : null;
+    if (el && chip) el.scrollLeft = Math.max(0, chip.offsetLeft + chip.offsetWidth - el.clientWidth + 8);
+    look();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [steps.length]);
+  const fade = edge.l && edge.r ? '[mask-image:linear-gradient(to_right,transparent,#000_16px,#000_calc(100%-16px),transparent)]' : edge.l ? '[mask-image:linear-gradient(to_right,transparent,#000_16px)]' : edge.r ? '[mask-image:linear-gradient(to_left,transparent,#000_16px)]' : '';
   const mark = (k) =>
     k === 'done' ? '✓' : k === 'edit' ? <Icon name="pencil" size="var(--fs-8, 8px)" /> : k === 'rej' ? '✕' : k === 'back' ? <Icon name="replay" size="var(--fs-8, 8px)" /> : k === 'resent' ? <Icon name="send" size="var(--fs-8, 8px)" /> : k === 'now' ? <span className="size-1.5 rounded-full bg-current" /> : null;
   return (
     <div className="flex flex-col gap-1">
-      <ol aria-label="Approval" className="-mx-0.5 flex items-center overflow-x-auto px-0.5 py-0.5 [scrollbar-width:none]">
+      <ol ref={rowRef} onScroll={look} aria-label="Approval" className={cx('-mx-0.5 flex items-center overflow-x-auto px-0.5 py-0.5 [scrollbar-width:none]', fade)}>
         {steps.map((st, i) => (
           <li key={i} className="flex shrink-0 items-center">
             {i ? <span aria-hidden="true" className={cx('h-0.5 w-2.5 shrink-0 rounded-full', TRAIL_LINE[st.kind] || 'bg-success/60')} /> : null}
@@ -224,9 +245,13 @@ export function ApprovalTrail({ row }) {
         ))}
       </ol>
       {on ? (
-        <p className="text-11 leading-4 text-ds-secondary">
-          <b className="font-semibold text-heading">{on.what}</b> · {on.detail}
-          {on.note ? <span className="text-heading"> · “{on.note}”</span> : null}
+        /* the picked step in words: its word in its colour (Now in blue), then who, when and why */
+        <p className={cx('flex items-start gap-1.5 rounded-md px-2 py-1 text-11 leading-4', on.kind === 'now' ? 'bg-brand-tint-weak text-heading' : 'bg-sunken text-ds-secondary')}>
+          <b className={cx('shrink-0 font-semibold', TRAIL_WORD[on.kind])}>{on.what}</b>
+          <span className="min-w-0">
+            {on.detail}
+            {on.note ? <span className="text-heading"> · “{on.note}”</span> : null}
+          </span>
         </p>
       ) : null}
     </div>

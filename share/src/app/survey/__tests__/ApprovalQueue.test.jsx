@@ -205,6 +205,11 @@ describe('where an answer is (the approval timeline)', () => {
       ['done', 'RBM', 'Final ✓'],
     ]);
   });
+  it('sent back to the rep before roles were kept: the level after the last approval', async () => {
+    const { trailOf } = await import('../components/ApprovalQueue');
+    const row = { levels: ['ABM', 'Head office'], level: 0, history: [{ status: 'Approved', level: 0, by_name: 'A', at: '2026-12-03 00:20:11' }, { status: 'Returned', note: 'Wrong doctor', by_name: 'P', at: '2026-12-03 11:49:19' }] };
+    expect(trailOf(row)[1].who).toBe('Head office');
+  });
   it('the card shows the timeline in one line; a tap on a step says who and when', async () => {
     const user = userEvent.setup();
     const api = createSurveyApi({ source: 'mock', role: 'BE', delay: 0 });
@@ -219,9 +224,9 @@ describe('where an answer is (the approval timeline)', () => {
     const sheet = await screen.findByRole('dialog');
     const trail = within(sheet).getByRole('list', { name: 'Approval' });
     expect(within(trail).getAllByRole('button').map((b) => b.textContent)).toEqual(['✓ABM · Approved', 'Head office · Now']);
-    expect(within(sheet).getByText(/Ramesh K \(ABM\) approved it · 2 Dec, 10:30/)).toBeTruthy();
-    await user.click(within(trail).getAllByRole('button')[1]);
     expect(within(sheet).getByText(/Waiting for Head office to decide/)).toBeTruthy();
+    await user.click(within(trail).getAllByRole('button')[0]);
+    expect(within(sheet).getByText(/Ramesh K \(ABM\) approved it · 2 Dec, 10:30/)).toBeTruthy();
     expect(sheet.textContent).not.toMatch(/Approved by/);
   });
 });
