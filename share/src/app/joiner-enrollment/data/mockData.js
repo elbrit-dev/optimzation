@@ -69,6 +69,8 @@ export function mockAnswer(scenario = 'partial') {
   const epfNominees = [{ nominee_name: 'S Lakshmi', address: 'Chennai', relationship: 'Mother', date_of_birth: '1974-02-11', share_percent: '100', guardian: '' }];
   const epsFamily = [{ member_name: 'S Lakshmi', address: 'Chennai', date_of_birth: '1974-02-11', relationship: 'Mother' }];
 
+  // Every answer filled in, not yet submitted (the tests walk and submit it).
+  if (scenario === 'filled') return { ...mockAnswer('submitted'), submitted_on: null };
   if (scenario === 'complete') return { ...mockAnswer('submitted'), needed: false, missing: [] };
   if (scenario === 'submitted') {
     const doc = (n) => [{ name: `F-${n}`, file_name: `${n}.pdf`, file_url: '' }];

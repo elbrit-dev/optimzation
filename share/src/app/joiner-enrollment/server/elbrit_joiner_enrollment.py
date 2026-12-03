@@ -56,7 +56,8 @@
 # declaration ticked, then sets the Enrollment's declaration_accepted,
 # declaration_date, status = Submitted and submitted_on (what `submitted_on`
 # answers), and leaves a Comment "Joiner enrollment submitted" on the Employee
-# for HR's timeline.
+# for HR's timeline. A SUBMITTED form is final: save and upload refuse it
+# (HR can still change the records in the ERP).
 #
 # DOCUMENTS are private Files attached to the Employee, named
 # "enroll-<kind>-<original name>". The photo is also set as Employee.image.
@@ -609,6 +610,8 @@ def eligible_doc():
     doc = frappe.get_doc("Employee", employee)
     if not is_eligible(doc.date_of_joining):
         frappe.throw("The enrollment form is only for new joiners joining after 1 Dec 2026.")
+    if frappe.db.get_value(ENROLLMENT, employee, "status") == "Submitted":
+        frappe.throw("Your enrollment form is already submitted and can no longer be changed. Please contact HR for any correction.")
     return doc
 
 

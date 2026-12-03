@@ -35,8 +35,8 @@ import {
  *
  * Next and Back save whatever is typed as a draft (only malformed values are refused).
  * Submit checks everything, on both sides, records the declaration and the
- * submission on the Employee's timeline for HR. A submitted form can still be
- * edited and sent again until the joining date. */
+ * submission on the Employee's timeline for HR. Once submitted it is locked: the
+ * screen shows only the Submitted card (no editing), and the script refuses saves and uploads. */
 
 const DOC_ICON = {
   photo: 'user', aadhaar: 'id-card', pan: 'id-card', passbook: 'wallet', driving_licence: 'id-card',
@@ -229,7 +229,7 @@ function goHome() {
 
 /* After a submit: a big green tick and "Submitted"; Continue (to the dashboard) appears after a few
    seconds. Opened again later (already submitted), Continue is there at once. */
-function SubmittedCard({ sentOn, justSent, onContinue, onEdit }) {
+function SubmittedCard({ sentOn, justSent, onContinue }) {
   const [ready, setReady] = useState(!justSent);
   useEffect(() => {
     if (!justSent) { setReady(true); return undefined; }
@@ -259,7 +259,6 @@ function SubmittedCard({ sentOn, justSent, onContinue, onEdit }) {
         {ready ? (
           <div className="je-rise mt-3 flex w-full max-w-[320px] flex-col gap-2">
             <Button type="primary" block onClick={onContinue}>Continue</Button>
-            <Button type="text" icon={<Icon name="pencil" />} onClick={onEdit}>Edit my details</Button>
           </div>
         ) : null}
       </div>
@@ -569,7 +568,6 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
           sentOn={answer.submitted_on}
           justSent={justSent}
           onContinue={() => (onDone ? onDone() : goHome())}
-          onEdit={() => { setJustSent(false); setEditing(true); }}
         />
       </div>
     );
@@ -665,9 +663,6 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
             </div>
             <ProgressBar value={prog.done} max={prog.total} tone={prog.done === prog.total ? 'approved' : 'brand'} label="Joining details complete" />
           </div>
-          {answer.submitted_on ? (
-            <p className="m-0 text-[length:var(--fs-12)] text-ds-muted">Already submitted on {formatDate(answer.submitted_on)} — submit again after editing.</p>
-          ) : null}
         </div>
       </Card>
 

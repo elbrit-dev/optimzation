@@ -281,10 +281,10 @@ describe('<JoinerEnrollment>', () => {
 
   it('submits a complete form and shows the thank-you card', async () => {
     const answer = mockAnswer('submitted');
-    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const client = createMockClient({ scenario: 'filled', delay: 0 });
     const onSubmitted = vi.fn();
     render(<JoinerEnrollment client={client} onSubmitted={onSubmitted} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     // 1 Personal → 2 Bank & family → 3 EPF → 4 Medical insurance → 5 Documents → 6 Declaration, waiting for each step.
     for (const arrived of ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/]) {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
@@ -301,11 +301,11 @@ describe('<JoinerEnrollment>', () => {
   });
 
   it('as a gate: reports once per load (not after the submit) and Continue calls onDone', async () => {
-    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const client = createMockClient({ scenario: 'filled', delay: 0 });
     const onStatus = vi.fn();
     const onDone = vi.fn();
     render(<JoinerEnrollment client={client} onStatus={onStatus} onDone={onDone} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     for (const arrived of ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/]) {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
       await screen.findByLabelText(arrived);
@@ -333,6 +333,9 @@ describe('<JoinerEnrollment>', () => {
       render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
       expect(assign).toHaveBeenCalledWith('/');
+      // Submitted is final: nothing to edit.
+      expect(screen.queryByRole('button', { name: 'Edit my details' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
     }
@@ -346,15 +349,15 @@ describe('<JoinerEnrollment>', () => {
   });
 
   it('goes through the six steps with Next and Back', async () => {
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'filled', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     const steps = screen.getByRole('list', { name: 'Enrollment steps' });
     const current = () => within(steps).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'step').getAttribute('aria-label');
     expect(within(steps).getAllByRole('button')).toHaveLength(6);
     expect(current()).toMatch(/Personal details/);
     expect(screen.getByLabelText('Religion')).toBeTruthy(); // step 1: personal, contact, driving licence
     expect(screen.queryByLabelText('Bank name')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     expect(await screen.findByLabelText('Bank name')).toBeTruthy(); // step 2: bank, family, emergency contact
     expect(current()).toMatch(/Bank & family/);
     expect(screen.getByLabelText("Father's name")).toBeTruthy();
@@ -457,20 +460,20 @@ describe('removed parts', () => {
 
 describe('easier controls', () => {
   it('offers fixed lists for religion and account type (Savings or Salary only)', async () => {
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'filled', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     const religion = screen.getByLabelText('Religion');
     expect(religion.tagName).toBe('SELECT');
     expect([...religion.options].map((o) => o.value)).toContain('Christian');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     const type = await screen.findByLabelText('Account type');
     expect([...type.options].map((o) => o.value).filter(Boolean)).toEqual(['Savings', 'Salary']);
   });
 
   it('keeps languages as chips and saves them as one list', async () => {
     expect(splitTags('Tamil, English;tamil , ')).toEqual(['Tamil', 'English', 'tamil']);
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'filled', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     expect(screen.getByRole('button', { name: 'Remove Tamil' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Hindi/ }));
     expect(screen.getByRole('button', { name: 'Remove Hindi' })).toBeTruthy();
@@ -484,10 +487,10 @@ describe('easier controls', () => {
 
   it('searches the bank list, and a valid IFSC fills the bank and branch', async () => {
     const lookupIfsc = vi.fn(async () => ({ bank: 'HDFC Bank', branch: 'Anna Nagar, Chennai' }));
-    const client = { ...createMockClient({ scenario: 'submitted', delay: 0 }), lookupIfsc };
+    const client = { ...createMockClient({ scenario: 'filled', delay: 0 }), lookupIfsc };
     render(<JoinerEnrollment client={client} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     const bank = await screen.findByRole('combobox', { name: 'Bank name' });
     fireEvent.change(bank, { target: { value: 'karur' } });
     fireEvent.mouseDown(screen.getByRole('option', { name: 'Karur Vysya Bank' }));
@@ -499,11 +502,11 @@ describe('easier controls', () => {
   });
 
   it('shows father, mother and spouse each in their own block', async () => {
-    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const client = createMockClient({ scenario: 'filled', delay: 0 });
     render(<JoinerEnrollment client={client} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     for (const who of ['Father', 'Mother', 'Spouse']) expect(await screen.findByRole('group', { name: who })).toBeTruthy();
     expect(within(screen.getByRole('group', { name: 'Father' })).getByLabelText("Father's name").value).toBe('R Kumar');
   });
@@ -516,9 +519,9 @@ describe('easier controls', () => {
   });
 
   it('fills a nominee row when a family member is chosen', async () => {
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'filled', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByLabelText('Bank name');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const pick = await screen.findByLabelText('Name of nominee');
@@ -535,7 +538,7 @@ describe('easier controls', () => {
 /* Edit a submitted (complete) sample form and walk to step `n` (0-based). */
 async function openStep(client, n) {
   render(<JoinerEnrollment client={client} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
   const arrive = ['Bank name', /Were you earlier a member of the Employee Provident Fund \(EPF\) Scheme/, 'Medical insurance covered person', /Up to 5 MB each/, /^I declare/];
   for (let i = 0; i < n; i += 1) {
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
@@ -546,7 +549,7 @@ async function openStep(client, n) {
 
 describe('abbreviations, document view and e-signature', () => {
   it('spells out EPF and EPS', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 2);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 2);
     expect(screen.getByText('EPF (Employee Provident Fund) declaration — Form 11')).toBeTruthy();
     expect(screen.getByText('EPF (Employee Provident Fund) nomination — Form 2')).toBeTruthy();
     expect(screen.getByText('Part B: EPS (Employee Pension Scheme) family members')).toBeTruthy();
@@ -566,7 +569,7 @@ describe('abbreviations, document view and e-signature', () => {
     const createObjectURL = vi.fn(() => 'blob:licence');
     globalThis.URL.createObjectURL = createObjectURL;
     globalThis.URL.revokeObjectURL = vi.fn();
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
     const input = document.querySelectorAll('input[type="file"]')[2]; // driving licence
     const file = new File(['png'], 'licence-back.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
@@ -577,13 +580,13 @@ describe('abbreviations, document view and e-signature', () => {
   });
 
   it('says so when an earlier upload cannot be opened', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
     fireEvent.click(screen.getByRole('button', { name: 'View passbook.pdf' }));
     expect(await screen.findByText('The sample has no file to show.')).toBeTruthy();
   });
 
   it('draws and saves a signature as a PNG document', async () => {
-    const client = createMockClient({ scenario: 'submitted', delay: 0 });
+    const client = createMockClient({ scenario: 'filled', delay: 0 });
     client.load = (load => async () => ({ ...(await load()), documents: { ...(await load()).documents, signature: [] } }))(client.load);
     const upload = vi.spyOn(client, 'upload');
     const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) { cb(new Blob(['png'], { type: 'image/png' })); });
@@ -627,24 +630,24 @@ describe('passport, other languages, emergency mobile', () => {
   });
 
   it('shows the passport on Personal details and as an optional document', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 0);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 0);
     expect(screen.getByLabelText(/^Passport number/)).toBeTruthy();
     expect(screen.getByLabelText(/^Passport date of issue/)).toBeTruthy();
     expect(screen.getByLabelText(/^Passport date of expiry/)).toBeTruthy();
     cleanup();
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 4);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
     expect(screen.getByText('Passport (optional)')).toBeTruthy();
   });
 
   it('calls the emergency contact number a mobile number', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 1);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 1);
     const emergency = within(screen.getByRole('region', { name: 'Emergency contact' }));
     expect(emergency.getByLabelText('Mobile number')).toBeTruthy();
     expect(screen.queryByLabelText('Telephone')).toBeNull();
   });
 
   it('adds a language that is not in the list through Others', async () => {
-    await openStep(createMockClient({ scenario: 'submitted', delay: 0 }), 0);
+    await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 0);
     fireEvent.click(screen.getByRole('button', { name: 'Others' }));
     fireEvent.change(screen.getByLabelText('Other language'), { target: { value: 'sourashtra' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -711,9 +714,9 @@ describe('medical insurance', () => {
   });
 
   it('shows one block per child for the number picked', async () => {
-    render(<JoinerEnrollment client={createMockClient({ scenario: 'submitted', delay: 0 })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'filled', delay: 0 })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByText('Part A: EPF (Employee Provident Fund) nominees');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -725,11 +728,11 @@ describe('medical insurance', () => {
     expect(screen.queryByLabelText('Children')).toBeNull();
     cleanup();
 
-    const married = createMockClient({ scenario: 'submitted', delay: 0 });
+    const married = createMockClient({ scenario: 'filled', delay: 0 });
     render(<JoinerEnrollment client={married} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit my details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit your enrollment form' }));
     fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     fireEvent.change(await screen.findByLabelText("Spouse's name"), { target: { value: 'P Devi' } });
     fireEvent.change(screen.getByLabelText("Spouse's age"), { target: { value: '27' } });
     fireEvent.change(screen.getByLabelText("Spouse's occupation"), { target: { value: 'Teacher' } });
