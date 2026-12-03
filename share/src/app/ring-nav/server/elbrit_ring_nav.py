@@ -349,7 +349,7 @@ EXTRA_SEATS = ["RBM", "SRBM", "Deputy RBM", "SM"]
 # (approval_tile). Change the lists together.
 FULL_ENTRY_SEATS = ["BO-MIS-CRMM1"]
 full_entry = seat in FULL_ENTRY_SEATS
-if (me in EXTRA_USERS or (seat or "").split("-")[0] in EXTRA_SEATS) and seat:
+if (me in EXTRA_USERS or (seat or "").split("-")[0].rstrip("0123456789") in EXTRA_SEATS) and seat:
     frontier = [seat]
     reached = {seat: 1}
     hops = 0
@@ -1146,7 +1146,10 @@ def allocation_tiles():
 # Every day, no due date: a claim waits until someone acts. Counted AS THE
 # CALLER (frappe.get_list): the ERP shares each claim with whoever must act.
 # The claim form itself stays on the overview's claims strip -- no tile.
-HREFS["expense-approval"] = "/expense/approval?view=approve"
+HREFS["expense-approval"] = "/expense/approval?view=tada"
+# 27 Nov 2026 (the owner): TA/DA, non-reported days and car requests each on their own page, each its own ring
+HREFS["nonrep-approval"] = "/expense/approval?view=nonrep"
+HREFS["car-approval"] = "/expense/approval?view=cars"
 HREFS["expense-verify"] = "/expense/approval?view=verify"
 EXPENSE_VERIFIERS = ["sathish.admin@elbrit.org"]
 # TRIAL (28 Oct 2026): both expense tiles, every day, go ONLY to the IT team
@@ -1176,9 +1179,9 @@ def expense_tiles():
     done_states = ["Approved", "In Review", "Verified"]
 
     waiting = count("Expense Claim", [["docstatus", "=", 0], ["workflow_state", "in", open_states], ["expense_approver", "=", me]])
-    # non-reported days waiting on this manager (21 Nov 2026): the Task's ToDo is made for its approver
-    waiting = waiting + count("ToDo", [["allocated_to", "=", me], ["status", "=", "Open"], ["reference_type", "=", "Task"],
-                                       ["description", "like", "Non-reported day · %"]])
+    # non-reported days waiting on this manager: their own ring below (27 Nov 2026)
+    nr_waiting = count("ToDo", [["allocated_to", "=", me], ["status", "=", "Open"], ["reference_type", "=", "Task"],
+                                ["description", "like", "Non-reported day · %"]])
     my_emp = frappe.db.get_value("Employee", {"user_id": me, "status": "Active"}, "name")
     manager = bool(my_emp) and bool(frappe.db.exists("Employee", {"reports_to": my_emp, "status": "Active"}))
     if waiting or manager or expense_team or expense_head:
@@ -1197,6 +1200,49 @@ def expense_tiles():
             "segments": service_ring([
                 {"key": "approved", "value": approved, "tone": "success", "label": "Approved this month"},
                 {"key": "waiting", "value": waiting, "tone": "danger", "label": "Waiting for you"},
+            ]),
+        })
+
+    # NON-REPORTED DAYS (27 Nov 2026): the days waiting on this manager, decided one by one
+    if nr_waiting or manager or expense_team or expense_head:
+        nr_done = count("ToDo", [["allocated_to", "=", me], ["status", "=", "Closed"], ["reference_type", "=", "Task"],
+                                 ["description", "like", "Non-reported day · %"], ["modified", ">=", month_start]])
+        items.append({
+            "id": "nonrep-approval",
+            "label": "Non-reported",
+            "href": HREFS["nonrep-approval"],
+            "icon": "calendar-times",
+            "statusIcon": "check-square",
+            "statusTone": "neutral",
+            "count": nr_waiting,
+            "caption": "Pending" if nr_waiting else "Clear",
+            "captionTone": "danger" if nr_waiting else "success",
+            "segments": service_ring([
+                {"key": "approved", "value": nr_done, "tone": "success", "label": "Decided this month"},
+                {"key": "waiting", "value": nr_waiting, "tone": "danger", "label": "Waiting for you"},
+            ]),
+        })
+
+    # CAR REQUESTS (27 Nov 2026): the GM decides own-car requests (the Car Request API's decider);
+    # counted directly -- the GM's own login need not have the doctype's list permission
+    car_decider = me == "Administrator" or bool(my_emp and (frappe.db.get_value("Employee", my_emp, "custom_role_profile") or "") == "GM") \
+        or (frappe.db.get_value("User", me, "role_profile_name") or "") == "GM"
+    if car_decider and frappe.db.exists("DocType", "Car Request"):
+        car_waiting = len(frappe.get_all("Car Request", filters={"status": "Pending"}, pluck="name", limit_page_length=500))
+        car_done = len(frappe.get_all("Car Request", filters={"status": ["in", ["Approved", "Rejected"]], "decided_on": [">=", month_start]}, pluck="name", limit_page_length=500))
+        items.append({
+            "id": "car-approval",
+            "label": "Car",
+            "href": HREFS["car-approval"],
+            "icon": "car",
+            "statusIcon": "check-square",
+            "statusTone": "neutral",
+            "count": car_waiting,
+            "caption": "Pending" if car_waiting else "Clear",
+            "captionTone": "danger" if car_waiting else "success",
+            "segments": service_ring([
+                {"key": "approved", "value": car_done, "tone": "success", "label": "Decided this month"},
+                {"key": "waiting", "value": car_waiting, "tone": "danger", "label": "Waiting for you"},
             ]),
         })
 
@@ -1403,6 +1449,46 @@ try:
     settle_tile()
 except Exception as err:
     frappe.log_error(title="Elbrit Ring Nav: settle tile", message=str(err))
+
+# ---------------------------------------------------------------- UNLOCK (HR)
+# 3 Dec 2026: a rep with 3 working days in a row not reported is locked out of
+# the app and asks HR (Task "App lock · ..." from the Field Non-Reported Day API).
+# The HR team -- these designations in these departments -- gets a tile while any
+# request waits; HR marks the days (LOP / a leave type) or unlocks for a few days.
+HREFS["unlock-approval"] = "/expense/approval?view=unlock"
+UNLOCK_HR_DEPTS = ["HR - ELPL"]
+UNLOCK_HR_DESIGNATIONS = ["Senior HR Manager", "HR Manager", "HR Executive"]
+
+
+def unlock_tile():
+    hr = me == "Administrator" or bool(frappe.db.get_value(
+        "Employee", {"user_id": me, "status": "Active", "department": ["in", UNLOCK_HR_DEPTS], "designation": ["in", UNLOCK_HR_DESIGNATIONS]}, "name"))
+    if not hr:
+        return
+    n = len(frappe.get_all("Task", filters={"project": "PROJ-2026-2027-0016", "subject": ["like", "App lock · %"],
+                                            "status": ["in", ["Open", "Working", "Pending Review", "Overdue"]]},
+                           pluck="name", limit_page_length=500))
+    if not n:
+        return
+    items.append({
+        "id": "unlock-approval",
+        "label": "Unlock",
+        "href": HREFS["unlock-approval"],
+        "icon": "lock",
+        "iconTone": "danger",
+        "statusIcon": "check-square",
+        "statusTone": "neutral",
+        "count": n,
+        "caption": "Locked",
+        "captionTone": "danger",
+        "segments": service_ring([{"key": "waiting", "value": n, "tone": "danger", "label": "Waiting on HR"}]),
+    })
+
+
+try:
+    unlock_tile()
+except Exception as err:
+    frappe.log_error(title="Elbrit Ring Nav: unlock tile", message=str(err))
 
 frappe.response["message"] = {
     "user": me,

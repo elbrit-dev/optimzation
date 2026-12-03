@@ -1064,6 +1064,18 @@ export async function decideNonReport(conn, id, decision, note) {
   return { request: m.task ? shapeNonReport(m.task) : null, events: m.events || [], recalc: m.recalc || null };
 }
 
+/* the app lock (3 Dec 2026): a rep with 3 working days in a row not reported is locked out of the app and
+   asks HR to unlock. HR marks each day (LOP or a leave type) or leaves it for the rep ("rep") and unlocks
+   the app for 1 / 3 / 7 days. -> { pending: [request], recent: [request], leaveTypes } */
+export async function fetchLockQueue(conn) {
+  const m = (await nrCall(conn, "GET", { action: "lock_queue" })).message || {};
+  return { pending: m.pending || [], recent: m.recent || [], leaveTypes: m.leave_types || [] };
+}
+/* marks: { date: "LOP" | "rep" | <Leave Type> }; days: 1 | 3 | 7 when any day is left to the rep */
+export async function decideLock(conn, name, marks, days, note) {
+  return (await nrCall(conn, "POST", { action: "lock_decide", name, marks: JSON.stringify(marks), days: String(days || ""), note: note || "" })).message || {};
+}
+
 /* ------------------------- settlement approval -------------------------- */
 
 /* Settlement approval (16 Nov 2026): a request -- the AI-checked bills on the
