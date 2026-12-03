@@ -167,14 +167,19 @@ export default function DoctorListDownload({
         disabled={busy}
         aria-label="Download full doctor list"
         title={error || "Download the full doctor list as Excel"}
-        className={`${PILL_BASE} gap-1 px-1.5 hover:bg-gray-50 disabled:opacity-60 sm:px-2 ${error ? "border-red-300 text-red-700" : ""}`}
+        className={`${PILL_BASE} gap-1 px-2 hover:bg-gray-50 disabled:opacity-60 sm:px-2 ${error ? "border-red-300 text-red-700" : ""}`}
         style={PILL_HEIGHT}
       >
         <i
           className={`pi ${busy ? "pi-spin pi-spinner" : error ? "pi-exclamation-triangle" : "pi-download"} text-[10px] ${error ? "text-red-500" : "text-gray-500"}`}
           aria-hidden="true"
         />
-        {busy ? `${progress || "0"} doctors…` : error ? "Retry" : label}
+        {busy ? (
+          `${progress || "0"} doctors…`
+        ) : (
+          // Icon only on phones so the control row fits beside the search bar.
+          <span className="hidden sm:inline">{error ? "Retry" : label}</span>
+        )}
       </button>
     </div>
   );
