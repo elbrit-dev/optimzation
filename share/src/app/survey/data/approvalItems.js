@@ -89,6 +89,38 @@ function aiOf(row) {
   return { note: null, checks: [] };
 }
 
+/* 3 Dec 2026 · A PRESCRIPTIONS ANSWER (row.rx = { product, photos: [{ found, anyway, how, read, date }] }): the row's
+   line says the one thing to look at — the product not found (red, AI flagged), a doctor the rep picked (amber), or the
+   product on it (green); the card's checks give the product line, the doctor line and the date */
+export function rxLines(row) {
+  const rx = row?.rx;
+  const ph = Array.isArray(rx?.photos) ? rx.photos : [];
+  if (!rx || !ph.length) return null;
+  const product = rx.product || 'the product';
+  const rep = String(row.rep || 'the rep').split(' ')[0];
+  const nf = ph.filter((p) => !p.found);
+  const picked = ph.filter((p) => p.how === 'rep');
+  const many = ph.length > 1;
+  const checks = [];
+  checks.push(
+    nf.length
+      ? { ok: false, text: `${product} not found${many ? ` on ${nf.length} of ${ph.length}` : ''} · ${rep} sent ${nf.length === 1 ? 'it' : 'them'} anyway` }
+      : { ok: true, text: `${product} on ${many ? `all ${ph.length} prescriptions` : 'it'}` },
+  );
+  ph.forEach((p, i) => {
+    const where = many ? `Prescription ${i + 1}: ` : '';
+    const read = String(p.read || '').trim();
+    checks.push({ ok: true, text: `${where}${p.how === 'rep' ? `Doctor picked by ${rep}` : 'Doctor found by the AI'}${read ? ` (read “${read}”)` : p.how === 'rep' ? ' (name not readable)' : ''}` });
+    if (p.date) checks.push({ ok: true, text: `${where}Date on it: ${p.date}` });
+  });
+  const note = nf.length
+    ? { tone: 'danger', text: `${product} not found${many ? ` · ${nf.length} of ${ph.length}` : ''}` }
+    : picked.length
+      ? { tone: 'warning', text: `Doctor picked by ${rep}` }
+      : { tone: 'success', text: `${product} on it` };
+  return { note, checks, product, rep };
+}
+
 const STATE = { Approved: 'approved', Rejected: 'rejected', Returned: 'rejected' };
 
 export function toItem(row, forms) {
@@ -97,12 +129,24 @@ export function toItem(row, forms) {
   const k = KINDS[kind];
   const sub = row?.subject || {};
   const about = sub.label || sub.name || '';
-  const { note, checks } = aiOf(row);
+  const rx = rxLines(row);
+  const { note, checks } = rx || aiOf(row);
   const answered = qs.filter((q) => {
     const v = answerOf(row, q.id);
     return v != null && v !== '' && !(Array.isArray(v) && !v.length);
   });
+  const questions = answered.map((q) => ({ id: q.id, title: fillLabel(q.label, sub) || 'A question', ...reasonType(q) }));
   return {
+    /* 3 Dec 2026 · a prescriptions answer: Reject's reasons "From the AI" are the two things the AI checks */
+    ...(rx
+      ? {
+          rejectReasons: [
+            { key: 'ai', label: 'From the AI', reasons: [{ text: `${rx.product} not on the prescription` }, { text: 'Doctor doesn’t match the photo' }] },
+            { key: 'question', label: 'A question is wrong', reasons: questions.map((q, i) => ({ text: `${q.title} · unclear or wrong photo`, question: q.id, n: i + 1 })) },
+            { key: 'general', label: 'General', reasons: [{ text: 'Duplicate' }, { text: 'Not a prescription' }] },
+          ],
+        }
+      : {}),
     id: row.response,
     title: about || row.rep || 'Answer',
     subtitle: [row.title, sub.hq || ''].filter(Boolean).join(' · '),
@@ -115,7 +159,7 @@ export function toItem(row, forms) {
     reason: row.status === 'Rejected' || row.status === 'Returned' ? row.note || '' : undefined,
     note: row.auto ? { tone: 'success', text: 'Approved by the AI' } : note,
     checks,
-    questions: answered.map((q) => ({ id: q.id, title: fillLabel(q.label, sub) || 'A question', ...reasonType(q) })),
+    questions,
     canEdit: Boolean(row.can_edit ?? 1) && answered.some((q) => q.type !== 'login'),
     /* 2026-12-02 · the survey's Reject: "redo" sends it back to whoever last edited it (back_to: that approver, else the rep) */
     redo: row.reject === 'redo' ? { to: row.back_to || row.rep || 'the rep' } : null,

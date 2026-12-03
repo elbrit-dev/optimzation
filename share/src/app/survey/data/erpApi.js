@@ -298,6 +298,17 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       return call('POST', 'survey_submit_response', { body: { response, answers: JSON.stringify(answers ?? {}) } });
     },
 
+    /* 3 Dec 2026 · PRESCRIPTIONS FOR A PRODUCT (survey_rx):
+       rxMatch({ campaign, name, q }) → { read, pick, fit, doctors: [{ name, label, meta, code, score }], total, mine? }
+         the rep's mapped doctors only — ranked against the name the AI read (the closest = the AI's pick), or searched
+       rxSend({ campaign, doctor, how, read, files }) → { response, status, approval, photos, added, redo }
+         one doctor's photos (each { url, name, size, read_of, job, anyway, how }) into that doctor's answer, sent */
+    rxMatch: ({ campaign, name = '', q = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim() } }),
+    async rxSend({ campaign, doctor, how = 'ai', read = '', files = [] }) {
+      needWrites();
+      return call('POST', 'survey_rx', { body: { action: 'send', campaign, doctor, how, read, files: JSON.stringify(files) } });
+    },
+
     /* An announcement read (ack 1 = "I have read and understood" ticked). */
     async markRead(response, ack = 0) {
       needWrites();

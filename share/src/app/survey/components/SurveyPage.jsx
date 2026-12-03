@@ -10,6 +10,7 @@ import { nextToDo, rowsOfTab } from './RecordTabs';
 import { SubjectForm } from './SubjectForm';
 import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } from './parts';
 import { ApprovalQueue } from './ApprovalQueue';
+import { RxScreen } from './RxScreen';
 
 /* A survey page scrolls INSIDE the Elbrit frame (under its header, beside its menu) — not the whole browser page,
    which pushed the list of doctors out below the site. Where the frame has no set height it is as before. */
@@ -206,7 +207,8 @@ function OneSurveyPage({
      (it showed "Nothing left to do" and the answers could not be seen) */
   const tabNow = tab === 'todo' && rowsView.length === 1 && rowsView[0].view === 'done' ? 'done' : tab;
   const tabRows = useMemo(() => rowsOfTab(rowsView, tabNow), [rowsView, tabNow]);
-  const pickedRow = tabRows.find((r) => r.response === picked) ?? tabRows[0] ?? null;
+  /* a prescriptions survey has no form to open (RxScreen) */
+  const pickedRow = survey?.rx ? null : tabRows.find((r) => r.response === picked) ?? tabRows[0] ?? null;
   const row = pickedRow ? survey.rows.find((r) => r.response === pickedRow.response) ?? null : null;
 
   const setDraft = (key, answers) =>
@@ -459,6 +461,16 @@ function OneSurveyPage({
           ) : null
         }
       />
+    );
+  }
+
+  /* 3 Dec 2026 · a prescriptions survey (Survey Center's "Prescriptions for a product"): photos first — its own screen,
+     with the survey's words and the progress pinned on top (RxScreen) */
+  if (signedIn && list && survey?.rx) {
+    return (
+      <section ref={rootRef} className={cx('@container/survey flex w-full flex-col bg-page', INSIDE_FRAME, className)}>
+        <RxScreen survey={survey} api={api} today={today} user={list.me?.user} onBack={goBack} onChanged={load} notice={notice} />
+      </section>
     );
   }
 

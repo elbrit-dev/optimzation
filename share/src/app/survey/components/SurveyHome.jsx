@@ -10,6 +10,7 @@ import { nextToDo, rowsOfTab } from './RecordTabs';
 import { SURVEY_TILE_PREFIX, surveyTiles, withSurveyTiles } from '../data/tiles';
 import { DEFAULT_REFRESH_MS, useErpTiles } from '@/app/ring-nav/data/useErpTiles';
 import { SurveyScreen } from './SurveyScreen';
+import { RxScreen } from './RxScreen';
 import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } from './parts';
 import { SubjectForm } from './SubjectForm';
 import { ApprovalQueue, approveTile, useApprovals } from './ApprovalQueue';
@@ -236,6 +237,9 @@ export function SurveyHome({
           <PageHeader onBack={toHome} backLabel="Back to home" title="To approve" />
           <ApprovalQueue api={api} approvals={approvals} />
         </div>
+      ) : survey && survey.rx ? (
+        /* 3 Dec 2026 · a prescriptions survey: photos first, its words and progress pinned on top */
+        <RxScreen survey={survey} api={api} today={today} user={list?.me?.user} onBack={toHome} onChanged={load} notice={notice} />
       ) : survey ? (
         <div className="flex w-full flex-col gap-3 px-4 pb-4 pt-3 @2xl/survey:gap-4">
           {/* 26 Nov 2026 · Survey Studio: "Survey › Dr name" when a doctor / record of several is open */}

@@ -296,6 +296,12 @@ function SurveyDetail({ api, item, compact = false }) {
         </div>
       ) : null}
       {compact ? null : <AIChecks checks={item.checks || []} />}
+      {/* 3 Dec 2026 · a prescriptions answer: what the AI does and doesn't look at */}
+      {row.rx?.product ? (
+        <p className="text-12 leading-[17px] text-ds-muted">
+          The AI looks only for {String(row.rep || 'the rep').split(' ')[0]}’s product on this survey ({row.rx.product}). It doesn’t read other medicines.
+        </p>
+      ) : null}
       {chain.length > 1 ? <ApprovalTrail row={row} /> : null}
       {/* the approvers' changes: on their ✎ step in the timeline when there is one; a box only without it */}
       {(chain.length < 2 ? edits : loneEdits(row)).length ? (

@@ -846,6 +846,8 @@ export function surveysFromMyList(list) {
         summary: src.summary ?? '',
         /* 27 Nov 2026 · Survey Studio: how this employee gets records, the limits, the card's fields */
         studio: src.studio ?? null,
+        /* 3 Dec 2026 · Prescriptions for a product: the product the AI looks for, the not-found message */
+        rx: src.rx ?? null,
         rows: [],
         selfTagOpen: false,
       });
@@ -858,11 +860,14 @@ export function surveysFromMyList(list) {
     if (!g.summary && r.summary) g.summary = r.summary;
     if (!g.about && r.about) g.about = r.about;
     if (!g.studio && r.studio) g.studio = r.studio;
+    if (!g.rx && r.rx) g.rx = r.rx;
   }
   for (const s of list?.selftag ?? []) {
     const g = get({ ...s, tagging: 'Self-tag' });
     g.tagging = 'Self-tag';
     g.selfTagOpen = true;
+    if (!g.rx && s.rx) g.rx = s.rx;
+    if (!g.studio && s.studio) g.studio = s.studio;
   }
   return [...by.values()].map((g) => {
     const left = g.rows.filter((r) => r.state === 'todo').length;

@@ -1,0 +1,997 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon, Sheet, cx } from '@/design-system';
+import { shortDate, daysLeft } from '../data/shape';
+import { dropFile, keepFile, keptFile } from '../data/localFiles';
+import { RX_BAR, RX_Q, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen } from '../data/rx';
+import { RxCamera } from './RxCamera';
+import { useBottomNavGap } from './SubjectForm';
+import { PhotoPop, usePhotos } from './ReadMedia';
+
+/* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
+ *
+ *   ‹ CALBRIT 60K prescriptions                pinned: the survey's words and the progress stay in view on every screen
+ *   This is the survey to get …
+ *   5 prescriptions · 3 doctors   Due · History · N
+ *   ▓▓▓▒▒░ 2 ready to send · 2 need you · 1 reading
+ *   [Photo]                                    one button; the camera stays open (RxCamera)
+ *   (All) (KR) (SG) (?) (MJ) (◌)               All = every photo as a list; a circle = that photo
+ *   Needs you · Reading · Ready to send        each photo: its doctor (a dropdown, the AI's pick filled in),
+ *                                              its date and whether the product is on it
+ *   [Add photos]  [Send N ready]               the ready ones go to their doctors' answers; the rest wait here
+ *
+ * History (the pressed History pill): "← To do", what was sent back (with Upload again), and each sent prescription
+ * with who has it now. Photos not sent yet live on this phone (data/rx.js). Only what the rep took is ever sent. */
+
+const CHECK_MS = 2500;
+const JOB_WAIT_MS = 20 * 60000;
+
+function useRx(api, campaign, user) {
+  const [items, setItems] = useState(() => (typeof window === 'undefined' ? [] : rxLoad(user, campaign)));
+  const ref = useRef(items);
+  ref.current = items;
+  useEffect(() => {
+    setItems(rxLoad(user, campaign));
+  }, [user, campaign]);
+  const put = useCallback(
+    (fn) => {
+      setItems((prev) => {
+        const next = typeof fn === 'function' ? fn(prev) : fn;
+        rxSave(user, campaign, next);
+        return next;
+      });
+    },
+    [user, campaign],
+  );
+  const patch = useCallback((id, p) => put((prev) => prev.map((x) => (x.id === id ? { ...x, ...(typeof p === 'function' ? p(x) : p) } : x))), [put]);
+  return { items, ref, put, patch };
+}
+
+/* the photos' pictures on this phone (kept in IndexedDB), as addresses to show */
+function useThumbs(items) {
+  const [thumbs, setThumbs] = useState({});
+  const key = items.map((x) => x.id).join('|');
+  useEffect(() => {
+    let gone = false;
+    const want = items.filter((x) => !thumbs[x.id]);
+    want.forEach((x) =>
+      keptFile(x.key)
+        .then((f) => {
+          if (!f || gone || typeof URL?.createObjectURL !== 'function') return;
+          const u = URL.createObjectURL(f);
+          setThumbs((m) => ({ ...m, [x.id]: u }));
+        })
+        .catch(() => {}),
+    );
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return thumbs;
+}
+
+/* ---- small parts ---- */
+
+function Spinner({ className }) {
+  return <span aria-hidden="true" className={cx('block size-[18px] animate-spin rounded-full border-[2.5px] border-line-strong border-t-brand-fill motion-reduce:animate-none', className)} />;
+}
+
+/* a photo, small: the picture, and a mark for where it is */
+function Thumb({ src, state, onOpen, label }) {
+  const mark =
+    state === 'ready' ? (
+      <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-approved-text text-on-brand">
+        <Icon name="check" size="var(--fs-8, 8px)" />
+      </span>
+    ) : state === 'doctor' ? (
+      <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-[#d48806] text-12 font-bold leading-none text-on-brand">!</span>
+    ) : state === 'notfound' || state === 'error' ? (
+      <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-danger-text text-on-brand">
+        <Icon name="times" size="var(--fs-8, 8px)" />
+      </span>
+    ) : null;
+  const pic = (
+    <span className="relative block h-[58px] w-11 shrink-0 rounded-md border border-line bg-[#fffdf6]">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="size-full rounded-[5px] object-cover" />
+      ) : (
+        <span aria-hidden="true" className="flex size-full flex-col gap-1 px-1.5 py-[7px]">
+          <i className="block h-[3px] w-[70%] bg-[#8fa3cc]" />
+          <i className="block h-0.5 w-[90%] bg-[#d6d0bd]" />
+          <i className="block h-0.5 w-[80%] bg-[#d6d0bd]" />
+          <i className="block h-0.5 w-[60%] bg-[#d6d0bd]" />
+        </span>
+      )}
+      {state === 'reading' ? (
+        <span className="absolute inset-0 grid place-items-center rounded-[5px] bg-surface/70">
+          <Spinner />
+        </span>
+      ) : null}
+      {mark}
+    </span>
+  );
+  return onOpen && src ? (
+    <button type="button" onClick={onOpen} aria-label={`See the photo${label ? ` for ${label}` : ''}`} className="shrink-0 rounded-md">
+      {pic}
+    </button>
+  ) : (
+    <span aria-hidden="true" className="shrink-0">
+      {pic}
+    </span>
+  );
+}
+
+/* the product's line under a photo: ✓ CALBRIT 60K · ✕ CALBRIT 60K not found */
+function ProductLine({ it, product }) {
+  const found = rxFound(it);
+  const date = rxDate(it);
+  const bad = found !== true;
+  return (
+    <span className={cx('flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-12 leading-[17px]', bad && !it.anyway ? 'font-medium text-danger-text' : 'text-ds-secondary')}>
+      {date ? <span className="shrink-0">{date} ·</span> : null}
+      {found === true ? (
+        <>
+          <Icon name="check" size="var(--fs-12, 12px)" className="shrink-0 text-approved-text" />
+          <span className="truncate">{product}</span>
+        </>
+      ) : rxUnread(it) ? (
+        <>
+          <Icon name="times" size="var(--fs-12, 12px)" className="shrink-0" />
+          <span className="truncate">Couldn’t read the photo</span>
+        </>
+      ) : (
+        <>
+          <Icon name="times" size="var(--fs-12, 12px)" className="shrink-0" />
+          <span className="truncate">{product} not found</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
+   ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
+function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+  useEffect(() => {
+    if (!open) {
+      setQ('');
+      setFound(null);
+      return undefined;
+    }
+    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
+    return () => clearTimeout(t);
+  }, [open]);
+  useEffect(() => {
+    if (!open || !q.trim()) {
+      setFound(null);
+      return undefined;
+    }
+    let gone = false;
+    setBusy(true);
+    const t = setTimeout(() => {
+      Promise.resolve(api.rxMatch({ campaign, q }))
+        .then((m) => !gone && setFound(m?.doctors ?? []))
+        .catch(() => !gone && setFound([]))
+        .finally(() => !gone && setBusy(false));
+    }, 250);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [api, campaign, open, q]);
+  const has = Boolean(it.doctor);
+  const ai = has && it.match?.pick && it.doctor.name === it.match.pick;
+  const read = rxReadName(it);
+  const list = found ?? it.match?.doctors ?? [];
+  const cap = found ? (busy ? 'Searching…' : `${found.length} found`) : it.match?.mine || !read ? 'Your doctors' : `Closest to “${read}”`;
+  const listId = `rx-docs-${it.id}`;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={`Doctor: ${has ? it.doctor.label : 'not chosen'}. ${has ? 'Change it' : 'Choose the doctor'}`}
+        className={cx(
+          'flex h-[46px] w-full items-center gap-2 rounded-lg border pl-3 pr-2.5 text-left transition-colors',
+          open ? 'border-2 border-brand-fill' : has ? 'border-line-strong bg-surface' : 'border-warning-border bg-warning-wash',
+        )}
+      >
+        <span className="shrink-0 text-12 text-ds-secondary">Doctor</span>
+        <span className={cx('min-w-0 flex-1 truncate text-14', has ? 'font-semibold text-heading' : 'font-medium text-pending-text')}>{has ? it.doctor.label : 'Choose the doctor'}</span>
+        {ai ? (
+          <span className="inline-flex h-5 shrink-0 items-center gap-[3px] rounded-full bg-[#eaf2ff] px-[7px] text-11 font-bold text-brand-text">
+            <Icon name="sparkles" size="var(--fs-10, 10px)" />
+            AI pick
+          </span>
+        ) : null}
+        <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
+      </button>
+      {open ? (
+        <div className="flex flex-col overflow-hidden rounded-[10px] border border-line bg-surface shadow-[0_6px_18px_rgba(23,37,84,0.12)]">
+          <label className="flex h-[42px] shrink-0 items-center gap-2 border-b border-line px-3 text-ds-muted">
+            <Icon name="search" size="var(--fs-14, 14px)" />
+            <span className="sr-only">Search your doctors</span>
+            <input
+              ref={inputRef}
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search your doctors"
+              className="min-w-0 flex-1 border-0 bg-transparent text-14 text-body outline-none"
+            />
+          </label>
+          <span className="px-3 pb-1 pt-2 text-11 font-bold uppercase tracking-[0.05em] text-ds-secondary">{cap}</span>
+          <div id={listId} role="listbox" aria-label="Doctors" className="flex max-h-72 flex-col overflow-y-auto">
+            {list.map((d) => {
+              const on = it.doctor?.name === d.name;
+              return (
+                <button
+                  key={d.name}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  onClick={() => onPick({ name: d.name, label: d.label, meta: d.meta || '' })}
+                  className={cx('flex min-h-[52px] w-full items-center gap-2.5 border-t border-[#f0f0f0] px-3 py-1.5 text-left', on ? 'bg-brand-tint' : 'bg-surface hover:bg-sunken')}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <b className="text-14 leading-5 text-heading">{d.label}</b>
+                    {d.meta ? <span className="text-12 leading-[17px] text-ds-secondary">{d.meta}</span> : null}
+                  </span>
+                  {d.name === it.match?.pick ? <span className="shrink-0 text-11 font-bold text-approved-text">Closest</span> : null}
+                  <Icon name="check" size="var(--fs-14, 14px)" className={cx('shrink-0 text-brand-text', on ? 'opacity-100' : 'opacity-0')} />
+                </button>
+              );
+            })}
+            {!list.length ? <p className="border-t border-[#f0f0f0] px-3 py-3 text-12 text-ds-muted">{found ? 'None of your doctors match. Check the spelling.' : 'No doctors are mapped to you in the ERP.'}</p> : null}
+          </div>
+          <button type="button" onClick={onRetake} className="flex min-h-10 items-center justify-center border-t border-line text-13 text-brand-text hover:bg-sunken">
+            Not here? Retake the photo
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* one photo not sent yet: what the AI found, the doctor, and what is left to do */
+function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false }) {
+  const s = rxState(it);
+  const read = rxReadName(it);
+  const found = rxFound(it);
+  const [zoom, setZoom] = useState(false);
+  if (s === 'reading') {
+    return (
+      <article aria-label="A photo the AI is still reading" className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+        <div className="flex items-center gap-3">
+          <Thumb src={thumb} state="reading" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <b className="truncate text-15 font-semibold leading-5 text-heading">{it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…'}</b>
+            <span className="truncate text-12 leading-[17px] text-ds-secondary">Finding the doctor and {product}</span>
+          </span>
+        </div>
+        <div aria-hidden="true" className="relative h-1 overflow-hidden rounded-full bg-[#e6e6e6]">
+          <span className="absolute inset-y-0 left-0 w-2/5 animate-[rxbar_1.4s_ease-in-out_infinite] rounded-full bg-brand-fill motion-reduce:animate-none" />
+        </div>
+        <style>{'@keyframes rxbar{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}'}</style>
+        <span className="text-12 leading-[17px] text-ds-secondary">Takes a few seconds. No need to wait: keep taking photos.</span>
+      </article>
+    );
+  }
+  if (s === 'error') {
+    return (
+      <article aria-label="A photo that couldn't be sent" className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+        <div className="flex items-center gap-3">
+          <Thumb src={thumb} state="error" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <b className="truncate text-15 font-semibold leading-5 text-heading">The photo didn’t go through</b>
+            <span className="text-12 leading-[17px] text-danger-text">{it.err || 'Check your connection.'}</span>
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={onRetry} className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-brand-fill text-14 font-medium text-brand-text">
+            <Icon name="replay" size="var(--fs-14, 14px)" />
+            Try again
+          </button>
+          <button type="button" onClick={onRemove} className="flex h-11 items-center justify-center rounded-lg border border-line text-14 font-medium text-heading">
+            Remove it
+          </button>
+        </div>
+      </article>
+    );
+  }
+  const title = it.doctor?.label || (read ? `It says “${read}”` : 'Doctor’s name not readable');
+  const fit = Number(it.match?.fit) || 0;
+  const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
+  const say =
+    s === 'doctor'
+      ? read
+        ? `It says “${read}”, but none of your doctors fit. Choose the doctor:`
+        : 'The AI couldn’t read the doctor’s name. Choose the doctor:'
+      : aiPick && fit > 1 && read
+        ? `It says “${read}” and ${fit} of your doctors fit. The AI picked the closest; change it only if it’s wrong.`
+        : '';
+  return (
+    <article aria-label={`${title}${s === 'ready' ? ', ready' : s === 'notfound' ? `, ${product} not found` : ', choose the doctor'}`} className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+      <div className="flex items-center gap-3">
+        <Thumb src={thumb} state={s} onOpen={() => setZoom((z) => !z)} label={title} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <b className="truncate text-15 font-semibold leading-5 text-heading">{title}</b>
+          <ProductLine it={it} product={product} />
+        </span>
+      </div>
+      {zoom && thumb ? <PhotoPop src={thumb} name={title} /> : null}
+      {big && thumb && !zoom ? <PhotoPop src={thumb} name={title} /> : null}
+      {s === 'notfound' ? (
+        <>
+          <span className="text-13 leading-[18px] text-ds-secondary">
+            {it.step === 'failed'
+              ? 'The AI check didn’t finish for this photo. Retake it, or send it anyway.'
+              : rxUnread(it)
+                ? `The AI couldn’t read this photo${it.read?.reason ? ` (${String(it.read.reason).replace(/\.$/, '').toLowerCase()})` : ''}. Retake it if it’s blurry, dark or cut off.`
+                : `The AI couldn’t see ${product} on this photo. Retake it if it’s blurry or cut off.`}
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={onRetake} className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-brand-fill text-14 font-medium text-brand-text">
+              <Icon name="replay" size="var(--fs-14, 14px)" />
+              Retake photo
+            </button>
+            <button type="button" onClick={onAnyway} className="flex h-11 items-center justify-center rounded-lg border border-line text-14 font-medium text-heading">
+              Send anyway…
+            </button>
+          </div>
+        </>
+      ) : null}
+      {s !== 'notfound' && say ? <span className={cx('text-12 leading-[17px]', s === 'doctor' ? 'text-13 leading-[18px] text-pending-text' : 'text-ds-secondary')}>{say}</span> : null}
+      {it.anyway && found !== true ? (
+        <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
+          <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+          <span className="min-w-0 flex-1">Goes marked “{product} not found”. Your manager checks it.</span>
+          <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
+            Undo
+          </button>
+        </span>
+      ) : null}
+      {s !== 'notfound' || !it.doctor ? (
+        <DoctorSelect api={api} campaign={campaign} it={it} open={openPick === it.id} onOpen={() => setOpenPick(openPick === it.id ? null : it.id)} onPick={(d) => onPick(d)} onRetake={onRetake} />
+      ) : null}
+    </article>
+  );
+}
+
+/* a group's head: a coloured dot, its name and count, and a line about it */
+function GroupHead({ dot, title, sub }) {
+  return (
+    <div className="flex items-baseline gap-2 px-0.5">
+      <span aria-hidden="true" className={cx('size-2 shrink-0 self-center rounded-full', dot)} />
+      <b className="text-14 leading-5 text-heading">{title}</b>
+      {sub ? <span className="text-12 leading-[17px] text-ds-secondary">{sub}</span> : null}
+    </div>
+  );
+}
+
+/* a doctor's prescriptions sent back to redo: why, and Upload again */
+function SentBack({ r, onRedo }) {
+  const b = r.returned || {};
+  return (
+    <article aria-label={`${r.subject?.label || 'A doctor'}, sent back to you`} className="flex flex-col gap-2 rounded-xl border border-danger-border bg-danger-wash px-3 py-2.5">
+      <span className="text-13 leading-[18px] text-[#7f1d1d]">
+        <b className="font-semibold">{r.subject?.label || 'A doctor'}</b> · sent back{b.by_name ? ` by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : ''}
+        {b.note ? `: “${b.note}”` : '.'}
+      </span>
+      <button type="button" onClick={onRedo} className="flex h-9 items-center gap-1.5 self-start rounded-lg border border-danger-text bg-surface px-3 text-13 font-medium text-danger-text">
+        <Icon name="replay" size="var(--fs-14, 14px)" />
+        Upload again
+      </button>
+    </article>
+  );
+}
+
+/* the not-found box ("Rep 5"): what the AI read, and Retake / Send it anyway / decide later */
+function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
+  const product = rx?.label || rx?.product || 'the product';
+  const open = Boolean(it);
+  const read = it ? rxReadName(it) : '';
+  return (
+    <Sheet.Root open={open} onOpenChange={(o) => !o && onClose()} desktop="dialog">
+      <Sheet.Popup surface="app">
+        {it ? (
+          <>
+            <Sheet.Header>
+              <div className="flex min-w-0 items-start gap-3">
+                <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger-wash text-danger-text">
+                  <Icon name="exclamation-circle" />
+                </span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <Sheet.Title>{rx?.nf_title || `${product} not found`}</Sheet.Title>
+                  <p className="text-13 leading-[18px] text-ds-secondary">{rx?.nf_text || `The AI couldn’t see ${product} on this prescription. Do you want to send it anyway? Your manager will check it.`}</p>
+                </div>
+              </div>
+              <Sheet.Close />
+            </Sheet.Header>
+            <Sheet.Body>
+              <div className="flex flex-col gap-3.5">
+                <div className="flex gap-3 rounded-xl border border-line bg-sunken p-2.5">
+                  <span className="relative h-[84px] w-16 shrink-0 overflow-hidden rounded-md border border-line bg-[#fffdf6]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {thumb ? <img src={thumb} alt="" className="size-full object-cover" /> : null}
+                  </span>
+                  <dl className="m-0 grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-2.5 gap-y-1.5 text-13 leading-[18px]">
+                    <dt className="text-ds-secondary">Doctor</dt>
+                    <dd className="m-0 flex items-center gap-1 font-semibold text-heading">
+                      {it.doctor ? <Icon name="check" size="var(--fs-12, 12px)" className="shrink-0 text-approved-text" /> : null}
+                      <span className="truncate">{it.doctor?.label || (read ? `“${read}”` : 'Not readable')}</span>
+                    </dd>
+                    <dt className="text-ds-secondary">Date</dt>
+                    <dd className="m-0 text-body">{rxDate(it) || '—'}</dd>
+                    <dt className="text-ds-secondary">Product</dt>
+                    <dd className="m-0 flex items-center gap-1 font-semibold text-danger-text">
+                      <Icon name="times" size="var(--fs-12, 12px)" className="shrink-0" />
+                      {rxUnread(it) ? 'Couldn’t read the photo' : `No ${product}`}
+                    </dd>
+                  </dl>
+                </div>
+                <b className="text-14 leading-5 text-heading">What do you want to do?</b>
+                <button type="button" onClick={onRetake} className="flex min-h-[60px] items-center gap-3 rounded-xl bg-brand-fill px-3.5 py-2.5 text-left text-on-brand">
+                  <Icon name="replay" className="shrink-0" />
+                  <span className="flex flex-col gap-px">
+                    <b className="text-16 font-medium leading-[21px]">No, retake the photo</b>
+                    <span className="text-12 leading-4 opacity-90">{product} is on it, but the photo is blurry or cut off</span>
+                  </span>
+                </button>
+                <button type="button" onClick={onAnyway} className="flex min-h-[60px] items-center gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-left text-heading">
+                  <Icon name="send" className="shrink-0" />
+                  <span className="flex flex-col gap-px">
+                    <b className="text-16 font-medium leading-[21px]">Yes, send it anyway</b>
+                    <span className="text-12 leading-4 text-ds-secondary">Your manager checks it. It goes marked “{product} not found”.</span>
+                  </span>
+                </button>
+                <button type="button" onClick={onClose} className="flex min-h-9 items-center self-center text-14 text-brand-text">
+                  Decide later. It stays in your list.
+                </button>
+              </div>
+            </Sheet.Body>
+          </>
+        ) : null}
+      </Sheet.Popup>
+    </Sheet.Root>
+  );
+}
+
+/* ---- the screen ---- */
+
+export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: outerNotice = null }) {
+  const campaign = survey.campaign;
+  const rx = survey.rx || {};
+  const product = rx.label || rx.product || 'the product';
+  const { items, ref, put, patch } = useRx(api, campaign, user);
+  const thumbs = useThumbs(items);
+  const [view, setView] = useState('todo');
+  const [sel, setSel] = useState('all');
+  const [openPick, setOpenPick] = useState(null);
+  const [nfId, setNfId] = useState(null);
+  const [camera, setCamera] = useState(null); /* null | { redo, session: [ids] } */
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
+  const noteTimer = useRef(null);
+  const say = (t) => {
+    setNote(t);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), 5000);
+  };
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
+  const navGap = useBottomNavGap('0px');
+
+  /* ---- each photo: sent to the ERP as a temporary copy, read by the AI as a job, its doctor matched ---- */
+  const flight = useRef(new Set());
+  const fire = useCallback((job) => Promise.resolve(api.aiJobRun?.(job)).catch(() => {}), [api]);
+  const startOne = useCallback(
+    async (it) => {
+      if (flight.current.has(it.id)) return;
+      flight.current.add(it.id);
+      try {
+        const file = await keptFile(it.key);
+        if (!file) {
+          patch(it.id, { step: 'error', err: 'This phone no longer has the photo. Take it again.' });
+          return;
+        }
+        let up;
+        try {
+          up = await api.uploadFile(file);
+        } catch (e) {
+          patch(it.id, { step: 'error', err: e?.message || 'The photo could not be sent. Check your connection.' });
+          return;
+        }
+        let st = null;
+        try {
+          st = await api.aiJobStart({ response: `rx:${campaign}`, question: RX_Q, file_url: up.file_url, file_name: up.file_name, file_doc: up.file_doc, file });
+        } catch {
+          st = null;
+        }
+        if (st?.job) {
+          fire(st.job);
+          patch(it.id, { temp: up.file_url, doc: up.file_doc || '', job: st.job, step: 'reading', since: Date.now() });
+        } else patch(it.id, { temp: up.file_url, doc: up.file_doc || '', job: '', step: 'failed', read: null });
+      } finally {
+        flight.current.delete(it.id);
+      }
+    },
+    [api, campaign, fire, patch],
+  );
+  const matchOne = useCallback(
+    async (id, read) => {
+      const name = String(read?.fields?.doctor_name || '').trim();
+      let m = null;
+      try {
+        m = await api.rxMatch({ campaign, name });
+      } catch {
+        m = null;
+      }
+      patch(id, (x) => {
+        const pick = m?.pick ? (m.doctors || []).find((d) => d.name === m.pick) : null;
+        if (x.doctor) return { match: m, how: pick && pick.name === x.doctor.name ? 'ai' : x.how || 'rep' };
+        return { match: m, ...(pick ? { doctor: { name: pick.name, label: pick.label, meta: pick.meta || '' }, how: 'ai' } : {}) };
+      });
+    },
+    [api, campaign, patch],
+  );
+  /* new photos start at once; photos left mid-way (the app was closed) carry on */
+  useEffect(() => {
+    items.filter((x) => x.step === 'upload').forEach((x) => startOne(x));
+    items.filter((x) => x.step === 'done' && !x.match && !flight.current.has(`m:${x.id}`)).forEach((x) => {
+      flight.current.add(`m:${x.id}`);
+      matchOne(x.id, x.read).finally(() => flight.current.delete(`m:${x.id}`));
+    });
+  }, [items, startOne, matchOne]);
+  /* the reads: asked every few seconds while any is running (and run again from here when it stalls) */
+  const readingKey = items.filter((x) => x.step === 'reading' && x.job).map((x) => x.job).join('|');
+  useEffect(() => {
+    if (!readingKey || typeof api.aiJobStatus !== 'function') return undefined;
+    let gone = false;
+    const look = async () => {
+      const now = ref.current.filter((x) => x.step === 'reading' && x.job);
+      for (const x of now) {
+        const st = await Promise.resolve(api.aiJobStatus(x.job)).catch(() => null);
+        if (gone) return;
+        if (st?.status === 'Done') {
+          const r = st.result || {};
+          const read = { readable: r.readable !== false, reason: r.reason || '', state: r.state || '', why: r.why || '', fields: r.fields && typeof r.fields === 'object' ? r.fields : {} };
+          if (r.skipped || r.failed) patch(x.id, { step: 'failed', read: null });
+          else patch(x.id, { step: 'done', read });
+        } else if (st?.status === 'Failed' || st?.status === 'Missing' || Date.now() - Number(x.since || 0) > JOB_WAIT_MS) {
+          patch(x.id, { step: 'failed', read: null });
+        } else if (st && ((st.status === 'Queued' && Date.now() - Number(x.since || 0) > 8000) || (st.status === 'Reading' && Number(st.beat_age) > 90))) fire(x.job);
+      }
+      if (!gone) timer = setTimeout(look, CHECK_MS);
+    };
+    let timer = setTimeout(look, 600);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [api, readingKey, ref, patch, fire]);
+
+  /* ---- what the rep does ---- */
+  const addShot = useCallback(
+    async (file) => {
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      const key = rxFileKey(campaign, id);
+      await keepFile(key, file).catch(() => {});
+      const redo = camera?.redo || null;
+      const it = { id, at: new Date().toISOString(), key, name: file.name || 'prescription.jpg', size: file.size || 0, type: file.type || 'image/jpeg', step: 'upload', anyway: 0,
+        doctor: redo?.doctor || null, how: redo?.doctor ? 'rep' : '', redo: redo ? { response: redo.response, doctor: redo.doctor } : null };
+      put((prev) => [...prev, it]);
+      setCamera((c) => (c ? { ...c, session: [...(c.session || []), id] } : c));
+      return id;
+    },
+    [campaign, camera, put],
+  );
+  const removeIds = useCallback(
+    (ids) => {
+      const gone = new Set(ids);
+      ref.current.filter((x) => gone.has(x.id)).forEach((x) => dropFile(x.key).catch(() => {}));
+      put((prev) => prev.filter((x) => !gone.has(x.id)));
+      setSel((s) => (gone.has(s) ? 'all' : s));
+    },
+    [put, ref],
+  );
+  const retake = (it) => {
+    removeIds([it.id]);
+    setNfId(null);
+    setOpenPick(null);
+    setCamera({ redo: it.redo || null, session: [] });
+  };
+  const redoRow = (r) => setCamera({ redo: { response: r.response, doctor: r.subject ? { name: r.subject.name, label: r.subject.label, meta: '' } : null }, session: [] });
+
+  const sent = useMemo(() => rxSent(survey.rows), [survey.rows]);
+  const back = useMemo(() => (survey.rows || []).filter((r) => r.returned), [survey.rows]);
+  const c = useMemo(() => rxCounts(items, survey.rows), [items, survey.rows]);
+  const groups = useMemo(() => rxGroups(items), [items]);
+  const readyN = groups.reduce((n, g) => n + g.items.length, 0);
+  const needItems = items.filter((x) => ['notfound', 'doctor', 'error'].includes(rxState(x)));
+  const readingItems = items.filter((x) => rxState(x) === 'reading');
+  const readyItems = items.filter((x) => rxState(x) === 'ready');
+  const needN = needItems.length + back.length;
+
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    let n = 0;
+    const errs = [];
+    for (const g of groups) {
+      try {
+        const files = [];
+        for (const it of g.items) {
+          const file = await keptFile(it.key);
+          if (!file) throw new Error(`A photo for ${g.label} is no longer on this phone. Take it again.`);
+          const up = await api.uploadFile(file);
+          files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep' });
+        }
+        await api.rxSend({ campaign, doctor: g.doctor, how: g.items[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(g.items[0]), files });
+        n += g.items.length;
+        removeIds(g.items.map((x) => x.id));
+      } catch (e) {
+        errs.push(`${g.label}: ${e?.message || 'could not send'}`);
+      }
+    }
+    setSending(false);
+    if (n) {
+      await onChanged?.();
+      say(`${n} sent for approval. Your manager checks ${n === 1 ? 'it' : 'them'} next.`);
+      setView('history');
+      setSel('all');
+    }
+    if (errs.length) setError(errs.join(' · '));
+  };
+
+  /* ---- the screen ---- */
+  const late = daysLeft(today, survey.due_date);
+  const duePill = survey.due_date ? (
+    <span className={cx('inline-flex h-7 items-center whitespace-nowrap rounded-full border px-[9px] text-12 font-medium', late != null && late < 0 ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-warning-border bg-warning-wash text-pending-text')}>
+      Due {shortDate(survey.due_date)}
+    </span>
+  ) : null;
+  const history = view === 'history';
+  const shownNote = outerNotice || note;
+  const bar = RX_BAR.filter(([k]) => c[k] > 0);
+  const total = bar.reduce((t, [k]) => t + c[k], 0);
+  const camShots = (camera?.session || []).map((id) => items.find((x) => x.id === id)).filter(Boolean).map((x) => ({ id: x.id, src: thumbs[x.id] }));
+  const nfItem = nfId ? items.find((x) => x.id === nfId) : null;
+  const empty = !items.length && !sent.length;
+  const picked = sel !== 'all' ? items.find((x) => x.id === sel) : null;
+  const card = (it, big = false) => (
+    <PhotoCard
+      key={it.id}
+      api={api}
+      campaign={campaign}
+      product={product}
+      it={it}
+      big={big}
+      thumb={thumbs[it.id]}
+      openPick={openPick}
+      setOpenPick={setOpenPick}
+      onPick={(d) => {
+        patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+        setOpenPick(null);
+      }}
+      onRetake={() => retake(it)}
+      onAnyway={() => setNfId(it.id)}
+      onUndoAnyway={() => patch(it.id, { anyway: 0 })}
+      onRemove={() => removeIds([it.id])}
+      onRetry={() => patch(it.id, { step: 'upload', err: '' })}
+    />
+  );
+  const photos = usePhotos(
+    api,
+    history ? sent.filter((p) => p.file).slice(0, 40).map((p) => ({ url: p.file.url, response: p.row.response, mine: true })) : [],
+  );
+
+  return (
+    <div className="flex min-h-full flex-col">
+      {/* PINNED: the survey's words and the progress, in view on every screen of the survey */}
+      <header aria-label="The survey" className="sticky top-0 z-20 flex flex-col gap-2 border-b border-line bg-surface px-3.5 pb-3 pt-1 shadow-[0_2px_6px_rgba(0,0,0,0.04)]">
+        <button type="button" onClick={onBack} className="flex min-h-9 items-center gap-1 self-start text-left text-heading hover:text-brand-text">
+          <Icon name="chevron-left" />
+          <span className="text-[19px] font-medium leading-[26px] [font-family:var(--font-display,inherit)]">{survey.title}</span>
+        </button>
+        {survey.description ? <p className="m-0 text-14 leading-5 text-body">{survey.description}</p> : null}
+        <section aria-label="Your prescriptions so far" className="flex flex-col gap-[7px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="whitespace-nowrap text-13 font-medium text-ds-secondary">
+              {c.photos ? (
+                <>
+                  <b className="text-16 font-semibold text-heading">{c.photos}</b> prescription{c.photos === 1 ? '' : 's'} · <b className="font-semibold text-heading">{c.doctors}</b> doctor{c.doctors === 1 ? '' : 's'}
+                </>
+              ) : (
+                <b className="text-16 font-semibold text-heading">No prescriptions yet</b>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {duePill}
+              <button
+                type="button"
+                aria-pressed={history}
+                aria-label={`History, ${c.sent} sent`}
+                onClick={() => {
+                  setView(history ? 'todo' : 'history');
+                  setOpenPick(null);
+                }}
+                className={cx('inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-[9px] text-13 font-medium transition-colors', history ? 'bg-success text-on-brand' : 'bg-success-wash text-success')}
+              >
+                <Icon name="check" size="var(--fs-14)" />
+                History · {c.sent}
+              </button>
+            </span>
+          </div>
+          <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-[#ececec]">
+            {bar.map(([k, bg]) => (
+              <span key={k} className={bg} style={{ flex: `${c[k]} 0 0` }} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-12 leading-[17px] text-[#3d3d3d]">
+            {total ? (
+              bar.map(([k, bg, word]) => (
+                <span key={k} className="inline-flex items-center gap-[5px] whitespace-nowrap">
+                  <i aria-hidden="true" className={cx('block size-2 rounded-full', bg)} />
+                  <b className="font-semibold text-heading">{c[k]}</b> {word}
+                </span>
+              ))
+            ) : (
+              <span>Each photo shows here as it moves: ready, sent, approved.</span>
+            )}
+          </div>
+        </section>
+      </header>
+
+      <div className="flex flex-1 flex-col gap-3.5 px-3.5 pb-4 pt-3">
+        {shownNote ? (
+          <p role="status" className="m-0 flex items-center gap-2 rounded-lg bg-success-wash px-3 py-2 text-12 font-medium text-success">
+            <Icon name="check-circle" size="sm" />
+            {shownNote}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="m-0 flex items-start gap-2 rounded-lg bg-danger-wash px-3 py-2 text-12 text-danger-text">
+            <Icon name="exclamation-circle" size="sm" className="mt-px shrink-0" />
+            <span>{error}</span>
+          </p>
+        ) : null}
+        {survey.state === 'missed' ? (
+          <p role="note" className="m-0 flex items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-12 text-ds-secondary">
+            <Icon name="lock" size="sm" className="shrink-0" />
+            This survey has closed. What was sent is shown; new photos can’t be sent now.
+          </p>
+        ) : null}
+
+        {history ? (
+          /* ---- HISTORY: "← To do", what was sent back, every sent prescription ---- */
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={() => setView('todo')} aria-label={`To do, ${needN + readyN + readingItems.length} left`} className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5">
+                <span className="relative">
+                  <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-surface text-heading group-hover:bg-sunken">
+                    <Icon name="arrow-left" size="var(--fs-16)" />
+                  </span>
+                  {needN + readyN + readingItems.length ? (
+                    <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand">
+                      {needN + readyN + readingItems.length}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="w-full truncate text-center text-11 leading-4 text-ds-secondary">To do</span>
+              </button>
+              <span className="text-13 font-medium text-ds-muted">
+                {c.sent} sent{c.waiting ? ' · waiting for approval' : ''}
+              </span>
+            </div>
+            {back.map((r) => (
+              <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
+            ))}
+            {sent.filter((p) => p.file).length ? (
+              <section aria-label="Sent" className="flex flex-col gap-2">
+                {sent
+                  .filter((p) => p.file)
+                  .sort((a, b) => String(b.file.rx?.at || b.row.submitted_on || '').localeCompare(String(a.file.rx?.at || a.row.submitted_on || '')))
+                  .map((p) => {
+                    const m = p.file.rx || {};
+                    const role = p.row.approval?.role || '';
+                    const pill =
+                      p.status === 'approved'
+                        ? ['bg-success-wash text-approved-text', 'Approved']
+                        : p.status === 'rejected'
+                          ? ['bg-danger-wash text-danger-text', 'Rejected']
+                          : ['bg-brand-tint text-brand-text', `Waiting${role ? ` · ${role}` : ''}`];
+                    const src = photos.get(p.file.url);
+                    return (
+                      <article key={p.key} aria-label={`${p.row.subject?.label || 'Prescription'}, ${pill[1]}`} className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+                        <div className="flex items-center gap-3">
+                          <Thumb src={src} state={p.status === 'rejected' ? 'notfound' : 'ready'} />
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <b className="truncate text-15 font-semibold leading-5 text-heading">{p.row.subject?.label || 'A doctor'}</b>
+                            <span className="text-12 leading-[17px] text-ds-secondary">
+                              {[m.date, m.how === 'ai' ? 'AI pick' : m.how === 'rep' ? 'picked by you' : '', rxWhen(m.at || p.row.submitted_on, today)].filter(Boolean).join(' · ')}
+                            </span>
+                          </span>
+                          <span className={cx('inline-flex h-[26px] shrink-0 items-center rounded-[15px] px-2.5 text-12 font-bold', pill[0])}>{pill[1]}</span>
+                        </div>
+                        {m.anyway || (m.checked && !m.found) ? (
+                          <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
+                            <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+                            {product} not found · you sent it anyway
+                          </span>
+                        ) : null}
+                        {src ? <PhotoPop src={src} name={p.row.subject?.label || 'Prescription'} /> : null}
+                      </article>
+                    );
+                  })}
+              </section>
+            ) : !back.length ? (
+              <p className="py-8 text-center text-12 text-ds-muted">Nothing sent yet. Prescriptions you send show here, with who has them now.</p>
+            ) : null}
+          </>
+        ) : empty ? (
+          /* ---- FIRST TIME: one button, Photo ---- */
+          <>
+            <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface p-4">
+              <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-14 items-center justify-center gap-2.5 rounded-xl bg-brand-fill text-18 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:opacity-50">
+                <Icon name="camera" size="var(--fs-20, 20px)" />
+                Photo
+              </button>
+              <span className="text-center text-13 leading-[18px] text-ds-secondary">Take as many as you have. One prescription per photo.</span>
+            </div>
+            <div className="flex flex-col items-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-line-strong px-[18px] py-[22px] text-center">
+              <Icon name="file" size="var(--fs-24, 24px)" className="text-ds-muted" />
+              <b className="text-15 font-semibold leading-5 text-heading">No prescriptions yet</b>
+              <span className="text-13 leading-[19px] text-ds-secondary">Each photo you take shows here, with the doctor the AI found.</span>
+            </div>
+          </>
+        ) : (
+          /* ---- TO DO: All, a circle per photo, the photos by what is left to do ---- */
+          <>
+            {!items.length ? (
+              <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface p-4">
+                <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-14 items-center justify-center gap-2.5 rounded-xl bg-brand-fill text-18 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:opacity-50">
+                  <Icon name="camera" size="var(--fs-20, 20px)" />
+                  Photo
+                </button>
+                <span className="text-center text-13 leading-[18px] text-ds-secondary">Take as many as you have. One prescription per photo.</span>
+              </div>
+            ) : (
+              <div role="tablist" aria-label="Prescriptions: All, or one at a time" className="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
+                {[{ id: 'all' }, ...items].map((x) => {
+                  const on = sel === x.id;
+                  const all = x.id === 'all';
+                  const s = all ? '' : rxState(x);
+                  const tone = on
+                    ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
+                    : all || s === 'reading' || s === 'error'
+                      ? 'border border-line-strong bg-surface text-heading'
+                      : s === 'ready'
+                        ? 'border border-success bg-success-wash text-success'
+                        : s === 'doctor'
+                          ? 'border border-warning-border bg-warning-wash text-pending-text'
+                          : 'border border-danger-border bg-danger-wash text-danger-text';
+                  const name = all ? 'All' : s === 'reading' ? 'Reading…' : x.doctor ? rxFirst(x.doctor.label) : s === 'doctor' ? 'No name' : rxReadName(x) ? rxFirst(rxReadName(x).replace(/^dr\.?\s*/i, '')) : 'Not read';
+                  return (
+                    <button
+                      key={x.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      aria-label={all ? `All prescriptions as a list, ${needN} need you` : `${x.doctor?.label || 'A prescription'}, ${s === 'ready' ? 'ready' : s === 'reading' ? 'being read' : s === 'doctor' ? 'choose the doctor' : `${product} not found`}`}
+                      onClick={() => {
+                        setSel(all && on && items.length ? items[0].id : x.id);
+                        setOpenPick(null);
+                      }}
+                      className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
+                    >
+                      <span className="relative">
+                        <span className={cx('flex size-12 items-center justify-center rounded-full text-14 font-semibold transition-colors', tone)}>
+                          {all ? <Icon name="list" size="var(--fs-18)" /> : s === 'reading' ? <Spinner /> : x.doctor ? rxInitials(x.doctor.label) : '?'}
+                        </span>
+                        {all && needN ? (
+                          <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand">
+                            {needN}
+                          </span>
+                        ) : null}
+                        {!all && s === 'ready' && !on ? (
+                          <span aria-hidden="true" className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-page bg-approved-text text-on-brand">
+                            <Icon name="check" size="var(--fs-8)" />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className={cx('w-full truncate text-center text-11 leading-4', on ? 'font-semibold text-heading' : 'text-ds-secondary')}>{name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {picked ? (
+              card(picked, true)
+            ) : (
+              <div className="flex flex-col gap-[18px]">
+                {needItems.length || back.length ? (
+                  <section aria-label="Needs you" className="flex flex-col gap-2">
+                    <GroupHead dot="bg-[#d48806]" title={`Needs you · ${needN}`} sub="Fix these to send them" />
+                    {back.map((r) => (
+                      <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
+                    ))}
+                    {needItems.map((it) => card(it))}
+                  </section>
+                ) : null}
+                {readingItems.length ? (
+                  <section aria-label="Reading" className="flex flex-col gap-2">
+                    <GroupHead dot="bg-brand-fill" title={`Reading · ${readingItems.length}`} />
+                    {readingItems.map((it) => card(it))}
+                  </section>
+                ) : null}
+                {readyItems.length ? (
+                  <section aria-label="Ready to send" className="flex flex-col gap-2">
+                    <GroupHead dot="bg-approved-text" title={`Ready to send · ${readyItems.length}`} sub="Nothing to do" />
+                    {readyItems.map((it) => card(it))}
+                  </section>
+                ) : null}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* THE BAR: Add photos · Send N ready (To do only, once there are photos) */}
+      {!history && items.length ? (
+        <div className="sticky z-10 flex flex-col gap-2 border-t border-line bg-surface px-3.5 py-2.5" style={{ bottom: navGap }}>
+          {needN ? <span className="text-center text-12 leading-[17px] text-ds-secondary">{needN} still need{needN === 1 ? 's' : ''} you. They stay here until you fix them.</span> : null}
+          <div className="flex gap-2.5">
+            <button type="button" disabled={survey.state === 'missed'} onClick={() => setCamera({ redo: null, session: [] })} className="flex h-12 shrink-0 items-center gap-1.5 rounded-[10px] border border-brand-fill px-3.5 text-15 font-medium text-brand-text disabled:opacity-50">
+              <Icon name="camera" size="var(--fs-18, 18px)" />
+              Add photos
+            </button>
+            <button type="button" disabled={!readyN || sending || survey.state === 'missed'} onClick={send} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-[10px] bg-brand-fill text-16 font-medium text-on-brand transition-colors hover:bg-brand-fill-hover disabled:cursor-not-allowed disabled:bg-line-strong">
+              {sending ? <Spinner className="border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-16, 16px)" />}
+              {sending ? 'Sending…' : `Send ${readyN} ready`}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ height: navGap }} aria-hidden="true" />
+      )}
+
+      <RxCamera
+        open={Boolean(camera)}
+        shots={camShots}
+        onShot={addShot}
+        onRemove={(id) => removeIds([id])}
+        onClose={() => setCamera(null)}
+        onDone={() => {
+          setCamera(null);
+          setView('todo');
+          setSel('all');
+        }}
+      />
+      <NotFoundSheet
+        it={nfItem}
+        thumb={nfItem ? thumbs[nfItem.id] : null}
+        rx={rx}
+        onClose={() => setNfId(null)}
+        onRetake={() => nfItem && retake(nfItem)}
+        onAnyway={() => {
+          if (nfItem) patch(nfItem.id, { anyway: 1 });
+          setNfId(null);
+        }}
+      />
+    </div>
+  );
+}
+
+export default RxScreen;
