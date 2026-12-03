@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Sheet, cx } from '@/design-system';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
@@ -1146,6 +1146,29 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const history = view === 'history';
   const [descOpen, setDescOpen] = useState(false);
   const stripRef = useRef(null);
+  /* 4 Dec 2026 · a tap on a circle keeps the page where it is: the strip stays at the same place on the screen while the
+     view under it changes (one photo ↔ another ↔ the list), instead of the page jumping to the top */
+  const placeRef = useRef(null);
+  const keepPlace = () => {
+    const el = stripRef.current;
+    placeRef.current = el ? el.getBoundingClientRect().top : null;
+  };
+  useLayoutEffect(() => {
+    const want = placeRef.current;
+    placeRef.current = null;
+    const el = stripRef.current;
+    if (want == null || !el) return;
+    const d = el.getBoundingClientRect().top - want;
+    if (Math.abs(d) < 1) return;
+    let p = el.parentElement;
+    while (p && p !== document.body && p !== document.documentElement) {
+      const o = window.getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) break;
+      p = p.parentElement;
+    }
+    if (p && p !== document.body && p !== document.documentElement) p.scrollTop += d;
+    else window.scrollBy(0, d);
+  }, [sel]);
   useEffect(() => {
     // the open circle stays in view in the strip — sideways only, the page itself never moves
     const box = stripRef.current;
@@ -1377,6 +1400,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     }
                     title={x.doctor?.label || undefined}
                     onClick={() => {
+                      keepPlace();
                       setSel(all && on && items.length ? items[0].id : x.id);
                       setOpenPick(null);
                     }}
@@ -1640,7 +1664,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 </div>
               </div>
             ) : picked ? (
-              card(picked, true)
+              <div className="min-h-[70dvh]">{card(picked, true)}</div>
             ) : (
               <div className="flex flex-col gap-4">
                 {needItems.length || back.length ? (
