@@ -285,6 +285,13 @@ const dataProviderViewsMeta = {
       defaultValue: true,
       description: 'Show the "25 / page" pill on the control row.',
     },
+    headerActions: {
+      type: 'slot',
+      displayName: 'Header actions',
+      hidePlaceholder: true,
+      description:
+        'Extra buttons on the control row, right after the "25 / page" pill — e.g. drop a Doctor List Download here.',
+    },
     showLoadMore: {
       type: 'boolean',
       defaultValue: true,
