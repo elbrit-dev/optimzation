@@ -127,11 +127,29 @@ const whenOf = (at) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(at || ''));
   return m ? `${+m[3]} ${MON[+m[2] - 1]}, ${m[4]}:${m[5]}` : '';
 };
+/* edits no ✎ step in the timeline speaks for (older ones kept without their level): still shown in their own box */
+export function loneEdits(row) {
+  const edits = Array.isArray(row.edits) ? row.edits.filter((e) => e && typeof e === 'object') : [];
+  const steps = [...(Array.isArray(row.history) ? row.history : []).filter((h) => h && h.status === 'Approved'), ...(row.status === 'Approved' ? [{ level: row.level ?? 0, at: row.at }] : [])];
+  return edits.filter((e) => !steps.some((h) => e.at && h.at === e.at && String(h.level ?? 0) === String(e.level ?? 0)));
+}
 export function trailOf(row) {
   const levels = (row.levels || []).map((r) => r || 'Approver');
   const roleAt = (lv) => (lv === 'verify' ? row.verify || 'Verifier' : levels[Number(lv) || 0] || 'Approver');
   const edits = Array.isArray(row.edits) ? row.edits.filter((e) => e && typeof e === 'object') : [];
-  const editedAt = (lv, at) => Boolean(at) && edits.some((e) => String(e.level ?? 0) === String(lv ?? 0) && e.at === at);
+  const editsAt = (lv, at) => (at ? edits.filter((e) => String(e.level ?? 0) === String(lv ?? 0) && e.at === at) : []);
+  const editedAt = (lv, at) => editsAt(lv, at).length > 0;
+  /* 3 Dec 2026 · what an approver changed, said on their ✎ step (no separate box): "Tablets 30 → 32", or for a file
+     "Prescription (AI read corrected)" */
+  const changesAt = (lv, at) =>
+    editsAt(lv, at)
+      .map((e) => {
+        const label = e.label || 'an answer';
+        if (e.after === 'Corrected by the approver') return `${label} (AI read corrected)`;
+        const simple = (e.before != null || e.after != null) && typeof e.before !== 'object' && typeof e.after !== 'object' && String(e.before ?? '').length < 30 && String(e.after ?? '').length < 30;
+        return simple ? `${label} ${e.before ?? '—'} → ${e.after ?? '—'}` : label;
+      })
+      .join(', ');
   const events = (Array.isArray(row.history) ? row.history : []).filter((h) => h && typeof h === 'object').map((h) => ({ ...h }));
   const back = row.back && typeof row.back === 'object' ? row.back : null;
   if (back && !events.some((h) => h.status === 'Sent back' && h.at === back.at)) events.push({ status: 'Sent back', role: back.role, by_name: back.by_name, note: back.note, at: back.at, to: back.to });
@@ -156,7 +174,7 @@ export function trailOf(row) {
       if (h.status === 'Approved') {
         const role = roleAt(h.level);
         const ed = editedAt(h.level, h.at);
-        return { kind: ed ? 'edit' : 'done', who: role, what: ed ? 'Edited ✓' : 'Approved', detail: `${by(h, role)} ${ed ? 'edited and approved it' : 'approved it'}${when(h)}` };
+        return { kind: ed ? 'edit' : 'done', who: role, what: ed ? 'Edited ✓' : 'Approved', detail: `${by(h, role)} ${ed ? 'edited and approved it' : 'approved it'}${when(h)}`, ...(ed ? { changed: changesAt(h.level, h.at) } : {}) };
       }
       return null;
     })
@@ -168,7 +186,7 @@ export function trailOf(row) {
     const end = { by_name: row.by_name, at: row.at };
     if (row.status === 'Approved') {
       const ed = editedAt(cur, row.at);
-      steps.push({ kind: ed ? 'edit' : 'done', who: role, what: 'Final ✓', detail: `${by(end, role)} ${ed ? 'edited and gave the final approval' : 'gave the final approval'}${when(end)}` });
+      steps.push({ kind: ed ? 'edit' : 'done', who: role, what: 'Final ✓', detail: `${by(end, role)} ${ed ? 'edited and gave the final approval' : 'gave the final approval'}${when(end)}`, ...(ed ? { changed: changesAt(cur, row.at) } : {}) });
     } else steps.push({ kind: 'rej', who: role, what: 'Rejected', note: row.note || '', detail: `${by(end, role)} rejected it${when(end)}` });
     return steps;
   }
@@ -251,6 +269,7 @@ export function ApprovalTrail({ row }) {
           <span className="min-w-0">
             {on.detail}
             {on.note ? <span className="text-heading"> · “{on.note}”</span> : null}
+            {on.changed ? <span className="text-heading"> · Changed: {on.changed}</span> : null}
           </span>
         </p>
       ) : null}
@@ -278,9 +297,10 @@ function SurveyDetail({ api, item, compact = false }) {
       ) : null}
       {compact ? null : <AIChecks checks={item.checks || []} />}
       {chain.length > 1 ? <ApprovalTrail row={row} /> : null}
-      {edits.length ? (
+      {/* the approvers' changes: on their ✎ step in the timeline when there is one; a box only without it */}
+      {(chain.length < 2 ? edits : loneEdits(row)).length ? (
         <div className="flex flex-col gap-1 rounded-lg bg-warning-wash px-3 py-2 text-12 text-warning-text">
-          {edits.slice(-6).map((e, i) => (
+          {(chain.length < 2 ? edits : loneEdits(row)).slice(-6).map((e, i) => (
             <span key={i}>
               <b className="font-semibold">{e.by_name || 'An approver'}</b> changed {e.label || 'an answer'}
               {typeof e.before !== 'object' && typeof e.after !== 'object' && String(e.before ?? '').length < 40 ? `: ${e.before ?? '—'} → ${e.after ?? '—'}` : ''}

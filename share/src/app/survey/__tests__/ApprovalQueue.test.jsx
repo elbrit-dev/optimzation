@@ -183,6 +183,10 @@ describe('where an answer is (the approval timeline)', () => {
       ['next', 'Head office', 'Next'],
     ]);
     expect(t[0].detail).toBe('Ramesh K (ABM) edited and approved it · 2 Dec, 10:30');
+    expect(t[0].changed).toBe('Tablets');
+    const { loneEdits } = await import('../components/ApprovalQueue');
+    expect(loneEdits(row)).toEqual([]);
+    expect(loneEdits({ ...row, edits: [...row.edits, { label: 'Old', at: '2026-11-01 09:00:00' }] }).map((e) => e.label)).toEqual(['Old']);
     expect(t[1].detail).toBe('Meena S (Head office) sent it back to Ramesh K · 3 Dec, 09:05');
     expect(t[1].note).toBe('Total is off');
   });
