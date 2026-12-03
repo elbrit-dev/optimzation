@@ -81,6 +81,11 @@ const BTN =
   'flex h-11 items-center justify-center gap-1.5 rounded-xl border text-14 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
 const BTN_SOFT = `${BTN} border-brand-fill text-brand-text hover:bg-brand-tint`;
 const BTN_PLAIN = `${BTN} border-line-strong text-heading hover:bg-sunken`;
+/* 3 Dec 2026 · the List's rows: compact — one line per photo, a small action only when something is left to do */
+const ROW =
+  'flex flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none';
+const BTN_SM =
+  'flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border text-13 font-medium transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none';
 
 /* how much of this screen the app's bottom nav covers: the screen's scroll area may end above the nav (app-uat) or run
    under it (a page that scrolls the window). The bar sits exactly on the nav either way, with nothing showing below it. */
@@ -154,7 +159,7 @@ function Spinner({ className }) {
 }
 
 /* a photo, small: the picture, and a mark for where it is */
-function Thumb({ src, state, onOpen, label }) {
+function Thumb({ src, state, onOpen, label, small = false }) {
   const mark =
     state === 'ready' ? (
       <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-approved-text text-on-brand">
@@ -168,7 +173,7 @@ function Thumb({ src, state, onOpen, label }) {
       </span>
     ) : null;
   const pic = (
-    <span className="relative block h-[58px] w-11 shrink-0 rounded-md border border-line bg-[#fffdf6]">
+    <span className={cx('relative block shrink-0 rounded-md border border-line bg-[#fffdf6]', small ? 'h-12 w-9' : 'h-[58px] w-11')}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" className="size-full rounded-[5px] object-cover" />
@@ -229,7 +234,7 @@ function ProductLine({ it, product }) {
 
 /* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
    ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
-function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
+function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -270,28 +275,45 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake }) {
   const cap = found ? (busy ? 'Searching…' : `${found.length} found`) : it.match?.mine || !read ? 'Your doctors' : `Closest to “${read}”`;
   const listId = `rx-docs-${it.id}`;
   return (
-    <div className="flex flex-col gap-1.5">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Doctor: ${has ? it.doctor.label : 'not chosen'}. ${has ? 'Change it' : 'Choose the doctor'}`}
-        className={cx(
-          'flex h-12 w-full items-center gap-2 rounded-xl border pl-3.5 pr-3 text-left transition-[border-color,background-color,box-shadow] duration-200 active:scale-[0.99]',
-          open ? 'border-2 border-brand-fill' : has ? 'border-line-strong bg-surface' : 'border-warning-border bg-warning-wash',
-        )}
-      >
-        <span className="shrink-0 text-12 text-ds-secondary">Doctor</span>
-        <span className={cx('min-w-0 flex-1 truncate text-14', has ? 'font-semibold text-heading' : 'font-medium text-pending-text')}>{has ? it.doctor.label : 'Choose the doctor'}</span>
-        {ai ? (
-          <span className="inline-flex h-5 shrink-0 items-center gap-[3px] rounded-full bg-[#eaf2ff] px-[7px] text-11 font-bold text-brand-text">
-            <Icon name="sparkles" size="var(--fs-10, 10px)" />
-            AI pick
+    <div className={compact && has ? 'shrink-0' : 'flex flex-col gap-1.5'}>
+      {compact && has ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Doctor: ${it.doctor.label}. Change it`}
+          className="inline-flex h-8 items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading transition-colors hover:bg-sunken active:scale-[0.97]"
+        >
+          Change
+          <Icon name="chevron-down" size="var(--fs-10, 10px)" className="text-ds-secondary" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Doctor: ${has ? it.doctor.label : 'not chosen'}. ${has ? 'Change it' : 'Choose the doctor'}`}
+          className={cx(
+            'flex w-full items-center gap-2 border text-left transition-[border-color,background-color,box-shadow] duration-200 active:scale-[0.99]',
+            compact ? 'h-10 rounded-lg pl-3 pr-2.5' : 'h-12 rounded-xl pl-3.5 pr-3',
+            open ? 'border-2 border-brand-fill' : has ? 'border-line-strong bg-surface' : 'border-warning-border bg-warning-wash',
+          )}
+        >
+          <span className="shrink-0 text-12 text-ds-secondary">Doctor</span>
+          <span className={cx('min-w-0 flex-1 truncate', compact ? 'text-13' : 'text-14', has ? 'font-semibold text-heading' : 'font-medium text-pending-text')}>
+            {has ? it.doctor.label : 'Choose the doctor'}
           </span>
-        ) : null}
-        <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
-      </button>
+          {ai ? (
+            <span className="inline-flex h-5 shrink-0 items-center gap-[3px] rounded-full bg-[#eaf2ff] px-[7px] text-11 font-bold text-brand-text">
+              <Icon name="sparkles" size="var(--fs-10, 10px)" />
+              AI pick
+            </span>
+          ) : null}
+          <Icon name="chevron-down" size="var(--fs-14, 14px)" className={cx('shrink-0 text-ds-secondary transition-transform', open && 'rotate-180')} />
+        </button>
+      )}
       {/* open: a sheet over the screen, so the pinned head and the bar never hide the list */}
       <Sheet.Root open={open} onOpenChange={(o) => !o && open && onOpen()}>
         <Sheet.Popup surface="app">
@@ -390,6 +412,46 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   const read = rxReadName(it);
   const found = rxFound(it);
   const [zoom, setZoom] = useState(false);
+  const dense = !big && !bare;
+  const pickProps = { api, campaign, it, open: openPick === it.id, onOpen: () => setOpenPick(openPick === it.id ? null : it.id), onPick: (d) => onPick(d), onRetake, compact: true };
+  if (dense && s === 'reading') {
+    return (
+      <article aria-label="A photo the AI is still reading" className={ROW}>
+        <div className="flex items-center gap-2.5">
+          <Thumb small src={thumb} state="reading" />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <b className="truncate text-14 font-semibold leading-5 text-heading">{it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…'}</b>
+            <span aria-hidden="true" className="relative h-1 overflow-hidden rounded-full bg-[#e6e6e6]">
+              <span className="absolute inset-y-0 left-0 w-2/5 animate-[rxbar_1.4s_ease-in-out_infinite] rounded-full bg-brand-fill motion-reduce:animate-none" />
+            </span>
+            <style>{'@keyframes rxbar{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}'}</style>
+          </span>
+        </div>
+      </article>
+    );
+  }
+  if (dense && s === 'error') {
+    return (
+      <article aria-label="A photo that couldn't be sent" className={ROW}>
+        <div className="flex items-center gap-2.5">
+          <Thumb small src={thumb} state="error" />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <b className="truncate text-14 font-semibold leading-5 text-heading">The photo didn’t go through</b>
+            <span className="truncate text-12 leading-4 text-danger-text">{it.err || 'Check your connection.'}</span>
+          </span>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onRetry} className={cx(BTN_SM, 'border-brand-fill text-brand-text hover:bg-brand-tint')}>
+            <Icon name="replay" size="var(--fs-12, 12px)" />
+            Try again
+          </button>
+          <button type="button" onClick={onRemove} className={cx(BTN_SM, 'border-line-strong text-heading hover:bg-sunken')}>
+            Remove it
+          </button>
+        </div>
+      </article>
+    );
+  }
   if (s === 'reading' && bare) {
     return (
       <div className="flex flex-col gap-2">
@@ -543,6 +605,50 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
     </>
   );
   if (bare) return <div className="flex flex-col gap-2.5">{innerBare}</div>;
+  if (dense) {
+    return (
+      <article aria-label={`${title}${s === 'ready' ? ', ready' : s === 'notfound' ? `, ${product} not found` : ', choose the doctor'}`} className={ROW}>
+        <div className="flex items-center gap-2.5">
+          <Thumb small src={thumb} state={s} onOpen={() => setZoom((z) => !z)} label={title} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <b className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
+              <span className="truncate">{title}</span>
+              {aiPick ? (
+                <span className="inline-flex shrink-0 text-brand-text">
+                  <Icon name="sparkles" size="var(--fs-10, 10px)" />
+                  <span className="sr-only">, found by the AI</span>
+                </span>
+              ) : null}
+            </b>
+            <ProductLine it={it} product={product} />
+          </span>
+          {it.doctor && s !== 'notfound' ? <DoctorSelect {...pickProps} /> : null}
+        </div>
+        {zoom && thumb ? <PhotoPop src={thumb} name={title} /> : null}
+        {!it.doctor ? <DoctorSelect {...pickProps} /> : null}
+        {s === 'notfound' ? (
+          <div className="flex gap-2">
+            <button type="button" onClick={onRetake} className={cx(BTN_SM, 'border-brand-fill text-brand-text hover:bg-brand-tint')}>
+              <Icon name="replay" size="var(--fs-12, 12px)" />
+              Retake
+            </button>
+            <button type="button" onClick={onAnyway} className={cx(BTN_SM, 'border-line-strong text-heading hover:bg-sunken')}>
+              Send anyway
+            </button>
+          </div>
+        ) : null}
+        {it.anyway && found !== true ? (
+          <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1 text-12 font-medium text-pending-text">
+            <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">Goes marked “{product} not found”</span>
+            <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
+              Undo
+            </button>
+          </span>
+        ) : null}
+      </article>
+    );
+  }
   return (
     <article aria-label={`${title}${s === 'ready' ? ', ready' : s === 'notfound' ? `, ${product} not found` : ', choose the doctor'}`} className={CARD}>
       <div className="flex items-center gap-3">
@@ -1515,7 +1621,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             ) : picked ? (
               card(picked, true)
             ) : (
-              <div className="flex flex-col gap-[18px]">
+              <div className="flex flex-col gap-4">
                 {needItems.length || back.length ? (
                   <section aria-label="Needs you" className="flex flex-col gap-2">
                     <GroupHead dot="bg-[#d48806]" title={`Needs you · ${needN}`} sub="They stay here until you fix them" />
