@@ -27,10 +27,11 @@ export const CHILDREN = ['No kids', '1', '2', '3'];
 /* Not married: whom the medical insurance covers, and which parent is the nominee. */
 export const INSURANCE_COVERED = ['Father', 'Mother', 'Both'];
 export const INSURANCE_NOMINEES = ['Father', 'Mother'];
-/* Picking Father / Mother as the nominee fills in that parent's name (Family details) and gender. */
+/* Picking Father / Mother as the nominee fills in that parent's name, date of birth (Family details) and gender. */
 export function nomineeFromFamily(who, values) {
-  if (who === 'Father') return { custom_insurance_nominee_name: values?.custom_father_name ?? '', custom_insurance_nominee_gender: 'Male' };
-  if (who === 'Mother') return { custom_insurance_nominee_name: values?.custom_mother_name ?? '', custom_insurance_nominee_gender: 'Female' };
+  const dob = (p) => (values?.[`custom_${p}_date_of_birth`] ? { custom_insurance_nominee_date_of_birth: values[`custom_${p}_date_of_birth`] } : {});
+  if (who === 'Father') return { custom_insurance_nominee_name: values?.custom_father_name ?? '', custom_insurance_nominee_gender: 'Male', ...dob('father') };
+  if (who === 'Mother') return { custom_insurance_nominee_name: values?.custom_mother_name ?? '', custom_insurance_nominee_gender: 'Female', ...dob('mother') };
   return {};
 }
 /* Child n's details are asked when married with at least n children. */
@@ -78,6 +79,7 @@ export const ADDRESS_PAIRS = ADDRESS.map(([part, key]) => ({ part, current: addr
 const parent = (who, label) => [
   f(`custom_${who}_name`, `${label}'s name`, { group: who, short: 'Name' }),
   f(`custom_${who}_age`, `${label}'s age`, { inputMode: 'numeric', pattern: 'age', group: who, short: 'Age' }),
+  f(`custom_${who}_date_of_birth`, `${label}'s date of birth`, { type: 'date', notFuture: true, group: who, short: 'Date of birth' }),
   f(`custom_${who}_occupation`, `${label}'s occupation`, { group: who, short: 'Occupation' }),
   f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO, group: who, short: 'Dependent on you?' }),
 ];
@@ -318,7 +320,7 @@ export function familyMembers(values = {}) {
   if (married(values)) people.push(['spouse', 'Spouse']);
   return people
     .filter(([who]) => v(`custom_${who}_name`))
-    .map(([who, relationship]) => ({ key: who, name: v(`custom_${who}_name`), relationship, address: home, age: v(`custom_${who}_age`) }));
+    .map(([who, relationship]) => ({ key: who, name: v(`custom_${who}_name`), relationship, address: home, age: v(`custom_${who}_age`), dob: v(`custom_${who}_date_of_birth`) }));
 }
 /* Older names, kept for callers that use them. */
 export const EDU_FIELDS = TABLE.education.fields;

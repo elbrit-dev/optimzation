@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { erpMessage, createErpClient, createMockClient } from '../data/client';
-import { familyMembers, fieldError, fromServer, FIELD, progress, splitTags, toPayload, validate } from '../data/fields';
+import { familyMembers, fieldError, fromServer, FIELD, nomineeFromFamily, progress, splitTags, toPayload, validate } from '../data/fields';
 import { mockAnswer } from '../data/mockData';
 
 vi.mock('@/app/graphql-playground/constants', () => ({
@@ -644,6 +644,17 @@ describe('passport, other languages, emergency mobile', () => {
 });
 
 describe('medical insurance', () => {
+  it("asks for the father's and mother's dates of birth and uses them for nominees", () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    form.values.custom_father_date_of_birth = '';
+    expect(validate(form, a.documents, { submit: true }).custom_father_date_of_birth).toMatch(/required/);
+    expect(fieldError(FIELD.custom_mother_date_of_birth, '2999-01-01')).toMatch(/future/);
+    form.values.custom_father_date_of_birth = '1968-06-15';
+    expect(familyMembers(form.values).find((m) => m.key === 'father').dob).toBe('1968-06-15');
+    expect(nomineeFromFamily('Father', form.values)).toEqual({ custom_insurance_nominee_name: 'R Kumar', custom_insurance_nominee_gender: 'Male', custom_insurance_nominee_date_of_birth: '1968-06-15' });
+  });
+
   it('asks a single joiner for a nominee, a married one for spouse DOB and children', () => {
     const a = mockAnswer('submitted');
     const form = fromServer(a);

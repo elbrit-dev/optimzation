@@ -193,5 +193,21 @@
   "fieldtype": "Date",
   "insert_after": "child3_gender",
   "depends_on": "eval:cint(doc.children) >= 3"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "father_date_of_birth",
+  "label": "Father's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "father_age"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "mother_date_of_birth",
+  "label": "Mother's Date of Birth",
+  "fieldtype": "Date",
+  "insert_after": "mother_age"
  }
 ]

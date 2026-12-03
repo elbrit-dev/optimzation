@@ -1131,7 +1131,7 @@ function FamilyNameField({ field, required, row, family, error, onPatch, onBlur 
             return;
           }
           const m = family.find((x) => x.key === k);
-          if (m) onPatch({ [field.name]: m.name, _other: false, relationship: m.relationship, ...(m.address ? { address: m.address } : null) });
+          if (m) onPatch({ [field.name]: m.name, _other: false, relationship: m.relationship, ...(m.address ? { address: m.address } : null), ...(m.dob ? { date_of_birth: m.dob } : null) });
         }}
       />
       {other ? (
