@@ -663,7 +663,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
             </b>
             <ProductLine it={it} product={product} />
           </span>
-          {it.doctor && s !== 'notfound' ? <DoctorSelect {...pickProps} /> : null}
+          {it.doctor ? <DoctorSelect {...pickProps} /> : null}
         </div>
         {zoom && thumb ? <PhotoPop src={thumb} name={title} /> : null}
         {!it.doctor ? (
@@ -1639,33 +1639,40 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       );
                     }}
                     actions={({ approve, reject, canDecide, item }) => {
+                      /* the approval cards' pair: two round buttons of the same kind, a word under each.
+                         Left: Later (to the back of the deck). Right: ✓ — It's right (green), Send anyway (amber,
+                         asks first) or, until a doctor is chosen, a grey ✓ that waits. */
                       const it = item ? items.find((x) => x.id === item.id) : null;
                       const st = it ? rxState(it) : '';
                       const nf = st === 'notfound' && Boolean(it?.doctor);
                       const main =
                         st === 'ready'
-                          ? { label: 'It’s right', on: approve, icon: 'check', cls: 'border-success bg-success text-white shadow-[0_4px_12px_rgba(6,125,40,0.25)]' }
+                          ? { label: 'It’s right', on: approve, tone: 'text-success', word: 'text-success' }
                           : nf
-                            ? { label: 'Send anyway', on: () => setNfId(it.id), icon: 'send', cls: 'border-[#d48806] bg-[#d48806] text-white shadow-[0_4px_12px_rgba(212,136,6,0.25)]' }
-                            : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, icon: 'check', cls: 'border-line bg-sunken text-ds-muted' };
-                      const btn =
-                        'pointer-events-auto flex h-12 items-center justify-center gap-2 rounded-xl border text-14 font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed motion-reduce:transition-none';
+                            ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
+                            : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, tone: 'text-ds-muted', word: 'text-ds-muted' };
+                      const round =
+                        'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
                       return (
-                        <div className="pointer-events-none flex gap-2.5 px-3.5">
-                          <button
-                            type="button"
-                            aria-label="Later: to the back of the deck"
-                            disabled={!canDecide}
-                            onClick={reject}
-                            className={cx(btn, 'flex-1 border-line-strong bg-surface text-heading hover:bg-sunken')}
-                          >
-                            <Icon name="clock" size="var(--fs-14, 14px)" />
-                            Later
-                          </button>
-                          <button type="button" disabled={!canDecide || !main.on} onClick={main.on || undefined} className={cx(btn, 'flex-[1.6]', main.cls)}>
-                            <Icon name={main.icon} size="var(--fs-14, 14px)" />
-                            {main.label}
-                          </button>
+                        <div className="pointer-events-none flex items-start justify-center gap-16">
+                          <span className="flex w-20 flex-col items-center gap-1">
+                            <button type="button" aria-label="Later: to the back of the deck" disabled={!canDecide} onClick={reject} className={cx(round, 'text-heading')}>
+                              <Icon name="forward" size="var(--fs-18, 18px)" />
+                            </button>
+                            <span className="text-11 font-semibold text-ds-secondary">Later</span>
+                          </span>
+                          <span className="flex w-20 flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={main.label}
+                              disabled={!canDecide || !main.on}
+                              onClick={main.on || undefined}
+                              className={cx(round, 'text-[28px] font-extrabold leading-none', main.tone)}
+                            >
+                              ✓
+                            </button>
+                            <span className={cx('whitespace-nowrap text-11 font-semibold', main.word)}>{main.label}</span>
+                          </span>
                         </div>
                       );
                     }}
