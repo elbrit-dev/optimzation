@@ -1246,85 +1246,108 @@ function NonRepView({ conn }) {
 /* 3 Dec 2026: a rep locked out (3 working days in a row not reported) asks HR. HR marks each day
    themselves -- LOP or a leave type -- which settles it (no Planner block, no lock), or leaves it for
    the rep to send and unlocks the app for a few days. */
-function UnlockCard({ r, leaveTypes, busy, onSave }) {
+/* the opened request: the reason, then each day marked LOP / a leave type / for them to send */
+function UnlockBody({ r, leaveTypes, busy, onSave }) {
   const days = r.days_now || [];
   const [marks, setMarks] = useState({});
   const [n, setN] = useState(3);
   const [note, setNote] = useState("");
   const left = days.filter((d) => marks[d] === "rep").length;
   const opts = ["LOP", ...leaveTypes.filter((t) => t !== "Leave Without Pay"), "rep"];
+  if (r.status !== "waiting")
+    return (
+      <>
+        <p className="flex items-start gap-1.5 border-b border-gray-100 py-1 text-[12px] italic text-gray-600">
+          <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-none not-italic text-gray-500" />“{r.reason}”
+        </p>
+        {(r.marks || []).map((x) => (
+          <p key={x.date} className="flex items-center gap-1.5 border-b border-gray-100 py-1 text-[12px]">
+            <CalendarDays className="h-3.5 w-3.5 flex-none text-gray-500" />
+            <b>{dd(x.date)}</b> <span className="text-gray-500">{x.mark}</span>
+          </p>
+        ))}
+        <p className="mt-1 text-[11.5px] text-gray-500">
+          {r.by_name ? `By ${r.by_name}` : "Unlocked"}
+          {r.until ? ` · send by ${dd(r.until)}` : ""}
+          {r.note ? ` · ${r.note}` : ""}
+        </p>
+      </>
+    );
   return (
-    <div className="mx-4 mt-3 flex flex-col gap-2.5 rounded-2xl border border-gray-200 bg-white p-3">
-      <div className="flex items-center gap-2.5">
-        <span className="grid h-9 w-9 flex-none place-items-center rounded-full text-[12px] font-bold text-white" style={{ background: colorOf(r.employee_name) }}>
-          {initials(r.employee_name)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <b className="block truncate text-[14px] text-gray-900">{r.employee_name}</b>
-          <small className="block truncate text-[11.5px] text-gray-500">
-            {[r.designation, r.manager_name ? `reports to ${r.manager_name}` : null, r.history > 1 ? `lock #${r.history}` : null].filter(Boolean).join(" · ")}
-          </small>
-        </span>
-      </div>
-      <p className="rounded-lg bg-gray-50 px-2.5 py-2 text-[13px] leading-snug text-gray-800">“{r.reason}”</p>
+    <>
+      <p className="flex items-start gap-1.5 border-b border-gray-100 py-1 text-[12px] italic text-gray-600">
+        <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-none not-italic text-gray-500" />“{r.reason}”
+      </p>
       {days.length ? (
-        <div className="flex flex-col divide-y divide-gray-100">
-          {days.map((d) => (
-            <label key={d} className="flex items-center gap-2 py-1.5">
-              <b className="w-24 flex-none text-[13px] text-gray-900">{`${WD[dOf(d).getDay()].slice(0, 1)}${WD[dOf(d).getDay()].slice(1).toLowerCase()} ${dd(d)}`}</b>
-              <select
-                value={marks[d] || ""}
-                onChange={(e) => setMarks((m) => ({ ...m, [d]: e.target.value }))}
-                className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-[13px]"
-              >
-                <option value="" disabled>
-                  Mark as…
+        days.map((d) => (
+          <label key={d} className="flex items-center gap-2 border-b border-gray-100 py-1.5 text-[12px]">
+            <CalendarDays className="h-3.5 w-3.5 flex-none text-gray-500" />
+            <b className="w-14 flex-none">{dd(d)}</b>
+            <select value={marks[d] || ""} onChange={(e) => setMarks((m) => ({ ...m, [d]: e.target.value }))} className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-[12.5px]">
+              <option value="" disabled>
+                Mark as…
+              </option>
+              {opts.map((o) => (
+                <option key={o} value={o}>
+                  {o === "rep" ? "They send it" : o}
                 </option>
-                {opts.map((o) => (
-                  <option key={o} value={o}>
-                    {o === "rep" ? "They send it" : o}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
+              ))}
+            </select>
+          </label>
+        ))
       ) : (
-        <p className="text-[12.5px] text-gray-500">No day is left to settle — they sent them.</p>
+        <p className="py-1 text-[12px] text-gray-500">No day left to settle — they sent them.</p>
       )}
       {left > 0 && (
-        <div className="flex items-center gap-2">
-          <small className="flex-1 text-[12px] text-gray-600">Unlock for them to send {left === 1 ? "it" : `the ${left}`}</small>
+        <div className="flex items-center gap-1.5 py-1.5">
+          <small className="flex-1 text-[12px] text-gray-600">Unlock to send</small>
           {[1, 3, 7].map((x) => (
-            <button key={x} type="button" onClick={() => setN(x)} className={cn("rounded-lg border px-2.5 py-1 text-[12.5px] font-bold", n === x ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-300 text-gray-700")}>
-              {x} day{x > 1 ? "s" : ""}
+            <button key={x} type="button" onClick={() => setN(x)} className={cn("rounded-lg border px-2 py-1 text-[12px] font-bold", n === x ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-300 text-gray-700")}>
+              {x}d
             </button>
           ))}
         </div>
       )}
-      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-[13px]" />
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="mt-1.5 w-full rounded-lg border border-gray-300 p-2 text-[13px]" />
       <button
         type="button"
         disabled={!!busy || days.some((d) => !marks[d])}
         onClick={() => onSave(marks, left ? n : 0, note)}
-        className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-green-600 text-[14px] font-bold text-white disabled:opacity-60"
+        className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg bg-green-600 py-2 text-[13px] font-bold text-white disabled:opacity-60"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-        Save & unlock
+        Unlock
       </button>
-    </div>
+    </>
   );
 }
 function UnlockView({ conn }) {
+  const wide = useWide();
   const [data, setData] = useState({ status: "loading" });
+  const [sel, setSel] = useState(null);
+  const [flt, setFlt] = useState("waiting");
+  const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState(null);
   const load = useCallback(() => {
     fetchLockQueue(conn)
-      .then((m) => setData({ status: "ready", ...m }))
+      .then((m) => setData({ status: "ready", leaveTypes: m.leaveTypes, list: [...m.pending, ...m.recent] }))
       .catch((e) => setData({ status: "error", error: e?.status === 403 ? "Only HR unlocks the app." : errText(e) }));
   }, [conn]);
   useEffect(() => load(), [load]);
+  const list = useMemo(() => data.list || [], [data.list]);
+  const people = useMemo(() => {
+    const m = new Map();
+    for (const r of list) {
+      if (!m.has(r.employee)) m.set(r.employee, { id: r.employee, name: r.employee_name, w: 0 });
+      if (r.status === "waiting") m.get(r.employee).w += 1;
+    }
+    return [...m.values()].sort((a, b) => b.w - a.w || a.name.localeCompare(b.name)).map((p) => ({ ...p, badge: p.w, sub: p.w ? "locked" : "done", subOk: !p.w }));
+  }, [list]);
+  const who = people.find((p) => p.id === sel) || people[0] || null;
+  const mine = list.filter((r) => r.employee === who?.id);
+  const counts = { waiting: mine.filter((r) => r.status === "waiting").length, done: mine.filter((r) => r.status !== "waiting").length };
+  const shown = mine.filter((r) => (flt === "waiting" ? r.status === "waiting" : r.status !== "waiting"));
   const save = async (r, marks, days, note) => {
     setBusy(r.name);
     setMsg(null);
@@ -1342,21 +1365,39 @@ function UnlockView({ conn }) {
     <Page title="Unlock">
       {data.status === "loading" && <Loading />}
       {data.status === "error" && <Err msg={data.error} onRetry={load} />}
-      {msg && <p className={cn("mx-4 mt-2 rounded-lg px-3 py-2 text-[12.5px]", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</p>}
-      {data.status === "ready" && !data.pending.length && <Empty>No one is locked.</Empty>}
-      {data.status === "ready" &&
-        data.pending.map((r) => <UnlockCard key={r.name} r={r} leaveTypes={data.leaveTypes} busy={busy === r.name} onSave={(m, d, n) => save(r, m, d, n)} />)}
-      {data.status === "ready" && data.recent.length > 0 && (
-        <div className="mx-4 mb-6 mt-5">
-          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">Last 30 days</p>
-          {data.recent.map((r) => (
-            <p key={r.name} className="border-b border-gray-100 py-1.5 text-[12.5px] text-gray-700">
-              <b className="text-gray-900">{r.employee_name}</b> · {r.by_name || "HR"}
-              {(r.marks || []).length ? ` · ${r.marks.map((x) => `${dd(x.date)} ${x.mark}`).join(", ")}` : ""}
-              {r.until ? ` · send by ${dd(r.until)}` : ""}
-            </p>
-          ))}
-        </div>
+      {data.status === "ready" && !people.length && <Empty>No one is locked.</Empty>}
+      {data.status === "ready" && who && (
+        <Body wide={wide} people={people} sel={who.id} onSel={(id) => (setSel(id), setOpen(null))}>
+          <Filters
+            items={[
+              { id: "waiting", label: "Locked", n: counts.waiting },
+              { id: "done", label: "Unlocked", n: counts.done },
+            ]}
+            sel={flt}
+            onSel={setFlt}
+          />
+          {msg && <p className={cn("mx-4 mt-2 rounded-lg px-3 py-2 text-[12.5px]", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</p>}
+          <Split
+            wide={wide}
+            bottom={16}
+            open={open}
+            setOpen={setOpen}
+            items={shown.map((r) => {
+              const days = r.status === "waiting" ? r.days_now || [] : (r.marks || []).map((x) => x.date);
+              return {
+                id: r.name,
+                from: String(r.sent_at).slice(0, 10),
+                card: {
+                  state: r.status === "waiting" ? "waiting" : "approved",
+                  label: r.status === "waiting" ? null : "Unlocked",
+                  title: r.status === "waiting" ? `${days.length} day${days.length === 1 ? "" : "s"} not reported` : "Unlocked",
+                  sub: [days.map(dd).join(", "), r.manager_name ? `reports to ${r.manager_name}` : null].filter(Boolean).join(" · "),
+                },
+                body: <UnlockBody r={r} leaveTypes={data.leaveTypes || []} busy={busy === r.name} onSave={(m, d, n) => save(r, m, d, n)} />,
+              };
+            })}
+          />
+        </Body>
       )}
     </Page>
   );
