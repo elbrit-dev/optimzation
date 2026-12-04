@@ -761,24 +761,6 @@ function FirstPhoto({ product, disabled, onPhoto, more = false }) {
   );
 }
 
-/* a doctor's prescriptions sent back to redo: why, and Upload again */
-function SentBack({ r, onRedo }) {
-  const b = r.returned || {};
-  return (
-    <article aria-label={`${r.subject?.label || 'A doctor'}, sent back to you`} className="flex flex-col gap-2 rounded-xl border border-danger-border bg-danger-wash px-3 py-2.5">
-      <span className="text-13 leading-[18px] text-[#7f1d1d]">
-        <b className="font-semibold">{r.subject?.label || 'A doctor'}</b> · sent back
-        {b.by_name ? ` by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : ''}
-        {b.note ? `: “${b.note}”` : '.'}
-      </span>
-      <button type="button" onClick={onRedo} className={cx(PILL, 'self-start border-danger-text bg-surface text-danger-text hover:bg-danger-wash')}>
-        <Icon name="replay" size="var(--fs-14, 14px)" />
-        Upload again
-      </button>
-    </article>
-  );
-}
-
 /* the not-found box ("Rep 5"): what the AI read, and Retake / Send it anyway / decide later */
 function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
   const product = rx?.label || rx?.product || 'the product';
@@ -1230,6 +1212,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   ) : null;
   const history = view === 'history';
   const [descOpen, setDescOpen] = useState(false);
+  const [hTab, setHTab] = useState('all');
   useEffect(() => {
     frontRef.current = deckFront ? deckFront.id : null;
   });
@@ -1411,6 +1394,99 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       </div>
     );
   };
+  /* 4 Dec 2026 · HISTORY, tab by tab: each prescription once — what was sent back (why, Upload again) and every sent
+     one as a compact card (the photo, the doctor, the date on it and when it went, where it is now); tap to open */
+  const hDone = sent
+    .filter((p) => p.file && p.status !== 'returned')
+    .sort((a, b) => String(b.file.rx?.at || b.row.submitted_on || '').localeCompare(String(a.file.rx?.at || a.row.submitted_on || '')));
+  const hWaiting = hDone.filter((p) => p.status !== 'approved' && p.status !== 'rejected');
+  const hTabs = [
+    { id: 'all', label: 'All', n: back.length + hDone.length },
+    { id: 'back', label: 'Sent back', n: back.length, hot: true },
+    { id: 'waiting', label: 'Waiting', n: hWaiting.length },
+    { id: 'approved', label: 'Approved', n: hDone.filter((p) => p.status === 'approved').length },
+    { id: 'rejected', label: 'Rejected', n: hDone.filter((p) => p.status === 'rejected').length },
+  ].filter((t) => t.id === 'all' || t.n);
+  const hOn = hTabs.some((t) => t.id === hTab) ? hTab : 'all';
+  const sentRow = (p) => {
+    const m = p.file.rx || {};
+    const key = `sent:${p.key}`;
+    const open = openRow === key;
+    const role = p.row.approval?.role || '';
+    const st =
+      p.status === 'approved'
+        ? ['bg-success-wash text-approved-text', 'check-circle', 'Approved', 'Approved by your manager.']
+        : p.status === 'rejected'
+          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected', 'Rejected by your manager.']
+          : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting', `Waiting for ${role ? `your ${role}` : 'your manager'} to approve it.`];
+    const src = photos.get(p.file.url);
+    const name = p.row.subject?.label || 'A doctor';
+    const flag = Boolean(m.anyway || (m.checked && !m.found));
+    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    return (
+      <div key={p.key} className={cx(TILE, open ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
+        <div className="flex items-center gap-2 pr-2.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpenRow((o) => (o === key ? null : key))}
+            aria-label={`${name}, ${st[2]}. ${open ? 'Close' : 'Open'} it`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
+          >
+            <Thumb small src={src} state={p.status === 'rejected' ? 'notfound' : 'ready'} />
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
+                <span className="truncate">{name}</span>
+                {m.how === 'ai' ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
+              </span>
+              <span className="mt-0.5 flex min-w-0 items-center gap-1 text-12 leading-4 text-ds-secondary">
+                {flag ? <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0 text-pending-text" /> : null}
+                <span className="truncate tabular-nums">{[m.date, rxWhen(m.at || p.row.submitted_on, today)].filter(Boolean).join(' · ')}</span>
+              </span>
+            </span>
+          </button>
+          <span className={cx('inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-11 font-bold', st[0])}>
+            <Icon name={st[1]} size="var(--fs-10, 10px)" />
+            {st[2]}
+          </span>
+        </div>
+        {open ? (
+          <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
+            {src ? <PhotoPop src={src} name={name} /> : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {flag ? (
+                <span className={cx(chip, 'bg-warning-wash text-pending-text')}>
+                  <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+                  Sent anyway · {product} not found
+                </span>
+              ) : (
+                <span className={cx(chip, 'bg-success-wash text-approved-text')}>
+                  <Icon name="check-circle" size="var(--fs-12, 12px)" className="shrink-0" />
+                  {product} found
+                </span>
+              )}
+              {m.how === 'ai' ? (
+                <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
+                  <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+                  AI matched
+                </span>
+              ) : m.how === 'rep' ? (
+                <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
+                  <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+                  Picked by you
+                </span>
+              ) : null}
+            </div>
+            <span className="text-12 leading-4 text-ds-secondary">{st[3]}</span>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+  const hRows = [
+    ...(hOn === 'all' || hOn === 'back' ? back.map((r) => backRow(r)) : []),
+    ...(hOn === 'back' ? [] : (hOn === 'all' ? hDone : hOn === 'waiting' ? hWaiting : hDone.filter((p) => p.status === hOn)).map((p) => sentRow(p))),
+  ];
   const backGroup = back.length
     ? {
         id: 'back',
@@ -1754,80 +1830,64 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ) : null}
 
         {history ? (
-          /* ---- HISTORY: "← To do", what was sent back, every sent prescription ---- */
+          /* ---- HISTORY (4 Dec 2026): back to To do, the tabs (All · Sent back · Waiting · Approved · Rejected, the ones
+             with something in them), and each prescription once, as a compact card that opens right here ---- */
           <>
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setView('todo')}
-                aria-label={`To do, ${needN + readyN + readingItems.length} left`}
-                className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
+                aria-label={`Back to To do, ${needN + readyN + readingItems.length} left`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-surface pl-2.5 pr-3 text-13 font-semibold text-heading transition-[background-color,transform] duration-150 hover:bg-sunken active:scale-[0.97]"
               >
-                <span className="relative">
-                  <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-surface text-heading group-hover:bg-sunken">
-                    <Icon name="arrow-left" size="var(--fs-16)" />
-                  </span>
-                  {needN + readyN + readingItems.length ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand"
-                    >
-                      {needN + readyN + readingItems.length}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="w-full truncate text-center text-11 leading-4 text-ds-secondary">To do</span>
+                <Icon name="arrow-left" size="var(--fs-12, 12px)" />
+                To do
+                {needN + readyN + readingItems.length ? (
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#d48806] px-1 text-11 font-bold tabular-nums text-on-brand">{needN + readyN + readingItems.length}</span>
+                ) : null}
               </button>
-              <span className="text-13 font-medium text-ds-muted">
-                {c.sent} sent{c.waiting ? ' · waiting for approval' : ''}
-              </span>
+              <span className="text-12 text-ds-muted">Newest first</span>
             </div>
-            {back.map((r) => (
-              <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
-            ))}
-            {sent.filter((p) => p.file).length ? (
-              <section aria-label="Sent" className="flex flex-col gap-2">
-                {sent
-                  .filter((p) => p.file)
-                  .sort((a, b) => String(b.file.rx?.at || b.row.submitted_on || '').localeCompare(String(a.file.rx?.at || a.row.submitted_on || '')))
-                  .map((p) => {
-                    const m = p.file.rx || {};
-                    const role = p.row.approval?.role || '';
-                    const pill =
-                      p.status === 'approved'
-                        ? ['bg-success-wash text-approved-text', 'Approved']
-                        : p.status === 'rejected'
-                          ? ['bg-danger-wash text-danger-text', 'Rejected']
-                          : p.status === 'returned'
-                            ? ['bg-danger-wash text-danger-text', 'Sent back']
-                            : ['bg-brand-tint text-brand-text', `Waiting${role ? ` · ${role}` : ''}`];
-                    const src = photos.get(p.file.url);
-                    return (
-                      <article key={p.key} aria-label={`${p.row.subject?.label || 'Prescription'}, ${pill[1]}`} className={CARD}>
-                        <div className="flex items-center gap-3">
-                          <Thumb src={src} state={p.status === 'rejected' || p.status === 'returned' ? 'notfound' : 'ready'} />
-                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <b className="truncate text-[15px] font-semibold leading-5 text-heading">{p.row.subject?.label || 'A doctor'}</b>
-                            <span className="text-12 leading-[17px] text-ds-secondary">
-                              {[m.date, m.how === 'ai' ? 'AI pick' : m.how === 'rep' ? 'picked by you' : '', rxWhen(m.at || p.row.submitted_on, today)].filter(Boolean).join(' · ')}
-                            </span>
-                          </span>
-                          <span className={cx('inline-flex h-[26px] shrink-0 items-center rounded-[15px] px-2.5 text-12 font-bold', pill[0])}>{pill[1]}</span>
-                        </div>
-                        {m.anyway || (m.checked && !m.found) ? (
-                          <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
-                            <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-                            {product} not found · you sent it anyway
-                          </span>
-                        ) : null}
-                        {src ? <PhotoPop src={src} name={p.row.subject?.label || 'Prescription'} /> : null}
-                      </article>
-                    );
-                  })}
-              </section>
-            ) : !back.length ? (
-              <p className="py-8 text-center text-12 text-ds-muted">Nothing sent yet. Prescriptions you send show here, with who has them now.</p>
+            {hTabs.length > 1 ? (
+              <div role="tablist" aria-label="History" className="ds-scroll-x -mx-1 flex gap-1.5 px-1 py-0.5">
+                {hTabs.map((t) => {
+                  const on = t.id === hOn;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      onClick={() => {
+                        setHTab(t.id);
+                        setOpenRow(null);
+                      }}
+                      className={cx(
+                        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-13 font-semibold transition-colors duration-150',
+                        on ? 'border-heading bg-heading text-on-brand' : 'border-line-strong bg-surface text-body hover:bg-sunken',
+                      )}
+                    >
+                      {t.label}
+                      <span
+                        className={cx(
+                          'grid h-5 min-w-5 place-items-center rounded-full px-1 text-11 font-bold tabular-nums',
+                          on ? 'bg-white/20 text-on-brand' : t.hot ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary',
+                        )}
+                      >
+                        {t.n}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
+            {hRows.length ? (
+              <div role="tabpanel" aria-label={hTabs.find((t) => t.id === hOn)?.label} className="flex flex-col gap-2">
+                {hRows}
+              </div>
+            ) : (
+              <p className="py-8 text-center text-12 text-ds-muted">Nothing sent yet. Prescriptions you send show here, with who has them now.</p>
+            )}
           </>
         ) : empty ? (
           /* ---- FIRST TIME: one button, Photo ---- */
