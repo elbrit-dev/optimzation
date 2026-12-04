@@ -1114,32 +1114,52 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       media: files.map((f, i) => ({ id: f.url, kind: 'photo', label: files.length > 1 ? `Sent photo ${i + 1}` : 'Sent photo', src: photos.get(f.url) || null, alt: 'The photo that was sent' })),
     };
   };
-  /* one photo as a card of the approval layout's deck: the photo, what it is, who, the checks */
+  /* the doctor dropdown's wiring for one photo (the card's Change, the closest doctors) */
+  const pickFor = (it) => ({
+    api,
+    campaign,
+    it,
+    open: openPick === it.id,
+    onOpen: () => setOpenPick(openPick === it.id ? null : it.id),
+    onPick: (d) => {
+      patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+      setOpenPick(null);
+    },
+    onRetake: () => retake(it),
+  });
+  /* 4 Dec 2026 · one photo as a card of the approval layout's deck: the photo on a light well with Retake and Remove
+     on it, the doctor once (Change beside the name), the date; the product and who picked the doctor are in the body */
   const toDeckCard = (e) => (e.r ? backCard(e) : itemCard(e.it));
   const itemCard = (it) => {
     const st = rxState(it);
-    const found = rxFound(it);
     const read = rxReadName(it);
-    const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
-    const tag = {
-      reading: ['Reading the photo…', '#0958d9'],
-      error: ['Didn’t go through', '#b42318'],
-      notfound: [`${product} not found`, '#b42318'],
-      doctor: ['Choose the doctor', '#8a5a00'],
-      ready: ['Ready to send', '#067d28'],
-    }[st] || ['', ''];
+    const onPhoto = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
+    const stop = (e) => e.stopPropagation();
     return {
       id: it.id,
-      type: st === 'reading' || st === 'error' ? { label: tag[0], color: tag[1] } : {},
+      type: st === 'reading' ? { label: 'Reading the photo…', color: '#0958d9' } : st === 'error' ? { label: 'Didn’t go through', color: '#b42318' } : {},
       title: st === 'reading' ? 'Reading the photo…' : it.doctor?.label || (read ? `It says “${read}”` : 'Doctor not found on the photo'),
       subtitle: st === 'reading' ? `Finding the doctor and ${product}` : rxDate(it) ? `Date on it: ${rxDate(it)}` : '',
-      checks:
-        st === 'reading' || st === 'error'
-          ? []
-          : [
-              { ok: found === true || Boolean(it.anyway), text: found === true ? `${product} is on it` : it.anyway ? `${product} not found · you’ll send it anyway` : `${product} not found` },
-              ...(it.doctor ? [] : [{ ok: false, text: 'Not mapped to a doctor yet' }]),
-            ],
+      checks: [],
+      aside: st !== 'reading' && st !== 'error' && it.doctor ? <DoctorSelect {...pickFor(it)} compact /> : null,
+      overlay:
+        st === 'reading' ? null : (
+          <>
+            <button type="button" onPointerDown={stop} onClick={() => retake(it)} className={cx(onPhoto, 'absolute left-2.5 top-2.5 px-3 text-heading')}>
+              <Icon name="camera" size="var(--fs-14, 14px)" />
+              Retake
+            </button>
+            <button
+              type="button"
+              onPointerDown={stop}
+              onClick={() => removeIds([it.id])}
+              aria-label="Remove this photo"
+              className={cx(onPhoto, 'absolute right-2.5 top-2.5 w-9 justify-center text-ds-secondary hover:text-danger-text')}
+            >
+              <Icon name="trash" size="var(--fs-14, 14px)" />
+            </button>
+          </>
+        ),
       media: thumbs[it.id] ? [{ id: it.id, kind: 'photo', label: 'Prescription', src: thumbs[it.id], alt: 'The prescription' }] : [],
     };
   };
@@ -1522,7 +1542,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           <button type="button" onClick={onBack} aria-label="Back" className="flex shrink-0 items-center text-heading transition-colors hover:text-brand-hover active:text-brand">
             <Icon name="chevron-left" />
           </button>
-          <h1 title={survey.title} className="m-0 line-clamp-2 min-w-0 flex-1 text-16 font-semibold leading-6 text-heading [text-wrap:balance]">
+          <h1 title={survey.title} className="m-0 min-w-0 flex-1 truncate text-16 font-semibold leading-6 text-heading">
             {withProduct(survey.title, product, true)}
           </h1>
           <button
@@ -1824,7 +1844,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 <div className="flex h-[min(580px,calc(100dvh-190px))] min-h-[460px] flex-col pr-2">
                   <SwipeDeck
                     items={deckEntries.map(toDeckCard)}
-                    mediaBasis="basis-[38%]"
+                    mediaBasis="basis-[40%]"
+                    mediaLight
+                    count={false}
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
                     locked={Boolean(deckFront) && (Boolean(deckFront.r) || rxState(deckFront.it) !== 'ready')}
                     onApprove={(id) => {
@@ -1863,40 +1885,47 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       if (!it) return null;
                       const st = rxState(it);
                       if (st === 'reading' || st === 'error') return card(it, false, true);
-                      const pick = {
-                        api,
-                        campaign,
-                        it,
-                        open: openPick === it.id,
-                        onOpen: () => setOpenPick(openPick === it.id ? null : it.id),
-                        onPick: (d) => {
-                          patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
-                          setOpenPick(null);
-                        },
-                        onRetake: () => retake(it),
-                      };
+                      const found = rxFound(it);
+                      const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
+                      const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+                      const prod =
+                        found === true
+                          ? ['bg-success-wash text-approved-text', 'check-circle', `${product} found`]
+                          : it.anyway
+                            ? ['bg-warning-wash text-pending-text', 'flag', 'Sending anyway']
+                            : rxUnread(it)
+                              ? ['bg-danger-wash text-danger-text', 'times-circle', 'Can’t read the photo']
+                              : ['bg-danger-wash text-danger-text', 'times-circle', `${product} not found`];
                       return (
                         <div className="flex flex-col gap-3">
-                          <div className="-mt-1 flex items-center justify-end gap-4 text-12 font-semibold">
-                            <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
-                              <Icon name="camera" size="var(--fs-12, 12px)" />
-                              Retake photo
-                            </button>
-                            <button type="button" onClick={() => removeIds([it.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
-                              <Icon name="trash" size="var(--fs-12, 12px)" />
-                              Remove
-                            </button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={cx(chip, prod[0])}>
+                              <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
+                              {prod[2]}
+                            </span>
+                            {aiPick ? (
+                              <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
+                                <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+                                AI matched
+                              </span>
+                            ) : it.doctor ? (
+                              <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
+                                <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+                                Picked by you
+                              </span>
+                            ) : null}
                           </div>
-                          {/* the doctor: the name (tap to change) — or, not mapped, the closest matches to tap */}
-                          <DoctorSelect {...pick} chips />
-                          {it.anyway && rxFound(it) !== true ? (
-                            <span className="flex items-center gap-1.5 text-12 font-medium text-pending-text">
-                              <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-                              <span className="min-w-0 flex-1">Goes marked “{product} not found”.</span>
-                              <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="shrink-0 font-semibold text-brand-text">
+                          {/* no doctor yet: the closest matches to tap, or the dropdown */}
+                          {it.doctor ? null : <DoctorSelect {...pickFor(it)} chips />}
+                          {it.anyway && found !== true ? (
+                            <span className="flex items-center gap-1.5 text-12 leading-4 text-ds-secondary">
+                              <span className="min-w-0 flex-1">It goes marked “{product} not found”.</span>
+                              <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="shrink-0 font-semibold text-brand-text hover:underline">
                                 Undo
                               </button>
                             </span>
+                          ) : found !== true && it.doctor ? (
+                            <span className="text-12 leading-4 text-ds-secondary">Check the photo: retake it, or send it anyway.</span>
                           ) : null}
                         </div>
                       );

@@ -48,13 +48,14 @@ export function AIChecks({ checks = [] }) {
 
 /* Every photo and map answer of one item. Zoom in place (+ / − on the side, pinch, double tap); ‹ › at the bottom
    go between the photos and the map. `index` is the screen's (local). */
-export function PhotoStrip({ media = [], index = 0, onIndex, score = null, className }) {
+/* 4 Dec 2026 · light: a light well with the photo lifted on a soft shadow, and no label chip (the prescriptions deck) */
+export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light = false, className }) {
   const n = media.length;
   const k = n ? ((index % n) + n) % n : 0;
   const m = media[k];
   const nav = 'pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none text-white hover:bg-white/15';
   return (
-    <div className={cx('relative h-full w-full overflow-hidden bg-[#111]', className)}>
+    <div className={cx('relative h-full w-full overflow-hidden', light ? 'bg-sunken' : 'bg-[#111]', className)}>
       {m && m.ownZoom ? (
         /* a live map brings its own zoom and moving (LiveMap) */
         <div key={m.id ?? k} className="absolute inset-0">{m.node}</div>
@@ -71,16 +72,16 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
             <QMap {...(m.map || {})} className="absolute inset-0 h-full rounded-none" />
           ) : m.src ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={m.src} alt={m.alt || m.label || 'Photo'} className="absolute inset-0 size-full object-contain" draggable={false} />
+            <img src={m.src} alt={m.alt || m.label || 'Photo'} className={cx('absolute inset-0 size-full object-contain', light && 'p-2 drop-shadow-[0_2px_6px_rgba(16,24,40,0.18)]')} draggable={false} />
           ) : (
-            <span className="absolute inset-0 grid place-items-center text-12 text-white/70">{m.label || 'Photo'}</span>
+            <span className={cx('absolute inset-0 grid place-items-center text-12', light ? 'text-ds-muted' : 'text-white/70')}>{m.label || 'Photo'}</span>
           )
         ) : (
-          <span className="absolute inset-0 grid place-items-center text-12 text-white/70">No photo</span>
+          <span className={cx('absolute inset-0 grid place-items-center text-12', light ? 'text-ds-muted' : 'text-white/70')}>No photo</span>
         )}
       </ZoomPane>
       )}
-      {m ? (
+      {m && !light ? (
         <span className="pointer-events-none absolute left-2.5 top-2.5 z-[2] rounded-full bg-black/55 px-2 py-0.5 text-11 font-bold text-white">
           {m.label || (m.kind === 'map' ? 'Map' : 'Photo')}
         </span>
@@ -113,8 +114,10 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, class
 /* 3 Dec 2026 · mediaBasis: how much of the card the photo takes (a class, default 46%) — the prescriptions deck gives
    the photo a little less so the doctor field stays clear of the floating buttons */
 /* 4 Dec 2026 · stamps: the words on the card as it leaves (right / left); the prescriptions deck says SENT / LATER */
+/* 4 Dec 2026 · mediaLight: the light photo well (PhotoStrip light); item.overlay: buttons over the photo (Retake, Remove);
+   item.aside: one control beside the title (the doctor's Change). Both on the front card only. */
 const STAMPS = { right: 'APPROVE', left: 'REJECT', leftTone: 'danger' };
-export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS }) {
+export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS, mediaLight = false }) {
   const t = item.type || {};
   const pull = Math.min(1, Math.abs(dx) / 110);
   return (
@@ -125,10 +128,11 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
       {/* no photo or map answers: a slim band (the score, the stamps) instead of an empty photo area */}
       <div className={cx('relative shrink-0', (item.media || []).length ? mediaBasis : 'h-16 bg-sunken')}>
         {(item.media || []).length ? (
-          <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} />
+          <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} light={mediaLight} />
         ) : item.score ? (
           <span className={cx('absolute right-2.5 top-[18px] rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
         ) : null}
+        {front && item.overlay ? <div className="absolute inset-0 z-[2] [&>*]:pointer-events-auto pointer-events-none">{item.overlay}</div> : null}
         {front ? (
           <>
             <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
@@ -147,9 +151,10 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
             {t.label}
           </span>
         ) : null}
-        <div className="flex items-start justify-between gap-2">
+        <div className={cx('flex justify-between gap-2', front && item.aside ? 'items-center' : 'items-start')}>
           <h3 className="min-w-0 text-18 font-bold leading-tight text-heading">{item.title}</h3>
           {item.amount ? <b className="shrink-0 text-18 font-bold tabular-nums text-heading">{item.amount}</b> : null}
+          {front && item.aside ? <div className="shrink-0">{item.aside}</div> : null}
         </div>
         {item.subtitle ? <p className="text-13 text-ds-secondary">{item.subtitle}</p> : null}
         <AIChecks checks={item.checks} />
@@ -246,7 +251,8 @@ const BACK_MS = 420;
    back with a spring. Sideways moves on the card's scrolling details reach the deck too (touch-action pan-y). */
 /* 3 Dec 2026 · `locked`: the front card is being edited in place, so it doesn't swipe (typing, scrolling the inputs)
    and the arrow keys stay in the inputs; ✓ still flies it off. */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, className }) {
+/* 4 Dec 2026 · mediaLight (see SwipeCard) and count: the "N more" tab on the deck's side (off where the screen shows the count) */
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -386,7 +392,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
             <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
-              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} />
+              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} />
             </div>
           ) : null}
           <div
@@ -405,10 +411,10 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} stamps={stamps} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} />
           </div>
           {/* how many are left, on the side of the deck */}
-          {items.length > 1 ? (
+          {count && items.length > 1 ? (
             <span className="pointer-events-none absolute -right-2 top-[49%] z-[5] rounded-l-full bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums">
               {items.length - 1} more
             </span>
