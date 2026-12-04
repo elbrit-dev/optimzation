@@ -222,6 +222,8 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
       className={cx('absolute inset-0 flex flex-col overflow-hidden rounded-[22px] bg-surface shadow-pop', !front && 'pointer-events-none opacity-80')}
     >
       {/* no photo or map answers: a slim band (the score, the stamps) instead of an empty photo area */}
+      {/* 4 Dec 2026 · item.bare: no photo area at all (a survey's doctor card: its questions are the card) */}
+      {item.bare ? null : (
       <div className={cx('relative shrink-0', (item.media || []).length ? mediaBasis : 'h-16 bg-sunken')}>
         {(item.media || []).length ? (
           <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} light={mediaLight} />
@@ -240,6 +242,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
           </>
         ) : null}
       </div>
+      )}
       <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? (room ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'touch-pan-y overflow-y-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden') : 'overflow-hidden pb-3')}>
         {t.label ? (
           <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>

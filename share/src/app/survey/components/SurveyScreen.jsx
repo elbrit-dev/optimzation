@@ -7,6 +7,10 @@ import { AddSubjectsSheet } from './AddSubjectsSheet';
 import { AnnouncementScreen } from './AnnouncementScreen';
 import { CircleBadge, RecordTabs, StateBar, initialsOf, rowsOfTab } from './RecordTabs';
 import { useBottomNavGap } from './SubjectForm';
+import { NodeCircles, StatusTags, docTone } from './NodeCircles';
+import { SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
+import L from '@/app/approval-layout/components/look.module.css';
+import { rxFirst } from '../data/rx';
 
 /* 26 Nov 2026 (later) · SURVEY STUDIO layout (the artifact the user designed): the progress says "N of M doctors
  * done" with a "History · N" button and "X to do · next: Dr …"; the strip shows the ones still TO DO (unfilled
@@ -64,6 +68,13 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     const el = typeof document !== 'undefined' ? document.querySelector(`[data-row="${openResponse}"]`) : null;
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [allMode, openResponse, shut]);
+  /* 4 Dec 2026 · as the prescriptions: List | Cards. Cards: one doctor / record at a time, its questions in the card,
+     ✓ sends it, Later puts it at the back. List: the Approvals' circles and status tags, then the cards that open here */
+  const [look, setLook] = useState('cards');
+  const [sf, setSf] = useState('all');
+  const [deckBack, setDeckBack] = useState({});
+  const [formReady, setFormReady] = useState({ ready: false, left: null, busy: false });
+  const formHandle = useRef(null);
   /* 28 Nov 2026 · room under the last thing on every view (To do, History) for the app's fixed bottom navigation */
   const navGap = useBottomNavGap('var(--space-8)');
 
@@ -95,6 +106,51 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     return out;
   }, [rows, drafts, survey.questions]);
   const multi = rows.length >= 2;
+  /* 4 Dec 2026 · each one's place: submitted, sent back, saved on this phone, not started, missed */
+  const catOf = (r) => (r.view === 'done' ? 'done' : r.view === 'missed' ? 'missed' : r.returned ? 'back' : r.view === 'draft' ? 'draft' : 'new');
+  const tagsAll = [
+    { id: 'all', label: 'All', icon: 'th-large', tone: 'blue' },
+    { id: 'new', label: 'Not started', icon: 'circle', tone: 'slate' },
+    { id: 'draft', label: 'Saved', icon: 'pencil', tone: 'amber' },
+    { id: 'back', label: 'Sent back', icon: 'replay', tone: 'rose' },
+    { id: 'done', label: 'Submitted', icon: 'check', tone: 'green' },
+  ].map((x) => ({ ...x, n: x.id === 'all' ? stripRows.length : stripRows.filter((r) => catOf(r) === x.id).length }));
+  const sfOn = sf === 'all' || tagsAll.find((x) => x.id === sf)?.n ? sf : 'all';
+  const listRowsF = sfOn === 'all' ? stripRows : stripRows.filter((r) => catOf(r) === sfOn);
+  const nodeItems = listRowsF.map((r) => {
+    const c = catOf(r);
+    const n = counts[r.response];
+    const label = r.subject?.label || 'Your answers';
+    return {
+      key: r.response,
+      label,
+      short: rxFirst(label) || label,
+      initials: initialsOf(label),
+      tone: docTone(r.subject?.name || r.response),
+      badge: c === 'done' || c === 'missed' ? 0 : n,
+      done: c === 'done',
+      disabled: c === 'missed',
+      line: c === 'done' ? 'Submitted' : c === 'missed' ? 'Missed' : c === 'back' ? 'Sent back' : c === 'draft' ? (n ? `${n} left` : 'Ready to send') : 'Not started',
+      lineTone: c === 'done' ? 'ok' : c === 'back' ? 'bad' : c === 'draft' ? (n ? 'need' : 'ok') : 'wait',
+    };
+  });
+  /* the deck: the ones still to do, the open one in front, Later ones at the back */
+  const deckRows = (() => {
+    const list = rowsOfTab(rows, 'todo')
+      .filter((r) => r.view !== 'missed')
+      .map((r, i) => ({ r, i, at: deckBack[r.response] || 0 }))
+      .sort((x, y) => x.at - y.at || x.i - y.i)
+      .map((x) => x.r);
+    const at = list.findIndex((r) => r.response === openResponse);
+    if (at > 0) list.unshift(list.splice(at, 1)[0]);
+    return list;
+  })();
+  const cardsOn = multi && tab !== 'done' && look === 'cards';
+  useEffect(() => {
+    if (!cardsOn || !deckRows.length) return;
+    if (!deckRows.some((r) => r.response === openResponse)) onOpenRow?.(deckRows[0].response);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardsOn, deckRows.length, openResponse]);
   const days = daysLeft(today, survey.due_date);
   const late = survey.state === 'todo' && days != null && days <= 0;
   /* Survey Studio: Self-tag (they add their own) and Both (the mapping, and they can add more) */
@@ -255,7 +311,62 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
 
       {/* the doctors / records still to do as tabs (History: the submitted ones) — a tab shows that one's questions below */}
       {/* 28 Nov 2026 · History is a list (below), not tags */}
-      {(multi || canAdd) && !(history && multi) ? (
+      {/* 4 Dec 2026 · List | Cards (the prescriptions' switch) for a survey of several */}
+      {multi && !history ? (
+        <ViewSwitch
+          value={look}
+          onChange={(v) => {
+            setLook(v);
+            if (v === 'list') {
+              setAllMode(true);
+              setShut(true);
+            }
+          }}
+          hint={look === 'cards' ? 'One at a time · ✓ sends it · Later for later' : 'Pick what to see, or one of them'}
+        />
+      ) : null}
+      {multi && !history && look === 'list' ? (
+        <div className="flex flex-col gap-2.5">
+          <NodeCircles
+            items={nodeItems}
+            ariaLabel={`${t.Many}`}
+            value={allMode ? null : openResponse}
+            all={{
+              label: `All ${t.many}`,
+              line: left ? `${left} to do` : 'All done',
+              lineTone: left ? 'need' : 'ok',
+              badge: left,
+              faces: listRowsF.slice(0, 3).map((r) => initialsOf(r.subject?.label)),
+            }}
+            onChange={(k) => {
+              if (k == null) {
+                setShut(true);
+                setAllMode(true);
+                return;
+              }
+              if (openAny(k)) return;
+              setAllMode(false);
+              setShut(false);
+              if (k !== openResponse) onOpenRow?.(k);
+            }}
+          />
+          <StatusTags
+            tags={tagsAll}
+            value={sfOn}
+            onChange={(id) => {
+              setSf(id);
+              setAllMode(true);
+              setShut(true);
+            }}
+          />
+          {canAdd ? (
+            <button type="button" onClick={() => setAdding(true)} className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand text-13 font-semibold text-brand-text hover:bg-brand-tint-weak">
+              <Icon name="plus" size="var(--fs-12, 12px)" />
+              {`Add a ${t.one}`}
+            </button>
+          ) : null}
+        </div>
+      ) : (multi || canAdd) && !(history && multi) && !multi ? (
         <RecordTabs
           rows={stripRows}
           ariaLabel={history ? `${t.Many}: submitted` : `${t.Many}: to do`}
@@ -275,14 +386,90 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
         />
       ) : null}
 
-      {allMode && !history && multi ? (
+      {cardsOn ? (
+        /* 4 Dec 2026 · CARDS, as the prescriptions: one at a time, its questions in the card (they scroll inside it);
+           ✓ sends it (the same checks as Submit), Later puts it at the back and opens the next one */
+        <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2 text-13 font-semibold">
+            <span className="tabular-nums text-heading">{deckRows.length ? `${deckRows.length} to do` : 'All done'}</span>
+            {canAdd ? (
+              <button type="button" onClick={() => setAdding(true)} className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-brand px-3 text-12 font-semibold text-brand-text hover:bg-brand-tint-weak">
+                <Icon name="plus" size="var(--fs-10, 10px)" />
+                {`Add a ${t.one}`}
+              </button>
+            ) : null}
+          </div>
+          <div className="flex h-[min(660px,calc(100dvh-140px))] min-h-[540px] flex-col pr-2">
+            <SwipeDeck
+              items={deckRows.map((r) => {
+                const c = catOf(r);
+                const n = counts[r.response];
+                return {
+                  id: r.response,
+                  bare: true,
+                  type: c === 'back' ? { label: 'Sent back', color: '#b42318' } : c === 'draft' ? { label: 'Saved on this phone', color: '#8a5a00' } : { label: 'Not started', color: '#475467' },
+                  title: r.subject?.label || 'Your answers',
+                  subtitle: [r.subject?.code, n == null ? '' : n ? `${n} question${n === 1 ? '' : 's'} left` : 'All answered'].filter(Boolean).join(' · '),
+                  checks: [],
+                };
+              })}
+              docked
+              locked
+              count={false}
+              stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
+              onApprove={() => {}}
+              onReject={(id) => {
+                setDeckBack((x) => ({ ...x, [id]: Date.now() }));
+                const next = deckRows.find((r) => r.response !== id);
+                if (next) onOpenRow?.(next.response);
+              }}
+              renderDetail={(id) =>
+                id === openResponse && form ? (
+                  cloneElement(form, { inList: true, noActions: true, handle: formHandle, onReadyChange: setFormReady })
+                ) : (
+                  <p className="py-6 text-center text-12 text-ds-muted">Opening…</p>
+                )
+              }
+              actions={({ reject, canDecide }) => {
+                const ok = formReady.ready;
+                const round =
+                  'pointer-events-auto grid size-12 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
+                const word = ok ? 'Submit' : formReady.busy ? 'Wait…' : formReady.left ? `${formReady.left} left` : 'Submit';
+                return (
+                  <div className="pointer-events-none flex items-start justify-center gap-14">
+                    <span className="flex w-20 flex-col items-center gap-1">
+                      <button type="button" aria-label="Later: to the back" disabled={!canDecide || deckRows.length < 2} onClick={reject} className={cx(round, 'text-heading')}>
+                        <Icon name="forward" size="var(--fs-16, 16px)" />
+                      </button>
+                      <span className="text-11 font-semibold text-ds-secondary">Later</span>
+                    </span>
+                    <span className="flex w-20 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={ok ? 'Submit' : word}
+                        disabled={!canDecide || !ok}
+                        onClick={() => formHandle.current?.submit?.()}
+                        className={cx(round, 'text-[24px] font-extrabold leading-none', ok ? 'text-success' : 'text-ds-muted')}
+                      >
+                        ✓
+                      </button>
+                      <span className={cx('whitespace-nowrap text-11 font-semibold', ok ? 'text-success' : 'text-ds-muted')}>{word}</span>
+                    </span>
+                  </div>
+                );
+              }}
+              empty={{ title: 'All done', text: 'Every one is submitted. History shows each one.', action: { label: 'See History', onClick: () => onTab?.('done') } }}
+            />
+          </div>
+        </div>
+      ) : allMode && !history && multi ? (
         <div className="flex flex-col gap-3">
           <p className="text-13 font-medium text-ds-muted">
-            {tabRows.length} to do · tap one to answer it here
+            {listRowsF.length} {sfOn === 'all' ? 'here' : tagsAll.find((x) => x.id === sfOn)?.label.toLowerCase()} · tap one to answer it here
           </p>
-          {stripRows.length ? (
+          {listRowsF.length ? (
             <ul aria-label={`${t.Many}: to do`} className="flex flex-col gap-3">
-              {stripRows.map((r) => {
+              {listRowsF.map((r) => {
                 const on = r.response === openResponse && !shut;
                 const n = counts[r.response];
                 const state = r.view === 'done' ? ['success', 'Submitted'] : r.view === 'missed' ? ['neutral', 'Missed'] : r.returned ? ['danger', 'Sent back'] : r.view === 'draft' ? ['warning', 'Saved'] : ['neutral', 'Not started'];
@@ -303,7 +490,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                       className={cx('flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken disabled:opacity-50', on && 'bg-sunken')}
                     >
                       {/* 28 Nov 2026 · the count is on the circles at the top only; here it is the line under the name */}
-                      <span className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-full border text-13 font-semibold', r.view === 'done' ? 'border-success bg-success-wash text-success' : 'border-line-strong bg-surface text-heading')}>
+                      <span className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-full text-13 font-bold text-white', docTone(r.subject?.name || r.response))}>
                         {initialsOf(r.subject?.label)}
                         {r.view === 'done' ? <CircleBadge done /> : null}
                       </span>
@@ -318,7 +505,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                       </StatusPill>
                       <Icon name="chevron-down" size="var(--fs-12)" className={cx('shrink-0 text-ds-muted transition-transform', on && 'rotate-180')} />
                     </button>
-                    {on && form ? <div className="border-t border-line px-3 pb-3.5 pt-3">{cloneElement(form, { inList: true })}</div> : null}
+                    {on && form ? <div className={cx('border-t border-line px-3 pb-3.5 pt-3', L.rowIn)}>{cloneElement(form, { inList: true })}</div> : null}
                   </li>
                 );
               })}

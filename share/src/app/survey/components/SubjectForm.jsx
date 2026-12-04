@@ -69,7 +69,9 @@ export function useBottomNavGap(gap) {
   return nav ? `calc(${nav}px + ${gap})` : gap;
 }
 
-export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft, onSubmitted, onSavedForLater, onDirtyChange, onAnswersChange, onSwitchRow, inList = false }) {
+/* 4 Dec 2026 · in a card of the survey's deck: `handle` gets { submit } (the card's ✓ sends it), `onReadyChange` says
+   whether it can be sent now, `noActions` leaves out Save for later / Submit (the card has its own buttons) */
+export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft, onSubmitted, onSavedForLater, onDirtyChange, onAnswersChange, onSwitchRow, inList = false, handle = null, onReadyChange = null, noActions = false }) {
   /* The questions with this record's values in their {#fields} (data/view.js). */
   const questions = useMemo(() => filledQuestions(survey, row), [survey, row]);
   const rootRef = useRef(null);
@@ -383,6 +385,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
   };
 
   const submit = async () => {
+    /* the card's ✓ may come before the last change is drawn: the same checks as the button */
     setTried(true);
     setError(null);
     const first = questions.find((q) => problems[q.id]);
@@ -411,6 +414,14 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
       setBusy(null);
     }
   };
+
+  if (handle) handle.current = { submit };
+  const readyNow = editable && !busy && !uploading && !aiBusy && nLeft === 0;
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useEffect(() => {
+    onReadyChange?.({ ready: readyNow, left: nLeft, busy: Boolean(busy) || uploading > 0 || aiBusy > 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readyNow, nLeft, busy, uploading, aiBusy]);
 
   if (sent) {
     return (
@@ -518,7 +529,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
 
       {/* 28 Nov 2026 · the end of the form: Submit alone and centred when nothing is left; Take action (n) beside it
           while something needs the rep. Submit is grey until then. */}
-      {editable ? (
+      {editable && !(noActions && !error && !(!whyNot && todo.length)) ? (
         <div className="pt-1" ref={barRef}>
             <Card className="flex flex-col gap-2" role="region" aria-label="Send this survey">
               {error ? (
@@ -551,6 +562,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   ) : null}
                 </div>
               ) : null}
+              {noActions ? null : (
               <div className="grid grid-cols-2 gap-2">
                 <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={saveForLater}>
                   Save for later
@@ -559,7 +571,8 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   Submit
                 </Button>
               </div>
-              {whyNot || !todo.length ? (
+              )}
+              {!noActions && (whyNot || !todo.length) ? (
                 <p className={cx('flex items-center justify-center gap-1.5 text-center text-11', whyNot ? 'text-ds-secondary' : 'text-ds-muted')}>
                   {whyNot ? <Icon name="info-circle" size="var(--fs-11)" className="shrink-0" /> : null}
                   <span>{whyNot || 'Ready to send. You can’t change it after.'}</span>
