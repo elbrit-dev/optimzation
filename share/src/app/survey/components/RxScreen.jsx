@@ -1259,6 +1259,86 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   );
   /* the List's row (the approval layout's row): tap it to open the photo's card (change the doctor, retake,
      remove); the one thing to do is the pill on the right */
+  /* one group of the List (and the Sent back group above the deck): the approval layout's group card — a coloured
+     circle, the name, a line, the big count, a chevron to fold it */
+  const groupCard = (g) => {
+    const open = !shut.has(g.id);
+    return (
+      <section key={g.id} aria-label={g.title} className={L.g}>
+        <button
+          type="button"
+          className={L.gh}
+          aria-expanded={open}
+          onClick={() =>
+            setShut((x) => {
+              const n = new Set(x);
+              if (n.has(g.id)) n.delete(g.id);
+              else n.add(g.id);
+              return n;
+            })
+          }
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
+              <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={L.ghName}>{g.title}</span>
+              <span className={L.ghSub}>{g.sub}</span>
+            </span>
+          </span>
+          <span className={cx(L.big, 'tabular-nums', g.big)}>{g.count}</span>
+          <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
+        </button>
+        {open ? <div className={L.rows}>{g.rows}</div> : null}
+      </section>
+    );
+  };
+  /* a doctor's answer the manager sent back: who, why, and Upload again */
+  const backRow = (r) => {
+    const b = r.returned || {};
+    const who = b.by_name ? `By ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'By your manager';
+    return (
+      <div key={r.response} className={L.brow}>
+        <button type="button" className={L.browBtn} onClick={() => redoRow(r)} aria-label={`${r.subject?.label || 'A doctor'}: ${who}. Upload again`}>
+          <span className="grid size-10 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
+            <Icon name="replay" size="var(--fs-14, 14px)" />
+          </span>
+          <span className="min-w-0">
+            <span className={L.bt}>{r.subject?.label || 'A doctor'}</span>
+            <span className={L.bs}>{who}</span>
+            {b.note ? (
+              <span className={cx(L.ai, L.aiBad)}>
+                <Icon name="comment" size="sm" />
+                <span className="min-w-0">“{b.note}”</span>
+              </span>
+            ) : null}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => redoRow(r)}
+          className="inline-flex h-[30px] flex-none items-center gap-1 rounded-full bg-danger-wash px-2.5 text-13 font-bold text-danger-text transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]"
+        >
+          <Icon name="camera" size="var(--fs-12, 12px)" />
+          Upload again
+        </button>
+      </div>
+    );
+  };
+  const backGroup = back.length
+    ? {
+        id: 'back',
+        title: 'Sent back',
+        sub: 'Redo and upload again',
+        count: back.length,
+        rows: back.map((r) => backRow(r)),
+        bg: 'var(--intent-danger-text)',
+        icon: 'replay',
+        big: L.hot,
+      }
+    : null;
+
   const listRow = (it) => {
     const st = rxState(it);
     const read = rxReadName(it);
@@ -1659,9 +1739,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
-                {back.map((r) => (
-                  <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
-                ))}
+                {backGroup ? groupCard(backGroup) : null}
                 <div className="flex h-[min(580px,calc(100dvh-190px))] min-h-[460px] flex-col pr-2">
                   <SwipeDeck
                     items={deckItems.map(toDeckCard)}
@@ -1775,49 +1853,47 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               <div className="min-h-[70dvh]">{card(picked, true)}</div>
             ) : (
               <div className="flex flex-col gap-3">
-                {/* sent back by the manager: on top, with Upload again */}
-                {back.map((r) => (
-                  <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
-                ))}
                 {[
-                  { id: 'need', title: 'Needs you', sub: 'Fix these, then send', its: needItems, bg: '#d48806', icon: 'exclamation-circle', big: L.hot },
-                  { id: 'reading', title: 'Reading', sub: `The AI is finding the doctor and ${product}`, its: readingItems, bg: '#0958d9', icon: 'spinner', big: '' },
-                  { id: 'ready', title: 'Ready to send', sub: 'Send each, or all from the top', its: readyItems, bg: '#067d28', icon: 'check', big: L.ok },
+                  backGroup,
+                  needItems.length
+                    ? {
+                        id: 'need',
+                        title: 'Needs you',
+                        sub: 'Fix these, then send',
+                        count: needItems.length,
+                        rows: needItems.map((it) => listRow(it)),
+                        bg: '#d48806',
+                        icon: 'exclamation-circle',
+                        big: L.hot,
+                      }
+                    : null,
+                  readingItems.length
+                    ? {
+                        id: 'reading',
+                        title: 'Reading',
+                        sub: `The AI is finding the doctor and ${product}`,
+                        count: readingItems.length,
+                        rows: readingItems.map((it) => listRow(it)),
+                        bg: '#0958d9',
+                        icon: 'spinner',
+                        big: '',
+                      }
+                    : null,
+                  readyItems.length
+                    ? {
+                        id: 'ready',
+                        title: 'Ready to send',
+                        sub: 'Send each, or all from the top',
+                        count: readyItems.length,
+                        rows: readyItems.map((it) => listRow(it)),
+                        bg: '#067d28',
+                        icon: 'check',
+                        big: L.ok,
+                      }
+                    : null,
                 ]
-                  .filter((g) => g.its.length)
-                  .map((g) => {
-                    const open = !shut.has(g.id);
-                    return (
-                      <section key={g.id} aria-label={g.title} className={L.g}>
-                        <button
-                          type="button"
-                          className={L.gh}
-                          aria-expanded={open}
-                          onClick={() =>
-                            setShut((x) => {
-                              const n = new Set(x);
-                              if (n.has(g.id)) n.delete(g.id);
-                              else n.add(g.id);
-                              return n;
-                            })
-                          }
-                        >
-                          <span className="flex min-w-0 items-center gap-3">
-                            <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
-                              <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className={L.ghName}>{g.title}</span>
-                              <span className={L.ghSub}>{g.sub}</span>
-                            </span>
-                          </span>
-                          <span className={cx(L.big, 'tabular-nums', g.big)}>{g.its.length}</span>
-                          <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
-                        </button>
-                        {open ? <div className={L.rows}>{g.its.map((it) => listRow(it))}</div> : null}
-                      </section>
-                    );
-                  })}
+                  .filter(Boolean)
+                  .map((g) => groupCard(g))}
               </div>
             )}
           </>
