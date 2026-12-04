@@ -7,6 +7,7 @@ import { dropFile, keepFile, keptFile } from '../data/localFiles';
 import { RX_BAR, RX_Q, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
+import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
@@ -239,7 +240,7 @@ function ProductLine({ it, product }) {
 
 /* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
    ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
-function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change', chips = false }) {
+function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change', chips = false, pill = null }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -283,8 +284,13 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
   const near = (it.match?.doctors || []).slice(0, 3);
   const showChips = chips && !has && near.length > 0;
   return (
-    <div className={compact && has ? 'shrink-0' : 'flex flex-col gap-1.5'}>
-      {showChips ? (
+    <div className={pill || (compact && has) ? 'shrink-0' : 'flex flex-col gap-1.5'}>
+      {pill ? (
+        <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} aria-label={has ? `Doctor: ${it.doctor.label}. Change it` : 'Choose the doctor'} className={pill}>
+          <Icon name={has ? 'pencil' : 'user-plus'} size="var(--fs-12, 12px)" />
+          {has ? 'Change' : 'Choose doctor'}
+        </button>
+      ) : showChips ? (
         <div className="flex flex-col gap-2">
           <span className="text-12 font-semibold text-ds-secondary">{read && !it.match?.mine ? `Closest to “${read}”` : 'Your doctors'} · tap the right one</span>
           <div className="flex flex-wrap gap-2">
@@ -603,9 +609,8 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
           </button>
         </span>
       ) : null}
-      {s !== 'notfound' || !it.doctor ? (
-        <DoctorSelect api={api} campaign={campaign} it={it} open={openPick === it.id} onOpen={() => setOpenPick(openPick === it.id ? null : it.id)} onPick={(d) => onPick(d)} onRetake={onRetake} />
-      ) : null}
+      {/* the doctor can always be changed here (a photo whose product wasn't found too) */}
+      <DoctorSelect api={api} campaign={campaign} it={it} open={openPick === it.id} onOpen={() => setOpenPick(openPick === it.id ? null : it.id)} onPick={(d) => onPick(d)} onRetake={onRetake} />
     </>
   );
   const innerBare = (
@@ -708,17 +713,6 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       {big && thumb && !zoom ? <PhotoPop src={thumb} name={title} /> : null}
       {inner}
     </article>
-  );
-}
-
-/* a group's head: a coloured dot, its name and count, and a line about it */
-function GroupHead({ dot, title, sub }) {
-  return (
-    <div className="flex items-baseline gap-2 px-0.5">
-      <span aria-hidden="true" className={cx('size-2 shrink-0 self-center rounded-full', dot)} />
-      <b className="text-14 leading-5 text-heading">{title}</b>
-      {sub ? <span className="text-12 leading-[17px] text-ds-secondary">{sub}</span> : null}
-    </div>
   );
 }
 
@@ -870,6 +864,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const [view, setView] = useState('todo');
   const [sel, setSel] = useState('all');
   const [look, setLook] = useState('cards'); /* To do as Cards (one photo at a time) or the List */
+  const [shut, setShut] = useState(() => new Set()); /* the List's closed groups */
   const [openPick, setOpenPick] = useState(null);
   const [nfId, setNfId] = useState(null);
   const [camera, setCamera] = useState(null); /* null | { redo, session: [ids] } */
@@ -1262,6 +1257,86 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       onRetry={() => patch(it.id, { step: 'upload', err: '' })}
     />
   );
+  /* the List's row (the approval layout's row): tap it to open the photo's card (change the doctor, retake,
+     remove); the one thing to do is the pill on the right */
+  const listRow = (it) => {
+    const st = rxState(it);
+    const read = rxReadName(it);
+    const found = rxFound(it);
+    const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
+    const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || (read ? `It says “${read}”` : 'Doctor not found on the photo');
+    const note =
+      st === 'reading'
+        ? ['', 'info-circle', `Finding the doctor and ${product}`]
+        : st === 'error'
+          ? [L.aiBad, 'flag', it.err || 'The photo didn’t go through']
+          : st === 'notfound'
+            ? [L.aiBad, 'flag', rxUnread(it) ? 'Couldn’t read the photo' : `${product} not found`]
+            : st === 'doctor'
+              ? ['', 'flag', 'Choose the doctor']
+              : it.anyway && found !== true
+                ? ['', 'flag', 'Not found · sending anyway']
+                : [L.aiOk, 'check-circle', `${product} on it`];
+    const quick = 'inline-flex h-[30px] flex-none items-center gap-1 rounded-full px-2.5 text-13 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
+    return (
+      <div key={it.id} className={L.brow}>
+        <button
+          type="button"
+          className={L.browBtn}
+          onClick={() => {
+            keepPlace();
+            setSel(it.id);
+            setOpenPick(null);
+          }}
+          aria-label={`${title}. Open the photo`}
+        >
+          <Thumb small src={thumbs[it.id]} state={st} />
+          <span className="min-w-0">
+            <span className={L.bt}>
+              {title}
+              {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="ml-1 text-brand-text" /> : null}
+            </span>
+            <span className={L.bs}>{rxDate(it) || (st === 'reading' ? 'Takes a few seconds' : 'No date read')}</span>
+            <span className={cx(L.ai, note[0])}>
+              <Icon name={note[1]} size="sm" />
+              <span className="min-w-0">{note[2]}</span>
+            </span>
+          </span>
+        </button>
+        {st === 'ready' ? (
+          <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(quick, 'bg-success-wash text-approved-text')}>
+            <Icon name="send" size="var(--fs-12, 12px)" />
+            Send
+          </button>
+        ) : st === 'notfound' && it.doctor ? (
+          <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(quick, 'bg-warning-wash text-pending-text')}>
+            <Icon name="send" size="var(--fs-12, 12px)" />
+            Send anyway
+          </button>
+        ) : st === 'doctor' || st === 'notfound' ? (
+          <DoctorSelect
+            api={api}
+            campaign={campaign}
+            it={it}
+            open={openPick === it.id}
+            onOpen={() => setOpenPick(openPick === it.id ? null : it.id)}
+            onPick={(d) => {
+              patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+              setOpenPick(null);
+            }}
+            onRetake={() => retake(it)}
+            pill={cx(quick, 'bg-brand-tint text-brand-text')}
+          />
+        ) : st === 'error' ? (
+          <button type="button" onClick={() => patch(it.id, { step: 'upload', err: '' })} className={cx(quick, 'bg-brand-tint text-brand-text')}>
+            <Icon name="replay" size="var(--fs-12, 12px)" />
+            Try again
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   const photos = usePhotos(
     api,
     history
@@ -1699,28 +1774,50 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             ) : picked ? (
               <div className="min-h-[70dvh]">{card(picked, true)}</div>
             ) : (
-              <div className="flex flex-col gap-4">
-                {needItems.length || back.length ? (
-                  <section aria-label="Needs you" className="flex flex-col gap-2">
-                    <GroupHead dot="bg-[#d48806]" title={`Needs you · ${needN}`} sub="They stay here until you fix them" />
-                    {back.map((r) => (
-                      <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
-                    ))}
-                    {needItems.map((it) => card(it))}
-                  </section>
-                ) : null}
-                {readingItems.length ? (
-                  <section aria-label="Reading" className="flex flex-col gap-2">
-                    <GroupHead dot="bg-brand-fill" title={`Reading · ${readingItems.length}`} />
-                    {readingItems.map((it) => card(it))}
-                  </section>
-                ) : null}
-                {readyItems.length ? (
-                  <section aria-label="Ready to send" className="flex flex-col gap-2">
-                    <GroupHead dot="bg-approved-text" title={`Ready to send · ${readyItems.length}`} sub="Nothing to do" />
-                    {readyItems.map((it) => card(it))}
-                  </section>
-                ) : null}
+              <div className="flex flex-col gap-3">
+                {/* sent back by the manager: on top, with Upload again */}
+                {back.map((r) => (
+                  <SentBack key={r.response} r={r} onRedo={() => redoRow(r)} />
+                ))}
+                {[
+                  { id: 'need', title: 'Needs you', sub: 'Fix these, then send', its: needItems, bg: '#d48806', icon: 'exclamation-circle', big: L.hot },
+                  { id: 'reading', title: 'Reading', sub: `The AI is finding the doctor and ${product}`, its: readingItems, bg: '#0958d9', icon: 'spinner', big: '' },
+                  { id: 'ready', title: 'Ready to send', sub: 'Send each, or all from the top', its: readyItems, bg: '#067d28', icon: 'check', big: L.ok },
+                ]
+                  .filter((g) => g.its.length)
+                  .map((g) => {
+                    const open = !shut.has(g.id);
+                    return (
+                      <section key={g.id} aria-label={g.title} className={L.g}>
+                        <button
+                          type="button"
+                          className={L.gh}
+                          aria-expanded={open}
+                          onClick={() =>
+                            setShut((x) => {
+                              const n = new Set(x);
+                              if (n.has(g.id)) n.delete(g.id);
+                              else n.add(g.id);
+                              return n;
+                            })
+                          }
+                        >
+                          <span className="flex min-w-0 items-center gap-3">
+                            <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
+                              <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className={L.ghName}>{g.title}</span>
+                              <span className={L.ghSub}>{g.sub}</span>
+                            </span>
+                          </span>
+                          <span className={cx(L.big, 'tabular-nums', g.big)}>{g.its.length}</span>
+                          <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
+                        </button>
+                        {open ? <div className={L.rows}>{g.its.map((it) => listRow(it))}</div> : null}
+                      </section>
+                    );
+                  })}
               </div>
             )}
           </>
