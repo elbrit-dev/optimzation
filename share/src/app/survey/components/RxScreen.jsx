@@ -6,7 +6,7 @@ import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
 import { RX_BAR, RX_Q, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen } from '../data/rx';
 import { RxCamera } from './RxCamera';
-import { SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
+import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
 import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 
@@ -207,6 +207,31 @@ function Thumb({ src, state, onOpen, label, small = false }) {
     <span aria-hidden="true" className="shrink-0">
       {pic}
     </span>
+  );
+}
+
+/* 4 Dec 2026 · a doctor's photos, small: the first one on a little stack, and how many */
+function StackThumb({ src, n = 1, state }) {
+  return (
+    <span className="relative shrink-0">
+      {n > 1 ? <span aria-hidden="true" className="absolute left-1 top-0.5 h-12 w-9 rotate-6 rounded-md border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.08)]" /> : null}
+      <Thumb small src={src} state={state} />
+      {n > 1 ? (
+        <span className="absolute -left-1.5 -top-1.5 z-[1] grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-surface bg-heading px-1 text-10 font-bold leading-none tabular-nums text-on-brand">
+          {n}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/* 4 Dec 2026 · a doctor's photos opened in a List card or History: the cards' photo, story style (a bar per photo on
+   top, tap the sides for the next / the one before, ‹ › and pinch to zoom) */
+function RxViewer({ media, index, onIndex }) {
+  return (
+    <div className="relative h-72 overflow-hidden rounded-xl border border-line">
+      <PhotoStrip media={media} index={index} onIndex={onIndex} light />
+    </div>
   );
 }
 
@@ -848,6 +873,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const [shut, setShut] = useState(() => new Set()); /* the List's closed groups */
   const [backLater, setBackLater] = useState({}); /* sent-back cards sent to the back of the deck */
   const [openRow, setOpenRow] = useState(null); /* the List's card opened in place */
+  const [openMi, setOpenMi] = useState(0); /* the photo shown in an opened card */
+  const [nfDoc, setNfDoc] = useState(null); /* Send anyway for a doctor's card: all its photos */
   const frontRef = useRef(null); /* the card in front of the deck, kept in front until it's acted on */
   const [openPick, setOpenPick] = useState(null);
   const [nfId, setNfId] = useState(null);
@@ -1045,6 +1072,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const retake = (it) => {
     removeIds([it.id]);
     setNfId(null);
+    setNfDoc(null);
     setOpenPick(null);
     setCamera({ redo: it.redo || null, session: [] });
   };
@@ -1074,8 +1102,23 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const st = rxState(x);
     return st === 'reading' ? 0 : st === 'ready' ? 3 : 2;
   };
+  /* 4 Dec 2026 · ONE DOCTOR, ONE CARD: the photos read and mapped to the same doctor (not being sent) go together, in
+     the deck and in the List, every photo inside it */
+  const docGroups = (() => {
+    const by = new Map();
+    items.forEach((x, i) => {
+      const st = rxState(x);
+      if (x.ok || x.sending || !x.doctor?.name || (st !== 'ready' && st !== 'notfound')) return;
+      const k = `doc:${x.doctor.name}`;
+      if (!by.has(k)) by.set(k, { id: k, doctor: x.doctor, its: [], i });
+      by.get(k).its.push(x);
+    });
+    return [...by.values()].map((g) => ({ ...g, nf: g.its.filter((x) => rxState(x) === 'notfound') }));
+  })();
+  const inDoc = new Set(docGroups.flatMap((g) => g.its.map((x) => x.id)));
   const deckEntries = [
-    ...items.filter((x) => !x.ok && !x.sending).map((x, i) => ({ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i })),
+    ...items.flatMap((x, i) => (!x.ok && !x.sending && !inDoc.has(x.id) ? [{ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i }] : [])),
+    ...docGroups.map((g) => ({ id: g.id, g, rank: g.nf.length ? 2 : 3, later: Math.min(...g.its.map((x) => x.later || 0)), i: g.i })),
     ...back.map((r, i) => ({ id: `back:${r.response}`, r, rank: 1, later: backLater[r.response] || 0, i })),
   ].sort((x, y) => x.later - y.later || x.rank - y.rank || x.i - y.i);
   {
@@ -1111,7 +1154,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   });
   /* 4 Dec 2026 · one photo as a card of the approval layout's deck: the photo on a light well with Retake and Remove
      on it, the doctor once (Change beside the name), the date; the product and who picked the doctor are in the body */
-  const toDeckCard = (e) => (e.r ? backCard(e) : itemCard(e.it));
+  const toDeckCard = (e) => (e.r ? backCard(e) : e.g ? docCard(e.g) : itemCard(e.it));
   const itemCard = (it) => {
     const st = rxState(it);
     const read = rxReadName(it);
@@ -1144,6 +1187,70 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ),
       media: thumbs[it.id] ? [{ id: it.id, kind: 'photo', label: 'Prescription', src: thumbs[it.id], alt: 'The prescription' }] : [],
     };
+  };
+
+  /* 4 Dec 2026 · A DOCTOR'S CARD: all the photos mapped to one doctor in one card — story style (a bar per photo on
+     top, tap the sides for the next / the one before), Retake and Remove for the photo shown, the doctor once with
+     Change (it moves all the photos), Send sends them all */
+  const pickDoc = (g) => ({
+    ...pickFor(g.its[0]),
+    onPick: (d) => {
+      g.its.forEach((x) => patch(x.id, { doctor: d, how: x.match?.pick && x.match.pick === d.name ? 'ai' : 'rep' }));
+      setOpenPick(null);
+    },
+  });
+  const docCard = (g) => {
+    const n = g.its.length;
+    const first = g.its[0];
+    const onPhoto = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
+    const stop = (e) => e.stopPropagation();
+    const top = n > 1 ? 'top-5' : 'top-2.5';
+    return {
+      id: g.id,
+      type: {},
+      title: g.doctor.label,
+      subtitle: n > 1 ? `${n} prescriptions${g.nf.length ? ` · ${g.nf.length} without ${product}` : ''}` : rxDate(first) ? `Date on it: ${rxDate(first)}` : '',
+      checks: [],
+      aside: <DoctorSelect {...pickDoc(g)} compact />,
+      overlay: (mi) => {
+        const cur = g.its[(mi || 0) % n];
+        return (
+          <>
+            <button type="button" onPointerDown={stop} onClick={() => retake(cur)} className={cx(onPhoto, 'absolute left-2.5 px-3 text-heading', top)}>
+              <Icon name="camera" size="var(--fs-14, 14px)" />
+              Retake
+            </button>
+            <button
+              type="button"
+              onPointerDown={stop}
+              onClick={() => removeIds([cur.id])}
+              aria-label={n > 1 ? 'Remove this photo (the one shown)' : 'Remove this photo'}
+              className={cx(onPhoto, 'absolute right-2.5 w-9 justify-center text-ds-secondary hover:text-danger-text', top)}
+            >
+              <Icon name="trash" size="var(--fs-14, 14px)" />
+            </button>
+          </>
+        );
+      },
+      media: g.its.map((x, i) => ({ id: x.id, kind: 'photo', label: `Prescription ${i + 1}`, src: thumbs[x.id] || null, alt: `Prescription ${i + 1} of ${n}` })),
+    };
+  };
+  /* a doctor's card's photos, up to the ERP at once (into that doctor's answer) */
+  const sendDoc = async (its) => {
+    const d = its[0]?.doctor;
+    if (!d?.name) return false;
+    its.forEach((x) => patch(x.id, { sending: 1 }));
+    setError(null);
+    try {
+      await sendGroup(d.name, d.label, its);
+      await onChanged?.();
+      say(`Sent: ${d.label}${its.length > 1 ? ` · ${its.length} prescriptions` : ''}. Your manager checks it next.`);
+      return true;
+    } catch (e) {
+      its.forEach((x) => patch(x.id, { sending: 0 }));
+      setError(`${d.label}: ${e?.message || 'could not send'}`);
+      return false;
+    }
   };
 
   /* one doctor's photos, up to the ERP and into that doctor's answer (throws when it can't) */
@@ -1343,34 +1450,98 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* the List's card frame and its small action pill */
   const TILE = 'overflow-hidden rounded-xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200';
   const QUICK = 'inline-flex h-7 flex-none items-center gap-1 rounded-full px-2.5 text-12 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
-  /* a doctor's answer the manager sent back: who, why, and Upload again; tap it to see the photo sent */
+  /* 4 Dec 2026 · what a photo needs, under it (a card's body, an opened List card): which photo it is, the product and
+     who picked the doctor as chips, the closest doctors when none, Sending anyway (Undo) or a hint */
+  const photoBody = (it, head = '') => {
+    const found = rxFound(it);
+    const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
+    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    const prod =
+      found === true
+        ? ['bg-success-wash text-approved-text', 'check-circle', `${product} found`]
+        : it.anyway
+          ? ['bg-warning-wash text-pending-text', 'flag', 'Sending anyway']
+          : rxUnread(it)
+            ? ['bg-danger-wash text-danger-text', 'times-circle', 'Can’t read the photo']
+            : ['bg-danger-wash text-danger-text', 'times-circle', `${product} not found`];
+    return (
+      <div className="flex flex-col gap-2.5">
+        {head ? <span className="text-12 font-semibold leading-4 tabular-nums text-ds-secondary">{head}</span> : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={cx(chip, prod[0])}>
+            <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
+            {prod[2]}
+          </span>
+          {aiPick ? (
+            <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
+              <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+              AI matched
+            </span>
+          ) : it.doctor ? (
+            <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
+              <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+              Picked by you
+            </span>
+          ) : null}
+        </div>
+        {/* no doctor yet: the closest matches to tap, or the dropdown */}
+        {it.doctor ? null : <DoctorSelect {...pickFor(it)} chips />}
+        {it.anyway && found !== true ? (
+          <span className="flex items-center gap-1.5 text-12 leading-4 text-ds-secondary">
+            <span className="min-w-0 flex-1">It goes marked “{product} not found”.</span>
+            <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="shrink-0 font-semibold text-brand-text hover:underline">
+              Undo
+            </button>
+          </span>
+        ) : found !== true && it.doctor ? (
+          <span className="text-12 leading-4 text-ds-secondary">Check the photo: retake it, or send it anyway.</span>
+        ) : null}
+      </div>
+    );
+  };
+  /* the photo(s) of an answer sent, for the viewer (the ERP's copy, fetched for the rep) */
+  const sentMedia = (files, name) =>
+    files.map((f, i) => ({ id: f.url, kind: 'photo', label: `Prescription ${i + 1}`, src: photos.get(f.url) || null, alt: `${name}: prescription ${i + 1} of ${files.length}` }));
+  const rowOpen = (key) => {
+    setOpenRow((o) => (o === key ? null : key));
+    setOpenMi(0);
+    setOpenPick(null);
+  };
+  const OPENED = 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]';
+  /* a doctor's answer the manager sent back: the photo sent (how many), who, why, and Upload again; tap it to see the
+     photos (story style) and what was sent */
   const backRow = (r) => {
     const key = `back:${r.response}`;
     const open = openRow === key;
     const b = r.returned || {};
+    const name = r.subject?.label || 'A doctor';
     const who = b.by_name ? `By ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'By your manager';
+    const files = (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f && f.url);
+    const n = files.length;
+    const k = open && n ? openMi % n : 0;
+    const m = files[k]?.rx || {};
+    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
     return (
       <div key={r.response} className={cx(TILE, open ? 'border-danger-border shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
           <button
             type="button"
             aria-expanded={open}
-            onClick={() => setOpenRow((o) => (o === key ? null : key))}
-            aria-label={`${r.subject?.label || 'A doctor'}: ${who}. ${open ? 'Close' : 'Open'} it`}
+            onClick={() => rowOpen(key)}
+            aria-label={`${name}: sent back. ${who}. ${open ? 'Close' : 'Open'} it`}
             className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
-              <Icon name="replay" size="var(--fs-14, 14px)" />
-            </span>
+            <StackThumb src={n ? photos.get(files[0].url) : null} n={n} state="error" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-14 font-semibold leading-5 text-heading">{r.subject?.label || 'A doctor'}</span>
-              <span className="flex min-w-0 items-center gap-1 text-12 leading-4">
-                <span className="shrink-0 text-ds-secondary">{who}</span>
+              <span className="block truncate text-14 font-semibold leading-5 text-heading">{name}</span>
+              <span className="block truncate text-12 leading-4 text-ds-secondary">
+                {who}
+                {n > 1 ? ` · ${n} photos` : ''}
               </span>
               {b.note ? (
-                <span className="flex min-w-0 items-center gap-1 text-12 font-semibold leading-4 text-danger-text">
-                  <Icon name="comment" size="var(--fs-10, 10px)" className="shrink-0" />
-                  <span className="truncate">“{b.note}”</span>
+                <span className="mt-0.5 flex min-w-0 items-start gap-1 text-12 font-semibold leading-4 text-danger-text">
+                  <Icon name="comment" size="var(--fs-10, 10px)" className="mt-[3px] shrink-0" />
+                  <span className="line-clamp-2">“{b.note}”</span>
                 </span>
               ) : null}
             </span>
@@ -1382,66 +1553,188 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         </div>
         {open ? (
           <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
-            {(Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : [])
-              .filter((f) => f && f.url && photos.get(f.url))
-              .map((f) => (
-                <PhotoPop key={f.url} src={photos.get(f.url)} name={r.subject?.label || 'The photo sent'} />
-              ))}
-            {b.note ? <p className="m-0 text-13 leading-5 text-[#7f1d1d]">“{b.note}”</p> : null}
-            <span className="text-12 leading-[17px] text-ds-secondary">Take the photo again: it replaces the one sent, and goes back to your manager.</span>
+            {n ? <RxViewer media={sentMedia(files, name)} index={k} onIndex={setOpenMi} /> : null}
+            {n ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {n > 1 ? (
+                  <span className="text-12 font-semibold tabular-nums text-ds-secondary">
+                    Photo {k + 1} of {n}
+                  </span>
+                ) : null}
+                {m.anyway || (m.checked && !m.found) ? (
+                  <span className={cx(chip, 'bg-warning-wash text-pending-text')}>
+                    <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+                    Sent anyway · {product} not found
+                  </span>
+                ) : m.checked ? (
+                  <span className={cx(chip, 'bg-success-wash text-approved-text')}>
+                    <Icon name="check-circle" size="var(--fs-12, 12px)" className="shrink-0" />
+                    {product} found
+                  </span>
+                ) : null}
+                {m.how === 'ai' ? (
+                  <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
+                    <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+                    AI matched
+                  </span>
+                ) : m.how === 'rep' ? (
+                  <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
+                    <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+                    Picked by you
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <span className="text-12 leading-[17px] text-ds-secondary">
+              {[m.date ? `Date on it ${m.date}` : '', rxWhen(m.at || r.submitted_on, today)].filter(Boolean).join(' · ')}
+              {m.date || m.at || r.submitted_on ? '. ' : ''}
+              Take the photo again: it replaces the one sent, and goes back to your manager.
+            </span>
           </div>
         ) : null}
       </div>
     );
   };
-  /* 4 Dec 2026 · HISTORY, tab by tab: each prescription once — what was sent back (why, Upload again) and every sent
-     one as a compact card (the photo, the doctor, the date on it and when it went, where it is now); tap to open */
-  const hDone = sent
-    .filter((p) => p.file && p.status !== 'returned')
-    .sort((a, b) => String(b.file.rx?.at || b.row.submitted_on || '').localeCompare(String(a.file.rx?.at || a.row.submitted_on || '')));
-  const hWaiting = hDone.filter((p) => p.status !== 'approved' && p.status !== 'rejected');
-  const hTabs = [
-    { id: 'all', label: 'All', n: back.length + hDone.length },
-    { id: 'back', label: 'Sent back', n: back.length, hot: true },
-    { id: 'waiting', label: 'Waiting', n: hWaiting.length },
-    { id: 'approved', label: 'Approved', n: hDone.filter((p) => p.status === 'approved').length },
-    { id: 'rejected', label: 'Rejected', n: hDone.filter((p) => p.status === 'rejected').length },
-  ].filter((t) => t.id === 'all' || t.n);
-  const hOn = hTabs.some((t) => t.id === hTab) ? hTab : 'all';
-  const sentRow = (p) => {
-    const m = p.file.rx || {};
-    const key = `sent:${p.key}`;
+  /* 4 Dec 2026 · a doctor's photos in the List, as one compact card: the photos on a little stack with how many, the
+     doctor, a short line, and the one thing to do; tap it to open the photos (story style) and fix any of them */
+  const docRow = (g) => {
+    const key = g.id;
     const open = openRow === key;
-    const role = p.row.approval?.role || '';
-    const st =
-      p.status === 'approved'
-        ? ['bg-success-wash text-approved-text', 'check-circle', 'Approved', 'Approved by your manager.']
-        : p.status === 'rejected'
-          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected', 'Rejected by your manager.']
-          : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting', `Waiting for ${role ? `your ${role}` : 'your manager'} to approve it.`];
-    const src = photos.get(p.file.url);
-    const name = p.row.subject?.label || 'A doctor';
-    const flag = Boolean(m.anyway || (m.checked && !m.found));
-    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    const n = g.its.length;
+    const k = open ? openMi % n : 0;
+    const cur = g.its[k];
+    const aiPick = g.its.every((x) => x.match?.pick && x.match.pick === g.doctor.name);
+    const anyway = g.its.some((x) => x.anyway && rxFound(x) !== true);
+    const many = n > 1 ? `${n} prescriptions · ` : rxDate(g.its[0]) ? `${rxDate(g.its[0])} · ` : '';
+    const note = g.nf.length
+      ? ['text-danger-text', 'times-circle', n > 1 ? `${n} prescriptions · ${g.nf.length} without ${product}` : `${many}${product} not found`]
+      : anyway
+        ? ['text-pending-text', 'flag', `${many}sending anyway`]
+        : ['text-approved-text', 'check-circle', n > 1 ? `${n} prescriptions · all found` : `${many}${product} found`];
+    const nfFirst = () => {
+      setNfDoc(g.doctor.name);
+      setNfId(g.nf[0].id);
+    };
     return (
-      <div key={p.key} className={cx(TILE, open ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
+      <div key={key} className={cx(TILE, open ? OPENED : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
           <button
             type="button"
             aria-expanded={open}
-            onClick={() => setOpenRow((o) => (o === key ? null : key))}
+            onClick={() => rowOpen(key)}
+            aria-label={`${g.doctor.label}, ${n} ${n > 1 ? 'prescriptions' : 'prescription'}. ${open ? 'Close' : 'Open'} it`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
+          >
+            <StackThumb src={thumbs[g.its[0].id]} n={n} state={g.nf.length ? 'notfound' : 'ready'} />
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
+                <span className="truncate">{g.doctor.label}</span>
+                {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
+              </span>
+              <span className={cx('mt-0.5 flex min-w-0 items-center gap-1 text-12 font-semibold leading-4', note[0])}>
+                <Icon name={note[1]} size="var(--fs-10, 10px)" className="shrink-0" />
+                <span className="truncate tabular-nums">{note[2]}</span>
+              </span>
+            </span>
+          </button>
+          {g.nf.length ? (
+            <button type="button" onClick={nfFirst} aria-label={`Send anyway: ${g.doctor.label}`} className={cx(QUICK, 'bg-warning-wash text-pending-text')}>
+              <Icon name="send" size="var(--fs-12, 12px)" />
+              Send anyway
+            </button>
+          ) : (
+            <button type="button" onClick={() => sendDoc(g.its)} aria-label={`Send ${g.doctor.label}`} className={cx(QUICK, 'bg-success-wash text-approved-text')}>
+              <Icon name="send" size="var(--fs-12, 12px)" />
+              {n > 1 ? `Send ${n}` : 'Send'}
+            </button>
+          )}
+        </div>
+        {open ? (
+          <div className="flex flex-col gap-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
+            <RxViewer
+              media={g.its.map((x, i) => ({ id: x.id, kind: 'photo', label: `Prescription ${i + 1}`, src: thumbs[x.id] || null, alt: `Prescription ${i + 1} of ${n}` }))}
+              index={k}
+              onIndex={setOpenMi}
+            />
+            {photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · date on it ${rxDate(cur)}` : ''}` : '')}
+            <div className="flex items-center justify-between gap-2">
+              <DoctorSelect {...pickDoc(g)} compact changeLabel="Change doctor" />
+              <div className="flex items-center gap-4 text-12 font-semibold">
+                <button type="button" onClick={() => retake(cur)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
+                  <Icon name="camera" size="var(--fs-12, 12px)" />
+                  Retake
+                </button>
+                <button type="button" onClick={() => removeIds([cur.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
+                  <Icon name="trash" size="var(--fs-12, 12px)" />
+                  Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+  /* 4 Dec 2026 · HISTORY, tab by tab: each doctor's answer once — what was sent back (why, Upload again) and every sent
+     one as a compact card (its photos on a stack, the doctor, when it went, where it is now); tap to see the photos */
+  const hResp = (() => {
+    const by = new Map();
+    sent
+      .filter((p) => p.file && p.status !== 'returned')
+      .sort((a, b) => String(b.file.rx?.at || b.row.submitted_on || '').localeCompare(String(a.file.rx?.at || a.row.submitted_on || '')))
+      .forEach((p) => {
+        const k = p.row.response;
+        if (!by.has(k)) by.set(k, { key: k, row: p.row, status: p.status, files: [] });
+        by.get(k).files.push(p.file);
+      });
+    return [...by.values()];
+  })();
+  const hWaiting = hResp.filter((g) => g.status !== 'approved' && g.status !== 'rejected');
+  const hTabs = [
+    { id: 'all', label: 'All', n: back.length + hResp.length },
+    { id: 'back', label: 'Sent back', n: back.length, hot: true },
+    { id: 'waiting', label: 'Waiting', n: hWaiting.length },
+    { id: 'approved', label: 'Approved', n: hResp.filter((g) => g.status === 'approved').length },
+    { id: 'rejected', label: 'Rejected', n: hResp.filter((g) => g.status === 'rejected').length },
+  ].filter((t) => t.id === 'all' || t.n);
+  const hOn = hTabs.some((t) => t.id === hTab) ? hTab : 'all';
+  const sentRow = (g) => {
+    const key = `sent:${g.key}`;
+    const open = openRow === key;
+    const n = g.files.length;
+    const k = open ? openMi % n : 0;
+    const m = g.files[k].rx || {};
+    const last = g.files[0].rx || {};
+    const role = g.row.approval?.role || '';
+    const st =
+      g.status === 'approved'
+        ? ['bg-success-wash text-approved-text', 'check-circle', 'Approved', 'Approved by your manager.']
+        : g.status === 'rejected'
+          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected', 'Rejected by your manager.']
+          : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting', `Waiting for ${role ? `your ${role}` : 'your manager'} to approve it.`];
+    const name = g.row.subject?.label || 'A doctor';
+    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found)).length;
+    const when = rxWhen(last.at || g.row.submitted_on, today);
+    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    return (
+      <div key={g.key} className={cx(TILE, open ? OPENED : 'border-line')}>
+        <div className="flex items-center gap-2 pr-2.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => rowOpen(key)}
             aria-label={`${name}, ${st[2]}. ${open ? 'Close' : 'Open'} it`}
             className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
           >
-            <Thumb small src={src} state={p.status === 'rejected' ? 'notfound' : 'ready'} />
+            <StackThumb src={photos.get(g.files[0].url)} n={n} state={g.status === 'rejected' ? 'notfound' : 'ready'} />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
                 <span className="truncate">{name}</span>
-                {m.how === 'ai' ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
+                {last.how === 'ai' ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
               </span>
               <span className="mt-0.5 flex min-w-0 items-center gap-1 text-12 leading-4 text-ds-secondary">
-                {flag ? <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0 text-pending-text" /> : null}
-                <span className="truncate tabular-nums">{[m.date, rxWhen(m.at || p.row.submitted_on, today)].filter(Boolean).join(' · ')}</span>
+                {flags ? <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0 text-pending-text" /> : null}
+                <span className="truncate tabular-nums">{[n > 1 ? `${n} prescriptions` : last.date, when].filter(Boolean).join(' · ')}</span>
               </span>
             </span>
           </button>
@@ -1452,9 +1745,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         </div>
         {open ? (
           <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
-            {src ? <PhotoPop src={src} name={name} /> : null}
+            <RxViewer media={sentMedia(g.files, name)} index={k} onIndex={setOpenMi} />
             <div className="flex flex-wrap items-center gap-1.5">
-              {flag ? (
+              {n > 1 ? (
+                <span className="text-12 font-semibold tabular-nums text-ds-secondary">
+                  Photo {k + 1} of {n}
+                </span>
+              ) : null}
+              {m.anyway || (m.checked && !m.found) ? (
                 <span className={cx(chip, 'bg-warning-wash text-pending-text')}>
                   <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
                   Sent anyway · {product} not found
@@ -1477,7 +1775,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 </span>
               ) : null}
             </div>
-            <span className="text-12 leading-4 text-ds-secondary">{st[3]}</span>
+            <span className="text-12 leading-4 text-ds-secondary">
+              {[m.date ? `Date on it ${m.date}` : '', rxWhen(m.at || g.row.submitted_on, today)].filter(Boolean).join(' · ')}
+              {m.date || m.at || g.row.submitted_on ? '. ' : ''}
+              {st[3]}
+            </span>
           </div>
         ) : null}
       </div>
@@ -1485,7 +1787,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   };
   const hRows = [
     ...(hOn === 'all' || hOn === 'back' ? back.map((r) => backRow(r)) : []),
-    ...(hOn === 'back' ? [] : (hOn === 'all' ? hDone : hOn === 'waiting' ? hWaiting : hDone.filter((p) => p.status === hOn)).map((p) => sentRow(p))),
+    ...(hOn === 'back' ? [] : hOn === 'all' ? hResp : hOn === 'waiting' ? hWaiting : hResp.filter((g) => g.status === hOn)).map((g) => sentRow(g)),
   ];
   const backGroup = back.length
     ? {
@@ -1608,6 +1910,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       </div>
     );
   };
+
+  /* the List's sections: a doctor's photos as one card (Needs you when any lacks the product), the rest one by one */
+  const needRows = [...docGroups.filter((g) => g.nf.length).map((g) => docRow(g)), ...needItems.filter((x) => !inDoc.has(x.id)).map((it) => listRow(it))];
+  const readyRows = [...docGroups.filter((g) => !g.nf.length).map((g) => docRow(g)), ...readyItems.filter((x) => !inDoc.has(x.id)).map((it) => listRow(it))];
 
   return (
     <div ref={rootRef} className="mx-auto flex min-h-full w-full max-w-[640px] shrink-0 flex-col">
@@ -1904,14 +2210,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 <div className="flex h-[min(650px,calc(100dvh-140px))] min-h-[530px] flex-col pr-2">
                   <SwipeDeck
                     items={deckEntries.map(toDeckCard)}
-                    mediaBasis="basis-[40%]"
+                    mediaBasis="basis-[50%]"
                     mediaLight
                     count={false}
                     actionsBelow
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
-                    locked={Boolean(deckFront) && (Boolean(deckFront.r) || rxState(deckFront.it) !== 'ready')}
+                    locked={Boolean(deckFront) && (deckFront.r ? true : deckFront.g ? deckFront.g.nf.length > 0 : rxState(deckFront.it) !== 'ready')}
                     onApprove={(id) => {
                       frontRef.current = null;
+                      if (String(id).startsWith('doc:')) {
+                        const g = docGroups.find((x) => x.id === id);
+                        if (!g) return;
+                        if (!g.nf.length) sendDoc(g.its);
+                        else {
+                          g.its.forEach((x) => patch(x.id, { later: Date.now() }));
+                          say('That doctor needs you first. The card waits at the back of the deck.');
+                        }
+                        return;
+                      }
                       const it = items.find((x) => x.id === id);
                       if (!it) return;
                       if (rxState(it) === 'ready') sendOne(it);
@@ -1923,9 +2239,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     onReject={(id) => {
                       frontRef.current = null;
                       if (String(id).startsWith('back:')) setBackLater((x) => ({ ...x, [String(id).slice(5)]: Date.now() }));
+                      else if (String(id).startsWith('doc:')) (docGroups.find((x) => x.id === id)?.its || []).forEach((x) => patch(x.id, { later: Date.now() }));
                       else patch(id, { later: Date.now() });
                     }}
-                    renderDetail={(id) => {
+                    renderDetail={(id, mi) => {
                       if (String(id).startsWith('back:')) {
                         const r = back.find((x) => `back:${x.response}` === id);
                         const b = r?.returned || {};
@@ -1942,70 +2259,48 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                           </div>
                         ) : null;
                       }
+                      if (String(id).startsWith('doc:')) {
+                        const g = docGroups.find((x) => x.id === id);
+                        if (!g) return null;
+                        const n = g.its.length;
+                        const k = (mi || 0) % n;
+                        const cur = g.its[k];
+                        return photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · date on it ${rxDate(cur)}` : ''}` : '');
+                      }
                       const it = items.find((x) => x.id === id);
                       if (!it) return null;
                       const st = rxState(it);
                       if (st === 'reading' || st === 'error') return card(it, false, true);
-                      const found = rxFound(it);
-                      const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
-                      const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
-                      const prod =
-                        found === true
-                          ? ['bg-success-wash text-approved-text', 'check-circle', `${product} found`]
-                          : it.anyway
-                            ? ['bg-warning-wash text-pending-text', 'flag', 'Sending anyway']
-                            : rxUnread(it)
-                              ? ['bg-danger-wash text-danger-text', 'times-circle', 'Can’t read the photo']
-                              : ['bg-danger-wash text-danger-text', 'times-circle', `${product} not found`];
-                      return (
-                        <div className="flex flex-col gap-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={cx(chip, prod[0])}>
-                              <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
-                              {prod[2]}
-                            </span>
-                            {aiPick ? (
-                              <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
-                                <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
-                                AI matched
-                              </span>
-                            ) : it.doctor ? (
-                              <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
-                                <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
-                                Picked by you
-                              </span>
-                            ) : null}
-                          </div>
-                          {/* no doctor yet: the closest matches to tap, or the dropdown */}
-                          {it.doctor ? null : <DoctorSelect {...pickFor(it)} chips />}
-                          {it.anyway && found !== true ? (
-                            <span className="flex items-center gap-1.5 text-12 leading-4 text-ds-secondary">
-                              <span className="min-w-0 flex-1">It goes marked “{product} not found”.</span>
-                              <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="shrink-0 font-semibold text-brand-text hover:underline">
-                                Undo
-                              </button>
-                            </span>
-                          ) : found !== true && it.doctor ? (
-                            <span className="text-12 leading-4 text-ds-secondary">Check the photo: retake it, or send it anyway.</span>
-                          ) : null}
-                        </div>
-                      );
+                      return photoBody(it);
                     }}
                     actions={({ approve, reject, canDecide, item }) => {
                       /* the approval cards' pair: two round buttons of the same kind, a word under each.
                          Left: Later (to the back of the deck). Right: ✓ — It's right (green), Send anyway (amber,
                          asks first) or, until a doctor is chosen, a grey ✓ that waits. */
                       const backR = item && String(item.id).startsWith('back:') ? back.find((x) => `back:${x.response}` === item.id) : null;
-                      const it = item && !backR ? items.find((x) => x.id === item.id) : null;
+                      const g = item && String(item.id).startsWith('doc:') ? docGroups.find((x) => x.id === item.id) : null;
+                      const it = item && !backR && !g ? items.find((x) => x.id === item.id) : null;
                       const st = it ? rxState(it) : '';
                       const nf = st === 'notfound' && Boolean(it?.doctor);
                       const main = backR
                         ? { label: 'Upload again', on: () => redoRow(backR), tone: 'text-danger-text', word: 'text-danger-text', icon: 'camera' }
-                        : st === 'ready'
-                          ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
-                          : nf
-                            ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
-                            : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, tone: 'text-ds-muted', word: 'text-ds-muted' };
+                        : g
+                          ? g.nf.length
+                            ? {
+                                label: 'Send anyway',
+                                on: () => {
+                                  setNfDoc(g.doctor.name);
+                                  setNfId(g.nf[0].id);
+                                },
+                                tone: 'text-[#d48806]',
+                                word: 'text-pending-text',
+                              }
+                            : { label: g.its.length > 1 ? `Send ${g.its.length}` : 'Send', on: approve, tone: 'text-success', word: 'text-success' }
+                          : st === 'ready'
+                            ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
+                            : nf
+                              ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
+                              : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, tone: 'text-ds-muted', word: 'text-ds-muted' };
                       const round =
                         'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
                       return (
@@ -2049,13 +2344,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               <div className="flex flex-col gap-3.5">
                 {[
                   backGroup,
-                  needItems.length
+                  needRows.length
                     ? {
                         id: 'need',
                         title: 'Needs you',
                         sub: 'Fix these, then send',
-                        count: needItems.length,
-                        rows: needItems.map((it) => listRow(it)),
+                        count: needRows.length,
+                        rows: needRows,
                         bg: '#d48806',
                         icon: 'exclamation-circle',
                         big: L.hot,
@@ -2073,13 +2368,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         big: '',
                       }
                     : null,
-                  readyItems.length
+                  readyRows.length
                     ? {
                         id: 'ready',
                         title: 'Ready to send',
                         sub: 'Send each, or all from the top',
-                        count: readyItems.length,
-                        rows: readyItems.map((it) => listRow(it)),
+                        count: readyRows.length,
+                        rows: readyRows,
                         bg: '#067d28',
                         icon: 'check',
                         big: L.ok,
@@ -2116,14 +2411,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         it={nfItem}
         thumb={nfItem ? thumbs[nfItem.id] : null}
         rx={rx}
-        onClose={() => setNfId(null)}
+        onClose={() => {
+          setNfId(null);
+          setNfDoc(null);
+        }}
         onRetake={() => nfItem && retake(nfItem)}
         onAnyway={() => {
-          if (nfItem) {
+          if (nfDoc) {
+            const its = items
+              .filter((x) => x.doctor?.name === nfDoc && !x.ok && !x.sending && ['ready', 'notfound'].includes(rxState(x)))
+              .map((x) => (rxState(x) === 'notfound' ? { ...x, anyway: 1 } : x));
+            its.forEach((x) => x.anyway && patch(x.id, { anyway: 1 }));
+            if (its.length) sendDoc(its);
+          } else if (nfItem) {
             patch(nfItem.id, { anyway: 1 });
             if (nfItem.doctor) sendOne({ ...nfItem, anyway: 1 });
           }
           setNfId(null);
+          setNfDoc(null);
         }}
       />
     </div>

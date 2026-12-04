@@ -53,7 +53,7 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
   const n = media.length;
   const k = n ? ((index % n) + n) % n : 0;
   const m = media[k];
-  const nav = 'pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none text-white hover:bg-white/15';
+  const nav = cx('pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none', light ? 'text-heading hover:bg-sunken' : 'text-white hover:bg-white/15');
   return (
     <div className={cx('relative h-full w-full overflow-hidden', light ? 'bg-sunken' : 'bg-[#111]', className)}>
       {m && m.ownZoom ? (
@@ -91,12 +91,26 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
           AI {score.value}%
         </span>
       ) : null}
+      {/* 4 Dec 2026 · light, more than one photo: story style — a bar per photo on top, tap the left / right side */}
+      {light && n > 1 ? (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-2 z-[3] flex gap-1">
+          {media.map((x, i) => (
+            <span key={x.id ?? i} className={cx('h-[3px] flex-1 rounded-full transition-colors duration-200', i <= k ? 'bg-heading/80' : 'bg-heading/15')} />
+          ))}
+        </div>
+      ) : null}
+      {light && n > 1 && onIndex ? (
+        <>
+          <button type="button" aria-label="The photo before" onClick={() => onIndex((k - 1 + n) % n)} className="absolute inset-y-0 left-0 z-[1] w-1/4 cursor-w-resize" />
+          <button type="button" aria-label="The next photo" onClick={() => onIndex((k + 1) % n)} className="absolute inset-y-0 right-0 z-[1] w-1/4 cursor-e-resize" />
+        </>
+      ) : null}
       {n > 1 && onIndex ? (
-        <div className="pointer-events-none absolute bottom-2 left-2.5 z-[3] flex items-center gap-0.5 rounded-full bg-black/55 px-0.5 backdrop-blur">
+        <div className={cx('pointer-events-none absolute bottom-2 left-2.5 z-[3] flex items-center gap-0.5 rounded-full px-0.5 backdrop-blur', light ? 'bg-surface/90 shadow-[0_1px_4px_rgba(16,24,40,0.18)]' : 'bg-black/55')}>
           <button type="button" aria-label="Previous photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k - 1 + n) % n)} className={nav}>
             ‹
           </button>
-          <span className="px-0.5 text-11 font-semibold tabular-nums text-white">
+          <span className={cx('px-0.5 text-11 font-semibold tabular-nums', light ? 'text-heading' : 'text-white')}>
             {k + 1}/{n}
           </span>
           <button type="button" aria-label="Next photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k + 1) % n)} className={nav}>
@@ -134,7 +148,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         ) : item.score ? (
           <span className={cx('absolute right-2.5 top-[18px] rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
         ) : null}
-        {front && item.overlay ? <div className="absolute inset-0 z-[2] [&>*]:pointer-events-auto pointer-events-none">{item.overlay}</div> : null}
+        {front && item.overlay ? <div className="absolute inset-0 z-[2] [&>*]:pointer-events-auto pointer-events-none">{typeof item.overlay === 'function' ? item.overlay(mediaIndex) : item.overlay}</div> : null}
         {front ? (
           <>
             <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-3 z-[3] -rotate-[14deg] rounded-lg border-4 border-success px-3 py-0.5 text-24 font-black tracking-wider text-success">
@@ -416,7 +430,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!actionsBelow} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!actionsBelow} />
           </div>
           {/* how many are left, on the side of the deck */}
           {count && items.length > 1 ? (
