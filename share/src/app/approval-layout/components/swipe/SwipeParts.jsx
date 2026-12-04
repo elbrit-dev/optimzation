@@ -131,7 +131,8 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
 /* 4 Dec 2026 · mediaLight: the light photo well (PhotoStrip light); item.overlay: buttons over the photo (Retake, Remove);
    item.aside: one control beside the title (the doctor's Change). Both on the front card only. */
 const STAMPS = { right: 'APPROVE', left: 'REJECT', leftTone: 'danger' };
-/* 4 Dec 2026 · room: space at the bottom for the ✕ ✓ floating over the card; off when they sit below it (actionsBelow),
+/* 4 Dec 2026 · room: space at the bottom for the ✕ ✓ floating over the card; off when they sit in the card's own
+   footer (docked): nothing scrolls under them,
    then the details scroll to the card's edge, a short fade shows there is more, and the page scrolls on at the end */
 export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS, mediaLight = false, room = true }) {
   const t = item.type || {};
@@ -160,7 +161,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
           </>
         ) : null}
       </div>
-      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? (room ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'touch-pan-y overflow-y-auto pb-3') : 'overflow-hidden pb-3')}>
+      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? (room ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'touch-pan-y overflow-y-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden') : 'overflow-hidden pb-3')}>
         {t.label ? (
           <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
             {t.icon ? `${t.icon} ` : ''}
@@ -177,6 +178,8 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         {front && detail ? <div className="mt-2 border-t border-line-subtle pt-3">{detail}</div> : null}
         {front && !room ? <div aria-hidden="true" className="pointer-events-none sticky bottom-0 -mx-3.5 -mb-3 mt-auto h-5 shrink-0 bg-gradient-to-t from-surface to-transparent" /> : null}
       </div>
+      {/* docked: the card's footer, where the deck's buttons sit (inside the card, under the details) */}
+      {!room ? <div aria-hidden="true" className="h-[88px] shrink-0" /> : null}
     </article>
   );
 }
@@ -269,8 +272,9 @@ const BACK_MS = 420;
 /* 3 Dec 2026 · `locked`: the front card is being edited in place, so it doesn't swipe (typing, scrolling the inputs)
    and the arrow keys stay in the inputs; ✓ still flies it off. */
 /* 4 Dec 2026 · mediaLight (see SwipeCard) and count: the "N more" tab on the deck's side (off where the screen shows the count) */
-/* 4 Dec 2026 · actionsBelow: the buttons on their own row under the card (no fade over the details) — the prescriptions deck */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, actionsBelow = false, className }) {
+/* 4 Dec 2026 · docked: the buttons inside the card, in its own footer — the details end above them, so nothing is under
+   a fade (the prescriptions deck) */
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, docked = false, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -407,11 +411,10 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
     >
       {front ? (
         <>
-          <div className={actionsBelow ? 'absolute inset-x-0 bottom-[92px] top-0' : 'contents'}>
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
             <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
-              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!actionsBelow} />
+              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} />
             </div>
           ) : null}
           <div
@@ -430,7 +433,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!actionsBelow} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} />
           </div>
           {/* how many are left, on the side of the deck */}
           {count && items.length > 1 ? (
@@ -438,10 +441,9 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               {items.length - 1} more
             </span>
           ) : null}
-          </div>
           {/* the floating ✕ ✓, on a soft fade so the details under them stay readable */}
-          {actionsNode && actionsBelow ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex h-[92px] flex-col justify-end pb-0.5">{actionsNode}</div> : null}
-          {actionsNode && !actionsBelow ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actionsNode}</div> : null}
+          {actionsNode && docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex h-[88px] flex-col justify-center">{actionsNode}</div> : null}
+          {actionsNode && !docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actionsNode}</div> : null}
         </>
       ) : (
         <div className="absolute inset-0 grid place-items-center p-6 text-center">

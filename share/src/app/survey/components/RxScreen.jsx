@@ -2207,13 +2207,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
-                <div className="flex h-[min(650px,calc(100dvh-140px))] min-h-[530px] flex-col pr-2">
+                <div className="flex h-[min(680px,calc(100dvh-120px))] min-h-[560px] flex-col pr-2">
                   <SwipeDeck
                     items={deckEntries.map(toDeckCard)}
-                    mediaBasis="basis-[50%]"
+                    mediaBasis="basis-[42%]"
                     mediaLight
                     count={false}
-                    actionsBelow
+                    docked
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
                     locked={Boolean(deckFront) && (deckFront.r ? true : deckFront.g ? deckFront.g.nf.length > 0 : rxState(deckFront.it) !== 'ready')}
                     onApprove={(id) => {
@@ -2248,14 +2248,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         const b = r?.returned || {};
                         return r ? (
                           <div className="flex flex-col gap-2.5">
-                            <div className="rounded-xl border border-danger-border bg-danger-wash px-3 py-2.5">
+                            <div className="rounded-xl border border-danger-border bg-danger-wash px-3 py-2">
                               <span className="flex items-center gap-1.5 text-12 font-bold text-danger-text">
                                 <Icon name="comment" size="var(--fs-12, 12px)" />
                                 Why it was sent back
                               </span>
-                              <p className="m-0 mt-1 text-14 font-medium leading-5 text-[#7f1d1d]">{b.note ? `“${b.note}”` : 'No reason given.'}</p>
+                              <p className="m-0 mt-0.5 text-13 font-medium leading-5 text-[#7f1d1d]">{b.note ? `“${b.note}”` : 'No reason given.'}</p>
                             </div>
-                            <span className="text-12 leading-[17px] text-ds-secondary">Take the photo again: it replaces the one sent, and goes back to your manager.</span>
+                            <span className="text-12 leading-[17px] text-ds-secondary">Upload again: the new photo replaces the one sent.</span>
                           </div>
                         ) : null;
                       }
