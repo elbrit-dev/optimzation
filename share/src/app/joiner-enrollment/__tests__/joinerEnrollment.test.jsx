@@ -47,10 +47,11 @@ describe('fields', () => {
     expect(payload.experience).toEqual([]); // hasExperience is off
   });
 
-  it('no longer asks for Aadhaar, PAN, payslips or an experience letter', () => {
+  it('asks for the Aadhaar and PAN copies, not payslips or an experience letter', () => {
     const form = fromServer(mockAnswer('partial'));
     const errors = validate(form, {}, { submit: true });
-    for (const kind of ['aadhaar', 'pan', 'payslip', 'experience_letter']) expect(errors[`doc.${kind}`]).toBeUndefined();
+    for (const kind of ['aadhaar', 'pan']) expect(errors[`doc.${kind}`]).toBeTruthy();
+    for (const kind of ['payslip', 'experience_letter']) expect(errors[`doc.${kind}`]).toBeUndefined();
     expect(FIELD.pan_number).toBeUndefined();
     expect(FIELD.custom_aadhaar_number).toBeUndefined();
   });
@@ -757,7 +758,6 @@ describe('medical insurance', () => {
     fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     fireEvent.change(await screen.findByLabelText("Spouse's name"), { target: { value: 'P Devi' } });
-    fireEvent.change(screen.getByLabelText("Spouse's age"), { target: { value: '27' } });
     fireEvent.change(screen.getByLabelText("Spouse's occupation"), { target: { value: 'Teacher' } });
     fireEvent.change(screen.getByLabelText('Marriage date'), { target: { value: '2024-05-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
