@@ -1703,6 +1703,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     { id: 'rejected', label: 'Rejected', n: hResp.filter((g) => g.status === 'rejected').length },
   ].filter((t) => t.id === 'all' || t.n);
   const hOn = hTabs.some((t) => t.id === hTab) ? hTab : 'all';
+  /* 4 Dec 2026 · a sent doctor's answer in History: its photos on a stack, the doctor, how many and when it went, where
+     it is now; opened: the photos (story style), each photo's checks, and its way — Sent → with the approver → Approved /
+     Rejected (by whom, when, why) */
+  const hhmm = (at) => (/\d{2}:\d{2}/.exec(String(at || '').slice(10)) || [''])[0];
   const sentRow = (g) => {
     const key = `sent:${g.key}`;
     const open = openRow === key;
@@ -1710,17 +1714,33 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const k = open ? openMi % n : 0;
     const m = g.files[k].rx || {};
     const last = g.files[0].rx || {};
-    const role = g.row.approval?.role || '';
+    const ap = g.row.approval || {};
+    const role = ap.role || '';
     const st =
       g.status === 'approved'
-        ? ['bg-success-wash text-approved-text', 'check-circle', 'Approved', 'Approved by your manager.']
+        ? ['bg-success-wash text-approved-text', 'check-circle', ap.auto ? 'Approved · AI' : 'Approved']
         : g.status === 'rejected'
-          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected', 'Rejected by your manager.']
-          : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting', `Waiting for ${role ? `your ${role}` : 'your manager'} to approve it.`];
+          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected']
+          : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting'];
     const name = g.row.subject?.label || 'A doctor';
     const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found)).length;
-    const when = rxWhen(last.at || g.row.submitted_on, today);
+    const sentAt = last.at || g.row.submitted_on;
+    const meta = [n > 1 ? `${n} prescriptions` : last.date ? `Dated ${last.date}` : '', hhmm(sentAt) ? `sent ${hhmm(sentAt)}` : rxWhen(sentAt, today)].filter(Boolean).join(' · ');
     const chip = 'inline-flex h-6 items-center gap-1 rounded-full px-2 text-11 font-semibold';
+    /* its way: three steps, the one it is at marked */
+    const done = g.status === 'approved' || g.status === 'rejected';
+    const steps = [
+      { label: 'Sent', sub: rxWhen(sentAt, today).replace(/^sent /, ''), tone: 'done' },
+      { label: role ? `With ${role}` : 'With approver', sub: done ? '' : 'checking now', tone: done ? 'done' : 'now' },
+      done
+        ? {
+            label: g.status === 'approved' ? 'Approved' : 'Rejected',
+            sub: [ap.by_name || (ap.auto ? 'AI' : ''), rxWhen(ap.at, today).replace(/^sent /, '')].filter(Boolean).join(' · '),
+            tone: g.status === 'approved' ? 'done' : 'bad',
+          }
+        : { label: 'Approved', sub: '', tone: 'next' },
+    ];
+    const dot = { done: 'bg-approved-text', now: 'bg-brand-fill ring-4 ring-brand-tint', bad: 'bg-danger-text', next: 'bg-line-strong' };
     return (
       <div key={g.key} className={cx(TILE, open ? OPENED : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
@@ -1731,7 +1751,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             aria-label={`${name}, ${st[2]}. ${open ? 'Close' : 'Open'} it`}
             className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
           >
-            <StackThumb src={photos.get(g.files[0].url)} n={n} state={g.status === 'rejected' ? 'notfound' : 'ready'} />
+            <StackThumb src={photos.get(g.files[0].url)} n={n} state={g.status === 'rejected' ? 'notfound' : g.status === 'approved' ? 'ready' : undefined} />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
                 <span className="truncate">{name}</span>
@@ -1739,7 +1759,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               </span>
               <span className="mt-0.5 flex min-w-0 items-center gap-1 text-12 leading-4 text-ds-secondary">
                 {flags ? <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0 text-pending-text" /> : null}
-                <span className="truncate tabular-nums">{[n > 1 ? `${n} prescriptions` : last.date, when].filter(Boolean).join(' · ')}</span>
+                <span className="truncate tabular-nums">{meta}</span>
               </span>
             </span>
           </button>
@@ -1750,6 +1770,28 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         </div>
         {open ? (
           <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
+            {/* its way */}
+            <ol aria-label="Where it is" className="m-0 flex list-none items-start p-0">
+              {steps.map((s, i) => (
+                <li key={s.label} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center">
+                  <span className="flex w-full items-center">
+                    <span className={cx('h-px flex-1', i === 0 ? 'bg-transparent' : steps[i - 1].tone === 'next' || s.tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
+                    <span className={cx('size-2.5 shrink-0 rounded-full', dot[s.tone])} />
+                    <span className={cx('h-px flex-1', i === steps.length - 1 ? 'bg-transparent' : s.tone === 'next' || steps[i + 1].tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
+                  </span>
+                  <span className={cx('max-w-full truncate px-1 text-11 font-semibold leading-4', s.tone === 'next' ? 'text-ds-muted' : s.tone === 'bad' ? 'text-danger-text' : 'text-heading')}>
+                    {s.label}
+                  </span>
+                  {s.sub ? <span className="-mt-1 max-w-full truncate px-1 text-10 leading-4 text-ds-secondary">{s.sub}</span> : null}
+                </li>
+              ))}
+            </ol>
+            {g.status === 'rejected' && ap.note ? (
+              <p className="m-0 flex items-start gap-1.5 rounded-lg bg-danger-wash px-2.5 py-1.5 text-12 leading-4 text-danger-text">
+                <Icon name="comment" size="var(--fs-10, 10px)" className="mt-[3px] shrink-0" />
+                <span>“{ap.note}”</span>
+              </p>
+            ) : null}
             <RxViewer media={sentMedia(g.files, name)} index={k} onIndex={setOpenMi} />
             <div className="flex flex-wrap items-center gap-1.5">
               {n > 1 ? (
@@ -1757,43 +1799,79 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                   Photo {k + 1} of {n}
                 </span>
               ) : null}
+              {m.date ? (
+                <span className="text-12 tabular-nums text-ds-secondary">
+                  {n > 1 ? '· ' : ''}Dated {m.date}
+                </span>
+              ) : null}
               {m.anyway || (m.checked && !m.found) ? (
                 <span className={cx(chip, 'bg-warning-wash text-pending-text')}>
-                  <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+                  <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0" />
                   Sent anyway · {product} not found
                 </span>
               ) : (
                 <span className={cx(chip, 'bg-success-wash text-approved-text')}>
-                  <Icon name="check-circle" size="var(--fs-12, 12px)" className="shrink-0" />
+                  <Icon name="check-circle" size="var(--fs-10, 10px)" className="shrink-0" />
                   {product} found
                 </span>
               )}
               {m.how === 'ai' ? (
                 <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
-                  <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+                  <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0" />
                   AI matched
                 </span>
               ) : m.how === 'rep' ? (
                 <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
-                  <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+                  <Icon name="user" size="var(--fs-10, 10px)" className="shrink-0" />
                   Picked by you
                 </span>
               ) : null}
             </div>
-            <span className="text-12 leading-4 text-ds-secondary">
-              {[m.date ? `Date on it ${m.date}` : '', rxWhen(m.at || g.row.submitted_on, today)].filter(Boolean).join(' · ')}
-              {m.date || m.at || g.row.submitted_on ? '. ' : ''}
-              {st[3]}
-            </span>
           </div>
         ) : null}
       </div>
     );
   };
-  const hRows = [
-    ...(hOn === 'all' || hOn === 'back' ? back.map((r) => backRow(r)) : []),
-    ...(hOn === 'back' ? [] : hOn === 'all' ? hResp : hOn === 'waiting' ? hWaiting : hResp.filter((g) => g.status === hOn)).map((g) => sentRow(g)),
-  ];
+  /* the History list: what was sent back first (it needs you), then the sent ones by the day they went — Today,
+     Yesterday, 2 Dec — newest first */
+  const dayOf = (g) => String(g.files[0]?.rx?.at || g.row.submitted_on || '').slice(0, 10);
+  const dayName = (d) => {
+    if (!d) return 'Earlier';
+    if (d === today) return 'Today';
+    const t = new Date(`${today}T00:00:00`);
+    t.setDate(t.getDate() - 1);
+    const y = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    if (d === y) return 'Yesterday';
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1] || ''}`;
+  };
+  const hHead = (id, text, n) => (
+    <h3 key={`h:${id}`} className="m-0 flex items-center gap-1.5 px-1 pt-1 text-11 font-bold uppercase tracking-[0.05em] text-ds-secondary">
+      {text}
+      <span className="font-semibold tabular-nums text-ds-muted">{n}</span>
+    </h3>
+  );
+  const hRows = (() => {
+    const out = [];
+    if ((hOn === 'all' || hOn === 'back') && back.length) {
+      if (hOn === 'all') out.push(hHead('back', 'Sent back · redo', back.length));
+      back.forEach((r) => out.push(backRow(r)));
+    }
+    if (hOn !== 'back') {
+      const list = hOn === 'all' ? hResp : hOn === 'waiting' ? hWaiting : hResp.filter((g) => g.status === hOn);
+      const days = [];
+      list.forEach((g) => {
+        const d = dayOf(g);
+        if (!days.length || days[days.length - 1].d !== d) days.push({ d, gs: [] });
+        days[days.length - 1].gs.push(g);
+      });
+      days.forEach((x) => {
+        out.push(hHead(x.d || 'earlier', dayName(x.d), x.gs.length));
+        x.gs.forEach((g) => out.push(sentRow(g)));
+      });
+    }
+    return out;
+  })();
   const backGroup = back.length
     ? {
         id: 'back',
