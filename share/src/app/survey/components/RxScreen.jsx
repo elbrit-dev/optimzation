@@ -263,6 +263,14 @@ function ProductLine({ it, product }) {
   );
 }
 
+/* 4 Dec 2026 · a doctor's colour, always the same one (the List's circles, the picker's tiles) */
+const DOC_TONES = ['bg-[#a3520b]', 'bg-[#0e7490]', 'bg-[#92400e]', 'bg-[#c2410c]', 'bg-[#1d4ed8]', 'bg-[#0f766e]', 'bg-[#6d28d9]', 'bg-[#be123c]'];
+function docTone(k) {
+  let h = 0;
+  for (const ch of String(k)) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return DOC_TONES[h % DOC_TONES.length];
+}
+
 /* THE DOCTOR, a dropdown: the AI's pick filled in ("AI pick"); open: a search over the rep's mapped doctors, the closest
    ones to the name read on the photo, and "Not here? Retake the photo". One is open at a time. */
 function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compact = false, changeLabel = 'Change', chips = false, pill = null }) {
@@ -306,8 +314,8 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
   const cap = found ? (busy ? 'Searching…' : `${found.length} found`) : it.match?.mine || !read ? 'Your doctors' : `Closest to “${read}”`;
   const listId = `rx-docs-${it.id}`;
   /* the closest matches to what the photo says (the AI's list), for one tap; the rest are in the sheet */
-  const near = (it.match?.doctors || []).slice(0, 3);
-  const showChips = chips && !has && near.length > 0;
+  const near = (it.match?.doctors || []).slice(0, 6);
+  const showChips = chips && !has;
   return (
     <div className={pill || (compact && has) ? 'shrink-0' : 'flex flex-col gap-1.5'}>
       {pill ? (
@@ -316,33 +324,66 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
           {has ? changeLabel : 'Choose doctor'}
         </button>
       ) : showChips ? (
+        /* 4 Dec 2026 · no doctor yet: what the photo says on one line, then the closest doctors as tiles in one row (swipe
+           it sideways; the AI's closest first), and Search at the end — one tap, no scrolling down the card */
         <div className="flex flex-col gap-2">
-          <span className="text-12 font-semibold text-ds-secondary">{read && !it.match?.mine ? `Closest to “${read}”` : 'Your doctors'} · tap the right one</span>
-          <div className="flex flex-wrap gap-2">
-            {near.map((d, i) => (
-              <button
-                key={d.name}
-                type="button"
-                onClick={() => onPick({ name: d.name, label: d.label, meta: d.meta || '' })}
-                title={d.meta || d.label}
-                className={cx(
-                  'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-13 font-semibold text-heading transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
-                  i === 0 && d.name === it.match?.pick ? 'border-brand-fill bg-brand-tint' : 'border-line-strong bg-surface hover:bg-sunken',
-                )}
-              >
-                {i === 0 && d.name === it.match?.pick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
-                <span className="truncate">{d.label}</span>
-              </button>
-            ))}
+          <div className="flex min-w-0 items-center gap-2 rounded-xl bg-warning-wash px-2.5 py-1.5">
+            <Icon name="user-plus" size="var(--fs-14, 14px)" className="shrink-0 text-pending-text" />
+            <span className="min-w-0 truncate text-12 font-medium leading-4 text-pending-text">
+              {read ? (
+                <>
+                  Says <b className="font-semibold">“{read}”</b> · not one of your doctors
+                </>
+              ) : (
+                'Name not readable on the photo'
+              )}
+            </span>
+          </div>
+          <div role="listbox" aria-label="Your closest doctors" className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {near.map((d, i) => {
+              const best = i === 0 && (d.name === it.match?.pick || (it.match?.fit || 0) > 0);
+              return (
+                <button
+                  key={d.name}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onPick({ name: d.name, label: d.label, meta: d.meta || '' })}
+                  title={d.meta || d.label}
+                  className={cx(
+                    'flex w-[136px] shrink-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
+                    best ? 'border-brand-fill bg-brand-tint' : 'border-line-strong bg-surface hover:bg-sunken',
+                  )}
+                >
+                  <span className={cx('grid size-8 shrink-0 place-items-center rounded-full text-11 font-bold text-white', docTone(d.name))}>{rxInitials(d.label)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-12 font-semibold leading-4 text-heading">{d.label}</span>
+                    <span className={cx('flex items-center gap-1 truncate text-10 leading-4', best ? 'font-semibold text-brand-text' : 'text-ds-secondary')}>
+                      {best ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0" /> : null}
+                      <span className="truncate">
+                        {best
+                          ? 'Closest'
+                          : String(d.meta || '')
+                              .split('·')
+                              .pop()
+                              .trim() || 'Your doctor'}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={onOpen}
               aria-haspopup="dialog"
               aria-expanded={open}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-line-strong bg-surface px-3 text-13 font-medium text-ds-secondary transition-colors hover:bg-sunken hover:text-heading"
+              className="flex w-[96px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong bg-surface px-2 py-1.5 text-12 font-semibold text-ds-secondary transition-colors hover:bg-sunken hover:text-heading"
             >
               <Icon name="search" size="var(--fs-12, 12px)" />
-              Other doctor
+              {near.length ? 'Search' : 'Find doctor'}
             </button>
           </div>
         </div>
@@ -870,10 +911,70 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const [view, setView] = useState('todo');
   const [sel, setSel] = useState('all');
   const [look, setLook] = useState('cards'); /* To do as Cards (one photo at a time) or the List */
-  const [shut, setShut] = useState(() => new Set()); /* the List's closed groups */
   const [backLater, setBackLater] = useState({}); /* sent-back cards sent to the back of the deck */
   const [openRow, setOpenRow] = useState(null); /* the List's card opened in place */
   const [openMi, setOpenMi] = useState(0); /* the photo shown in an opened card */
+  const [lf, setLf] = useState('all'); /* the List's chip: all, need, reading, ready, back */
+  const [ld, setLd] = useState(null); /* the List's circle (null: all of them) */
+  const [lg, setLg] = useState('doctor'); /* the List's circles: by doctor or by day */
+  const [pileOpen, setPileOpen] = useState(false);
+  const [sendAsk, setSendAsk] = useState(false); /* Send: the sheet that asks first */
+  const pileRef = useRef(null);
+  const pileWrap = useRef(null);
+  const pileRects = useRef(null);
+  const lgPrev = useRef(lg);
+  /* the grouping changed: the chosen bubble arcs up and over to the front, the other dips and slides behind */
+  useLayoutEffect(() => {
+    const box = pileRef.current;
+    if (!box) return;
+    const b = box.getBoundingClientRect();
+    const els = [...box.querySelectorAll('[data-k]')];
+    const prev = pileRects.current;
+    const was = lgPrev.current;
+    const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prev && was !== lg && !calm && typeof els[0]?.animate === 'function') {
+      const spring = 'cubic-bezier(.34,1.56,.64,1)';
+      els.forEach((el) => {
+        const pr = prev[el.dataset.k];
+        if (!pr) return;
+        const r = el.getBoundingClientRect();
+        const dx = pr.x - (r.left - b.left);
+        const dy = pr.y - (r.top - b.top);
+        if (el.dataset.k === lg)
+          el.animate(
+            [{ transform: `translate(${dx}px,${dy}px) scale(1)` }, { transform: `translate(${dx * 0.5}px,${dy - 26}px) scale(1.4)`, offset: 0.5 }, { transform: 'translate(0,0) scale(1.12)' }],
+            { duration: 560, easing: spring },
+          );
+        else
+          el.animate(
+            [{ transform: `translate(${dx}px,${dy}px) scale(1.12)` }, { transform: `translate(${dx * 0.5}px,${dy + 18}px) scale(.8)`, offset: 0.5 }, { transform: 'translate(0,0) scale(1)' }],
+            { duration: 560, easing: spring },
+          );
+      });
+      const n = box.querySelector('[data-n]');
+      n?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.3)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 400, easing: spring });
+    }
+    lgPrev.current = lg;
+    pileRects.current = Object.fromEntries(
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return [el.dataset.k, { x: r.left - b.left, y: r.top - b.top }];
+      }),
+    );
+  });
+  useEffect(() => {
+    if (!pileOpen) return undefined;
+    const off = (e) => {
+      if (!pileWrap.current?.contains(e.target)) setPileOpen(false);
+    };
+    const esc = (e) => e.key === 'Escape' && setPileOpen(false);
+    document.addEventListener('pointerdown', off);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', off);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [pileOpen]);
   const [nfDoc, setNfDoc] = useState(null); /* Send anyway for a doctor's card: all its photos */
   const frontRef = useRef(null); /* the card in front of the deck, kept in front until it's acted on */
   const [openPick, setOpenPick] = useState(null);
@@ -1163,8 +1264,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     return {
       id: it.id,
       type: st === 'reading' ? { label: 'Reading the photo…', color: '#0958d9' } : st === 'error' ? { label: 'Didn’t go through', color: '#b42318' } : {},
-      title: st === 'reading' ? 'Reading the photo…' : it.doctor?.label || (read ? `It says “${read}”` : 'Doctor not found on the photo'),
-      subtitle: st === 'reading' ? `Finding the doctor and ${product}` : rxDate(it) ? `Date on it: ${rxDate(it)}` : '',
+      title: st === 'reading' ? 'Reading the photo…' : it.doctor?.label || 'Which doctor is it?',
+      subtitle:
+        st === 'reading'
+          ? `Finding the doctor and ${product}`
+          : [rxDate(it) ? `Date on it: ${rxDate(it)}` : '', it.doctor ? '' : rxFound(it) === true ? `${product} found` : `${product} not found`].filter(Boolean).join(' · '),
       checks: [],
       aside: st !== 'reading' && st !== 'error' && it.doctor ? <DoctorSelect {...pickFor(it)} compact /> : null,
       overlay:
@@ -1339,7 +1443,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     }
     if (p && p !== document.body && p !== document.documentElement) p.scrollTop += d;
     else window.scrollBy(0, d);
-  }, [sel]);
+  }, [sel, lf, ld, lg]);
   useEffect(() => {
     // the open circle stays in view in the strip — sideways only, the page itself never moves
     const box = stripRef.current;
@@ -1349,7 +1453,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const r = el.getBoundingClientRect();
     if (r.left >= b.left && r.right <= b.right) return;
     box.scrollTo({ left: box.scrollLeft + (r.left - b.left) - (b.width - r.width) / 2, behavior: 'smooth' });
-  }, [sel]);
+  }, [sel, ld]);
   // the words typed in Survey Center, tidied: stray line breaks and spaces read as one paragraph
   const desc = String(survey.description || '')
     .replace(/\s+/g, ' ')
@@ -1405,41 +1509,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           }))
       : back.flatMap((r) => (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f && f.url).map((f) => ({ url: f.url, response: r.response, mine: true }))),
   );
-  /* one group of the List (and of the Sent back group): a compact header card — a coloured circle, the name, a line,
-     the count, a chevron to fold it — and its prescriptions under it as separate cards */
-  const groupCard = (g) => {
-    const open = !shut.has(g.id);
-    return (
-      <section key={g.id} aria-label={g.title} className="flex flex-col gap-1.5">
-        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-          <button
-            type="button"
-            aria-expanded={open}
-            className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-sunken"
-            onClick={() =>
-              setShut((x) => {
-                const n = new Set(x);
-                if (n.has(g.id)) n.delete(g.id);
-                else n.add(g.id);
-                return n;
-              })
-            }
-          >
-            <span className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: g.bg }} aria-hidden="true">
-              <Icon name={g.icon} size="var(--fs-14, 14px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-14 font-bold leading-5 text-heading">{g.title}</span>
-              <span className="block truncate text-12 leading-4 text-ds-secondary">{g.sub}</span>
-            </span>
-            <span className={cx('min-w-6 text-right text-18 font-extrabold tabular-nums', g.big)}>{g.count}</span>
-            <Icon name="chevron-down" size="sm" className={cx('shrink-0 text-ds-muted transition-transform duration-200', open && 'rotate-180')} />
-          </button>
-        </div>
-        {open ? g.rows : null}
-      </section>
-    );
-  };
   /* the List's card frame and its small action pill */
   const TILE = 'overflow-hidden rounded-xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200';
   const QUICK = 'inline-flex h-7 flex-none items-center gap-1 rounded-full px-2.5 text-12 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
@@ -1472,23 +1541,26 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             ) : null}
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className={cx(chip, prod[0])}>
-            <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
-            {prod[2]}
-          </span>
-          {aiPick ? (
-            <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
-              <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
-              AI matched
+        {/* no doctor yet: the product is on the card's date line, the picker gets the room */}
+        {it.doctor ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={cx(chip, prod[0])}>
+              <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
+              {prod[2]}
             </span>
-          ) : it.doctor ? (
-            <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
-              <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
-              Picked by you
-            </span>
-          ) : null}
-        </div>
+            {aiPick ? (
+              <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
+                <Icon name="sparkles" size="var(--fs-12, 12px)" className="shrink-0" />
+                AI matched
+              </span>
+            ) : it.doctor ? (
+              <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
+                <Icon name="user" size="var(--fs-12, 12px)" className="shrink-0" />
+                Picked by you
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {/* no doctor yet: the closest matches to tap, or the dropdown */}
         {it.doctor ? null : <DoctorSelect {...pickFor(it)} chips />}
         {it.anyway && found !== true ? (
@@ -1872,18 +1944,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     }
     return out;
   })();
-  const backGroup = back.length
-    ? {
-        id: 'back',
-        title: 'Sent back',
-        sub: 'Redo and upload again',
-        count: back.length,
-        rows: back.map((r) => backRow(r)),
-        bg: 'var(--intent-danger-text)',
-        icon: 'replay',
-        big: L.hot,
-      }
-    : null;
 
   /* a photo not sent yet, as a compact card: the photo, the doctor (sparkle when the AI found them), the date and a
      short coloured note on one line, and the one thing to do; tap it to open it right here */
@@ -1893,7 +1953,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const found = rxFound(it);
     const open = openRow === it.id;
     const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
-    const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || (read ? `It says “${read}”` : 'Doctor not found on the photo');
+    const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || 'No doctor';
     const note =
       st === 'reading'
         ? ['text-brand-text', 'info-circle', 'Reading…']
@@ -1902,11 +1962,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           : st === 'notfound'
             ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
-              ? ['text-pending-text', 'user-plus', 'Choose the doctor']
+              ? ['text-pending-text', 'user-plus', read ? `Says “${read}”` : 'Name not readable']
               : it.anyway && found !== true
                 ? ['text-pending-text', 'flag', 'Sending anyway']
                 : ['text-approved-text', 'check-circle', product];
-    const date = rxDate(it);
+    const date = st === 'doctor' ? '' : rxDate(it); /* no doctor: the line says what the photo says, not the date */
     return (
       <div key={it.id} className={cx(TILE, open ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
@@ -1975,7 +2035,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         {open ? (
           <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
             {thumbs[it.id] ? <RxViewer media={[{ id: it.id, kind: 'photo', label: 'Prescription', src: thumbs[it.id], alt: title }]} index={0} /> : null}
-            {st === 'reading' ? null : card(it, false, true)}
+            {st === 'reading' ? null : st === 'error' ? card(it, false, true) : photoBody(it)}
             <div className="flex items-center justify-center gap-5 text-12 font-semibold">
               {st !== 'notfound' ? (
                 <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
@@ -1994,10 +2054,101 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     );
   };
 
-  /* the List's sections: a doctor's photos as one card (Needs you when any lacks the product), the rest one by one */
-  const needRows = [...docGroups.filter((g) => g.nf.length).map((g) => docRow(g)), ...needItems.filter((x) => !inDoc.has(x.id)).map((it) => listRow(it))];
-  const readyRows = [...docGroups.filter((g) => !g.nf.length).map((g) => docRow(g)), ...readyItems.filter((x) => !inDoc.has(x.id)).map((it) => listRow(it))];
-
+  /* 4 Dec 2026 · THE LIST, like Settlement Approvals: chips for what is left (All · Need you · Sent back · Reading ·
+     Ready), a row of circles — All (a pile: tap it again to group by doctor or by day), then a circle per doctor (or
+     per day) with what it needs on the line below — then the cards of the chip and the circle chosen. In All, small
+     headers keep the order: Sent back, Need you, Reading, Ready. */
+  const listEntries = [
+    ...back.map((r) => {
+      const fs = (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f && f.url);
+      return {
+        key: `back:${r.response}`,
+        cat: 'back',
+        doc: r.subject?.name || '_none',
+        label: r.subject?.label || 'A doctor',
+        day: fs[0]?.rx?.date || '',
+        n: Math.max(1, fs.length),
+        node: () => backRow(r),
+      };
+    }),
+    ...docGroups.map((g) => ({ key: g.id, cat: g.nf.length ? 'need' : 'ready', doc: g.doctor.name, label: g.doctor.label, day: rxDate(g.its[0]), n: g.its.length, node: () => docRow(g) })),
+    ...items
+      .filter((x) => !inDoc.has(x.id))
+      .map((it) => {
+        const st = rxState(it);
+        return {
+          key: it.id,
+          cat: st === 'reading' ? 'reading' : st === 'ready' ? 'ready' : 'need',
+          doc: it.doctor?.name || (st === 'reading' ? '_reading' : '_none'),
+          label: it.doctor?.label || (st === 'reading' ? 'Reading…' : 'No doctor'),
+          day: rxDate(it),
+          n: 1,
+          node: () => listRow(it),
+        };
+      }),
+  ];
+  /* the chips, as the Approvals' status tags: an icon and a count in the tag's colour; pressed, the tag fills */
+  const CATS = [
+    { id: 'all', label: 'All', icon: 'th-large', on: 'border-[#1d4ed8] bg-[#1d4ed8]', ic: 'text-[#1d4ed8]', badge: 'bg-[#e4edff] text-[#1d4ed8]', dot: 'bg-[#1d4ed8]' },
+    { id: 'need', label: 'Need you', icon: 'flag', on: 'border-[#d97706] bg-[#d97706]', ic: 'text-[#d97706]', badge: 'bg-[#d97706] text-white', dot: 'bg-[#d97706]', st: 'text-[#9a5b00]' },
+    { id: 'back', label: 'Sent back', icon: 'replay', on: 'border-[#b42331] bg-[#b42331]', ic: 'text-[#b42331]', badge: 'bg-[#fde8ea] text-[#b42331]', dot: 'bg-[#b42331]', st: 'text-[#b42331]' },
+    { id: 'reading', label: 'Reading', icon: 'clock', on: 'border-[#64748b] bg-[#64748b]', ic: 'text-[#64748b]', badge: 'bg-[#eceff5] text-[#64748b]', dot: 'bg-[#64748b]', st: 'text-ds-muted' },
+    { id: 'ready', label: 'Ready', icon: 'check', on: 'border-[#16a34a] bg-[#16a34a]', ic: 'text-[#16a34a]', badge: 'bg-[#e3f6ea] text-[#16a34a]', dot: 'bg-[#16a34a]', st: 'text-[#13713b]' },
+  ];
+  const catN = (id) => (id === 'all' ? listEntries.length : listEntries.filter((e) => e.cat === id).length);
+  const lfOn = lf === 'all' || catN(lf) ? lf : 'all';
+  const inCat = lfOn === 'all' ? listEntries : listEntries.filter((e) => e.cat === lfOn);
+  /* a circle per doctor (or per day): their photos, and the most pressing thing (sent back, need you, reading, ready) */
+  const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const WD3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dayParts = (d) => {
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(d || '').trim());
+    if (!m) return null;
+    const dt = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    return { n: Number(m[1]), label: `${WD3[dt.getDay()]} ${Number(m[1])} ${MON3[Number(m[2]) - 1]}`, t: dt.getTime() };
+  };
+  const gkey = (e) => (lg === 'day' ? (dayParts(e.day) ? e.day : '_none') : e.doc);
+  const listDocs = (() => {
+    const by = new Map();
+    inCat.forEach((e) => {
+      const k = gkey(e);
+      if (!by.has(k)) by.set(k, { key: k, label: lg === 'day' ? dayParts(e.day)?.label || 'No date' : e.label, n: 0, back: 0, need: 0, reading: 0, ready: 0 });
+      const d = by.get(k);
+      d.n += e.n;
+      d[e.cat] += 1;
+    });
+    const out = [...by.values()].map((d) => ({ ...d, cat: d.back ? 'back' : d.need ? 'need' : d.reading ? 'reading' : 'ready' }));
+    if (lg === 'day') out.sort((x, y) => (dayParts(y.key)?.t || 0) - (dayParts(x.key)?.t || 0));
+    else out.sort((x, y) => y.back + y.need - (x.back + x.need) || y.n - x.n);
+    return out;
+  })();
+  const ldOn = ld && listDocs.some((d) => d.key === ld) ? ld : null;
+  const listShown = (() => {
+    const shown = ldOn ? inCat.filter((e) => gkey(e) === ldOn) : inCat;
+    if (lfOn !== 'all' || ldOn) return shown.map((e) => e.node());
+    const out = [];
+    ['back', 'need', 'reading', 'ready'].forEach((id) => {
+      const es = shown.filter((e) => e.cat === id);
+      if (!es.length) return;
+      const cdef = CATS.find((x) => x.id === id);
+      out.push(
+        <h3 key={`h:${id}`} className="m-0 flex items-center gap-1.5 px-1 pt-1 text-11 font-bold uppercase tracking-[0.05em] text-ds-secondary">
+          <span aria-hidden="true" className={cx('size-1.5 rounded-full', cdef.dot)} />
+          {cdef.label}
+          <span className="font-semibold tabular-nums text-ds-muted">{es.length}</span>
+        </h3>,
+      );
+      es.forEach((e) => out.push(e.node()));
+    });
+    return out;
+  })();
+  /* the circles' colours (as the Approvals' teams), each doctor always the same one */
+  const AV_TONES = ['bg-[#a3520b]', 'bg-[#0e7490]', 'bg-[#92400e]', 'bg-[#c2410c]', 'bg-[#1d4ed8]', 'bg-[#0f766e]', 'bg-[#6d28d9]', 'bg-[#be123c]'];
+  const toneOf = (k) => {
+    let h = 0;
+    for (const ch of String(k)) h = (h * 31 + ch.charCodeAt(0)) % 997;
+    return AV_TONES[h % AV_TONES.length];
+  };
   return (
     <div ref={rootRef} className="mx-auto flex min-h-full w-full max-w-[640px] shrink-0 flex-col">
       {/* THE TOP, the same as every survey (nothing pinned; it scrolls with the page) and on every view — To do, one
@@ -2085,12 +2236,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               setSel('all');
               setOpenPick(null);
             }}
-            hint={look === 'cards' ? 'Swipe right to send · left for later' : 'Tap a circle to see one photo'}
+            hint={look === 'cards' ? 'Swipe right to send · left for later' : 'Pick what to see, or a doctor'}
           />
         ) : null}
 
         {/* what's left, and the two actions — in the page (nothing floats over the list) */}
-        {!history && items.length ? (
+        {!history && items.length && look === 'cards' ? (
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate text-13 font-semibold tabular-nums">
               {look === 'cards' ? (
@@ -2114,7 +2265,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               <button
                 type="button"
                 disabled={!readyN || sending || survey.state === 'missed'}
-                onClick={send}
+                onClick={() => setSendAsk(true)}
                 className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-fill px-3.5 text-13 font-semibold text-on-brand shadow-[0_2px_8px_rgba(9,88,217,0.25)] transition-[background-color,transform] duration-150 hover:bg-brand-fill-hover active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
               >
                 {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-12, 12px)" />}
@@ -2124,78 +2275,176 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </div>
         ) : null}
 
-        {/* All and a circle per photo — the same strip as every survey's doctors (RecordTabs' circles) */}
-        {!history && items.length && look === 'list' ? (
-          <div ref={stripRef} className="ds-scroll-x -mx-1 flex gap-1 px-1 py-1">
-            <div role="tablist" aria-label="Prescriptions: All, or one at a time" className="flex gap-1">
-              {[{ id: 'all' }, ...items].map((x) => {
-                const on = sel === x.id;
-                const all = x.id === 'all';
-                const s = all ? '' : rxState(x);
-                const tone = on
-                  ? 'bg-heading text-on-brand outline outline-2 outline-offset-2 outline-heading'
-                  : all || s === 'reading' || s === 'error'
-                    ? 'border border-line-strong bg-surface text-heading'
-                    : s === 'ready'
-                      ? 'border border-success bg-success-wash text-success'
-                      : s === 'doctor'
-                        ? 'border border-warning-border bg-warning-wash text-pending-text'
-                        : 'border border-danger-border bg-danger-wash text-danger-text';
-                const name = all
-                  ? 'All'
-                  : s === 'reading'
-                    ? 'Reading…'
-                    : x.doctor
-                      ? rxFirst(x.doctor.label)
-                      : s === 'doctor'
-                        ? 'No name'
-                        : rxReadName(x)
-                          ? rxFirst(rxReadName(x).replace(/^dr\.?\s*/i, ''))
-                          : 'Not read';
-                return (
-                  <button
-                    key={x.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    aria-label={
-                      all
-                        ? `All prescriptions as a list, ${needN} need you`
-                        : `${x.doctor?.label || 'A prescription'}, ${s === 'ready' ? 'ready' : s === 'reading' ? 'being read' : s === 'doctor' ? 'choose the doctor' : `${product} not found`}`
-                    }
-                    title={x.doctor?.label || undefined}
-                    onClick={() => {
-                      keepPlace();
-                      setSel(all && on && items.length ? items[0].id : x.id);
-                      setOpenPick(null);
-                    }}
-                    className="group flex w-[4.25rem] shrink-0 flex-col items-center gap-1 pt-1.5"
-                  >
-                    <span className="relative">
-                      <span className={cx('flex size-12 items-center justify-center rounded-full text-14 font-semibold transition-colors', tone)}>
-                        {all ? <Icon name="list" size="var(--fs-18)" /> : s === 'reading' ? <Spinner /> : x.doctor ? rxInitials(x.doctor.label) : '?'}
-                      </span>
-                      {all && needN ? (
-                        <span
-                          aria-hidden="true"
-                          className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-page bg-[#d48806] px-1 text-10 font-bold leading-none text-on-brand"
+        {/* 4 Dec 2026 · the List, like Settlement Approvals: the status tags, then the circles (All, a doctor or a day each) */}
+        {!history && items.length && look === 'list'
+          ? (() => {
+              const allNeed = inCat.filter((e) => e.cat === 'need' || e.cat === 'back').length;
+              const allPhotos = inCat.reduce((t, e) => t + e.n, 0);
+              const NODE = 'relative flex w-24 shrink-0 flex-col items-center gap-1.5 rounded-[14px] border-b-[3px] px-1 pb-3 pt-1 transition-colors duration-150 hover:bg-surface';
+              const NM = 'max-w-[92px] truncate text-center text-14 font-semibold leading-[1.2]';
+              const ST = 'whitespace-nowrap text-center text-12 font-semibold leading-[1.2]';
+              const BADGE =
+                'absolute -right-1 -top-1 z-[5] grid h-[22px] min-w-[22px] place-items-center rounded-full bg-[#2563eb] px-1.5 text-12 font-bold tabular-nums text-white shadow-[0_0_0_2px_#fff]';
+              const GICON = { doctor: 'user', day: 'calendar' };
+              const pile = [lg === 'doctor' ? 'day' : 'doctor', lg];
+              const pickAll = () => {
+                keepPlace();
+                setLd(null);
+                setOpenRow(null);
+              };
+              return (
+                <div className="flex flex-col gap-2.5">
+                  {/* the circles: All (a pile — tap it again to group by doctor or by day), then one each */}
+                  <div ref={pileWrap} className="relative flex min-w-0 flex-col">
+                    <div
+                      ref={stripRef}
+                      role="tablist"
+                      aria-label={lg === 'day' ? 'Days' : 'Doctors'}
+                      className="-mx-0.5 -mt-1 flex gap-1.5 overflow-x-auto px-0.5 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    >
+                      <div role="tab" aria-selected={!ldOn} className={cx(NODE, 'w-28', !ldOn ? 'border-b-[#2563eb]' : 'border-transparent')}>
+                        <button
+                          ref={pileRef}
+                          type="button"
+                          aria-haspopup="menu"
+                          aria-expanded={pileOpen}
+                          aria-label={`Grouped by ${lg}. ${ldOn ? 'Show all' : 'Change the grouping'}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (ldOn) pickAll();
+                            else setPileOpen((o) => !o);
+                          }}
+                          className="relative flex h-[60px] items-center rounded-full pl-0.5 active:scale-[0.98]"
                         >
-                          {needN}
-                        </span>
-                      ) : null}
-                      {!all && s === 'ready' && !on ? (
-                        <span aria-hidden="true" className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-page bg-success text-on-brand">
-                          <Icon name="check" size="var(--fs-8)" />
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className={cx('w-full truncate text-center text-11 leading-4', on ? 'font-semibold text-heading' : 'text-ds-secondary')}>{name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
+                          {pile.map((k, i) => (
+                            <span key={k} data-k={k} style={{ zIndex: i + 1 }} className={cx(L.pav, k === lg && L.pavOn, k === lg && !ldOn && L.pavSel)}>
+                              <Icon name={GICON[k]} size="var(--fs-16, 16px)" className="relative" />
+                            </span>
+                          ))}
+                          {allNeed ? (
+                            <span data-n="1" className={cx(BADGE, 'right-0 -top-1')}>
+                              {allNeed}
+                            </span>
+                          ) : null}
+                        </button>
+                        <button type="button" onClick={pickAll} className="flex flex-col items-center gap-1.5 rounded-lg">
+                          <span className={cx(NM, !ldOn ? 'text-[#2563eb]' : 'text-heading')}>
+                            {lg === 'day' ? 'All days' : 'All doctors'}
+                            <i aria-hidden="true" className={L.caret} />
+                          </span>
+                          <span className={cx(ST, allNeed ? 'text-[#9a5b00]' : 'text-[#13713b]')}>{allNeed ? `${allNeed} need you` : `${allPhotos} ready`}</span>
+                        </button>
+                      </div>
+                      {listDocs.map((d) => {
+                        const on = ldOn === d.key;
+                        const cdef = CATS.find((x) => x.id === d.cat);
+                        const needs = d.back + d.need;
+                        const day = lg === 'day' ? dayParts(d.key) : null;
+                        const st = d.back ? 'Sent back' : d.need ? `${d.need} need you` : d.reading ? 'Reading…' : `${d.n} ready`;
+                        return (
+                          <button
+                            key={d.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={on}
+                            aria-label={`${d.label}, ${d.n} photo${d.n === 1 ? '' : 's'}, ${st}`}
+                            title={d.label}
+                            onClick={() => {
+                              keepPlace();
+                              setLd(on ? null : d.key);
+                              setOpenRow(null);
+                              setPileOpen(false);
+                            }}
+                            className={cx(NODE, on ? 'border-b-[#2563eb]' : 'border-transparent')}
+                          >
+                            <span
+                              className={cx(
+                                'relative grid size-[60px] place-items-center rounded-full font-extrabold tracking-[-0.02em] transition-shadow duration-200',
+                                day
+                                  ? 'border-[3px] border-[#2563eb] bg-surface text-[22px] text-heading'
+                                  : String(d.key).startsWith('_')
+                                    ? 'bg-[#64748b] text-18 text-white'
+                                    : cx(toneOf(d.key), 'text-18 text-white'),
+                                on && 'shadow-[0_0_0_3px_#fff,0_0_0_5px_#2563eb]',
+                              )}
+                            >
+                              {day ? day.n : d.key === '_reading' ? <Spinner className="border-white/40 border-t-white" /> : String(d.key).startsWith('_') ? '?' : rxInitials(d.label)}
+                              {needs ? <span className={BADGE}>{needs}</span> : null}
+                            </span>
+                            <span className={cx(NM, on ? 'text-[#2563eb]' : 'text-heading')}>{lg === 'day' ? d.label : String(d.key).startsWith('_') ? d.label : rxFirst(d.label)}</span>
+                            <span className={cx(ST, cdef.st)}>{st}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {pileOpen ? (
+                      <div
+                        role="menu"
+                        className={cx(
+                          'absolute left-0.5 top-[76px] z-20 min-w-[170px] rounded-[14px] border border-line-strong bg-surface p-1.5 shadow-[0_14px_30px_-12px_rgba(15,23,42,0.35)]',
+                          L.gpop,
+                        )}
+                      >
+                        {['doctor', 'day'].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={lg === k}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPileOpen(false);
+                              if (lg === k) return;
+                              setLg(k);
+                              setLd(null);
+                              setOpenRow(null);
+                            }}
+                            className={cx(
+                              'flex h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[15px] font-semibold',
+                              lg === k ? 'bg-[#e8efff] text-[#2563eb]' : 'text-heading hover:bg-sunken',
+                            )}
+                          >
+                            <Icon name={GICON[k]} size="var(--fs-16, 16px)" />
+                            By {k}
+                            {lg === k ? <Icon name="check" size="var(--fs-14, 14px)" className="ml-auto" /> : null}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  {/* the status tags */}
+                  <div role="tablist" aria-label="What is left" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {CATS.filter((x) => x.id === 'all' || catN(x.id)).map((x) => {
+                      const on = lfOn === x.id;
+                      return (
+                        <button
+                          key={x.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={on}
+                          aria-label={`${x.label}, ${catN(x.id)}`}
+                          onClick={() => {
+                            keepPlace();
+                            setLf(x.id);
+                            setLd(null);
+                            setOpenRow(null);
+                          }}
+                          className={cx(
+                            'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pl-2 pr-2.5 transition-[background-color,border-color,color] duration-150',
+                            on ? cx(x.on, 'text-white') : 'border-line-strong bg-surface text-ds-secondary hover:bg-sunken',
+                          )}
+                        >
+                          <Icon name={x.icon} size="var(--fs-14, 14px)" className={on ? 'text-white' : x.ic} />
+                          <b className="whitespace-nowrap text-13 font-semibold">{x.label}</b>
+                          <span className={cx('grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-12 font-bold tabular-nums', on ? 'bg-white/25 text-white' : x.badge)}>{catN(x.id)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()
+          : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-3.5 px-4 pb-4 pt-3">
@@ -2411,7 +2660,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     }}
                     empty={
                       readyN
-                        ? { title: 'All checked', text: `${readyN} ready to send. Your manager approves them next.`, action: { label: `Send ${readyN} ready`, onClick: send } }
+                        ? { title: 'All checked', text: `${readyN} ready to send. Your manager approves them next.`, action: { label: `Send ${readyN} ready`, onClick: () => setSendAsk(true) } }
                         : {
                             title: 'All sent',
                             text: 'Your manager approves them next. History shows where each one is.',
@@ -2424,49 +2673,54 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             ) : picked ? (
               <div className="min-h-[70dvh]">{card(picked, true)}</div>
             ) : (
-              <div className="flex flex-col gap-3.5">
-                {[
-                  backGroup,
-                  needRows.length
-                    ? {
-                        id: 'need',
-                        title: 'Needs you',
-                        sub: 'Fix these, then send',
-                        count: needRows.length,
-                        rows: needRows,
-                        bg: '#d48806',
-                        icon: 'exclamation-circle',
-                        big: L.hot,
-                      }
-                    : null,
-                  readingItems.length
-                    ? {
-                        id: 'reading',
-                        title: 'Reading',
-                        sub: `The AI is finding the doctor and ${product}`,
-                        count: readingItems.length,
-                        rows: readingItems.map((it) => listRow(it)),
-                        bg: '#0958d9',
-                        icon: 'spinner',
-                        big: '',
-                      }
-                    : null,
-                  readyRows.length
-                    ? {
-                        id: 'ready',
-                        title: 'Ready to send',
-                        sub: 'Send each, or all from the top',
-                        count: readyRows.length,
-                        rows: readyRows,
-                        bg: '#067d28',
-                        icon: 'check',
-                        big: L.ok,
-                      }
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .map((g) => groupCard(g))}
-              </div>
+              <>
+                {/* the List's bar, as the Approvals' approve bar: where things are (tap: what needs you), Add photos, Send N (asks first) — it stays in view at the bottom while the list scrolls */}
+                <div role="tabpanel" aria-label="Prescriptions" className="flex flex-col gap-2">
+                  {listShown.length ? listShown : <p className="py-8 text-center text-12 text-ds-muted">Nothing here.</p>}
+                </div>
+                <div className="sticky z-20 mt-1" style={{ bottom: `calc(${navOver} + 8px)` }}>
+                  <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface/95 py-2 pl-1.5 pr-2 shadow-[0_8px_24px_-10px_rgba(15,23,42,0.35),0_1px_2px_rgba(15,23,42,0.06)] backdrop-blur">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!needN) return;
+                        keepPlace();
+                        setLf(needRows.length ? 'need' : 'back');
+                        setLd(null);
+                        setOpenRow(null);
+                      }}
+                      aria-label={needN ? `${needN} need you. Show them` : 'Nothing needs you'}
+                      className="min-w-0 flex-1 rounded-xl px-2 py-1 text-left transition-colors hover:bg-sunken active:scale-[0.99]"
+                    >
+                      <strong className="block truncate text-[15px] font-bold leading-5 tabular-nums text-heading">
+                        {readyN} of {items.length} ready to send
+                      </strong>
+                      <span className={cx('block truncate text-12 font-semibold leading-4', needN ? 'text-pending-text' : 'text-approved-text')}>
+                        {needN ? `${needN} need you · tap to see` : 'Nothing waiting on you'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Add photos"
+                      title="Add photos"
+                      disabled={survey.state === 'missed'}
+                      onClick={() => setCamera({ redo: null, session: [] })}
+                      className="grid size-11 shrink-0 place-items-center rounded-[14px] border border-brand-fill bg-surface text-brand-text transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.96] disabled:opacity-50"
+                    >
+                      <Icon name="camera" size="var(--fs-18, 18px)" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!readyN || sending || survey.state === 'missed'}
+                      onClick={() => setSendAsk(true)}
+                      className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] bg-brand-fill px-4 text-[15px] font-bold text-on-brand shadow-[0_8px_20px_-10px_rgba(9,88,217,0.9)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
+                    >
+                      {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-14, 14px)" />}
+                      {sending ? 'Sending…' : readyN ? `Send ${readyN}` : 'Send'}
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </>
         )}
@@ -2490,6 +2744,67 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           if (fresh.size) put((prev) => prev.map((x) => (fresh.has(x.id) ? { ...x, later: 0 } : !x.ok ? { ...x, later: x.later || 1 } : x)));
         }}
       />
+      {/* 4 Dec 2026 · Send asks first: who gets sent (each doctor, how many), what stays here, then Send N */}
+      <Sheet.Root open={sendAsk} onOpenChange={(o) => !o && setSendAsk(false)}>
+        <Sheet.Popup surface="app">
+          <Sheet.Header>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Sheet.Title>
+                Send {readyN} prescription{readyN === 1 ? '' : 's'}
+              </Sheet.Title>
+              <Sheet.Description>
+                {groups.length} doctor{groups.length === 1 ? '' : 's'} · your manager checks them next
+              </Sheet.Description>
+            </div>
+            <Sheet.Close />
+          </Sheet.Header>
+          <Sheet.Body>
+            <div className="flex flex-col gap-1.5 pb-2">
+              {groups.map((g) => {
+                const anyway = g.items.filter((x) => x.anyway && rxFound(x) !== true).length;
+                return (
+                  <div key={g.doctor} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2">
+                    <span className={cx('grid size-9 shrink-0 place-items-center rounded-full text-12 font-bold text-white', toneOf(g.doctor))}>{rxInitials(g.label)}</span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-14 font-semibold leading-5 text-heading">{g.label}</b>
+                      <span className="block text-12 leading-4 text-ds-secondary">
+                        {g.items.length} prescription{g.items.length === 1 ? '' : 's'}
+                        {anyway ? ` · ${anyway} sent anyway` : ''}
+                      </span>
+                    </span>
+                    <Icon name="check-circle" size="var(--fs-16, 16px)" className="shrink-0 text-approved-text" />
+                  </div>
+                );
+              })}
+              {needN ? (
+                <p className="m-0 mt-1 flex items-center gap-1.5 rounded-lg bg-warning-wash px-3 py-2 text-12 font-medium text-pending-text">
+                  <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
+                  {needN} more need you first. They stay here until they are fixed.
+                </p>
+              ) : null}
+            </div>
+          </Sheet.Body>
+          <Sheet.Footer>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setSendAsk(false)} className="h-12 flex-none rounded-[14px] px-5 text-[15px] font-semibold text-brand-text transition-colors hover:bg-brand-tint">
+                Not now
+              </button>
+              <button
+                type="button"
+                disabled={!readyN || sending}
+                onClick={async () => {
+                  setSendAsk(false);
+                  await send();
+                }}
+                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[14px] bg-brand-fill text-[16px] font-bold text-on-brand shadow-[0_8px_20px_-10px_rgba(9,88,217,0.9)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
+              >
+                <Icon name="send" size="var(--fs-16, 16px)" />
+                Send {readyN}
+              </button>
+            </div>
+          </Sheet.Footer>
+        </Sheet.Popup>
+      </Sheet.Root>
       <NotFoundSheet
         it={nfItem}
         thumb={nfItem ? thumbs[nfItem.id] : null}
