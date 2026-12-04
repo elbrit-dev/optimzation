@@ -1809,7 +1809,7 @@ PLASMIC.registerComponent(DoctorListDownload, {
   name: "DoctorListDownload",
   displayName: "Doctor List Download",
   description:
-    "A \"Download\" pill that saves the FULL doctor list (every active doctor the signed-in user can see, not just the loaded page) as Excel: Dr Code, Dr Name, Dr City, Dr HQ, Speciality, Category, Role Profile, Department, Emp Name, Emp Code — one row per doctor per role-profile seat. Reads with the user's own token, so ERP permissions decide which doctors are included. Drop it into the Doctors DataProvider (Views) \"Header actions\" slot to sit next to the \"20 / page\" pill.",
+    "A \"Download\" pill that saves the FULL doctor list (every active doctor the signed-in user can see, not just the loaded page) as Excel: Dr Code, Dr Name, Dr City, Dr HQ, Speciality, Category, then one column per department holding the BE in that department's seat as \"Name (Emp code)\" — one row per doctor. Reads with the user's own token, so ERP permissions decide which doctors are included. Drop it into the Doctors DataProvider (Views) \"Header actions\" slot to sit next to the \"20 / page\" pill.",
   props: {
     erpUrl: { type: "string", defaultValue: "https://erp.elbrit.org/api/method/graphql", description: "ERP GraphQL endpoint." },
     authToken: { type: "string", description: "Signed-in user's ERP token (bind localStorage.getItem(\"token\")). Empty = read localStorage \"token\" itself." },
