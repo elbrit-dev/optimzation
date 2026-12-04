@@ -1901,12 +1901,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
-                <div className="flex h-[min(580px,calc(100dvh-190px))] min-h-[460px] flex-col pr-2">
+                <div className="flex h-[min(650px,calc(100dvh-140px))] min-h-[530px] flex-col pr-2">
                   <SwipeDeck
                     items={deckEntries.map(toDeckCard)}
                     mediaBasis="basis-[40%]"
                     mediaLight
                     count={false}
+                    actionsBelow
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
                     locked={Boolean(deckFront) && (Boolean(deckFront.r) || rxState(deckFront.it) !== 'ready')}
                     onApprove={(id) => {
