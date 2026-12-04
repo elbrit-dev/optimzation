@@ -400,6 +400,17 @@ describe('<JoinerEnrollment>', () => {
     expect((await screen.findByLabelText('Religion')).value).toBe('Christian'); // saved as a draft on the way out
   });
 
+  it('the back gesture steps back inside the form and never leaves the page', async () => {
+    render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
+    await openForm();
+    await screen.findByLabelText('Religion');
+    window.history.back(); // the phone's back gesture: form -> welcome
+    expect(await screen.findByRole('heading', { name: /Welcome to Elbrit/ })).toBeTruthy();
+    window.history.back(); // again, on the welcome screen: stays
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('heading', { name: /Welcome to Elbrit/ })).toBeTruthy();
+  });
+
   it('shows the Elbrit logo', async () => {
     render(<JoinerEnrollment client={createMockClient({ scenario: 'partial', delay: 0 })} />);
     expect(await screen.findByAltText('Elbrit Life Sciences')).toBeTruthy();

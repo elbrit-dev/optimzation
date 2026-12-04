@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Card, Field, Icon, ProgressBar, SectionLabel, Select, Sheet, StatusPill, Switch, cx, initialsOf } from '@/design-system';
 import { getEndpointConfigFromUrlKeyAsync } from '@/app/graphql-playground/constants';
+import { useBackLayer } from '@/components/BackGuard';
 import { PinnedBar, PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { createErpClient, createMockClient } from '../data/client';
 import {
@@ -121,6 +122,16 @@ export function JoinerEnrollment({
   const visible = Boolean(answer?.eligible) && (answer.needed !== false || shownRef.current);
   if (visible) shownRef.current = true;
 
+  /* The phone's back gesture / button steps back INSIDE the form - a step, then the welcome
+     screen - and never leaves it for the page behind (the dashboard, as the login -> home gate).
+     The page is left by submitting (Continue) only. A document viewer or a picker open on top
+     takes the press first (the design system's sheets have their own back layer). */
+  const formBackRef = useRef(null);
+  useBackLayer(visible, ({ rearm }) => {
+    formBackRef.current?.();
+    rearm();
+  }, 'joiner-enrollment');
+
   /* Nothing at all until the ERP says the form is needed: not signed in, loading, a load error, no
      employee record, not a joiner, nothing missing. As the login -> home gate the page goes home on
      onStatus without anything flashing on screen first. */
@@ -146,6 +157,7 @@ export function JoinerEnrollment({
         onSubmitted={onSubmitted}
         onDone={onDone}
         onExit={showWelcome && !answer.submitted_on ? () => setStarted(false) : undefined}
+        backRef={formBackRef}
       />
     );
   }
@@ -373,7 +385,7 @@ function WelcomeScreen({ answer, onBack, onStart }) {
 }
 
 
-function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDone, onExit }) {
+function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDone, onExit, backRef }) {
   const [form, setForm] = useState(() => fromServer(answer));
   const [documents, setDocuments] = useState(() => answer.documents ?? {});
   const [touched, setTouched] = useState(() => new Set());
@@ -478,6 +490,10 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
     }
     onExit?.();
   }
+  /* The back gesture (JoinerEnrollment's back layer): the same as the Back button, while editing and
+     not mid-save. On the Submitted card it does nothing - Continue leaves. */
+  if (backRef) backRef.current = () => { if (editing && !busy) back(); };
+  useEffect(() => () => { if (backRef) backRef.current = null; }, [backRef]);
   const touch = (key) => setTouched((t) => (t.has(key) ? t : new Set(t).add(key)));
 
   const change = useCallback((updater) => {
