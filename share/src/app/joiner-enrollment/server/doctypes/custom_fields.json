@@ -209,5 +209,41 @@
   "label": "Mother's Date of Birth",
   "fieldtype": "Date",
   "insert_after": "mother_age"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "bank_name",
+  "label": "Bank Name",
+  "fieldtype": "Data",
+  "read_only": 1,
+  "description": "Copied from the Employee on every save of the form.",
+  "insert_after": "bank_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "bank_ac_no",
+  "label": "Bank Account Number",
+  "fieldtype": "Data",
+  "read_only": 1,
+  "description": "Copied from the Employee on every save of the form.",
+  "insert_after": "bank_name"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "aadhaar_attachment",
+  "label": "Aadhaar Copy",
+  "fieldtype": "Attach",
+  "insert_after": "driving_licence_number"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Enrollment",
+  "fieldname": "pan_attachment",
+  "label": "PAN Copy",
+  "fieldtype": "Attach",
+  "insert_after": "aadhaar_attachment"
  }
 ]

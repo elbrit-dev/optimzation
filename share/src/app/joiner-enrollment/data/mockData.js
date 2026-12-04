@@ -10,7 +10,7 @@ const OPTIONS = {
 };
 
 const EMPTY_DOCS = {
-  photo: [], driving_licence: [], passport: [], signature: [],
+  photo: [], aadhaar: [], pan: [], driving_licence: [], passport: [], signature: [],
 };
 
 const base = {
@@ -89,7 +89,7 @@ export function mockAnswer(scenario = 'partial') {
       epf_nominees: epfNominees,
       eps_family: epsFamily,
       documents: {
-        ...EMPTY_DOCS, photo: doc('photo'), driving_licence: doc('licence'),
+        ...EMPTY_DOCS, photo: doc('photo'), aadhaar: doc('aadhaar'), pan: doc('pan'), driving_licence: doc('licence'),
         signature: [{ name: 'F-signature', file_name: 'signature.png', file_url: '' }],
       },
     };

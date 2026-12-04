@@ -439,6 +439,8 @@ describe('<JoinerEnrollment>', () => {
     const form = fromServer(mockAnswer('new'));
     const errors = validate(form, {}, { submit: true });
     expect(errors['doc.photo']).toBe('Upload your passport-size photo.');
+    expect(errors['doc.aadhaar']).toBe('Upload your Aadhaar card copy.');
+    expect(errors['doc.pan']).toBe('Upload your PAN card copy.');
     expect(errors['doc.passbook']).toBeUndefined(); // no longer asked
     expect(errors['doc.driving_licence']).toBeUndefined(); // optional
     expect(errors.custom_driving_licence_number).toBeUndefined();
@@ -591,7 +593,7 @@ describe('abbreviations, document view and e-signature', () => {
     globalThis.URL.createObjectURL = createObjectURL;
     globalThis.URL.revokeObjectURL = vi.fn();
     await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
-    const input = document.querySelectorAll('input[type="file"]')[1]; // driving licence
+    const input = document.querySelectorAll('input[type="file"]')[3]; // driving licence (after photo, Aadhaar, PAN)
     const file = new File(['png'], 'licence-back.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
     fireEvent.click(await screen.findByRole('button', { name: 'View licence-back.png' }));

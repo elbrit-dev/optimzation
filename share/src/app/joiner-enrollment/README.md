@@ -66,12 +66,17 @@ a key starting with `custom_` is stored on the Enrollment without the prefix
 | Declaration | | declaration_accepted, declaration_date, status = Submitted, submitted_on (set by the script on submit) |
 | Documents | private Files attached to the Employee, named `enroll-<kind>-<file>`; the photo also becomes Employee.image |
 
-Documents: photo (required); driving licence and passport (optional). The bank
-passbook is no longer asked. 5 MB each. Submit also needs the
-declaration ticked. Aadhaar, PAN, payslips and the experience / relieving
-letter are NOT asked here — the careers portal collects them with the
-application (Job Applicant custom_aadhaar_card, custom_pan_card,
-custom_payslip_1..3, custom_previous_offer_letter).
+Documents: photo, Aadhaar card (front and back) and PAN card (required); driving
+licence and passport (optional). The bank passbook is no longer asked. 5 MB each.
+The first Aadhaar / PAN file is also linked in the Enrollment's Attach fields
+`aadhaar_attachment` / `pan_attachment` (Custom Fields, `custom_fields.json`; not on
+Employee). The bank name and account number stay on Employee and are copied to the
+Enrollment's read-only `bank_name` / `bank_ac_no` on every save. Submit also needs the
+declaration ticked. Payslips and the experience / relieving letter are NOT
+asked here — the careers portal collects them with the application (Job
+Applicant custom_payslip_1..3, custom_previous_offer_letter). The portal also
+collects Aadhaar and PAN (custom_aadhaar_card, custom_pan_card); the form now
+asks for them again so the copies are on the Employee.
 
 **Every field is required on submit**, in the screen (data/fields.js) and the
 server script alike, except both addresses and the UAN, which come from the
