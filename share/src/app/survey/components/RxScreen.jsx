@@ -615,9 +615,8 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   );
   const innerBare = (
     <>
-      {s !== 'notfound' || !it.doctor ? (
-        <DoctorSelect api={api} campaign={campaign} it={it} open={openPick === it.id} onOpen={() => setOpenPick(openPick === it.id ? null : it.id)} onPick={(d) => onPick(d)} onRetake={onRetake} />
-      ) : null}
+      {/* the doctor first, and always changeable (a photo whose product wasn't found too) */}
+      <DoctorSelect api={api} campaign={campaign} it={it} open={openPick === it.id} onOpen={() => setOpenPick(openPick === it.id ? null : it.id)} onPick={(d) => onPick(d)} onRetake={onRetake} />
       {s === 'notfound' ? (
         <>
           <span className="text-13 leading-[18px] text-ds-secondary">
@@ -865,6 +864,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const [sel, setSel] = useState('all');
   const [look, setLook] = useState('cards'); /* To do as Cards (one photo at a time) or the List */
   const [shut, setShut] = useState(() => new Set()); /* the List's closed groups */
+  const [backLater, setBackLater] = useState({}); /* sent-back cards sent to the back of the deck */
+  const [openRow, setOpenRow] = useState(null); /* the List's card opened in place */
+  const frontRef = useRef(null); /* the card in front of the deck, kept in front until it's acted on */
   const [openPick, setOpenPick] = useState(null);
   const [nfId, setNfId] = useState(null);
   const [camera, setCamera] = useState(null); /* null | { redo, session: [ids] } */
@@ -1083,13 +1085,38 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const readyItems = items.filter((x) => rxState(x) === 'ready');
   const needN = needItems.length + back.length;
   /* the deck keeps the photos' order (a card you just fixed stays in front for its ✓); Later sends one to the back */
-  const deckItems = items
-    .filter((x) => !x.ok && !x.sending)
-    .map((x, i) => [x, i])
-    .sort((a, b) => (a[0].later || 0) - (b[0].later || 0) || a[1] - b[1])
-    .map((p) => p[0]);
+  /* 4 Dec 2026 · THE CARDS DECK, in this order: the photos being sent and read (just taken), the answers the manager
+     sent back, what needs you, then the rest. Later sends a card to the back. The card in front stays in front until
+     it is acted on, so a photo that finishes reading doesn't jump away under the rep's thumb. */
+  const rankOf = (x) => {
+    const st = rxState(x);
+    return st === 'reading' ? 0 : st === 'ready' ? 3 : 2;
+  };
+  const deckEntries = [
+    ...items.filter((x) => !x.ok && !x.sending).map((x, i) => ({ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i })),
+    ...back.map((r, i) => ({ id: `back:${r.response}`, r, rank: 1, later: backLater[r.response] || 0, i })),
+  ].sort((x, y) => x.later - y.later || x.rank - y.rank || x.i - y.i);
+  {
+    const at = frontRef.current ? deckEntries.findIndex((e) => e.id === frontRef.current) : -1;
+    if (at > 0) deckEntries.unshift(deckEntries.splice(at, 1)[0]);
+  }
+  const deckFront = deckEntries[0] || null;
+  /* a sent-back answer as a card: the photo(s) sent, the doctor, who sent it back; the reason is in the card's body */
+  const backCard = (e) => {
+    const b = e.r.returned || {};
+    const files = (Array.isArray(e.r.answers?.[RX_Q]) ? e.r.answers[RX_Q] : []).filter((f) => f && f.url);
+    return {
+      id: e.id,
+      type: { label: 'Sent back', color: '#b42318' },
+      title: e.r.subject?.label || 'A doctor',
+      subtitle: b.by_name ? `Sent back by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'Sent back by your manager',
+      checks: [],
+      media: files.map((f, i) => ({ id: f.url, kind: 'photo', label: files.length > 1 ? `Sent photo ${i + 1}` : 'Sent photo', src: photos.get(f.url) || null, alt: 'The photo that was sent' })),
+    };
+  };
   /* one photo as a card of the approval layout's deck: the photo, what it is, who, the checks */
-  const toDeckCard = (it) => {
+  const toDeckCard = (e) => (e.r ? backCard(e) : itemCard(e.it));
+  const itemCard = (it) => {
     const st = rxState(it);
     const found = rxFound(it);
     const read = rxReadName(it);
@@ -1183,6 +1210,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   ) : null;
   const history = view === 'history';
   const [descOpen, setDescOpen] = useState(false);
+  useEffect(() => {
+    frontRef.current = deckFront ? deckFront.id : null;
+  });
   const stripRef = useRef(null);
   /* 4 Dec 2026 · a tap on a circle keeps the page where it is: the strip stays at the same place on the screen while the
      view under it changes (one photo ↔ another ↔ the list), instead of the page jumping to the top */
@@ -1259,38 +1289,53 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   );
   /* the List's row (the approval layout's row): tap it to open the photo's card (change the doctor, retake,
      remove); the one thing to do is the pill on the right */
+  const photos = usePhotos(
+    api,
+    history
+      ? sent
+          .filter((p) => p.file)
+          .slice(0, 40)
+          .map((p) => ({
+            url: p.file.url,
+            response: p.row.response,
+            mine: true,
+          }))
+      : back.flatMap((r) => (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f && f.url).map((f) => ({ url: f.url, response: r.response, mine: true }))),
+  );
   /* one group of the List (and the Sent back group above the deck): the approval layout's group card — a coloured
      circle, the name, a line, the big count, a chevron to fold it */
   const groupCard = (g) => {
     const open = !shut.has(g.id);
     return (
-      <section key={g.id} aria-label={g.title} className={L.g}>
-        <button
-          type="button"
-          className={L.gh}
-          aria-expanded={open}
-          onClick={() =>
-            setShut((x) => {
-              const n = new Set(x);
-              if (n.has(g.id)) n.delete(g.id);
-              else n.add(g.id);
-              return n;
-            })
-          }
-        >
-          <span className="flex min-w-0 items-center gap-3">
-            <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
-              <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
+      <section key={g.id} aria-label={g.title} className="flex flex-col gap-2">
+        <div className={L.g}>
+          <button
+            type="button"
+            className={L.gh}
+            aria-expanded={open}
+            onClick={() =>
+              setShut((x) => {
+                const n = new Set(x);
+                if (n.has(g.id)) n.delete(g.id);
+                else n.add(g.id);
+                return n;
+              })
+            }
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
+                <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={L.ghName}>{g.title}</span>
+                <span className={L.ghSub}>{g.sub}</span>
+              </span>
             </span>
-            <span className="min-w-0 flex-1">
-              <span className={L.ghName}>{g.title}</span>
-              <span className={L.ghSub}>{g.sub}</span>
-            </span>
-          </span>
-          <span className={cx(L.big, 'tabular-nums', g.big)}>{g.count}</span>
-          <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
-        </button>
-        {open ? <div className={L.rows}>{g.rows}</div> : null}
+            <span className={cx(L.big, 'tabular-nums', g.big)}>{g.count}</span>
+            <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
+          </button>
+        </div>
+        {open ? g.rows : null}
       </section>
     );
   };
@@ -1299,30 +1344,54 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const b = r.returned || {};
     const who = b.by_name ? `By ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'By your manager';
     return (
-      <div key={r.response} className={L.brow}>
-        <button type="button" className={L.browBtn} onClick={() => redoRow(r)} aria-label={`${r.subject?.label || 'A doctor'}: ${who}. Upload again`}>
-          <span className="grid size-10 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
-            <Icon name="replay" size="var(--fs-14, 14px)" />
-          </span>
-          <span className="min-w-0">
-            <span className={L.bt}>{r.subject?.label || 'A doctor'}</span>
-            <span className={L.bs}>{who}</span>
-            {b.note ? (
-              <span className={cx(L.ai, L.aiBad)}>
-                <Icon name="comment" size="sm" />
-                <span className="min-w-0">“{b.note}”</span>
-              </span>
-            ) : null}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => redoRow(r)}
-          className="inline-flex h-[30px] flex-none items-center gap-1 rounded-full bg-danger-wash px-2.5 text-13 font-bold text-danger-text transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]"
-        >
-          <Icon name="camera" size="var(--fs-12, 12px)" />
-          Upload again
-        </button>
+      <div
+        key={r.response}
+        className={cx(
+          'overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200',
+          openRow === `back:${r.response}` ? 'border-danger-border shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line',
+        )}
+      >
+        <div className="flex items-center gap-2 pr-3">
+          <button
+            type="button"
+            className={cx(L.browBtn, 'pl-3')}
+            aria-expanded={openRow === `back:${r.response}`}
+            onClick={() => setOpenRow((o) => (o === `back:${r.response}` ? null : `back:${r.response}`))}
+            aria-label={`${r.subject?.label || 'A doctor'}: ${who}. Open it`}
+          >
+            <span className="grid size-10 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
+              <Icon name="replay" size="var(--fs-14, 14px)" />
+            </span>
+            <span className="min-w-0">
+              <span className={L.bt}>{r.subject?.label || 'A doctor'}</span>
+              <span className={L.bs}>{who}</span>
+              {b.note ? (
+                <span className={cx(L.ai, L.aiBad)}>
+                  <Icon name="comment" size="sm" />
+                  <span className="min-w-0">“{b.note}”</span>
+                </span>
+              ) : null}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => redoRow(r)}
+            className="inline-flex h-[30px] flex-none items-center gap-1 rounded-full bg-danger-wash px-2.5 text-13 font-bold text-danger-text transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]"
+          >
+            <Icon name="camera" size="var(--fs-12, 12px)" />
+            Upload again
+          </button>
+        </div>
+        {openRow === `back:${r.response}` ? (
+          <div className="flex flex-col gap-2.5 border-t border-line px-3 pb-3 pt-3">
+            {(Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : [])
+              .filter((f) => f && f.url && photos.get(f.url))
+              .map((f) => (
+                <PhotoPop key={f.url} src={photos.get(f.url)} name={r.subject?.label || 'The photo sent'} />
+              ))}
+            <span className="text-12 leading-[17px] text-ds-secondary">Take the photo again: it replaces the one sent, and goes back to your manager.</span>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -1359,77 +1428,90 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 : [L.aiOk, 'check-circle', `${product} on it`];
     const quick = 'inline-flex h-[30px] flex-none items-center gap-1 rounded-full px-2.5 text-13 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
     return (
-      <div key={it.id} className={L.brow}>
-        <button
-          type="button"
-          className={L.browBtn}
-          onClick={() => {
-            keepPlace();
-            setSel(it.id);
-            setOpenPick(null);
-          }}
-          aria-label={`${title}. Open the photo`}
-        >
-          <Thumb small src={thumbs[it.id]} state={st} />
-          <span className="min-w-0">
-            <span className={L.bt}>
-              {title}
-              {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="ml-1 text-brand-text" /> : null}
-            </span>
-            <span className={L.bs}>{rxDate(it) || (st === 'reading' ? 'Takes a few seconds' : 'No date read')}</span>
-            <span className={cx(L.ai, note[0])}>
-              <Icon name={note[1]} size="sm" />
-              <span className="min-w-0">{note[2]}</span>
-            </span>
-          </span>
-        </button>
-        {st === 'ready' ? (
-          <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(quick, 'bg-success-wash text-approved-text')}>
-            <Icon name="send" size="var(--fs-12, 12px)" />
-            Send
-          </button>
-        ) : st === 'notfound' && it.doctor ? (
-          <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(quick, 'bg-warning-wash text-pending-text')}>
-            <Icon name="send" size="var(--fs-12, 12px)" />
-            Send anyway
-          </button>
-        ) : st === 'doctor' || st === 'notfound' ? (
-          <DoctorSelect
-            api={api}
-            campaign={campaign}
-            it={it}
-            open={openPick === it.id}
-            onOpen={() => setOpenPick(openPick === it.id ? null : it.id)}
-            onPick={(d) => {
-              patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+      <div
+        key={it.id}
+        className={cx(
+          'overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200',
+          openRow === it.id ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line',
+        )}
+      >
+        <div className="flex items-center gap-2 pr-3">
+          <button
+            type="button"
+            className={cx(L.browBtn, 'pl-3')}
+            aria-expanded={openRow === it.id}
+            onClick={() => {
+              setOpenRow((o) => (o === it.id ? null : it.id));
               setOpenPick(null);
             }}
-            onRetake={() => retake(it)}
-            pill={cx(quick, 'bg-brand-tint text-brand-text')}
-          />
-        ) : st === 'error' ? (
-          <button type="button" onClick={() => patch(it.id, { step: 'upload', err: '' })} className={cx(quick, 'bg-brand-tint text-brand-text')}>
-            <Icon name="replay" size="var(--fs-12, 12px)" />
-            Try again
+            aria-label={`${title}. ${openRow === it.id ? 'Close' : 'Open'} it`}
+          >
+            <Thumb small src={thumbs[it.id]} state={st} />
+            <span className="min-w-0">
+              <span className={L.bt}>
+                {title}
+                {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="ml-1 text-brand-text" /> : null}
+              </span>
+              <span className={L.bs}>{rxDate(it) || (st === 'reading' ? 'Takes a few seconds' : 'No date read')}</span>
+              <span className={cx(L.ai, note[0])}>
+                <Icon name={note[1]} size="sm" />
+                <span className="min-w-0">{note[2]}</span>
+              </span>
+            </span>
           </button>
+          {st === 'ready' ? (
+            <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(quick, 'bg-success-wash text-approved-text')}>
+              <Icon name="send" size="var(--fs-12, 12px)" />
+              Send
+            </button>
+          ) : st === 'notfound' && it.doctor ? (
+            <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(quick, 'bg-warning-wash text-pending-text')}>
+              <Icon name="send" size="var(--fs-12, 12px)" />
+              Send anyway
+            </button>
+          ) : st === 'doctor' || st === 'notfound' ? (
+            <DoctorSelect
+              api={api}
+              campaign={campaign}
+              it={it}
+              open={openPick === it.id}
+              onOpen={() => setOpenPick(openPick === it.id ? null : it.id)}
+              onPick={(d) => {
+                patch(it.id, { doctor: d, how: it.match?.pick && it.match.pick === d.name ? 'ai' : 'rep' });
+                setOpenPick(null);
+              }}
+              onRetake={() => retake(it)}
+              pill={cx(quick, 'bg-brand-tint text-brand-text')}
+            />
+          ) : st === 'error' ? (
+            <button type="button" onClick={() => patch(it.id, { step: 'upload', err: '' })} className={cx(quick, 'bg-brand-tint text-brand-text')}>
+              <Icon name="replay" size="var(--fs-12, 12px)" />
+              Try again
+            </button>
+          ) : null}
+        </div>
+        {/* opened right here: the photo, the doctor (change it), what is left to do, Retake / Remove */}
+        {openRow === it.id ? (
+          <div className="flex flex-col gap-3 border-t border-line px-3 pb-3 pt-3">
+            {thumbs[it.id] ? <PhotoPop src={thumbs[it.id]} name={title} /> : null}
+            {st === 'reading' ? null : card(it, false, true)}
+            <div className="flex items-center justify-center gap-5 text-12 font-semibold">
+              {st !== 'notfound' ? (
+                <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
+                  <Icon name="camera" size="var(--fs-12, 12px)" />
+                  Retake photo
+                </button>
+              ) : null}
+              <button type="button" onClick={() => removeIds([it.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
+                <Icon name="trash" size="var(--fs-12, 12px)" />
+                Remove
+              </button>
+            </div>
+          </div>
         ) : null}
       </div>
     );
   };
-
-  const photos = usePhotos(
-    api,
-    history
-      ? sent
-          .filter((p) => p.file)
-          .slice(0, 40)
-          .map((p) => ({
-            url: p.file.url,
-            response: p.row.response,
-            mine: true,
-          }))
-      : [],
-  );
 
   return (
     <div ref={rootRef} className="mx-auto flex min-h-full w-full max-w-[640px] shrink-0 flex-col">
@@ -1527,7 +1609,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate text-13 font-semibold tabular-nums">
               {look === 'cards' ? (
-                <span className="text-heading">{deckItems.length ? `${deckItems.length} to check` : 'All checked'}</span>
+                <span className="text-heading">{deckEntries.length ? `${deckEntries.length} to check` : 'All checked'}</span>
               ) : needN ? (
                 <span className="text-pending-text">{needN} need you</span>
               ) : (
@@ -1739,14 +1821,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
-                {backGroup ? groupCard(backGroup) : null}
                 <div className="flex h-[min(580px,calc(100dvh-190px))] min-h-[460px] flex-col pr-2">
                   <SwipeDeck
-                    items={deckItems.map(toDeckCard)}
+                    items={deckEntries.map(toDeckCard)}
                     mediaBasis="basis-[38%]"
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
-                    locked={Boolean(deckItems[0]) && rxState(deckItems[0]) !== 'ready'}
+                    locked={Boolean(deckFront) && (Boolean(deckFront.r) || rxState(deckFront.it) !== 'ready')}
                     onApprove={(id) => {
+                      frontRef.current = null;
                       const it = items.find((x) => x.id === id);
                       if (!it) return;
                       if (rxState(it) === 'ready') sendOne(it);
@@ -1755,8 +1837,28 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         say(rxState(it) === 'reading' ? 'Still reading that one. It waits at the back of the deck.' : 'That one needs you first. It waits at the back of the deck.');
                       }
                     }}
-                    onReject={(id) => patch(id, { later: Date.now() })}
+                    onReject={(id) => {
+                      frontRef.current = null;
+                      if (String(id).startsWith('back:')) setBackLater((x) => ({ ...x, [String(id).slice(5)]: Date.now() }));
+                      else patch(id, { later: Date.now() });
+                    }}
                     renderDetail={(id) => {
+                      if (String(id).startsWith('back:')) {
+                        const r = back.find((x) => `back:${x.response}` === id);
+                        const b = r?.returned || {};
+                        return r ? (
+                          <div className="flex flex-col gap-2.5">
+                            <div className="rounded-xl border border-danger-border bg-danger-wash px-3 py-2.5">
+                              <span className="flex items-center gap-1.5 text-12 font-bold text-danger-text">
+                                <Icon name="comment" size="var(--fs-12, 12px)" />
+                                Why it was sent back
+                              </span>
+                              <p className="m-0 mt-1 text-14 font-medium leading-5 text-[#7f1d1d]">{b.note ? `“${b.note}”` : 'No reason given.'}</p>
+                            </div>
+                            <span className="text-12 leading-[17px] text-ds-secondary">Take the photo again: it replaces the one sent, and goes back to your manager.</span>
+                          </div>
+                        ) : null;
+                      }
                       const it = items.find((x) => x.id === id);
                       if (!it) return null;
                       const st = rxState(it);
@@ -1803,11 +1905,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       /* the approval cards' pair: two round buttons of the same kind, a word under each.
                          Left: Later (to the back of the deck). Right: ✓ — It's right (green), Send anyway (amber,
                          asks first) or, until a doctor is chosen, a grey ✓ that waits. */
-                      const it = item ? items.find((x) => x.id === item.id) : null;
+                      const backR = item && String(item.id).startsWith('back:') ? back.find((x) => `back:${x.response}` === item.id) : null;
+                      const it = item && !backR ? items.find((x) => x.id === item.id) : null;
                       const st = it ? rxState(it) : '';
                       const nf = st === 'notfound' && Boolean(it?.doctor);
-                      const main =
-                        st === 'ready'
+                      const main = backR
+                        ? { label: 'Upload again', on: () => redoRow(backR), tone: 'text-danger-text', word: 'text-danger-text', icon: 'camera' }
+                        : st === 'ready'
                           ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
                           : nf
                             ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
@@ -1830,7 +1934,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               onClick={main.on || undefined}
                               className={cx(round, 'text-[28px] font-extrabold leading-none', main.tone)}
                             >
-                              ✓
+                              {main.icon ? <Icon name={main.icon} size="var(--fs-20, 20px)" /> : '✓'}
                             </button>
                             <span className={cx('whitespace-nowrap text-11 font-semibold', main.word)}>{main.label}</span>
                           </span>
