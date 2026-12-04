@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Icon, SegmentedControl, Sheet, cx } from '@/design-system';
 import { QMap } from '../questions/QuestionViews';
 import { ZoomPane } from './ZoomPane';
@@ -48,14 +48,89 @@ export function AIChecks({ checks = [] }) {
 
 /* Every photo and map answer of one item. Zoom in place (+ / − on the side, pinch, double tap); ‹ › at the bottom
    go between the photos and the map. `index` is the screen's (local). */
-/* 4 Dec 2026 · light: a light well with the photo lifted on a soft shadow, and no label chip (the prescriptions deck) */
+/* 4 Dec 2026 · light: a light well with the photo lifted on a soft shadow, small zoom buttons, no label chip (the
+   prescriptions). With more than one photo it is story style: a bar per photo on top that fills as you go; tap the
+   left / right side or swipe the photo (it follows the finger, the next one slides in from that side, a short swipe
+   springs back). A swipe on the photos moves the photos, not the card; zoomed in, a drag looks around instead. */
 export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light = false, className }) {
   const n = media.length;
   const k = n ? ((index % n) + n) % n : 0;
   const m = media[k];
-  const nav = cx('pointer-events-auto grid size-7 place-items-center rounded-full text-16 font-bold leading-none', light ? 'text-heading hover:bg-sunken' : 'text-white hover:bg-white/15');
+  const stories = light && n > 1 && Boolean(onIndex);
+  const slide = useRef(null);
+  const sw = useRef(null);
+  const swiped = useRef(false);
+  const dir = useRef(0);
+  const anim = useRef({ key: null, cls: '' });
+  const mk = m?.id ?? k;
+  if (anim.current.key !== mk) anim.current = { key: mk, cls: anim.current.key === null ? '' : dir.current > 0 ? L.phNext : dir.current < 0 ? L.phPrev : '' };
+  const place = (x, ease) => {
+    const el = slide.current;
+    if (!el) return;
+    el.style.transition = ease ? 'transform .26s cubic-bezier(.2,.8,.2,1)' : 'none';
+    el.style.transform = x ? `translate3d(${x}px, 0, 0)` : '';
+  };
+  /* the photo shown changed: the one dragged aside goes, the new one slides in (before the screen paints) */
+  useLayoutEffect(() => {
+    place(0, false);
+  }, [mk]);
+  const go = (d) => {
+    dir.current = d;
+    onIndex?.((k + d + n) % n);
+  };
+  const swDown = (e) => {
+    if (!stories || e.button > 0) return;
+    e.stopPropagation();
+    sw.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, lx: e.clientX, lt: performance.now(), v: 0 };
+    swiped.current = false;
+  };
+  const swMove = (e) => {
+    const g = sw.current;
+    if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (!g.axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (g.axis === 'x') e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+    if (g.axis !== 'x') return;
+    swiped.current = true;
+    const now = performance.now();
+    g.v = (e.clientX - g.lx) / Math.max(1, now - g.lt);
+    g.lx = e.clientX;
+    g.lt = now;
+    place(dx, false);
+  };
+  const swUp = (e) => {
+    const g = sw.current;
+    sw.current = null;
+    if (!g || g.axis !== 'x') return;
+    const dx = e.clientX - g.x;
+    const w = slide.current?.offsetWidth || 300;
+    const flick = Math.abs(g.v) > 0.45 && Math.abs(dx) > 24 && Math.sign(g.v) === Math.sign(dx);
+    if (Math.abs(dx) > w * 0.22 || flick) go(dx < 0 ? 1 : -1);
+    else place(0, true);
+  };
+  const nav = cx('pointer-events-auto grid place-items-center rounded-full font-bold leading-none', light ? 'size-6 text-14 text-heading hover:bg-sunken' : 'size-7 text-16 text-white hover:bg-white/15');
   return (
-    <div className={cx('relative h-full w-full overflow-hidden', light ? 'bg-sunken' : 'bg-[#111]', className)}>
+    <div
+      className={cx('relative h-full w-full overflow-hidden', light ? 'bg-sunken' : 'bg-[#111]', stories && 'touch-pan-y', className)}
+      onPointerDown={stories ? swDown : undefined}
+      onPointerMove={stories ? swMove : undefined}
+      onPointerUp={stories ? swUp : undefined}
+      onPointerCancel={stories ? swUp : undefined}
+      onClickCapture={
+        stories
+          ? (e) => {
+              if (swiped.current) {
+                swiped.current = false;
+                e.stopPropagation();
+                e.preventDefault();
+              }
+            }
+          : undefined
+      }
+    >
       {m && m.ownZoom ? (
         /* a live map brings its own zoom and moving (LiveMap) */
         <div key={m.id ?? k} className="absolute inset-0">{m.node}</div>
@@ -64,7 +139,8 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
           <LiveMap load={m.load} point={m.point} label={m.map?.place || m.label || ''} />
         </div>
       ) : (
-      <ZoomPane resetKey={m?.id ?? k}>
+      <div ref={slide} className="absolute inset-0 will-change-transform">
+      <ZoomPane resetKey={m?.id ?? k} small={light}>
         {m ? (
           m.node ? (
             <div className="absolute inset-0">{m.node}</div>
@@ -72,14 +148,15 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
             <QMap {...(m.map || {})} className="absolute inset-0 h-full rounded-none" />
           ) : m.src ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={m.src} alt={m.alt || m.label || 'Photo'} className={cx('absolute inset-0 size-full object-contain', light && 'p-2 drop-shadow-[0_2px_6px_rgba(16,24,40,0.18)]')} draggable={false} />
+            <img key={mk} src={m.src} alt={m.alt || m.label || 'Photo'} className={cx('absolute inset-0 size-full object-contain', light && 'p-2 drop-shadow-[0_2px_6px_rgba(16,24,40,0.18)]', light && anim.current.cls)} draggable={false} />
           ) : (
-            <span className={cx('absolute inset-0 grid place-items-center text-12', light ? 'text-ds-muted' : 'text-white/70')}>{m.label || 'Photo'}</span>
+            <span key={mk} className={cx('absolute inset-0 grid place-items-center text-12', light ? 'text-ds-muted' : 'text-white/70', light && anim.current.cls)}>{m.label || 'Photo'}</span>
           )
         ) : (
           <span className={cx('absolute inset-0 grid place-items-center text-12', light ? 'text-ds-muted' : 'text-white/70')}>No photo</span>
         )}
       </ZoomPane>
+      </div>
       )}
       {m && !light ? (
         <span className="pointer-events-none absolute left-2.5 top-2.5 z-[2] rounded-full bg-black/55 px-2 py-0.5 text-11 font-bold text-white">
@@ -91,29 +168,31 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
           AI {score.value}%
         </span>
       ) : null}
-      {/* 4 Dec 2026 · light, more than one photo: story style — a bar per photo on top, tap the left / right side */}
+      {/* story style: a bar per photo on top, filled up to the one shown */}
       {light && n > 1 ? (
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-2 z-[3] flex gap-1">
           {media.map((x, i) => (
-            <span key={x.id ?? i} className={cx('h-[3px] flex-1 rounded-full transition-colors duration-200', i <= k ? 'bg-heading/80' : 'bg-heading/15')} />
+            <span key={x.id ?? i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-heading/15">
+              <span className={cx('block h-full origin-left rounded-full bg-heading/80 transition-transform duration-300 ease-out motion-reduce:transition-none', i <= k ? 'scale-x-100' : 'scale-x-0')} />
+            </span>
           ))}
         </div>
       ) : null}
-      {light && n > 1 && onIndex ? (
+      {stories ? (
         <>
-          <button type="button" aria-label="The photo before" onClick={() => onIndex((k - 1 + n) % n)} className="absolute inset-y-0 left-0 z-[1] w-1/4 cursor-w-resize" />
-          <button type="button" aria-label="The next photo" onClick={() => onIndex((k + 1) % n)} className="absolute inset-y-0 right-0 z-[1] w-1/4 cursor-e-resize" />
+          <button type="button" aria-label="The photo before" onClick={() => go(-1)} className="absolute inset-y-0 left-0 z-[1] w-1/4 cursor-w-resize" />
+          <button type="button" aria-label="The next photo" onClick={() => go(1)} className="absolute inset-y-0 right-0 z-[1] w-1/4 cursor-e-resize" />
         </>
       ) : null}
       {n > 1 && onIndex ? (
         <div className={cx('pointer-events-none absolute bottom-2 left-2.5 z-[3] flex items-center gap-0.5 rounded-full px-0.5 backdrop-blur', light ? 'bg-surface/90 shadow-[0_1px_4px_rgba(16,24,40,0.18)]' : 'bg-black/55')}>
-          <button type="button" aria-label="Previous photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k - 1 + n) % n)} className={nav}>
+          <button type="button" aria-label="Previous photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(-1)} className={nav}>
             ‹
           </button>
           <span className={cx('px-0.5 text-11 font-semibold tabular-nums', light ? 'text-heading' : 'text-white')}>
             {k + 1}/{n}
           </span>
-          <button type="button" aria-label="Next photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => onIndex((k + 1) % n)} className={nav}>
+          <button type="button" aria-label="Next photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(1)} className={nav}>
             ›
           </button>
         </div>
@@ -179,7 +258,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         {front && !room ? <div aria-hidden="true" className="pointer-events-none sticky bottom-0 -mx-3.5 -mb-3 mt-auto h-5 shrink-0 bg-gradient-to-t from-surface to-transparent" /> : null}
       </div>
       {/* docked: the card's footer, where the deck's buttons sit (inside the card, under the details) */}
-      {!room ? <div aria-hidden="true" className="h-[88px] shrink-0" /> : null}
+      {!room ? <div aria-hidden="true" className="h-[74px] shrink-0" /> : null}
     </article>
   );
 }
@@ -442,7 +521,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
             </span>
           ) : null}
           {/* the floating ✕ ✓, on a soft fade so the details under them stay readable */}
-          {actionsNode && docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex h-[88px] flex-col justify-center">{actionsNode}</div> : null}
+          {actionsNode && docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex h-[74px] flex-col justify-center">{actionsNode}</div> : null}
           {actionsNode && !docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actionsNode}</div> : null}
         </>
       ) : (

@@ -395,3 +395,24 @@
   to { transform: none; opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .deckIn { animation: none !important; } }
+
+/* 4 Dec 2026 · a doctor's photos, story style: the next photo slides in from the side it came from */
+.phNext { animation: alPhNext 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.phPrev { animation: alPhPrev 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes alPhNext {
+  from { transform: translate3d(38%, 0, 0) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes alPhPrev {
+  from { transform: translate3d(-38%, 0, 0) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .phNext, .phPrev { animation: none !important; } }
+
+/* 4 Dec 2026 · a List card opened in place: what is inside comes in softly */
+.rowIn { animation: alRowIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes alRowIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .rowIn { animation: none !important; } }

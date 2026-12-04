@@ -17,7 +17,8 @@ const STEP = 1.6;
 const clampZ = (z) => Math.min(MAX, Math.max(1, z));
 const EASE = 'transform .26s cubic-bezier(.2,.8,.2,1)';
 
-export function ZoomPane({ children, resetKey, className, controls = 'right' }) {
+/* 4 Dec 2026 · small: smaller + / − (the prescriptions' light photo) */
+export function ZoomPane({ children, resetKey, className, controls = 'right', small = false }) {
   const box = useRef(null);
   const inner = useRef(null);
   const v = useRef({ z: 1, x: 0, y: 0 });
@@ -213,7 +214,7 @@ export function ZoomPane({ children, resetKey, className, controls = 'right' }) 
   };
 
   const stopTap = (e) => e.stopPropagation();
-  const btn = 'pointer-events-auto grid size-9 place-items-center text-white transition-colors hover:bg-white/15 active:bg-white/25 disabled:opacity-35 disabled:hover:bg-transparent';
+  const btn = cx('pointer-events-auto grid place-items-center text-white transition-colors hover:bg-white/15 active:bg-white/25 disabled:opacity-35 disabled:hover:bg-transparent', small ? 'size-7' : 'size-9');
   return (
     <div
       ref={box}
@@ -236,7 +237,7 @@ export function ZoomPane({ children, resetKey, className, controls = 'right' }) 
           <button type="button" aria-label="Zoom in" disabled={atMax} onPointerDown={stopTap} onClick={(e) => (e.stopPropagation(), zoomAt(v.current.z * STEP, 0, 0, true))} className={btn}>
             <Icon name="plus" size="sm" />
           </button>
-          <span aria-hidden="true" className="h-px w-5 bg-white/25" />
+          <span aria-hidden="true" className={cx('h-px bg-white/25', small ? 'w-4' : 'w-5')} />
           <button type="button" aria-label="Zoom out" disabled={!zoomed} onPointerDown={stopTap} onClick={(e) => (e.stopPropagation(), zoomAt(v.current.z / STEP, 0, 0, true))} className={btn}>
             <Icon name="minus" size="sm" />
           </button>

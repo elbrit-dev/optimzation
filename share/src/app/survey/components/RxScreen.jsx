@@ -229,7 +229,7 @@ function StackThumb({ src, n = 1, state }) {
    top, tap the sides for the next / the one before, ‹ › and pinch to zoom) */
 function RxViewer({ media, index, onIndex }) {
   return (
-    <div className="relative h-72 overflow-hidden rounded-xl border border-line">
+    <div className="relative h-60 overflow-hidden rounded-xl border border-line">
       <PhotoStrip media={media} index={index} onIndex={onIndex} light />
     </div>
   );
@@ -313,7 +313,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
       {pill ? (
         <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} aria-label={has ? `Doctor: ${it.doctor.label}. Change it` : 'Choose the doctor'} className={pill}>
           <Icon name={has ? 'pencil' : 'user-plus'} size="var(--fs-12, 12px)" />
-          {has ? 'Change' : 'Choose doctor'}
+          {has ? changeLabel : 'Choose doctor'}
         </button>
       ) : showChips ? (
         <div className="flex flex-col gap-2">
@@ -1158,7 +1158,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const itemCard = (it) => {
     const st = rxState(it);
     const read = rxReadName(it);
-    const onPhoto = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
+    const onPhoto = 'inline-flex h-8 items-center gap-1 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
     const stop = (e) => e.stopPropagation();
     return {
       id: it.id,
@@ -1179,7 +1179,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               onPointerDown={stop}
               onClick={() => removeIds([it.id])}
               aria-label="Remove this photo"
-              className={cx(onPhoto, 'absolute right-2.5 top-2.5 w-9 justify-center text-ds-secondary hover:text-danger-text')}
+              className={cx(onPhoto, 'absolute right-2.5 top-2.5 w-8 justify-center text-ds-secondary hover:text-danger-text')}
             >
               <Icon name="trash" size="var(--fs-14, 14px)" />
             </button>
@@ -1191,18 +1191,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
 
   /* 4 Dec 2026 · A DOCTOR'S CARD: all the photos mapped to one doctor in one card — story style (a bar per photo on
      top, tap the sides for the next / the one before), Retake and Remove for the photo shown, the doctor once with
-     Change (it moves all the photos), Send sends them all */
-  const pickDoc = (g) => ({
-    ...pickFor(g.its[0]),
-    onPick: (d) => {
-      g.its.forEach((x) => patch(x.id, { doctor: d, how: x.match?.pick && x.match.pick === d.name ? 'ai' : 'rep' }));
-      setOpenPick(null);
-    },
-  });
+     Change doctor for the photo shown (that photo alone moves to the doctor chosen), Send sends them all */
   const docCard = (g) => {
     const n = g.its.length;
     const first = g.its[0];
-    const onPhoto = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
+    const onPhoto = 'inline-flex h-8 items-center gap-1 rounded-full bg-surface/95 text-12 font-semibold shadow-[0_1px_4px_rgba(16,24,40,0.18)] backdrop-blur transition-transform active:scale-95';
     const stop = (e) => e.stopPropagation();
     const top = n > 1 ? 'top-5' : 'top-2.5';
     return {
@@ -1211,7 +1204,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       title: g.doctor.label,
       subtitle: n > 1 ? `${n} prescriptions${g.nf.length ? ` · ${g.nf.length} without ${product}` : ''}` : rxDate(first) ? `Date on it: ${rxDate(first)}` : '',
       checks: [],
-      aside: <DoctorSelect {...pickDoc(g)} compact />,
+      aside: n === 1 ? <DoctorSelect {...pickFor(first)} compact /> : null,
       overlay: (mi) => {
         const cur = g.its[(mi || 0) % n];
         return (
@@ -1225,7 +1218,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               onPointerDown={stop}
               onClick={() => removeIds([cur.id])}
               aria-label={n > 1 ? 'Remove this photo (the one shown)' : 'Remove this photo'}
-              className={cx(onPhoto, 'absolute right-2.5 w-9 justify-center text-ds-secondary hover:text-danger-text', top)}
+              className={cx(onPhoto, 'absolute right-2.5 w-8 justify-center text-ds-secondary hover:text-danger-text', top)}
             >
               <Icon name="trash" size="var(--fs-14, 14px)" />
             </button>
@@ -1452,10 +1445,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const QUICK = 'inline-flex h-7 flex-none items-center gap-1 rounded-full px-2.5 text-12 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
   /* 4 Dec 2026 · what a photo needs, under it (a card's body, an opened List card): which photo it is, the product and
      who picked the doctor as chips, the closest doctors when none, Sending anyway (Undo) or a hint */
-  const photoBody = (it, head = '') => {
+  const photoBody = (it, head = '', change = false) => {
     const found = rxFound(it);
     const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
-    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    const chip = 'inline-flex h-6 items-center gap-1 rounded-full px-2 text-11 font-semibold';
     const prod =
       found === true
         ? ['bg-success-wash text-approved-text', 'check-circle', `${product} found`]
@@ -1466,7 +1459,19 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             : ['bg-danger-wash text-danger-text', 'times-circle', `${product} not found`];
     return (
       <div className="flex flex-col gap-2.5">
-        {head ? <span className="text-12 font-semibold leading-4 tabular-nums text-ds-secondary">{head}</span> : null}
+        {head || change ? (
+          <div className="flex min-h-6 items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-12 font-semibold leading-4 tabular-nums text-ds-secondary">{head}</span>
+            {/* one prescription alone: the doctor of the photo shown (it moves to that doctor's card) */}
+            {change && it.doctor ? (
+              <DoctorSelect
+                {...pickFor(it)}
+                changeLabel="Change doctor"
+                pill="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-2 text-11 font-semibold text-heading transition-colors hover:bg-sunken active:scale-[0.97]"
+              />
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={cx(chip, prod[0])}>
             <Icon name={prod[1]} size="var(--fs-12, 12px)" className="shrink-0" />
@@ -1520,7 +1525,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const n = files.length;
     const k = open && n ? openMi % n : 0;
     const m = files[k]?.rx || {};
-    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    const chip = 'inline-flex h-6 items-center gap-1 rounded-full px-2 text-11 font-semibold';
     return (
       <div key={r.response} className={cx(TILE, open ? 'border-danger-border shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
@@ -1552,7 +1557,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </button>
         </div>
         {open ? (
-          <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
+          <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
             {n ? <RxViewer media={sentMedia(files, name)} index={k} onIndex={setOpenMi} /> : null}
             {n ? (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1650,15 +1655,15 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           )}
         </div>
         {open ? (
-          <div className="flex flex-col gap-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
+          <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
             <RxViewer
               media={g.its.map((x, i) => ({ id: x.id, kind: 'photo', label: `Prescription ${i + 1}`, src: thumbs[x.id] || null, alt: `Prescription ${i + 1} of ${n}` }))}
               index={k}
               onIndex={setOpenMi}
             />
-            {photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · date on it ${rxDate(cur)}` : ''}` : '')}
-            <div className="flex items-center justify-between gap-2">
-              <DoctorSelect {...pickDoc(g)} compact changeLabel="Change doctor" />
+            {photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · ${rxDate(cur)}` : ''}` : '', n > 1)}
+            <div className={cx('flex items-center gap-2', n === 1 ? 'justify-between' : 'justify-end')}>
+              {n === 1 ? <DoctorSelect {...pickFor(cur)} compact changeLabel="Change doctor" /> : null}
               <div className="flex items-center gap-4 text-12 font-semibold">
                 <button type="button" onClick={() => retake(cur)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
                   <Icon name="camera" size="var(--fs-12, 12px)" />
@@ -1715,7 +1720,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const name = g.row.subject?.label || 'A doctor';
     const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found)).length;
     const when = rxWhen(last.at || g.row.submitted_on, today);
-    const chip = 'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-12 font-semibold';
+    const chip = 'inline-flex h-6 items-center gap-1 rounded-full px-2 text-11 font-semibold';
     return (
       <div key={g.key} className={cx(TILE, open ? OPENED : 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
@@ -1744,7 +1749,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </span>
         </div>
         {open ? (
-          <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
+          <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
             <RxViewer media={sentMedia(g.files, name)} index={k} onIndex={setOpenMi} />
             <div className="flex flex-wrap items-center gap-1.5">
               {n > 1 ? (
@@ -1890,8 +1895,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         </div>
         {/* opened right here: the photo, the doctor (change it), what is left to do, Retake / Remove */}
         {open ? (
-          <div className="flex flex-col gap-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
-            {thumbs[it.id] ? <PhotoPop src={thumbs[it.id]} name={title} /> : null}
+          <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
+            {thumbs[it.id] ? <RxViewer media={[{ id: it.id, kind: 'photo', label: 'Prescription', src: thumbs[it.id], alt: title }]} index={0} /> : null}
             {st === 'reading' ? null : card(it, false, true)}
             <div className="flex items-center justify-center gap-5 text-12 font-semibold">
               {st !== 'notfound' ? (
@@ -2207,10 +2212,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
                  dropdown to choose one, right in the card. ✓ / swipe right: it's right. Later / swipe left: to the back. ---- */
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
-                <div className="flex h-[min(680px,calc(100dvh-120px))] min-h-[560px] flex-col pr-2">
+                <div className="flex h-[min(600px,calc(100dvh-150px))] min-h-[500px] flex-col pr-2">
                   <SwipeDeck
                     items={deckEntries.map(toDeckCard)}
-                    mediaBasis="basis-[42%]"
+                    mediaBasis="basis-[48%]"
                     mediaLight
                     count={false}
                     docked
@@ -2265,7 +2270,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                         const n = g.its.length;
                         const k = (mi || 0) % n;
                         const cur = g.its[k];
-                        return photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · date on it ${rxDate(cur)}` : ''}` : '');
+                        return photoBody(cur, n > 1 ? `Photo ${k + 1} of ${n}${rxDate(cur) ? ` · ${rxDate(cur)}` : ''}` : '', n > 1);
                       }
                       const it = items.find((x) => x.id === id);
                       if (!it) return null;
@@ -2302,12 +2307,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               ? { label: 'Send anyway', on: () => setNfId(it.id), tone: 'text-[#d48806]', word: 'text-pending-text' }
                               : { label: st === 'reading' ? 'Reading…' : st === 'error' ? 'Try again first' : 'Choose the doctor', on: null, tone: 'text-ds-muted', word: 'text-ds-muted' };
                       const round =
-                        'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
+                        'pointer-events-auto grid size-12 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
                       return (
-                        <div className="pointer-events-none flex items-start justify-center gap-16">
+                        <div className="pointer-events-none flex items-start justify-center gap-14">
                           <span className="flex w-20 flex-col items-center gap-1">
                             <button type="button" aria-label="Later: to the back of the deck" disabled={!canDecide} onClick={reject} className={cx(round, 'text-heading')}>
-                              <Icon name="forward" size="var(--fs-18, 18px)" />
+                              <Icon name="forward" size="var(--fs-16, 16px)" />
                             </button>
                             <span className="text-11 font-semibold text-ds-secondary">Later</span>
                           </span>
@@ -2317,9 +2322,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               aria-label={main.label}
                               disabled={!canDecide || !main.on}
                               onClick={main.on || undefined}
-                              className={cx(round, 'text-[28px] font-extrabold leading-none', main.tone)}
+                              className={cx(round, 'text-[24px] font-extrabold leading-none', main.tone)}
                             >
-                              {main.icon ? <Icon name={main.icon} size="var(--fs-20, 20px)" /> : '✓'}
+                              {main.icon ? <Icon name={main.icon} size="var(--fs-18, 18px)" /> : '✓'}
                             </button>
                             <span className={cx('whitespace-nowrap text-11 font-semibold', main.word)}>{main.label}</span>
                           </span>
