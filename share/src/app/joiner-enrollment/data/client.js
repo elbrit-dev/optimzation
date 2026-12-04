@@ -113,7 +113,7 @@ export function createMockClient({ scenario = 'partial', delay = 250 } = {}) {
       const problem = checkFile(file);
       if (problem) throw new Error(problem);
       const entry = { name: `mock-${Date.now()}`, file_name: file.name, file_url: '' };
-      const single = ['photo', 'passbook', 'signature'].includes(kind);
+      const single = ['photo', 'pan', 'passbook', 'signature'].includes(kind);
       state = { ...state, documents: { ...state.documents, [kind]: single ? [entry] : [...(state.documents[kind] ?? []), entry] } };
       return { kind, file: entry };
     },

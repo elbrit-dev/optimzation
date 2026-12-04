@@ -202,10 +202,18 @@ def rows_of(t, emp, enr):
     return emp.get(t[1]) or []
 
 
-DOC_KINDS = ["photo", "passbook", "driving_licence", "passport", "signature"]
+DOC_KINDS = ["photo", "aadhaar", "pan", "passbook", "driving_licence", "passport", "signature"]
 # The bank passbook is no longer asked ("passbook" stays a known kind so earlier uploads still list);
 # the driving licence is optional.
-DOCS_REQUIRED = [["photo", "Photo"]]
+DOCS_REQUIRED = [["photo", "Photo"], ["aadhaar", "Aadhaar copy"], ["pan", "PAN copy"]]
+# The Aadhaar and PAN copies (the first file uploaded) are also shown in Attach
+# fields on the Employee Enrollment, where the field exists (Custom Fields; NOT on
+# Employee, which is at MySQL's row-size limit).
+ENROLL_ATTACH = [["aadhaar", "aadhaar_attachment"], ["pan", "pan_attachment"]]
+# The bank name and account number live on the Employee (payroll reads them
+# there) and are copied to the Employee Enrollment on every save, so HR sees
+# them on the Enrollment too.
+BANK_COPY = ["bank_name", "bank_ac_no"]
 # The passport (optional; the first file uploaded, i.e. the photo page) is also
 # shown in an Attach field on the Employee and on the Employee Enrollment, where
 # the field exists (Custom Field custom_passport_attachment on both).
@@ -225,6 +233,17 @@ def link_passport(employee):
         frappe.db.set_value("Employee", employee, PASSPORT_FIELD, url)
     if frappe.db.exists(ENROLLMENT, employee) and frappe.get_meta(ENROLLMENT).has_field(PASSPORT_FIELD):
         frappe.db.set_value(ENROLLMENT, employee, PASSPORT_FIELD, url)
+
+
+def link_enrollment_docs(employee):
+    # The first Aadhaar / PAN file into the Enrollment's Attach field, where it exists.
+    if not frappe.db.exists(ENROLLMENT, employee):
+        return
+    meta = frappe.get_meta(ENROLLMENT)
+    docs = documents_of(employee)
+    for pair in ENROLL_ATTACH:
+        if docs[pair[0]] and meta.has_field(pair[1]):
+            frappe.db.set_value(ENROLLMENT, employee, pair[1], docs[pair[0]][0]["file_url"])
 
 
 def pick(row, keys):
@@ -648,6 +667,10 @@ def save(data, submit):
     for prefix in ["fsl_current_", "fsl_permanent_"]:
         if doc.get(prefix + "address_line1") and not doc.get(prefix + "country"):
             doc.set(prefix + "country", "India")
+    enr_meta = frappe.get_meta(ENROLLMENT)
+    for f in BANK_COPY:
+        if enr_meta.has_field(f):
+            enr.set(f, doc.get(f))
 
     for t in TABLES:
         if t[0] not in data:
@@ -678,6 +701,7 @@ def save(data, submit):
     doc.save(ignore_permissions=True)
     enr.save(ignore_permissions=True)
     link_passport(doc.name)  # the Enrollment may be new: link a passport uploaded before it existed
+    link_enrollment_docs(doc.name)  # likewise the Aadhaar / PAN copies
     if submit:
         doc.add_comment("Comment", SUBMITTED_NOTE)
     return answer(doc.name)
@@ -698,7 +722,7 @@ def upload(kind, filename, content):
     if not [ext for ext in allowed if lower.endswith(ext)]:
         frappe.throw("Please upload a " + " / ".join(allowed) + " file.")
     doc = eligible_doc()
-    if kind in ["photo", "passbook", "signature"]:
+    if kind in ["photo", "pan", "passbook", "signature"]:
         for old in enroll_files(doc.name):  # with the Attach-field copies
             if old.file_name.startswith("enroll-" + kind + "-"):
                 frappe.get_doc("File", old.name).delete(ignore_permissions=True)
@@ -716,6 +740,8 @@ def upload(kind, filename, content):
         frappe.db.set_value("Employee", doc.name, "image", f.file_url)
     if kind == "passport":
         link_passport(doc.name)
+    if kind in ["aadhaar", "pan"]:
+        link_enrollment_docs(doc.name)
     return {"kind": kind, "file": {"name": f.name, "file_name": filename, "file_url": f.file_url}}
 
 

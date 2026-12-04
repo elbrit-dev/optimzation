@@ -326,6 +326,8 @@ export const EXP_FIELDS = TABLE.experience.fields;
 /* Documents. `required`: true, false, or 'experience' (only with previous experience). */
 export const DOCUMENTS = [
   { kind: 'photo', label: 'Passport-size photo', noun: 'passport-size photo', accept: '.jpg,.jpeg,.png', multiple: false, required: true, hint: 'JPG or PNG, plain background.' },
+  { kind: 'aadhaar', label: 'Aadhaar card', noun: 'Aadhaar card copy', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: true, hint: 'Front and back. PDF, JPG or PNG.' },
+  { kind: 'pan', label: 'PAN card', noun: 'PAN card copy', accept: '.pdf,.jpg,.jpeg,.png', multiple: false, required: true, hint: 'PDF, JPG or PNG.' },
   { kind: 'driving_licence', label: 'Driving licence', noun: 'driving licence', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: false, hint: 'Only if you have one. Front and back. PDF, JPG or PNG.' },
   { kind: 'passport', label: 'Passport', noun: 'passport', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: false, hint: 'The photo page and the address page. PDF, JPG or PNG.' },
 ];
