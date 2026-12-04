@@ -1199,9 +1199,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* 4 Dec 2026 · THE CARDS DECK, in this order: the photos being sent and read (just taken), the answers the manager
      sent back, what needs you, then the rest. Later sends a card to the back. The card in front stays in front until
      it is acted on, so a photo that finishes reading doesn't jump away under the rep's thumb. */
+  /* 4 Dec 2026 · the deck: the photos already read first (sent back, need you, ready); the ones the AI is still reading
+     wait at the back and come forward once read — alone in the deck, a photo being read shows (Later sends it back) */
   const rankOf = (x) => {
     const st = rxState(x);
-    return st === 'reading' ? 0 : st === 'ready' ? 3 : 2;
+    return st === 'reading' ? 9 : st === 'ready' ? 3 : 2;
   };
   /* 4 Dec 2026 · ONE DOCTOR, ONE CARD: the photos read and mapped to the same doctor (not being sent) go together, in
      the deck and in the List, every photo inside it */
@@ -1221,10 +1223,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     ...items.flatMap((x, i) => (!x.ok && !x.sending && !inDoc.has(x.id) ? [{ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i }] : [])),
     ...docGroups.map((g) => ({ id: g.id, g, rank: g.nf.length ? 2 : 3, later: Math.min(...g.its.map((x) => x.later || 0)), i: g.i })),
     ...back.map((r, i) => ({ id: `back:${r.response}`, r, rank: 1, later: backLater[r.response] || 0, i })),
-  ].sort((x, y) => x.later - y.later || x.rank - y.rank || x.i - y.i);
+  ].sort((x, y) => (x.rank === 9) - (y.rank === 9) || x.later - y.later || x.rank - y.rank || x.i - y.i);
   {
     const at = frontRef.current ? deckEntries.findIndex((e) => e.id === frontRef.current) : -1;
-    if (at > 0) deckEntries.unshift(deckEntries.splice(at, 1)[0]);
+    if (at > 0 && deckEntries[at].rank !== 9) deckEntries.unshift(deckEntries.splice(at, 1)[0]);
   }
   const deckFront = deckEntries[0] || null;
   /* a sent-back answer as a card: the photo(s) sent, the doctor, who sent it back; the reason is in the card's body */
@@ -2739,9 +2741,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           setView('todo');
           setSel('all');
           setLook('cards');
-          /* the photos just taken open first in the deck; the older unchecked ones wait behind them */
-          const fresh = new Set(camera?.session || []);
-          if (fresh.size) put((prev) => prev.map((x) => (fresh.has(x.id) ? { ...x, later: 0 } : !x.ok ? { ...x, later: x.later || 1 } : x)));
         }}
       />
       {/* 4 Dec 2026 · Send asks first: who gets sent (each doctor, how many), what stays here, then Send N */}
