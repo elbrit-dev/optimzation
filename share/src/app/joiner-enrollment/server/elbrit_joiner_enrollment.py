@@ -90,7 +90,7 @@ SUBMITTED_NOTE = "Joiner enrollment submitted"
 FIELDS = [
     "first_name", "last_name", "date_of_birth", "gender",
     "blood_group", "marital_status", "custom_identification_mark",
-    "custom_religion", "custom_position_applied_for", "custom_total_experience",
+    "custom_religion", "custom_total_experience",
     "cell_number", "fsl_whatsapp_number", "personal_email",
     "custom_driving_licence_number", "passport_number", "date_of_issue", "valid_upto",
     "bank_ac_no", "bank_name", "custom_bank_branch", "custom_bank_account_type", "ifsc_code",
@@ -99,9 +99,9 @@ FIELDS = [
     "custom_current_district", "fsl_current_state", "fsl_current_pincode", "custom_local_contact_number",
     "fsl_permanent_address_line1", "fsl_permanent_address_line2", "custom_permanent_location", "fsl_permanent_city",
     "custom_permanent_district", "fsl_permanent_state", "fsl_permanent_pincode", "custom_permanent_contact_number",
-    "custom_father_name", "custom_father_age", "custom_father_date_of_birth", "custom_father_occupation", "custom_father_dependent",
-    "custom_mother_name", "custom_mother_age", "custom_mother_date_of_birth", "custom_mother_occupation", "custom_mother_dependent",
-    "custom_spouse_name", "custom_spouse_age", "custom_spouse_occupation", "custom_marriage_date",
+    "custom_father_name", "custom_father_date_of_birth", "custom_father_occupation", "custom_father_dependent",
+    "custom_mother_name", "custom_mother_date_of_birth", "custom_mother_occupation", "custom_mother_dependent",
+    "custom_spouse_name", "custom_spouse_occupation", "custom_marriage_date",
     "custom_languages_known",
     "person_to_be_contacted", "relation", "emergency_phone_number",
     "custom_epf_earlier_member", "custom_eps_earlier_member", "custom_previous_pf_number",
@@ -120,7 +120,8 @@ CHECKS = [
     "custom_father_dependent", "custom_mother_dependent", "custom_epf_earlier_member", "custom_eps_earlier_member",
     "custom_international_worker", "custom_epf_no_family", "custom_eps_no_family",
 ]
-INTS = ["custom_father_age", "custom_mother_age", "custom_spouse_age"]
+# Father / mother / spouse age are no longer asked (date of birth is).
+INTS = []
 NEVER_BLANK = ["first_name", "gender", "date_of_birth"]
 # Every field is required on submit (as in data/fields.js), except OPTIONAL
 # and the ones in REQUIRED_WHEN: [field, other field, values of the other
@@ -134,10 +135,10 @@ OPTIONAL = [
     "fsl_permanent_address_line1", "fsl_permanent_address_line2", "custom_permanent_location", "fsl_permanent_city",
     "custom_permanent_district", "fsl_permanent_state", "fsl_permanent_pincode", "custom_permanent_contact_number",
     "provident_fund_account", "passport_number", "date_of_issue", "valid_upto",
+    "custom_driving_licence_number",
 ]
 REQUIRED_WHEN = [
     ["custom_spouse_name", "marital_status", ["Married"]],
-    ["custom_spouse_age", "marital_status", ["Married"]],
     ["custom_spouse_occupation", "marital_status", ["Married"]],
     ["custom_marriage_date", "marital_status", ["Married"]],
     ["custom_country_of_origin", "custom_international_worker", [1]],
@@ -201,8 +202,18 @@ def rows_of(t, emp, enr):
     return emp.get(t[1]) or []
 
 
-DOC_KINDS = ["photo", "passbook", "driving_licence", "passport", "signature"]
-DOCS_REQUIRED = [["photo", "Photo"], ["driving_licence", "Driving licence"], ["passbook", "Bank passbook / cancelled cheque"]]
+DOC_KINDS = ["photo", "aadhaar", "pan", "passbook", "driving_licence", "passport", "signature"]
+# The bank passbook is no longer asked ("passbook" stays a known kind so earlier uploads still list);
+# the driving licence is optional.
+DOCS_REQUIRED = [["photo", "Photo"], ["aadhaar", "Aadhaar copy"], ["pan", "PAN copy"]]
+# The Aadhaar and PAN copies (the first file uploaded) are also shown in Attach
+# fields on the Employee Enrollment, where the field exists (Custom Fields; NOT on
+# Employee, which is at MySQL's row-size limit).
+ENROLL_ATTACH = [["aadhaar", "aadhaar_attachment"], ["pan", "pan_attachment"]]
+# The bank name and account number live on the Employee (payroll reads them
+# there) and are copied to the Employee Enrollment on every save, so HR sees
+# them on the Enrollment too.
+BANK_COPY = ["bank_name", "bank_ac_no"]
 # The passport (optional; the first file uploaded, i.e. the photo page) is also
 # shown in an Attach field on the Employee and on the Employee Enrollment, where
 # the field exists (Custom Field custom_passport_attachment on both).
@@ -222,6 +233,17 @@ def link_passport(employee):
         frappe.db.set_value("Employee", employee, PASSPORT_FIELD, url)
     if frappe.db.exists(ENROLLMENT, employee) and frappe.get_meta(ENROLLMENT).has_field(PASSPORT_FIELD):
         frappe.db.set_value(ENROLLMENT, employee, PASSPORT_FIELD, url)
+
+
+def link_enrollment_docs(employee):
+    # The first Aadhaar / PAN file into the Enrollment's Attach field, where it exists.
+    if not frappe.db.exists(ENROLLMENT, employee):
+        return
+    meta = frappe.get_meta(ENROLLMENT)
+    docs = documents_of(employee)
+    for pair in ENROLL_ATTACH:
+        if docs[pair[0]] and meta.has_field(pair[1]):
+            frappe.db.set_value(ENROLLMENT, employee, pair[1], docs[pair[0]][0]["file_url"])
 
 
 def pick(row, keys):
@@ -419,8 +441,6 @@ def application_profile(app):
         values["personal_email"] = app.email_id
     if app.get("phone_number"):
         values["cell_number"] = digits_of(app.phone_number)
-    if app.get("designation"):
-        values["custom_position_applied_for"] = app.designation
     education = []
     experience = []
     section = ""
@@ -647,6 +667,10 @@ def save(data, submit):
     for prefix in ["fsl_current_", "fsl_permanent_"]:
         if doc.get(prefix + "address_line1") and not doc.get(prefix + "country"):
             doc.set(prefix + "country", "India")
+    enr_meta = frappe.get_meta(ENROLLMENT)
+    for f in BANK_COPY:
+        if enr_meta.has_field(f):
+            enr.set(f, doc.get(f))
 
     for t in TABLES:
         if t[0] not in data:
@@ -677,6 +701,7 @@ def save(data, submit):
     doc.save(ignore_permissions=True)
     enr.save(ignore_permissions=True)
     link_passport(doc.name)  # the Enrollment may be new: link a passport uploaded before it existed
+    link_enrollment_docs(doc.name)  # likewise the Aadhaar / PAN copies
     if submit:
         doc.add_comment("Comment", SUBMITTED_NOTE)
     return answer(doc.name)
@@ -697,7 +722,7 @@ def upload(kind, filename, content):
     if not [ext for ext in allowed if lower.endswith(ext)]:
         frappe.throw("Please upload a " + " / ".join(allowed) + " file.")
     doc = eligible_doc()
-    if kind in ["photo", "passbook", "signature"]:
+    if kind in ["photo", "pan", "passbook", "signature"]:
         for old in enroll_files(doc.name):  # with the Attach-field copies
             if old.file_name.startswith("enroll-" + kind + "-"):
                 frappe.get_doc("File", old.name).delete(ignore_permissions=True)
@@ -715,6 +740,8 @@ def upload(kind, filename, content):
         frappe.db.set_value("Employee", doc.name, "image", f.file_url)
     if kind == "passport":
         link_passport(doc.name)
+    if kind in ["aadhaar", "pan"]:
+        link_enrollment_docs(doc.name)
     return {"kind": kind, "file": {"name": f.name, "file_name": filename, "file_url": f.file_url}}
 
 

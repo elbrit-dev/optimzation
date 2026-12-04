@@ -10,7 +10,7 @@ const OPTIONS = {
 };
 
 const EMPTY_DOCS = {
-  photo: [], passbook: [], driving_licence: [], passport: [], signature: [],
+  photo: [], aadhaar: [], pan: [], driving_licence: [], passport: [], signature: [],
 };
 
 const base = {
@@ -46,7 +46,7 @@ export function mockAnswer(scenario = 'partial') {
     ...values,
     gender: 'Male', date_of_birth: '1998-04-21', blood_group: 'O+', marital_status: 'Single',
     custom_identification_mark: 'A mole on the left cheek', custom_religion: 'Hindu',
-    custom_position_applied_for: 'Business Executive', custom_total_experience: '3',
+    custom_total_experience: '3',
     custom_languages_known: 'Tamil, English',
     cell_number: '9876543210', fsl_whatsapp_number: '9876543210', personal_email: 'arun.k@example.com',
     custom_driving_licence_number: 'TN0120200012345',
@@ -56,8 +56,8 @@ export function mockAnswer(scenario = 'partial') {
     fsl_permanent_address_line1: address.address_line1, fsl_permanent_address_line2: address.address_line2, custom_permanent_location: address.location,
     fsl_permanent_city: address.city, custom_permanent_district: address.district, fsl_permanent_state: address.state, fsl_permanent_pincode: address.pincode,
     custom_permanent_contact_number: address.contact,
-    custom_father_name: 'R Kumar', custom_father_age: '58', custom_father_date_of_birth: '1968-06-15', custom_father_occupation: 'Retired', custom_father_dependent: 'Yes',
-    custom_mother_name: 'S Lakshmi', custom_mother_age: '52', custom_mother_date_of_birth: '1974-02-11', custom_mother_occupation: 'Homemaker', custom_mother_dependent: 'Yes',
+    custom_father_name: 'R Kumar', custom_father_date_of_birth: '1968-06-15', custom_father_occupation: 'Retired', custom_father_dependent: 'Yes',
+    custom_mother_name: 'S Lakshmi', custom_mother_date_of_birth: '1974-02-11', custom_mother_occupation: 'Homemaker', custom_mother_dependent: 'Yes',
     custom_insurance_covered: 'Both', custom_insurance_nominee: 'Mother', custom_insurance_nominee_name: 'S Lakshmi', custom_insurance_nominee_gender: 'Female', custom_insurance_nominee_date_of_birth: '1974-02-11',
     custom_epf_earlier_member: 'Yes', custom_eps_earlier_member: 'Yes', custom_international_worker: 'No',
     provident_fund_account: '100200300400',
@@ -89,7 +89,7 @@ export function mockAnswer(scenario = 'partial') {
       epf_nominees: epfNominees,
       eps_family: epsFamily,
       documents: {
-        ...EMPTY_DOCS, photo: doc('photo'), driving_licence: doc('licence'), passbook: doc('passbook'),
+        ...EMPTY_DOCS, photo: doc('photo'), aadhaar: doc('aadhaar'), pan: doc('pan'), driving_licence: doc('licence'),
         signature: [{ name: 'F-signature', file_name: 'signature.png', file_url: '' }],
       },
     };
@@ -99,6 +99,6 @@ export function mockAnswer(scenario = 'partial') {
     prefilled: [
       'first_name', 'last_name', 'gender', 'date_of_birth',
       'personal_email', 'cell_number', 'fsl_current_city', 'custom_languages_known', 'custom_total_experience',
-      'custom_position_applied_for', 'education', 'experience',
+      'education', 'experience',
     ], values: filled, ...NO_TABLES, education, experience, documents: { ...EMPTY_DOCS, photo: [{ name: 'F-1', file_name: 'arun.jpg', file_url: '' }] } };
 }

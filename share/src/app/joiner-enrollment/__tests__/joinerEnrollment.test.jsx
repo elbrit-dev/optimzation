@@ -47,10 +47,11 @@ describe('fields', () => {
     expect(payload.experience).toEqual([]); // hasExperience is off
   });
 
-  it('no longer asks for Aadhaar, PAN, payslips or an experience letter', () => {
+  it('asks for the Aadhaar and PAN copies, not payslips or an experience letter', () => {
     const form = fromServer(mockAnswer('partial'));
     const errors = validate(form, {}, { submit: true });
-    for (const kind of ['aadhaar', 'pan', 'payslip', 'experience_letter']) expect(errors[`doc.${kind}`]).toBeUndefined();
+    for (const kind of ['aadhaar', 'pan']) expect(errors[`doc.${kind}`]).toBeTruthy();
+    for (const kind of ['payslip', 'experience_letter']) expect(errors[`doc.${kind}`]).toBeUndefined();
     expect(FIELD.pan_number).toBeUndefined();
     expect(FIELD.custom_aadhaar_number).toBeUndefined();
   });
@@ -77,6 +78,19 @@ describe('fields', () => {
     expect(payload.values.custom_epf_earlier_member).toBe('Yes');
     expect(payload.epf_nominees[0]).toMatchObject({ nominee_name: 'S Lakshmi', share_percent: '100' });
     expect(payload.eps_family[0].member_name).toBe('S Lakshmi');
+  });
+
+  it('EPS nominee: same as the EPF nominee, or different ones', () => {
+    const a = mockAnswer('submitted');
+    const form = fromServer(a);
+    expect(form.epsSameAsEpf).toBe(true); // the saved EPS rows match the EPF nominees
+    form.epf_nominees = [{ ...form.epf_nominees[0], nominee_name: 'R Kumar', relationship: 'Father' }];
+    form.eps_family = [{ member_name: '', address: '', date_of_birth: '', relationship: '' }];
+    expect(toPayload(form).eps_family).toEqual([{ member_name: 'R Kumar', address: 'Chennai', date_of_birth: '1974-02-11', relationship: 'Father' }]);
+    expect(validate(form, a.documents, { submit: true }).eps_family).toBeUndefined();
+    form.epsSameAsEpf = false; // Different: the EPS table is asked
+    expect(validate(form, a.documents, { submit: true }).eps_family).toMatch(/family members/);
+    expect(fromServer({ ...a, eps_family: [{ member_name: 'P Devi' }] }).epsSameAsEpf).toBe(false);
 
   });
 
@@ -424,7 +438,13 @@ describe('<JoinerEnrollment>', () => {
 
   it('names missing documents properly', () => {
     const form = fromServer(mockAnswer('new'));
-    expect(validate(form, {}, { submit: true })['doc.passbook']).toBe('Upload your bank passbook or cancelled cheque.');
+    const errors = validate(form, {}, { submit: true });
+    expect(errors['doc.photo']).toBe('Upload your passport-size photo.');
+    expect(errors['doc.aadhaar']).toBe('Upload your Aadhaar card copy.');
+    expect(errors['doc.pan']).toBe('Upload your PAN card copy.');
+    expect(errors['doc.passbook']).toBeUndefined(); // no longer asked
+    expect(errors['doc.driving_licence']).toBeUndefined(); // optional
+    expect(errors.custom_driving_licence_number).toBeUndefined();
   });
 
   it('shows nothing without a token, and reports not needed after a short grace', async () => {
@@ -552,6 +572,10 @@ describe('abbreviations, document view and e-signature', () => {
     await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 2);
     expect(screen.getByText('EPF (Employee Provident Fund) declaration — Form 11')).toBeTruthy();
     expect(screen.getByText('EPF (Employee Provident Fund) nomination — Form 2')).toBeTruthy();
+    expect(screen.getByText('EPS (Employee Pension Scheme) nominee')).toBeTruthy();
+    /* Same as EPF nominee is on: the EPS table shows only after choosing Different. */
+    expect(screen.queryByText('Part B: EPS (Employee Pension Scheme) family members')).toBeNull();
+    fireEvent.click(screen.getByText('Same as EPF nominee', { selector: 'label' }));
     expect(screen.getByText('Part B: EPS (Employee Pension Scheme) family members')).toBeTruthy();
     expect(screen.getByLabelText(/Employee Pension Scheme \(EPS\), 1995/)).toBeTruthy();
   });
@@ -570,7 +594,7 @@ describe('abbreviations, document view and e-signature', () => {
     globalThis.URL.createObjectURL = createObjectURL;
     globalThis.URL.revokeObjectURL = vi.fn();
     await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
-    const input = document.querySelectorAll('input[type="file"]')[2]; // driving licence
+    const input = document.querySelectorAll('input[type="file"]')[3]; // driving licence (after photo, Aadhaar, PAN)
     const file = new File(['png'], 'licence-back.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
     fireEvent.click(await screen.findByRole('button', { name: 'View licence-back.png' }));
@@ -581,7 +605,7 @@ describe('abbreviations, document view and e-signature', () => {
 
   it('says so when an earlier upload cannot be opened', async () => {
     await openStep(createMockClient({ scenario: 'filled', delay: 0 }), 4);
-    fireEvent.click(screen.getByRole('button', { name: 'View passbook.pdf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View licence.pdf' }));
     expect(await screen.findByText('The sample has no file to show.')).toBeTruthy();
   });
 
@@ -734,7 +758,6 @@ describe('medical insurance', () => {
     fireEvent.change(screen.getByLabelText('Marital status'), { target: { value: 'Married' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     fireEvent.change(await screen.findByLabelText("Spouse's name"), { target: { value: 'P Devi' } });
-    fireEvent.change(screen.getByLabelText("Spouse's age"), { target: { value: '27' } });
     fireEvent.change(screen.getByLabelText("Spouse's occupation"), { target: { value: 'Teacher' } });
     fireEvent.change(screen.getByLabelText('Marriage date'), { target: { value: '2024-05-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));

@@ -16,7 +16,7 @@ import {
  * licence, bank and EPF, education, previous experience, permanent address
  * (the current one and the UAN come from the job application), family, other
  * information, an emergency contact, EPF Form 11 / Form 2 answers, documents
- * (photo, bank passbook, driving licence) and the
+ * (photo; driving licence and passport if the joiner has them) and the
  * declaration. The paper form's "For office use only" part stays with HR.
  *
  * WHO SEES THE FORM is the ERP's decision, not this screen's: the
@@ -39,7 +39,7 @@ import {
  * screen shows only the Submitted card (no editing), and the script refuses saves and uploads. */
 
 const DOC_ICON = {
-  photo: 'user', aadhaar: 'id-card', pan: 'id-card', passbook: 'wallet', driving_licence: 'id-card',
+  photo: 'user', aadhaar: 'id-card', pan: 'id-card', driving_licence: 'id-card',
   passport: 'id-card', payslip: 'wallet', experience_letter: 'file', form_11: 'file', form_2: 'file',
 };
 
@@ -712,7 +712,23 @@ function EnrollmentForm({ answer, client, bottomGap, onSaved, onSubmitted, onDon
           {section('epf')}
           {section('nomination')}
           {table('epf_nominees')}
-          {table('eps_family')}
+          {/* Once an EPF nominee is named: the EPS nominee is the same, or different ones are entered below. */}
+          {hidden.has('eps_family') || !(form.epf_nominees ?? []).some((r) => String(r.nominee_name ?? '').trim()) ? null : (
+            <section aria-labelledby="je-eps-same" className="flex flex-col gap-2">
+              <SectionLabel id="je-eps-same">EPS (Employee Pension Scheme) nominee</SectionLabel>
+              <Card padding="app">
+                <SwitchRow
+                  label="Same as EPF nominee"
+                  checked={form.epsSameAsEpf}
+                  onChange={(on) => change((f) => ({ ...f, epsSameAsEpf: Boolean(on) }))}
+                />
+                <p className="m-0 mt-2 text-[length:var(--fs-12)] text-ds-muted">
+                  {form.epsSameAsEpf ? 'Your EPF nominees are saved as your EPS nominees too.' : 'Enter your EPS nominees below.'}
+                </p>
+              </Card>
+            </section>
+          )}
+          {form.epsSameAsEpf ? null : table('eps_family')}
         </div>
       ) : null}
 
