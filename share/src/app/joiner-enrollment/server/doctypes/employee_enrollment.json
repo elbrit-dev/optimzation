@@ -298,7 +298,7 @@
   {
    "fieldname": "previous_pf_number",
    "fieldtype": "Data",
-   "label": "Previous PF account number",
+   "label": "UAN",
    "depends_on": "eval:doc.epf_earlier_member || doc.eps_earlier_member",
    "idx": 45
   },

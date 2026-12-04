@@ -90,7 +90,7 @@ SUBMITTED_NOTE = "Joiner enrollment submitted"
 FIELDS = [
     "first_name", "last_name", "date_of_birth", "gender",
     "blood_group", "marital_status", "custom_identification_mark",
-    "custom_religion", "custom_position_applied_for", "custom_total_experience",
+    "custom_religion", "custom_total_experience",
     "cell_number", "fsl_whatsapp_number", "personal_email",
     "custom_driving_licence_number", "passport_number", "date_of_issue", "valid_upto",
     "bank_ac_no", "bank_name", "custom_bank_branch", "custom_bank_account_type", "ifsc_code",
@@ -99,9 +99,9 @@ FIELDS = [
     "custom_current_district", "fsl_current_state", "fsl_current_pincode", "custom_local_contact_number",
     "fsl_permanent_address_line1", "fsl_permanent_address_line2", "custom_permanent_location", "fsl_permanent_city",
     "custom_permanent_district", "fsl_permanent_state", "fsl_permanent_pincode", "custom_permanent_contact_number",
-    "custom_father_name", "custom_father_age", "custom_father_date_of_birth", "custom_father_occupation", "custom_father_dependent",
-    "custom_mother_name", "custom_mother_age", "custom_mother_date_of_birth", "custom_mother_occupation", "custom_mother_dependent",
-    "custom_spouse_name", "custom_spouse_age", "custom_spouse_occupation", "custom_marriage_date",
+    "custom_father_name", "custom_father_date_of_birth", "custom_father_occupation", "custom_father_dependent",
+    "custom_mother_name", "custom_mother_date_of_birth", "custom_mother_occupation", "custom_mother_dependent",
+    "custom_spouse_name", "custom_spouse_occupation", "custom_marriage_date",
     "custom_languages_known",
     "person_to_be_contacted", "relation", "emergency_phone_number",
     "custom_epf_earlier_member", "custom_eps_earlier_member", "custom_previous_pf_number",
@@ -120,7 +120,8 @@ CHECKS = [
     "custom_father_dependent", "custom_mother_dependent", "custom_epf_earlier_member", "custom_eps_earlier_member",
     "custom_international_worker", "custom_epf_no_family", "custom_eps_no_family",
 ]
-INTS = ["custom_father_age", "custom_mother_age", "custom_spouse_age"]
+# Father / mother / spouse age are no longer asked (date of birth is).
+INTS = []
 NEVER_BLANK = ["first_name", "gender", "date_of_birth"]
 # Every field is required on submit (as in data/fields.js), except OPTIONAL
 # and the ones in REQUIRED_WHEN: [field, other field, values of the other
@@ -134,10 +135,10 @@ OPTIONAL = [
     "fsl_permanent_address_line1", "fsl_permanent_address_line2", "custom_permanent_location", "fsl_permanent_city",
     "custom_permanent_district", "fsl_permanent_state", "fsl_permanent_pincode", "custom_permanent_contact_number",
     "provident_fund_account", "passport_number", "date_of_issue", "valid_upto",
+    "custom_driving_licence_number",
 ]
 REQUIRED_WHEN = [
     ["custom_spouse_name", "marital_status", ["Married"]],
-    ["custom_spouse_age", "marital_status", ["Married"]],
     ["custom_spouse_occupation", "marital_status", ["Married"]],
     ["custom_marriage_date", "marital_status", ["Married"]],
     ["custom_country_of_origin", "custom_international_worker", [1]],
@@ -202,7 +203,9 @@ def rows_of(t, emp, enr):
 
 
 DOC_KINDS = ["photo", "passbook", "driving_licence", "passport", "signature"]
-DOCS_REQUIRED = [["photo", "Photo"], ["driving_licence", "Driving licence"], ["passbook", "Bank passbook / cancelled cheque"]]
+# The bank passbook is no longer asked ("passbook" stays a known kind so earlier uploads still list);
+# the driving licence is optional.
+DOCS_REQUIRED = [["photo", "Photo"]]
 # The passport (optional; the first file uploaded, i.e. the photo page) is also
 # shown in an Attach field on the Employee and on the Employee Enrollment, where
 # the field exists (Custom Field custom_passport_attachment on both).
@@ -419,8 +422,6 @@ def application_profile(app):
         values["personal_email"] = app.email_id
     if app.get("phone_number"):
         values["cell_number"] = digits_of(app.phone_number)
-    if app.get("designation"):
-        values["custom_position_applied_for"] = app.designation
     education = []
     experience = []
     section = ""
