@@ -417,11 +417,12 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
 
   if (handle) handle.current = { submit };
   const readyNow = editable && !busy && !uploading && !aiBusy && nLeft === 0;
+  /* 4 Dec 2026 · how many are answered, as they are typed (the card's ring) */
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
-    onReadyChange?.({ ready: readyNow, left: nLeft, busy: Boolean(busy) || uploading > 0 || aiBusy > 0 });
+    onReadyChange?.({ ready: readyNow, left: nLeft, busy: Boolean(busy) || uploading > 0 || aiBusy > 0, answered, total: answerable.length });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readyNow, nLeft, busy, uploading, aiBusy]);
+  }, [readyNow, nLeft, busy, uploading, aiBusy, answered, answerable.length]);
 
   if (sent) {
     return (

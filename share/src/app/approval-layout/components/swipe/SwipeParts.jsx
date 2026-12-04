@@ -312,6 +312,174 @@ function CoverCard({ item, front, dx, mediaIndex, onMediaIndex, detail, stamps, 
   );
 }
 
+/* 4 Dec 2026 · THE HERO CARD — an answer with no photo, scrolled as a photo card is: on top, where a photo would be, who
+   and what (their initials in their colour, the name big, the survey, the rep and when, the AI's checks); the answers
+   right under it. Scroll and the answers slide up over the top and hide it, and a slim line with the name stays above
+   them, so the card is still named. One scroll, nothing inside it scrolls on its own. ⌃ / ⌄ does it in one tap. */
+const HERO_TONES = ['#a3520b', '#0e7490', '#92400e', '#c2410c', '#1d4ed8', '#0f766e', '#6d28d9', '#be123c'];
+const heroTone = (k) => {
+  let h = 0;
+  for (const ch of String(k || '')) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return HERO_TONES[h % HERO_TONES.length];
+};
+const heroInitials = (t) =>
+  String(t || '')
+    .replace(/^dr\.?\s+/i, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('') || '?';
+/* 4 Dec 2026 · answering a survey (the rep's own cards) uses the same card: `progress` { done, total } draws a ring of
+   how much is answered around the initials and a thin bar under the slim line; `facts` are small chips (the code, the
+   town, the speciality); `toneKey` keeps one colour per doctor. All optional — an approval card has none of them. */
+function HeroRing({ done, total, tone }) {
+  const r = 33;
+  const c = 2 * Math.PI * r;
+  const f = total ? Math.min(1, done / total) : 0;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 72 72" className="pointer-events-none absolute -inset-2 size-[72px] -rotate-90">
+      <circle cx="36" cy="36" r={r} fill="none" stroke="var(--color-line, #e4e7ec)" strokeWidth="3" />
+      <circle cx="36" cy="36" r={r} fill="none" stroke={f >= 1 ? 'var(--color-success, #12b76a)' : tone} strokeWidth="3" strokeLinecap="round" strokeOpacity={f > 0 ? 1 : 0} strokeDasharray={`${c * f} ${c}`} className="transition-[stroke-dasharray] duration-500 ease-out motion-reduce:transition-none" />
+    </svg>
+  );
+}
+function HeroCard({ item, front, dx, detail, stamps, lift = false }) {
+  const t = item.type || {};
+  const pull = Math.min(1, Math.abs(dx) / 110);
+  const box = useRef(null);
+  const hero = useRef(null);
+  const [hh, setHh] = useState(null); // the top's height
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const fit = () => setHh(hero.current?.offsetHeight || null);
+    fit();
+    if (typeof ResizeObserver !== 'function' || !hero.current) return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(hero.current);
+    return () => ro.disconnect();
+  }, []);
+  const lifted = Math.max(0, (hh || 0) - 18);
+  useEffect(() => {
+    /* editing: the answers come up over the top, so the inputs are in reach */
+    if (lift && box.current && hh) box.current.scrollTo({ top: lifted, behavior: 'smooth' });
+  }, [lift, hh, lifted]);
+  const onScroll = (e) => {
+    const y = e.currentTarget.scrollTop;
+    if (up !== y > 24) setUp(y > 24);
+  };
+  const toggle = (e) => {
+    e.stopPropagation();
+    box.current?.scrollTo({ top: up ? 0 : lifted, behavior: 'smooth' });
+  };
+  const tone = heroTone(item.toneKey || item.title);
+  const pr = item.progress && item.progress.total ? item.progress : null;
+  const prDone = pr ? Math.min(pr.done, pr.total) : 0;
+  return (
+    <article aria-label={item.title} className={cx('absolute inset-0 overflow-hidden rounded-[22px] bg-surface shadow-pop', !front && 'pointer-events-none opacity-80')}>
+      <div
+        ref={hero}
+        className={cx('absolute inset-x-0 top-0 flex flex-col items-center gap-1.5 px-5 pb-9 pt-6 text-center transition-opacity duration-300', up && 'opacity-40')}
+        style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${tone} 13%, var(--surface-card)), var(--surface-card))` }}
+      >
+        <span className="relative grid size-14 place-items-center rounded-full text-18 font-extrabold text-white shadow-[0_4px_14px_rgba(16,24,40,0.18)]" style={{ background: tone }}>
+          {heroInitials(item.title)}
+          {pr ? <HeroRing done={prDone} total={pr.total} tone={tone} /> : null}
+        </span>
+        {t.label ? (
+          <span className="mt-1 text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
+            {t.icon ? `${t.icon} ` : ''}
+            {t.label}
+          </span>
+        ) : null}
+        <h3 className="text-[22px] font-extrabold leading-[26px] text-heading">{item.title}</h3>
+        {item.subtitle ? <p className="text-13 text-ds-secondary">{item.subtitle}</p> : null}
+        {(item.facts || []).length ? (
+          <span className="mt-0.5 flex flex-wrap justify-center gap-1.5">
+            {item.facts.map((f) => (
+              <span key={f} className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-12 font-medium text-ds-secondary">
+                {f}
+              </span>
+            ))}
+          </span>
+        ) : null}
+        {pr ? (
+          <span className={cx('mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-12 font-bold tabular-nums', prDone >= pr.total ? 'bg-success-wash text-success' : 'bg-surface text-heading shadow-[0_1px_3px_rgba(16,24,40,0.08)]')}>
+            {prDone >= pr.total ? <Icon name="check" size="var(--fs-10, 10px)" /> : null}
+            {prDone >= pr.total ? 'All answered · ready to send' : `${prDone} of ${pr.total} answered`}
+          </span>
+        ) : null}
+        {item.score ? (
+          <span className={cx('rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
+        ) : null}
+        {(item.checks || []).length ? (
+          <div className="mt-1 text-left">
+            <AIChecks checks={item.checks} />
+          </div>
+        ) : null}
+      </div>
+      {front ? (
+        <>
+          <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-6 z-[6] -rotate-[14deg] rounded-lg border-4 border-success bg-surface/85 px-3 py-0.5 text-24 font-black tracking-wider text-success">
+            {stamps.right}
+          </span>
+          <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className={cx('pointer-events-none absolute right-4 top-6 z-[6] rotate-[14deg] rounded-lg border-4 bg-surface/85 px-3 py-0.5 text-24 font-black tracking-wider', stamps.leftTone === 'neutral' ? 'border-heading text-heading' : 'border-danger-text text-danger-text')}>
+            {stamps.left}
+          </span>
+        </>
+      ) : null}
+      <div
+        ref={box}
+        /* the top has nothing to tap: the whole card scrolls, the top too (a photo card leaves its photo to zoom) */
+        onScroll={front ? onScroll : undefined}
+        className={cx('absolute inset-0 z-[3] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', front ? 'touch-pan-y overflow-y-auto overscroll-contain' : 'pointer-events-none overflow-hidden')}
+      >
+        <div aria-hidden="true" style={{ height: hh == null ? '40%' : hh - 22 }} />
+        <div className="pointer-events-auto relative isolate flex min-h-full flex-col">
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-surface [mask-image:linear-gradient(to_bottom,transparent,#000_22px)]" />
+          {/* the slim line that names the card once the answers cover its top */}
+          <div className="sticky top-0 z-10 flex h-11 items-center gap-2 px-3.5">
+            <span aria-hidden="true" className={cx('absolute inset-0 -z-10 border-b border-line-subtle bg-surface transition-opacity duration-200', up ? 'opacity-100' : 'opacity-0')} />
+            <span className={cx('flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-200', up ? 'opacity-100' : 'opacity-0')} aria-hidden={!up}>
+              <span className="grid size-6 shrink-0 place-items-center rounded-full text-10 font-bold text-white" style={{ background: tone }}>
+                {heroInitials(item.title)}
+              </span>
+              <span className="min-w-0 truncate text-13 font-semibold text-heading">
+                {item.title}
+                {pr ? null : t.label ? <span className="font-normal text-ds-muted"> · {t.label}</span> : null}
+              </span>
+              {pr ? (
+                <span className={cx('ml-auto shrink-0 text-12 font-bold tabular-nums', prDone >= pr.total ? 'text-success' : 'text-ds-secondary')}>
+                  {prDone}/{pr.total}
+                </span>
+              ) : null}
+            </span>
+            {pr ? (
+              <span aria-hidden="true" className={cx('absolute inset-x-0 bottom-0 h-0.5 bg-line-subtle transition-opacity duration-200', up ? 'opacity-100' : 'opacity-0')}>
+                <span className="block h-full transition-[width] duration-500 ease-out" style={{ width: `${(prDone / pr.total) * 100}%`, background: prDone >= pr.total ? 'var(--color-success, #12b76a)' : tone }} />
+              </span>
+            ) : null}
+            {front && detail ? (
+              <button
+                type="button"
+                aria-label={up ? 'Back to the top' : item.detailLabel || 'Show the answers'}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={toggle}
+                className="grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-heading transition-colors hover:bg-sunken"
+              >
+                <Icon name={up ? 'chevron-down' : 'chevron-up'} size="var(--fs-12, 12px)" />
+              </button>
+            ) : null}
+          </div>
+          {front && detail ? <div className="px-3.5 pb-[100px]">{detail}</div> : <div className="pb-[100px]" />}
+        </div>
+      </div>
+      {/* the buttons at the bottom sit on a soft fade, not on top of the text */}
+      {front && detail ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] h-24 bg-gradient-to-t from-surface from-40% to-transparent" /> : null}
+    </article>
+  );
+}
+
 /* One item as a card: its evidence on top (PhotoStrip), what it is, the AI checks and — scrolling inside the card —
    all its details (`detail`: what the AI read, every fact, a survey's answers). While dragged (dx) the APPROVE /
    REJECT stamp fades in. Room at the bottom for the floating ✕ ✓. */
@@ -329,6 +497,8 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
   const pull = Math.min(1, Math.abs(dx) / 110);
   /* 4 Dec 2026 · COVER: the photo is the card and the words are on it (see CoverCard) */
   if (cover && (item.media || []).length) return <CoverCard item={item} front={front} dx={dx} mediaIndex={mediaIndex} onMediaIndex={onMediaIndex} detail={detail} stamps={stamps} lift={lift} />;
+  /* 4 Dec 2026 · no photo: the same scroll, its top being who and what (see HeroCard) */
+  if (cover && !item.bare) return <HeroCard item={item} front={front} dx={dx} detail={detail} stamps={stamps} lift={lift} />;
   return (
     <article
       aria-label={item.title}
@@ -337,11 +507,9 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
       {/* no photo or map answers: a slim band (the score, the stamps) instead of an empty photo area */}
       {/* 4 Dec 2026 · item.bare: no photo area at all (a survey's doctor card: its questions are the card) */}
       {item.bare ? null : (
-      <div className={cx('relative shrink-0', (item.media || []).length ? mediaBasis : 'h-16 bg-sunken')}>
+      <div className={cx('relative shrink-0', (item.media || []).length ? mediaBasis : 'h-0')}>
         {(item.media || []).length ? (
           <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} light={mediaLight} />
-        ) : item.score ? (
-          <span className={cx('absolute right-2.5 top-[18px] rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
         ) : null}
         {front && item.overlay ? <div className="absolute inset-0 z-[2] [&>*]:pointer-events-auto pointer-events-none">{typeof item.overlay === 'function' ? item.overlay(mediaIndex) : item.overlay}</div> : null}
         {front ? (
@@ -356,11 +524,16 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
         ) : null}
       </div>
       )}
-      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5 pt-3', front ? (room ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'touch-pan-y overflow-y-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden') : 'overflow-hidden pb-3')}>
-        {t.label ? (
-          <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
-            {t.icon ? `${t.icon} ` : ''}
-            {t.label}
+      <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 px-3.5', (item.media || []).length || item.bare ? 'pt-3' : 'pt-4', front ? (room ? 'touch-pan-y overflow-y-auto overscroll-contain pb-24' : 'touch-pan-y overflow-y-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden') : 'overflow-hidden pb-3')}>
+        {t.label || (item.score && !(item.media || []).length) ? (
+          <span className="flex items-center justify-between gap-2">
+            <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
+              {t.icon ? `${t.icon} ` : ''}
+              {t.label}
+            </span>
+            {item.score && !(item.media || []).length ? (
+              <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-12 font-bold', item.score.low ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>AI {item.score.value}%</span>
+            ) : null}
           </span>
         ) : null}
         <div className={cx('flex justify-between gap-2', front && item.aside ? 'items-center' : 'items-start')}>
@@ -476,7 +649,7 @@ const BACK_MS = 420;
 /* 4 Dec 2026 · mediaLight (see SwipeCard) and count: the "N more" tab on the deck's side (off where the screen shows the count) */
 /* 4 Dec 2026 · docked: the buttons inside the card, in its own footer — the details end above them, so nothing is under
    a fade (the prescriptions deck) */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, docked = false, cover = false, className }) {
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, docked = false, cover = false, lift = null, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -635,11 +808,11 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} cover={cover} lift={locked} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} cover={cover} lift={lift == null ? locked : lift} />
           </div>
           {/* how many are left, on the side of the deck */}
           {count && items.length > 1 ? (
-            <span className={cx('pointer-events-none absolute -right-2 z-[5] rounded-l-full', cover && (front.media || []).length ? 'top-14' : 'top-[49%]', ' bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums')}>
+            <span className={cx('pointer-events-none absolute -right-2 z-[5] rounded-l-full', cover ? 'top-14' : 'top-[49%]', ' bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums')}>
               {items.length - 1} more
             </span>
           ) : null}

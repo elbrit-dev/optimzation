@@ -1,6 +1,6 @@
 'use client';
 
-import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Icon, StatusPill, cx } from '@/design-system';
 import { daysLeft, dueText, isAnswered, rowState, shortDate, targetOf } from '../data/shape';
 import { AddSubjectsSheet } from './AddSubjectsSheet';
@@ -38,6 +38,25 @@ const TAB_TONE = {
   done: ['border-success bg-surface text-success', 'border-success bg-success-wash text-success'],
   all: ['border-line bg-surface text-ds-secondary hover:border-line-strong', 'border-heading bg-heading text-on-brand'],
 };
+
+/* 4 Dec 2026 · the cards fill what is seen of the page: the box the page scrolls in, and how far down it can be seen
+   (above the app's fixed bottom navigation) */
+function scrollerOf(el) {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const oy = window.getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+  }
+  return null;
+}
+function seenBox(sp) {
+  const r = sp ? sp.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  let bottom = r.bottom;
+  document.querySelectorAll('nav').forEach((n) => {
+    const b = n.getBoundingClientRect();
+    if (window.getComputedStyle(n).position === 'fixed' && b.height > 0 && b.height < 160 && Math.abs(b.bottom - window.innerHeight) < 3) bottom = Math.min(bottom, b.top);
+  });
+  return { top: Math.max(0, r.top), bottom };
+}
 
 export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged, tab = 'todo', onTab, form = null, openResponse = null, notice: outerNotice = null, allSignal = 0 }) {
   const t = targetOf(survey.target, survey.about);
@@ -106,6 +125,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     return out;
   }, [rows, drafts, survey.questions]);
   const multi = rows.length >= 2;
+  const totalQs = (survey.questions ?? []).filter((q) => q.type !== 'erp_info').length;
   /* 4 Dec 2026 · each one's place: submitted, sent back, saved on this phone, not started, missed */
   const catOf = (r) => (r.view === 'done' ? 'done' : r.view === 'missed' ? 'missed' : r.returned ? 'back' : r.view === 'draft' ? 'draft' : 'new');
   const tagsAll = [
@@ -146,6 +166,37 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     return list;
   })();
   const cardsOn = multi && tab !== 'done' && look === 'cards';
+  /* 4 Dec 2026 · the deck is as tall as what is seen of the page; scrolling inside a card brings the whole card into
+     view first (the survey's heading slides away), so it is one scroll, not the page's and then the card's */
+  const deckRef = useRef(null);
+  const [deckH, setDeckH] = useState(null);
+  useLayoutEffect(() => {
+    if (!cardsOn || typeof window === 'undefined') return undefined;
+    const fit = () => {
+      const el = deckRef.current;
+      if (!el) return;
+      const v = seenBox(scrollerOf(el) || el.closest('[class*="overflow-y-auto"]'));
+      setDeckH(Math.max(440, Math.round(v.bottom - v.top - 12)));
+    };
+    fit();
+    const t = window.setTimeout(fit, 400);
+    window.addEventListener('resize', fit);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', fit);
+    };
+  }, [cardsOn]);
+  const bringDeck = () => {
+    const el = deckRef.current;
+    const sp = el ? scrollerOf(el) : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const v = seenBox(sp);
+    const by = r.top - v.top - 6;
+    if (by <= 4) return;
+    if (sp) sp.scrollBy({ top: by, behavior: 'smooth' });
+    else window.scrollBy({ top: by, behavior: 'smooth' });
+  };
   useEffect(() => {
     if (!cardsOn || !deckRows.length) return;
     if (!deckRows.some((r) => r.response === openResponse)) onOpenRow?.(deckRows[0].response);
@@ -399,21 +450,46 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
               </button>
             ) : null}
           </div>
-          <div className="flex h-[min(660px,calc(100dvh-140px))] min-h-[540px] flex-col pr-2">
+          <div
+            ref={deckRef}
+            onScrollCapture={(e) => {
+              if (e.target !== deckRef.current && e.target.scrollTop > 6) bringDeck();
+            }}
+            style={{ height: deckH ?? 'min(660px, calc(100dvh - 140px))' }}
+            className="flex scroll-mt-2 flex-col pr-2"
+          >
             <SwipeDeck
+              /* 4 Dec 2026 · each one as a card with a top, as the approver's: who (their initials in their colour, ringed by
+                 how much is answered), the name big, its place (not started / saved / sent back), a few facts; the
+                 questions under it slide up over the top as they are scrolled, the name staying in a slim line */
               items={deckRows.map((r) => {
                 const c = catOf(r);
                 const n = counts[r.response];
+                const back = r.returned;
                 return {
                   id: r.response,
-                  bare: true,
-                  type: c === 'back' ? { label: 'Sent back', color: '#b42318' } : c === 'draft' ? { label: 'Saved on this phone', color: '#8a5a00' } : { label: 'Not started', color: '#475467' },
+                  type:
+                    c === 'back'
+                      ? { label: `Sent back${back?.by_name ? ` by ${back.by_name}` : ''}`, color: 'var(--color-danger-text, #b42318)' }
+                      : c === 'draft'
+                        ? { label: 'Saved on this phone', color: 'var(--color-warning-text, #8a5a00)' }
+                        : { label: 'Not started', color: 'var(--color-ds-secondary, #475467)' },
                   title: r.subject?.label || 'Your answers',
-                  subtitle: [r.subject?.code, n == null ? '' : n ? `${n} question${n === 1 ? '' : 's'} left` : 'All answered'].filter(Boolean).join(' · '),
+                  toneKey: r.subject?.name || r.response,
+                  facts: [r.subject?.code, ...(survey.studio?.card ?? []).map((f) => r.values?.[f.k]).filter((v) => v != null && v !== '').map(String)].filter(Boolean).slice(0, 4),
+                  progress:
+                    r.response === openResponse && formReady.total
+                      ? { done: formReady.answered || 0, total: formReady.total }
+                      : totalQs
+                        ? { done: totalQs - (n ?? totalQs), total: totalQs }
+                        : null,
+                  detailLabel: 'Show the questions',
                   checks: [],
                 };
               })}
               docked
+              cover
+              lift={false}
               locked
               count={false}
               stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}

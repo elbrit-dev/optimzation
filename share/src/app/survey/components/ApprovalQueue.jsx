@@ -328,14 +328,17 @@ function SurveyDetail({ api, item, compact = false, only = null }) {
         )
       ) : null}
       {qs.length ? (
-        <div className="flex flex-col divide-y divide-line">
+        /* 4 Dec 2026 · the answers as one list: the question small and grey, the answer under it, a hairline between */
+        <dl aria-label="Answers" className="flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface">
           {qs.map((a, i) => (
-            <div key={a.id || i} className="flex min-w-0 flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0">
-              <p className="text-12 font-semibold text-ds-muted [overflow-wrap:anywhere]">{fillLabel(a.label, row.subject)}</p>
-              <ReadAnswer q={a} value={answerOf(row, a.id)} />
+            <div key={a.id || i} className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
+              <dt className="text-12 leading-4 text-ds-muted [overflow-wrap:anywhere]">{fillLabel(a.label, row.subject)}</dt>
+              <dd className="min-w-0 [&_p]:text-15 [&_p]:font-semibold">
+                <ReadAnswer q={a} value={answerOf(row, a.id)} />
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       ) : null}
     </div>
   );
@@ -506,6 +509,118 @@ function DoctorPick({ api, row, read, value, onChange }) {
   );
 }
 
+/* 4 Dec 2026 · ONE ANSWER, CHANGED IN ITS OWN ROW (✏): a number box (digits only), a line or a few lines of text,
+   choices / Yes-No as chips (several for a multi-choice), the date picker, 1–5 for a rating, the scale's numbers. A
+   changed one is marked (yellow) with what it was. Anything else (a map, a file, a login, a group) keeps its full
+   editor below the list. */
+const ROW_TYPES = ['number', 'short_text', 'text', 'paragraph', 'long_text', 'multiple_choice', 'dropdown', 'checkboxes', 'date', 'rating', 'linear_scale'];
+const showWas = (q, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? '—' : Array.isArray(v) ? v.join(', ') : q.type === 'date' ? String(v).split('-').reverse().join('/') : String(v));
+function EditRow({ q, label, value, was, onChange }) {
+  const changed = JSON.stringify(value ?? null) !== JSON.stringify(was ?? null);
+  const box = cx(
+    'h-10 w-full rounded-lg border bg-surface px-3 text-15 font-semibold text-heading placeholder:font-normal placeholder:text-placeholder focus:border-brand-fill focus:outline-none',
+    changed ? 'border-warning bg-warning-wash' : 'border-line-strong',
+  );
+  const chip = (on) =>
+    cx('min-h-9 rounded-full border px-3 text-13 font-semibold transition-colors', on ? 'border-brand-fill bg-brand-tint text-brand-text' : 'border-line-strong bg-surface text-ds-secondary hover:bg-sunken');
+  const opts = Array.isArray(q.options) && q.options.length ? q.options : q.studio_type === 'yesno' ? ['Yes', 'No'] : [];
+  let field;
+  if (q.type === 'number') {
+    field = (
+      <input
+        type="text"
+        inputMode="decimal"
+        value={value ?? ''}
+        placeholder="0"
+        aria-label={label}
+        onChange={(e) => {
+          const t = e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+          onChange(/^\d+(\.\d+)?$/.test(t) ? Number(t) : t);
+        }}
+        className={cx(box, 'tabular-nums')}
+      />
+    );
+  } else if (q.type === 'paragraph' || q.type === 'long_text') {
+    field = (
+      <textarea
+        rows={2}
+        value={value ?? ''}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        className={cx(box, 'h-auto min-h-16 resize-y py-2 text-14 font-medium leading-5')}
+      />
+    );
+  } else if ((q.type === 'multiple_choice' || q.type === 'dropdown') && opts.length && opts.length <= 8) {
+    field = (
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {opts.map((o) => (
+          <button key={o} type="button" role="radio" aria-checked={value === o} onClick={() => onChange(o)} className={chip(value === o)}>
+            {o}
+          </button>
+        ))}
+      </div>
+    );
+  } else if ((q.type === 'multiple_choice' || q.type === 'dropdown') && opts.length) {
+    field = (
+      <select value={value ?? ''} aria-label={label} onChange={(e) => onChange(e.target.value)} className={box}>
+        <option value="">Choose…</option>
+        {opts.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (q.type === 'checkboxes' && opts.length) {
+    const list = Array.isArray(value) ? value : [];
+    field = (
+      <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+        {opts.map((o) => {
+          const on = list.includes(o);
+          return (
+            <button key={o} type="button" aria-pressed={on} onClick={() => onChange(on ? list.filter((x) => x !== o) : [...list, o])} className={chip(on)}>
+              {on ? '✓ ' : ''}
+              {o}
+            </button>
+          );
+        })}
+      </div>
+    );
+  } else if (q.type === 'date') {
+    field = <input type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : ''} aria-label={label} onChange={(e) => onChange(e.target.value)} className={box} />;
+  } else if (q.type === 'rating' || q.type === 'linear_scale') {
+    const lo = q.type === 'rating' ? 1 : Number(q.min ?? 1);
+    const hi = q.type === 'rating' ? Number(q.max || 5) : Number(q.max ?? 5);
+    field = (
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i).map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={Number(value) === n} onClick={() => onChange(n)} className={cx(chip(Number(value) === n), 'w-10 px-0 tabular-nums')}>
+            {q.type === 'rating' ? `${n}★` : n}
+          </button>
+        ))}
+      </div>
+    );
+  } else {
+    field = <input type="text" value={value ?? ''} aria-label={label} onChange={(e) => onChange(e.target.value)} className={box} />;
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 px-3 py-2.5">
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 text-12 leading-4 text-ds-muted [overflow-wrap:anywhere]">{label}</span>
+        {changed ? (
+          <span className="flex shrink-0 items-center gap-1 text-11 text-warning-text">
+            was {showWas(q, was)}
+            <button type="button" onClick={() => onChange(was)} className="font-semibold underline underline-offset-2">
+              Undo
+            </button>
+          </span>
+        ) : null}
+      </span>
+      {field}
+    </div>
+  );
+}
+
 /* 4 Dec 2026 · `only`: the address of the photo on the card's screen — on a card, Edit corrects that photo only (the
    card's ‹ › moves to the next one; every change is kept and ✓ sends them all) */
 function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
@@ -623,9 +738,22 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
   );
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-12 text-ds-secondary">Change what’s wrong, then ✓ approves it with your changes. ← goes back, nothing kept. The rep and Tracking see what you changed.</p>
+      <p className="text-12 text-ds-secondary">Tap an answer to change it. ✓ approves with your changes · ← nothing kept. The rep and Tracking see what you changed.</p>
       {qs.map((q, i) => {
         const v = work[q.id];
+        /* a run of simple answers: one list, each answer changed in its row (drawn once, at the run's first) */
+        if (ROW_TYPES.includes(q.type)) {
+          if (i > 0 && ROW_TYPES.includes(qs[i - 1].type)) return null;
+          const run = [];
+          for (let k = i; k < qs.length && ROW_TYPES.includes(qs[k].type); k += 1) run.push(qs[k]);
+          return (
+            <div key={q.id} className="flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface">
+              {run.map((x) => (
+                <EditRow key={x.id} q={x} label={fillLabel(x.label, row.subject)} value={work[x.id]} was={answerOf(row, x.id)} onChange={(nv) => set(x.id, nv)} />
+              ))}
+            </div>
+          );
+        }
         if (q.type === 'login') {
           return (
             <div key={q.id} className="flex flex-col gap-1.5 rounded-xl border border-line p-3">
@@ -747,7 +875,16 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
       id: it.id,
       type: { label: it.type.name, icon: it.type.icon, color: it.type.color },
       title: it.title,
-      subtitle: [it.person.name, whenText(row.submitted_on)].filter(Boolean).join(' · '),
+      /* 4 Dec 2026 · one colour per doctor / distributor everywhere: the rep's circles, the rep's cards, this card */
+      toneKey: row.subject?.name || it.person.id || it.title,
+      /* 4 Dec 2026 · a card about the rep (no doctor / distributor) has their name as its title: the line under it is
+         only when, not the name again */
+      subtitle: (() => {
+        const w = whenText(row.submitted_on);
+        const self = String(it.title || '').trim().toLowerCase() === String(it.person.name || '').trim().toLowerCase();
+        if (!self) return [it.person.name, w].filter(Boolean).join(' · ');
+        return w ? `Sent ${w.charAt(0).toLowerCase()}${w.slice(1)}` : '';
+      })(),
       amount: null,
       score: null,
       checks: it.checks || [],

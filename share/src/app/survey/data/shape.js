@@ -807,6 +807,8 @@ export function answerText(q, v) {
   if (q.type === 'map_location') return Array.isArray(v) ? v.map(mapText).filter(Boolean).join('\n') : mapText(v); /* 26 Nov 2026: Separated — a list */
   if (q.type === 'rating') return `${v} of ${scaleRange(q).max} stars`;
   if (q.type === 'linear_scale') return `${v} (scale ${scaleRange(q).min}–${scaleRange(q).max})`;
+  /* 4 Dec 2026 · a date reads as the rest of the app writes it: 20/11/2026 */
+  if (q.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v).split('-').reverse().join('/');
   return String(v);
 }
 
