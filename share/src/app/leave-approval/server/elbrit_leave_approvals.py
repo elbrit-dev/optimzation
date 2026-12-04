@@ -101,7 +101,7 @@ if seat:
 FIELDS = ["name", "employee", "employee_name", "department", "leave_type", "from_date", "to_date",
           "half_day", "half_day_date", "total_leave_days", "description", "posting_date", "status", "docstatus",
           "custom_attachement", "leave_approver", "leave_approver_name", "custom_escalation_approver",
-          "modified", "modified_by"]
+          "modified", "modified_by", "creation"]
 WINDOWS = [[["status", "=", "Open"]], [["to_date", ">=", since]]]
 
 found = {}
@@ -146,7 +146,9 @@ while i < len(emps):
 
 LINKS = ["employee", "department", "leave_type", "leave_approver", "custom_escalation_approver", "modified_by"]
 rows = []
-for n in found:
+# Latest first: the newest application at the top. The app keeps this order.
+order = sorted(list(found.keys()), key=lambda k: str(found[k].get("creation") or ""), reverse=True)
+for n in order:
     r = found[n]
     if my_emp and r.get("employee") == my_emp:
         continue
@@ -155,7 +157,7 @@ for n in found:
     out = {"employee_status": status_of.get(r.get("employee"))}
     for f in FIELDS:
         v = r.get(f)
-        if v is not None and f in ["from_date", "to_date", "half_day_date", "posting_date", "modified"]:
+        if v is not None and f in ["from_date", "to_date", "half_day_date", "posting_date", "modified", "creation"]:
             v = str(v)
         out[(f + "__name") if f in LINKS else f] = v
     # Who decides it, live (resolver.py), and may the caller?
