@@ -1302,17 +1302,17 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           }))
       : back.flatMap((r) => (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f && f.url).map((f) => ({ url: f.url, response: r.response, mine: true }))),
   );
-  /* one group of the List (and the Sent back group above the deck): the approval layout's group card — a coloured
-     circle, the name, a line, the big count, a chevron to fold it */
+  /* one group of the List (and of the Sent back group): a compact header card — a coloured circle, the name, a line,
+     the count, a chevron to fold it — and its prescriptions under it as separate cards */
   const groupCard = (g) => {
     const open = !shut.has(g.id);
     return (
-      <section key={g.id} aria-label={g.title} className="flex flex-col gap-2">
-        <div className={L.g}>
+      <section key={g.id} aria-label={g.title} className="flex flex-col gap-1.5">
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
           <button
             type="button"
-            className={L.gh}
             aria-expanded={open}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-sunken"
             onClick={() =>
               setShut((x) => {
                 const n = new Set(x);
@@ -1322,73 +1322,69 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               })
             }
           >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className={L.gav} style={{ background: g.bg }} aria-hidden="true">
-                <Icon name={g.icon} size="var(--fs-16, 16px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={L.ghName}>{g.title}</span>
-                <span className={L.ghSub}>{g.sub}</span>
-              </span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: g.bg }} aria-hidden="true">
+              <Icon name={g.icon} size="var(--fs-14, 14px)" className={g.icon === 'spinner' ? 'animate-spin motion-reduce:animate-none' : ''} />
             </span>
-            <span className={cx(L.big, 'tabular-nums', g.big)}>{g.count}</span>
-            <Icon name="chevron-down" size="sm" className={cx(L.chev, open && L.chevOpen)} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-14 font-bold leading-5 text-heading">{g.title}</span>
+              <span className="block truncate text-12 leading-4 text-ds-secondary">{g.sub}</span>
+            </span>
+            <span className={cx('min-w-6 text-right text-18 font-extrabold tabular-nums', g.big)}>{g.count}</span>
+            <Icon name="chevron-down" size="sm" className={cx('shrink-0 text-ds-muted transition-transform duration-200', open && 'rotate-180')} />
           </button>
         </div>
         {open ? g.rows : null}
       </section>
     );
   };
-  /* a doctor's answer the manager sent back: who, why, and Upload again */
+  /* the List's card frame and its small action pill */
+  const TILE = 'overflow-hidden rounded-xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200';
+  const QUICK = 'inline-flex h-7 flex-none items-center gap-1 rounded-full px-2.5 text-12 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
+  /* a doctor's answer the manager sent back: who, why, and Upload again; tap it to see the photo sent */
   const backRow = (r) => {
+    const key = `back:${r.response}`;
+    const open = openRow === key;
     const b = r.returned || {};
     const who = b.by_name ? `By ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'By your manager';
     return (
-      <div
-        key={r.response}
-        className={cx(
-          'overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200',
-          openRow === `back:${r.response}` ? 'border-danger-border shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line',
-        )}
-      >
-        <div className="flex items-center gap-2 pr-3">
+      <div key={r.response} className={cx(TILE, open ? 'border-danger-border shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
+        <div className="flex items-center gap-2 pr-2.5">
           <button
             type="button"
-            className={cx(L.browBtn, 'pl-3')}
-            aria-expanded={openRow === `back:${r.response}`}
-            onClick={() => setOpenRow((o) => (o === `back:${r.response}` ? null : `back:${r.response}`))}
-            aria-label={`${r.subject?.label || 'A doctor'}: ${who}. Open it`}
+            aria-expanded={open}
+            onClick={() => setOpenRow((o) => (o === key ? null : key))}
+            aria-label={`${r.subject?.label || 'A doctor'}: ${who}. ${open ? 'Close' : 'Open'} it`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
           >
-            <span className="grid size-10 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-danger-wash text-danger-text" aria-hidden="true">
               <Icon name="replay" size="var(--fs-14, 14px)" />
             </span>
-            <span className="min-w-0">
-              <span className={L.bt}>{r.subject?.label || 'A doctor'}</span>
-              <span className={L.bs}>{who}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-14 font-semibold leading-5 text-heading">{r.subject?.label || 'A doctor'}</span>
+              <span className="flex min-w-0 items-center gap-1 text-12 leading-4">
+                <span className="shrink-0 text-ds-secondary">{who}</span>
+              </span>
               {b.note ? (
-                <span className={cx(L.ai, L.aiBad)}>
-                  <Icon name="comment" size="sm" />
-                  <span className="min-w-0">“{b.note}”</span>
+                <span className="flex min-w-0 items-center gap-1 text-12 font-semibold leading-4 text-danger-text">
+                  <Icon name="comment" size="var(--fs-10, 10px)" className="shrink-0" />
+                  <span className="truncate">“{b.note}”</span>
                 </span>
               ) : null}
             </span>
           </button>
-          <button
-            type="button"
-            onClick={() => redoRow(r)}
-            className="inline-flex h-[30px] flex-none items-center gap-1 rounded-full bg-danger-wash px-2.5 text-13 font-bold text-danger-text transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]"
-          >
+          <button type="button" onClick={() => redoRow(r)} className={cx(QUICK, 'bg-danger-wash text-danger-text')}>
             <Icon name="camera" size="var(--fs-12, 12px)" />
             Upload again
           </button>
         </div>
-        {openRow === `back:${r.response}` ? (
-          <div className="flex flex-col gap-2.5 border-t border-line px-3 pb-3 pt-3">
+        {open ? (
+          <div className="flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5">
             {(Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : [])
               .filter((f) => f && f.url && photos.get(f.url))
               .map((f) => (
                 <PhotoPop key={f.url} src={photos.get(f.url)} name={r.subject?.label || 'The photo sent'} />
               ))}
+            {b.note ? <p className="m-0 text-13 leading-5 text-[#7f1d1d]">“{b.note}”</p> : null}
             <span className="text-12 leading-[17px] text-ds-secondary">Take the photo again: it replaces the one sent, and goes back to your manager.</span>
           </div>
         ) : null}
@@ -1408,64 +1404,68 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       }
     : null;
 
+  /* a photo not sent yet, as a compact card: the photo, the doctor (sparkle when the AI found them), the date and a
+     short coloured note on one line, and the one thing to do; tap it to open it right here */
   const listRow = (it) => {
     const st = rxState(it);
     const read = rxReadName(it);
     const found = rxFound(it);
+    const open = openRow === it.id;
     const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
     const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || (read ? `It says “${read}”` : 'Doctor not found on the photo');
     const note =
       st === 'reading'
-        ? ['', 'info-circle', `Finding the doctor and ${product}`]
+        ? ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
-          ? [L.aiBad, 'flag', it.err || 'The photo didn’t go through']
+          ? ['text-danger-text', 'times-circle', 'Didn’t upload']
           : st === 'notfound'
-            ? [L.aiBad, 'flag', rxUnread(it) ? 'Couldn’t read the photo' : `${product} not found`]
+            ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
-              ? ['', 'flag', 'Choose the doctor']
+              ? ['text-pending-text', 'user-plus', 'Choose the doctor']
               : it.anyway && found !== true
-                ? ['', 'flag', 'Not found · sending anyway']
-                : [L.aiOk, 'check-circle', `${product} on it`];
-    const quick = 'inline-flex h-[30px] flex-none items-center gap-1 rounded-full px-2.5 text-13 font-bold transition-[filter,transform] duration-150 hover:brightness-95 active:scale-[0.96]';
+                ? ['text-pending-text', 'flag', 'Sending anyway']
+                : ['text-approved-text', 'check-circle', product];
+    const date = rxDate(it);
     return (
-      <div
-        key={it.id}
-        className={cx(
-          'overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-200',
-          openRow === it.id ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line',
-        )}
-      >
-        <div className="flex items-center gap-2 pr-3">
+      <div key={it.id} className={cx(TILE, open ? 'border-brand-fill/40 shadow-[0_4px_14px_rgba(16,24,40,0.08)]' : 'border-line')}>
+        <div className="flex items-center gap-2 pr-2.5">
           <button
             type="button"
-            className={cx(L.browBtn, 'pl-3')}
-            aria-expanded={openRow === it.id}
+            aria-expanded={open}
             onClick={() => {
               setOpenRow((o) => (o === it.id ? null : it.id));
               setOpenPick(null);
             }}
-            aria-label={`${title}. ${openRow === it.id ? 'Close' : 'Open'} it`}
+            aria-label={`${title}. ${open ? 'Close' : 'Open'} it`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
           >
             <Thumb small src={thumbs[it.id]} state={st} />
-            <span className="min-w-0">
-              <span className={L.bt}>
-                {title}
-                {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="ml-1 text-brand-text" /> : null}
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
+                <span className="truncate">{title}</span>
+                {aiPick ? <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" /> : null}
               </span>
-              <span className={L.bs}>{rxDate(it) || (st === 'reading' ? 'Takes a few seconds' : 'No date read')}</span>
-              <span className={cx(L.ai, note[0])}>
-                <Icon name={note[1]} size="sm" />
-                <span className="min-w-0">{note[2]}</span>
+              <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-12 leading-4">
+                {date ? <span className="shrink-0 tabular-nums text-ds-secondary">{date}</span> : null}
+                {date ? (
+                  <span aria-hidden="true" className="text-ds-muted">
+                    ·
+                  </span>
+                ) : null}
+                <span className={cx('inline-flex min-w-0 items-center gap-1 font-semibold', note[0])}>
+                  <Icon name={note[1]} size="var(--fs-10, 10px)" className="shrink-0" />
+                  <span className="truncate">{note[2]}</span>
+                </span>
               </span>
             </span>
           </button>
           {st === 'ready' ? (
-            <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(quick, 'bg-success-wash text-approved-text')}>
+            <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(QUICK, 'bg-success-wash text-approved-text')}>
               <Icon name="send" size="var(--fs-12, 12px)" />
               Send
             </button>
           ) : st === 'notfound' && it.doctor ? (
-            <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(quick, 'bg-warning-wash text-pending-text')}>
+            <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(QUICK, 'bg-warning-wash text-pending-text')}>
               <Icon name="send" size="var(--fs-12, 12px)" />
               Send anyway
             </button>
@@ -1481,18 +1481,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 setOpenPick(null);
               }}
               onRetake={() => retake(it)}
-              pill={cx(quick, 'bg-brand-tint text-brand-text')}
+              pill={cx(QUICK, 'bg-brand-tint text-brand-text')}
             />
           ) : st === 'error' ? (
-            <button type="button" onClick={() => patch(it.id, { step: 'upload', err: '' })} className={cx(quick, 'bg-brand-tint text-brand-text')}>
+            <button type="button" onClick={() => patch(it.id, { step: 'upload', err: '' })} className={cx(QUICK, 'bg-brand-tint text-brand-text')}>
               <Icon name="replay" size="var(--fs-12, 12px)" />
               Try again
             </button>
           ) : null}
         </div>
         {/* opened right here: the photo, the doctor (change it), what is left to do, Retake / Remove */}
-        {openRow === it.id ? (
-          <div className="flex flex-col gap-3 border-t border-line px-3 pb-3 pt-3">
+        {open ? (
+          <div className="flex flex-col gap-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
             {thumbs[it.id] ? <PhotoPop src={thumbs[it.id]} name={title} /> : null}
             {st === 'reading' ? null : card(it, false, true)}
             <div className="flex items-center justify-center gap-5 text-12 font-semibold">
@@ -1522,7 +1522,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           <button type="button" onClick={onBack} aria-label="Back" className="flex shrink-0 items-center text-heading transition-colors hover:text-brand-hover active:text-brand">
             <Icon name="chevron-left" />
           </button>
-          <h1 title={survey.title} className="m-0 min-w-0 flex-1 truncate text-16 font-semibold leading-7 text-heading">
+          <h1 title={survey.title} className="m-0 line-clamp-2 min-w-0 flex-1 text-16 font-semibold leading-6 text-heading [text-wrap:balance]">
             {withProduct(survey.title, product, true)}
           </h1>
           <button
@@ -1877,6 +1877,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       };
                       return (
                         <div className="flex flex-col gap-3">
+                          <div className="-mt-1 flex items-center justify-end gap-4 text-12 font-semibold">
+                            <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
+                              <Icon name="camera" size="var(--fs-12, 12px)" />
+                              Retake photo
+                            </button>
+                            <button type="button" onClick={() => removeIds([it.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
+                              <Icon name="trash" size="var(--fs-12, 12px)" />
+                              Remove
+                            </button>
+                          </div>
                           {/* the doctor: the name (tap to change) — or, not mapped, the closest matches to tap */}
                           <DoctorSelect {...pick} chips />
                           {it.anyway && rxFound(it) !== true ? (
@@ -1888,16 +1898,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                               </button>
                             </span>
                           ) : null}
-                          <div className="flex items-center justify-center gap-5 text-12 font-semibold">
-                            <button type="button" onClick={() => retake(it)} className="inline-flex items-center gap-1.5 text-brand-text hover:underline">
-                              <Icon name="camera" size="var(--fs-12, 12px)" />
-                              Retake photo
-                            </button>
-                            <button type="button" onClick={() => removeIds([it.id])} className="inline-flex items-center gap-1.5 text-ds-secondary hover:text-danger-text">
-                              <Icon name="trash" size="var(--fs-12, 12px)" />
-                              Remove
-                            </button>
-                          </div>
                         </div>
                       );
                     }}
@@ -1956,7 +1956,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             ) : picked ? (
               <div className="min-h-[70dvh]">{card(picked, true)}</div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3.5">
                 {[
                   backGroup,
                   needItems.length
