@@ -717,6 +717,24 @@ function repeatProblem(q, v) {
   if (filled.length < min) return `Add at least ${min} ${repeatPlural(noun)} to continue.`;
   if (q.max && filled.length > q.max) return `You can add up to ${q.max} ${repeatPlural(noun)} here.`;
   let n = 0;
+  if (q.table) {
+    const pk = (q.fields ?? []).find((k) => k.pick === 'product') || q.fields?.[0];
+    const seen = new Set();
+    for (const r of filled) {
+      n += 1;
+      const name = pk && r[pk.id];
+      if (!name) return `Row ${n}: pick the medicine.`;
+      if (seen.has(name)) return `${name} is in the table twice.`;
+      seen.add(name);
+      for (const k of q.fields ?? []) {
+        if (k === pk) continue;
+        if (isEmpty(r[k.id])) {
+          if (k.required) return `${name}: type the ${String(k.label || 'number').toLowerCase()}.`;
+        } else if (!/^\d+(\.\d+)?$/.test(String(r[k.id]).trim())) return `${name} · ${k.label}: a number, for example 12.`;
+      }
+    }
+    return null;
+  }
   for (const r of rows) {
     if (!filled.includes(r)) continue;
     n += 1;
@@ -776,6 +794,11 @@ export function answerText(q, v) {
   if (q.type === 'repeat') {
     const rows = repeatRows(repeatList(q, v));
     if (!rows.length) return '—';
+    if (q.table) {
+      /* 4 Dec 2026 · a table: "BRITVIT: Sales 20 · Closing 6", one line per medicine */
+      const [pk, ...cols] = q.fields ?? [];
+      return rows.map((r) => `${r[pk?.id] || '—'}: ${cols.map((k) => `${k.label} ${isEmpty(r[k.id]) ? '—' : r[k.id]}`).join(' · ')}`).join('\n');
+    }
     return rows
       .map((r, i) => `${i + 1}. ${(q.fields ?? []).map((k) => (isEmpty(r[k.id]) ? '' : answerText(k, r[k.id]))).filter(Boolean).join(' · ')}`)
       .join('\n');

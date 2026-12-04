@@ -1951,6 +1951,7 @@ function Input({ q, value, onChange, disabled, onUpload, api, response, answers,
     case 'file_upload':
       return <FileUpload q={q} value={value} onChange={onChange} disabled={disabled} onUpload={onUpload} api={api} response={response} />;
     case 'repeat':
+      if (q.table) return <TableInput q={q} value={value} onChange={onChange} disabled={disabled} showErrors={showErrors} />;
       return <RepeatInput q={q} value={value} onChange={onChange} disabled={disabled} onUpload={onUpload} api={api} response={response} showErrors={showErrors} />;
     default:
       /* 25 Nov 2026 · a password is typed hidden (the ERP saves it encrypted to the record, never in the answers);
@@ -1981,6 +1982,224 @@ function Input({ q, value, onChange, disabled, onUpload, api, response, answers,
 /* 27 Nov 2026 · Repeated group: one small card per entry, each asking the group's questions (q.fields) with the
    usual controls; "+ <button text>" under the last one adds an empty entry, ✕ takes one off. It opens with one
    empty entry so the rep just starts filling. */
+/* 4 Dec 2026 · TABLE (a Repeated group with q.table): one row per medicine, picked from Elbrit's products (each one
+   once), a number in every column (Sales, Closing …) and the totals under them. The answer is the group's own list of
+   entries ({ item, <column id>: number }), so Submit, approval, Tracking and export read it as they read a group. */
+const tableNum = (v) => {
+  const t = String(v ?? '').trim();
+  return t !== '' && Number.isFinite(Number(t)) ? Number(t) : null;
+};
+const tableFmt = (n) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
+function TableInput({ q, value, onChange, disabled, showErrors = false }) {
+  const kids = q.fields ?? [];
+  const pk = kids.find((k) => k.pick === 'product') || kids[0] || { id: 'item', options: [] };
+  const cols = kids.filter((k) => k !== pk);
+  const rows = (Array.isArray(value) ? value : []).filter((r) => r && typeof r === 'object');
+  const max = Number(q.max) || 200;
+  /* the medicine search: false (shut), 'new' (adds a row) or the row whose medicine is being changed */
+  const [picking, setPicking] = useState(false);
+  const [find, setFind] = useState('');
+  const findRef = useRef(null);
+  const cells = useRef({});
+  const [focusCell, setFocusCell] = useState(null);
+  useEffect(() => {
+    if (picking !== false) findRef.current?.focus();
+  }, [picking]);
+  useEffect(() => {
+    if (!focusCell) return;
+    cells.current[focusCell]?.focus();
+    setFocusCell(null);
+  }, [focusCell]);
+  const set = (next) => onChange(next.length ? next : null);
+  const used = new Set(rows.map((r) => r[pk.id]).filter(Boolean));
+  const mine = picking === false || picking === 'new' ? null : rows[picking]?.[pk.id];
+  const needle = find.trim().toLowerCase();
+  const shown = (pk.options ?? []).filter((o) => !needle || o.toLowerCase().includes(needle));
+  const free = shown.filter((o) => !used.has(o) || o === mine);
+  const shut = () => {
+    setPicking(false);
+    setFind('');
+  };
+  const pick = (o) => {
+    if (picking === 'new') {
+      set([...rows, { [pk.id]: o }]);
+      if (cols.length) setFocusCell(`${rows.length}.0`);
+    } else set(rows.map((r, i) => (i === picking ? { ...r, [pk.id]: o } : r)));
+    shut();
+  };
+  const setCell = (i, id, v) => set(rows.map((r, j) => (j === i ? { ...r, [id]: v } : r)));
+  const drop = (i) => {
+    if (picking !== false) shut();
+    set(rows.filter((_, j) => j !== i));
+  };
+  const bad = (k, v) => showErrors && ((k.required && isEmpty(v)) || (!isEmpty(v) && tableNum(v) == null));
+  const grid = { gridTemplateColumns: `minmax(112px,1fr) repeat(${cols.length}, 72px)${disabled ? '' : ' 36px'}` };
+  const head = 'px-2 text-11 font-semibold uppercase tracking-wide text-ds-muted';
+  return (
+    <div className="flex flex-col gap-2.5">
+      {rows.length ? (
+        <div className="overflow-x-auto rounded-[10px] border border-line bg-surface [scrollbar-width:thin]">
+          <div role="table" aria-label={q.label} className="min-w-full w-max">
+            <div role="row" style={grid} className="grid h-9 items-center border-b border-line bg-sunken">
+              <span role="columnheader" className={head}>
+                {pk.label || 'Medicine'}
+              </span>
+              {cols.map((k) => (
+                <span key={k.id} role="columnheader" className={cx(head, 'truncate text-right')} title={k.label}>
+                  {k.label}
+                </span>
+              ))}
+              {disabled ? null : <span aria-hidden="true" />}
+            </div>
+            {rows.map((r, i) => (
+              <div key={`${r[pk.id] || 'row'}-${i}`} role="row" style={grid} className={cx('grid min-h-12 items-center border-b border-line last:border-b-0', picking === i && 'bg-brand-tint-weak')}>
+                <span role="cell" className="min-w-0 px-1">
+                  {disabled ? (
+                    <span className="line-clamp-2 px-1 text-13 font-semibold leading-4 text-heading">{r[pk.id] || '—'}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFind('');
+                        setPicking(picking === i ? false : i);
+                      }}
+                      aria-label={r[pk.id] ? `${r[pk.id]}: change the medicine` : 'Pick the medicine'}
+                      className={cx(
+                        'flex min-h-10 w-full items-center gap-1 rounded-md px-1 text-left hover:bg-sunken',
+                        showErrors && !r[pk.id] ? 'text-danger-text' : 'text-heading',
+                      )}
+                    >
+                      <span className="line-clamp-2 min-w-0 flex-1 text-13 font-semibold leading-4">{r[pk.id] || 'Pick the medicine'}</span>
+                      <Icon name="chevron-down" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
+                    </button>
+                  )}
+                </span>
+                {cols.map((k, c) => (
+                  <span key={k.id} role="cell" className="px-1">
+                    {disabled ? (
+                      <span className="block px-1 text-right text-13 tabular-nums text-heading">{isEmpty(r[k.id]) ? '—' : tableFmt(Number(r[k.id]))}</span>
+                    ) : (
+                      <input
+                        ref={(el) => {
+                          cells.current[`${i}.${c}`] = el;
+                        }}
+                        aria-label={`${r[pk.id] || `Row ${i + 1}`} · ${k.label}`}
+                        type="text"
+                        inputMode="decimal"
+                        enterKeyHint={c < cols.length - 1 || i < rows.length - 1 ? 'next' : 'done'}
+                        placeholder="0"
+                        value={r[k.id] ?? ''}
+                        onChange={(e) => setCell(i, k.id, e.target.value.replace(/[^\d.]/g, ''))}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          const nx = c < cols.length - 1 ? `${i}.${c + 1}` : `${i + 1}.0`;
+                          if (cells.current[nx]) cells.current[nx].focus();
+                          else e.currentTarget.blur();
+                        }}
+                        className={cx(
+                          'h-10 w-full rounded-lg border bg-surface px-2 text-right text-14 tabular-nums text-heading shadow-field placeholder:text-placeholder focus:border-brand focus:outline-none',
+                          bad(k, r[k.id]) ? 'border-danger-border' : 'border-transparent',
+                        )}
+                      />
+                    )}
+                  </span>
+                ))}
+                {disabled ? null : (
+                  <button type="button" aria-label={`Remove ${r[pk.id] || `row ${i + 1}`}`} onClick={() => drop(i)} className="flex size-9 items-center justify-center rounded-md text-ds-muted hover:bg-sunken hover:text-danger-text">
+                    <Icon name="times" size="var(--fs-12, 12px)" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {cols.length ? (
+              <div role="row" style={grid} className="grid h-10 items-center border-t border-line-strong bg-sunken">
+                <span role="cell" className="px-2 text-12 font-semibold text-heading">
+                  Total <span className="font-normal text-ds-muted">· {rows.length}</span>
+                </span>
+                {cols.map((k) => (
+                  <span key={k.id} role="cell" className="px-2 text-right text-13 font-bold tabular-nums text-heading">
+                    {tableFmt(rows.reduce((t, r) => t + (tableNum(r[k.id]) ?? 0), 0))}
+                  </span>
+                ))}
+                {disabled ? null : <span aria-hidden="true" />}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : disabled ? (
+        <p className="text-12 text-ds-muted">No medicines.</p>
+      ) : (
+        <p className="text-12 text-ds-muted">Add each medicine{cols.length ? `, then type its ${cols.map((k) => k.label).filter(Boolean).join(' and ')}` : ''}.</p>
+      )}
+      {disabled ? null : picking !== false ? (
+        <div className="flex flex-col gap-1.5 rounded-[10px] border border-brand bg-surface p-2 shadow-pop">
+          <div className="flex items-center gap-2">
+            <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg bg-sunken px-2.5">
+              <Icon name="search" size="var(--fs-12, 12px)" className="shrink-0 text-ds-muted" />
+              <input
+                ref={findRef}
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') shut();
+                  if (e.key === 'Enter' && free.length) {
+                    e.preventDefault();
+                    pick(free[0]);
+                  }
+                }}
+                placeholder={picking === 'new' ? 'Search Elbrit medicines' : `Change ${mine || 'the medicine'}`}
+                aria-label="Search Elbrit medicines"
+                className="h-full min-w-0 flex-1 bg-transparent text-14 text-heading placeholder:text-placeholder focus:outline-none"
+              />
+            </span>
+            <button type="button" onClick={shut} className="h-10 shrink-0 rounded-lg px-2.5 text-13 font-semibold text-ds-secondary hover:bg-sunken">
+              Cancel
+            </button>
+          </div>
+          <ul role="listbox" aria-label="Elbrit medicines" className="max-h-[248px] overflow-y-auto overscroll-contain">
+            {shown.slice(0, 120).map((o) => {
+              const taken = used.has(o) && o !== mine;
+              return (
+                <li key={o}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={o === mine}
+                    disabled={taken}
+                    onClick={() => pick(o)}
+                    className={cx(
+                      'flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left text-13',
+                      o === mine ? 'bg-brand-tint-weak font-semibold text-brand-text' : taken ? 'cursor-default text-ds-muted' : 'text-heading hover:bg-sunken',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{o}</span>
+                    {o === mine ? <Icon name="check" size="var(--fs-12, 12px)" /> : taken ? <span className="shrink-0 text-11">Added</span> : null}
+                  </button>
+                </li>
+              );
+            })}
+            {shown.length ? null : <li className="px-2.5 py-3 text-12 text-ds-muted">No medicine matches “{find.trim()}”.</li>}
+          </ul>
+        </div>
+      ) : rows.length < max && used.size < (pk.options ?? []).length ? (
+        <button
+          type="button"
+          onClick={() => {
+            setFind('');
+            setPicking('new');
+          }}
+          className="flex h-10 items-center gap-1.5 self-start rounded-lg border border-dashed border-brand px-3 text-13 font-semibold text-brand-text hover:bg-brand-tint-weak"
+        >
+          <Icon name="plus" size="sm" />
+          {q.button || 'Add medicine'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function RepeatInput({ q, value: raw, onChange, disabled, onUpload, api, response, showErrors = false }) {
   const value = repeatList(q, raw);
   /* 27 Nov 2026 · it starts with ONE entry; "+ Add another …" is always there and adds an empty entry, even before
@@ -2251,6 +2470,8 @@ export function ReadAnswer({ q, value, inGroup = false, api = null, response = n
     );
   }
   if (q.type === 'timings') return <ReadWeek v={value} inGroup={inGroup} />;
+  /* 4 Dec 2026 · a table reads as the table, with its totals */
+  if (q.type === 'repeat' && q.table) return <TableInput q={q} value={value} onChange={() => {}} disabled />;
   if (q.type === 'repeat') {
     const rows = repeatRows(repeatList(q, value));
     const kids = q.fields ?? [];
