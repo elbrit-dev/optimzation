@@ -118,7 +118,19 @@ export function rxLines(row) {
     : picked.length
       ? { tone: 'warning', text: `Doctor picked by ${rep}` }
       : { tone: 'success', text: `${product} on it` };
-  return { note, checks, product, rep };
+  /* 4 Dec 2026 · each photo's own lines (the card shows the ones of the photo on screen): the product on it, the
+     doctor, the date — never the other photos' */
+  const byUrl = {};
+  ph.forEach((p) => {
+    if (!p?.url) return;
+    const read = String(p.read || '').trim();
+    byUrl[p.url] = [
+      p.found ? { ok: true, text: `${product} on it` } : { ok: false, text: `${product} not found${p.anyway ? ` · ${rep} sent it anyway` : ''}` },
+      { ok: true, text: `${p.how === 'rep' ? `Doctor picked by ${rep}` : 'Doctor found by the AI'}${read ? ` (read “${read}”)` : p.how === 'rep' ? ' (name not readable)' : ''}` },
+      ...(p.date ? [{ ok: true, text: `Date on it: ${p.date}` }] : []),
+    ];
+  });
+  return { note, checks, product, rep, byUrl };
 }
 
 const STATE = { Approved: 'approved', Rejected: 'rejected', Returned: 'rejected' };
@@ -159,6 +171,8 @@ export function toItem(row, forms) {
     reason: row.status === 'Rejected' || row.status === 'Returned' ? row.note || '' : undefined,
     note: row.auto ? { tone: 'success', text: 'Approved by the AI' } : note,
     checks,
+    /* 4 Dec 2026 · a prescriptions answer: each photo's own checks, by its address */
+    ...(rx ? { photoChecks: rx.byUrl } : {}),
     questions,
     canEdit: Boolean(row.can_edit ?? 1) && answered.some((q) => q.type !== 'login'),
     /* 2026-12-02 · the survey's Reject: "redo" sends it back to whoever last edited it (back_to: that approver, else the rep) */

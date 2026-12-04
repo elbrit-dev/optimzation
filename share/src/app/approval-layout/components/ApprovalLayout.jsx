@@ -152,6 +152,8 @@ function DefaultDetail({ item, showAmount, compact = false }) {
 /* the List / Cards choice, kept for this visit (sessionStorage) */
 const VIEW_KEY = 'approval-layout-view';
 
+const DRAFT_KEY = 'elbrit.approve.drafts';
+
 export function ApprovalLayout({
   title = 'Approvals',
   items,
@@ -169,6 +171,8 @@ export function ApprovalLayout({
   editFields = [],
   bulk = { label: 'Approve all' },
   renderDetail,
+  /* 4 Dec 2026 · cards with a photo: the photo fills the card, the words on it (SwipeCard cover) */
+  cardCover = false,
   undoMs = 5000,
   bottomGap,
   onBack,
@@ -247,10 +251,30 @@ export function ApprovalLayout({
   /* 3 Dec 2026 · Edit on a card edits that card in place (no sheet): ← puts it back as it was, ✓ approves with the
      changes. Without an editor (plain edit fields) it opens the sheet as before. */
   const [cardEdit, setCardEdit] = useState(null); // { id, value }
+  /* 4 Dec 2026 · a card's changes saved for later (the bookmark): kept on this phone until approved or rejected */
+  const [drafts, setDrafts] = useState(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem(DRAFT_KEY) || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+  const keepDraft = (id, v) =>
+    setDrafts((d) => {
+      const next = { ...d };
+      if (v === undefined) delete next[id];
+      else next[id] = v;
+      try {
+        window.localStorage.setItem(DRAFT_KEY, JSON.stringify(next));
+      } catch {
+        /* a full phone: the change stays for this visit only */
+      }
+      return next;
+    });
   const cardEditSent = useRef(null); // the value ✓ sent, read when the card has flown
   const editCard = (id) => {
     const it = s.items.find((x) => x.id === id);
-    if (editor && it) setCardEdit({ id, value: editor.init ? editor.init(it) : null });
+    if (editor && it) setCardEdit({ id, value: drafts[id] !== undefined ? drafts[id] : editor.init ? editor.init(it) : null });
     else if (editor) {
       setEditNext(id);
       open(id, 'decide');
@@ -311,26 +335,35 @@ export function ApprovalLayout({
               <SwipeDeck
                 items={deck}
                 locked={Boolean(cardEdit && front && cardEdit.id === front.id)}
+                cover={cardCover}
                 onApprove={(id) => {
                   const sent = cardEditSent.current;
                   cardEditSent.current = null;
                   setCardEdit(null);
+                  if (drafts[id] !== undefined) keepDraft(id, undefined);
                   const it = need.find((x) => x.id === id);
                   if (sent && sent.id === id && it && !(editor.changed && !editor.changed(it, sent.value))) s.editAndApprove(id, sent.value);
                   else s.approve([id]);
                 }}
-                onReject={(id) => setReasonFor(id)}
-                renderDetail={(id) => {
+                onReject={(id) => {
+                  if (drafts[id] !== undefined) keepDraft(id, undefined);
+                  setReasonFor(id);
+                }}
+                renderDetail={(id, mi) => {
                   const it = need.find((x) => x.id === id);
                   if (it && editor && cardEdit && cardEdit.id === id)
-                    return editor.render({ item: it, value: cardEdit.value, onChange: (fn) => setCardEdit((e) => (e ? { ...e, value: typeof fn === 'function' ? fn(e.value) : fn } : e)) });
-                  return it ? (renderDetail ? renderDetail(it, { card: true }) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
+                    return editor.render({ item: it, mediaIndex: mi, value: cardEdit.value, onChange: (fn) => setCardEdit((e) => (e ? { ...e, value: typeof fn === 'function' ? fn(e.value) : fn } : e)) });
+                  return it ? (renderDetail ? renderDetail(it, { card: true, mediaIndex: mi }) : <DefaultDetail item={it} showAmount={showAmount} compact />) : null;
                 }}
                 holding={reasonFor != null}
                 actions={({ approve, reject, canDecide, item }) =>
                   cardEdit && item && cardEdit.id === item.id ? (
                     <EditActions
                       onBack={() => setCardEdit(null)}
+                      onSave={() => {
+                        keepDraft(cardEdit.id, cardEdit.value);
+                        setCardEdit(null);
+                      }}
                       onApprove={() => {
                         if (!canDecide) return;
                         cardEditSent.current = cardEdit;
@@ -343,6 +376,7 @@ export function ApprovalLayout({
                     onReject={reject}
                     onApprove={approve}
                     onEdit={item && canEditItem(need.find((x) => x.id === item.id)) ? () => editCard(item.id) : null}
+                    saved={Boolean(item && drafts[item.id] !== undefined)}
                   />
                   )
                 }

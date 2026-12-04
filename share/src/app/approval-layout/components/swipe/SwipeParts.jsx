@@ -52,7 +52,7 @@ export function AIChecks({ checks = [] }) {
    prescriptions). With more than one photo it is story style: a bar per photo on top that fills as you go; tap the
    left / right side or swipe the photo (it follows the finger, the next one slides in from that side, a short swipe
    springs back). A swipe on the photos moves the photos, not the card; zoomed in, a drag looks around instead. */
-export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light = false, className }) {
+export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light = false, navTop = false, className }) {
   const n = media.length;
   const k = n ? ((index % n) + n) % n : 0;
   const m = media[k];
@@ -140,7 +140,7 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
         </div>
       ) : (
       <div ref={slide} className="absolute inset-0 will-change-transform">
-      <ZoomPane resetKey={m?.id ?? k} small={light}>
+      <ZoomPane resetKey={m?.id ?? k} small={light || navTop} controls={navTop ? 'top' : 'right'}>
         {m ? (
           m.node ? (
             <div className="absolute inset-0">{m.node}</div>
@@ -185,7 +185,7 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
         </>
       ) : null}
       {n > 1 && onIndex ? (
-        <div className={cx('pointer-events-none absolute bottom-2 left-2.5 z-[3] flex items-center gap-0.5 rounded-full px-0.5 backdrop-blur', light ? 'bg-surface/90 shadow-[0_1px_4px_rgba(16,24,40,0.18)]' : 'bg-black/55')}>
+        <div className={cx('pointer-events-none absolute z-[3] flex items-center gap-0.5 rounded-full px-0.5 backdrop-blur', navTop ? 'right-2.5 top-5' : 'bottom-2 left-2.5', light ? 'bg-surface/90 shadow-[0_1px_4px_rgba(16,24,40,0.18)]' : 'bg-black/55')}>
           <button type="button" aria-label="Previous photo" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(-1)} className={nav}>
             ‹
           </button>
@@ -201,6 +201,117 @@ export function PhotoStrip({ media = [], index = 0, onIndex, score = null, light
   );
 }
 
+/* 4 Dec 2026 · THE COVER CARD (a profile card, as a dating app's, in the app's own light look): the whole photo
+   first, in the space above the words (zoom it: + / −, pinch, double tap); under it, one block of words on the white
+   card, its top fading softly into the photo's edge: who, what, the checks of the photo on screen. Scroll and the
+   block slides up over the photo with everything else (the AI note, where it is, what the AI read of that photo).
+   One card, no second view; ⌃ by the name does that scroll in one tap, ⌄ brings the photo back. `lift`: the card is
+   being edited — the words rise halfway (the photo's ‹ › stays in reach); the card keeps this look. */
+const FOOT = 88; // the ✕ ✎ ✓ under the words
+const LAP = 34; // how far the words' soft top sits over the photo's lower edge
+/* 4 Dec 2026 · one light look for every photo, as the rest of the app: the words on the white card; the small grey
+   text a shade darker so it reads easily */
+const GLASS_LIGHT = {
+  '--color-ds-muted': 'var(--ds-text-secondary)',
+  '--color-ds-secondary': 'var(--ds-text-body)',
+};
+function CoverCard({ item, front, dx, mediaIndex, onMediaIndex, detail, stamps, lift = false }) {
+  const t = item.type || {};
+  const pull = Math.min(1, Math.abs(dx) / 110);
+  const box = useRef(null);
+  const head = useRef(null);
+  const [ph, setPh] = useState(null); // the photo's height: what the words leave
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const h = box.current?.clientHeight || 0;
+      const w = head.current?.offsetHeight || 0;
+      if (h) setPh(Math.round(Math.min(h * 0.74, Math.max(h * 0.56, h - w - FOOT + LAP))));
+    };
+    fit();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(fit);
+    if (box.current) ro.observe(box.current);
+    if (head.current) ro.observe(head.current);
+    return () => ro.disconnect();
+  }, []);
+  const lifted = (ph || 0) - 12;
+  useEffect(() => {
+    /* editing: the words rise halfway, so the top of the photo (and its ‹ ›, to edit the next one) stays in sight */
+    if (lift && box.current && ph) box.current.scrollTo({ top: Math.round(ph * 0.5), behavior: 'smooth' });
+  }, [lift, ph]);
+  const onScroll = (e) => {
+    const y = e.currentTarget.scrollTop;
+    if (up !== y > 24) setUp(y > 24);
+  };
+  const toggle = (e) => {
+    e.stopPropagation();
+    box.current?.scrollTo({ top: up ? 0 : lifted, behavior: 'smooth' });
+  };
+  const photoH = ph == null ? '60%' : ph;
+  /* the checks of the photo on screen (a prescription's own: product, doctor, date), else the item's */
+  const nMedia = Math.max(1, (item.media || []).length);
+  const checks = item.mediaChecks?.[((mediaIndex % nMedia) + nMedia) % nMedia] || item.checks;
+  return (
+    <article aria-label={item.title} className={cx('absolute inset-0 overflow-hidden rounded-[22px] bg-surface shadow-pop', !front && 'pointer-events-none opacity-80')}>
+      {/* the words up over the photo: its zoom buttons step aside (they'd show through the words) */}
+      <div className={cx('absolute inset-x-0 top-0', up && '[&_[data-zoom-controls]]:invisible')} style={{ height: photoH }}>
+        <PhotoStrip media={item.media} index={mediaIndex} onIndex={front ? onMediaIndex : null} score={item.score} light navTop />
+      </div>
+      {front && item.overlay ? <div className="pointer-events-none absolute inset-x-0 top-0 z-[2] [&>*]:pointer-events-auto" style={{ height: photoH }}>{typeof item.overlay === 'function' ? item.overlay(mediaIndex) : item.overlay}</div> : null}
+      {front ? (
+        <>
+          <span aria-hidden="true" style={{ opacity: dx ? (dx > 0 ? pull : 0) : 'var(--sw-r, 0)' }} className="pointer-events-none absolute left-4 top-10 z-[6] -rotate-[14deg] rounded-lg border-4 border-success bg-surface/85 px-3 py-0.5 text-24 font-black tracking-wider text-success">
+            {stamps.right}
+          </span>
+          <span aria-hidden="true" style={{ opacity: dx ? (dx < 0 ? pull : 0) : 'var(--sw-l, 0)' }} className={cx('pointer-events-none absolute right-4 top-10 z-[6] rotate-[14deg] rounded-lg border-4 bg-surface/85 px-3 py-0.5 text-24 font-black tracking-wider', stamps.leftTone === 'neutral' ? 'border-heading text-heading' : 'border-danger-text text-danger-text')}>
+            {stamps.left}
+          </span>
+        </>
+      ) : null}
+      {/* the sheet: one scroll; the room above it lets the photo (and its zoom) through */}
+      <div
+        ref={box}
+        onScroll={front ? onScroll : undefined}
+        className={cx('pointer-events-none absolute inset-0 z-[3] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', front ? 'touch-pan-y overflow-y-auto overscroll-contain' : 'overflow-hidden')}
+      >
+        <div aria-hidden="true" style={{ height: ph == null ? '58%' : ph - LAP }} />
+        <div className="pointer-events-auto relative isolate flex min-h-full flex-col" style={GLASS_LIGHT}>
+          {/* one block of words on the card's own solid colour (the photo's), a short soft fade at its top so it meets the
+              photo without a hard line; scrolled up, it slides over the photo as one piece */}
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-surface [mask-image:linear-gradient(to_bottom,transparent,#000_40px)]" />
+          <div ref={head} className="flex flex-col gap-1.5 px-3.5" style={{ paddingTop: LAP + 6 }}>
+            {t.label ? (
+              <span className="text-12 font-bold" style={t.color ? { color: t.color } : undefined}>
+                {t.icon ? `${t.icon} ` : ''}
+                {t.label}
+              </span>
+            ) : null}
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="min-w-0 text-[20px] font-bold leading-[24px] text-heading">{item.title}</h3>
+              {item.amount ? <b className="shrink-0 text-18 font-bold tabular-nums text-heading">{item.amount}</b> : null}
+              {front && detail ? (
+                <button
+                  type="button"
+                  aria-label={up ? 'Back to the photo' : 'More about this'}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={toggle}
+                  className="-mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-line bg-sunken text-heading transition-colors hover:bg-line-subtle"
+                >
+                  <Icon name={up ? 'chevron-down' : 'chevron-up'} size="var(--fs-12, 12px)" />
+                </button>
+              ) : null}
+            </div>
+            {item.subtitle ? <p className="text-13 text-ds-secondary">{item.subtitle}</p> : null}
+            {lift ? null : <AIChecks checks={checks} />}
+          </div>
+          {front && detail ? <div className="mx-3.5 mt-3 border-t border-line-subtle pb-[100px] pt-3">{detail}</div> : <div className="pb-[100px]" />}
+        </div>
+      </div>
+    </article>
+  );
+}
+
 /* One item as a card: its evidence on top (PhotoStrip), what it is, the AI checks and — scrolling inside the card —
    all its details (`detail`: what the AI read, every fact, a survey's answers). While dragged (dx) the APPROVE /
    REJECT stamp fades in. Room at the bottom for the floating ✕ ✓. */
@@ -213,9 +324,11 @@ const STAMPS = { right: 'APPROVE', left: 'REJECT', leftTone: 'danger' };
 /* 4 Dec 2026 · room: space at the bottom for the ✕ ✓ floating over the card; off when they sit in the card's own
    footer (docked): nothing scrolls under them,
    then the details scroll to the card's edge, a short fade shows there is more, and the page scrolls on at the end */
-export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS, mediaLight = false, room = true }) {
+export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaIndex, detail = null, mediaBasis = 'basis-[46%]', stamps = STAMPS, mediaLight = false, room = true, cover = false, lift = false }) {
   const t = item.type || {};
   const pull = Math.min(1, Math.abs(dx) / 110);
+  /* 4 Dec 2026 · COVER: the photo is the card and the words are on it (see CoverCard) */
+  if (cover && (item.media || []).length) return <CoverCard item={item} front={front} dx={dx} mediaIndex={mediaIndex} onMediaIndex={onMediaIndex} detail={detail} stamps={stamps} lift={lift} />;
   return (
     <article
       aria-label={item.title}
@@ -268,7 +381,7 @@ export function SwipeCard({ item, front = true, dx = 0, mediaIndex = 0, onMediaI
 
 /* ✕ and ✓ — the same decisions as the swipe, floating over the bottom of the card (Undo is in the toast) */
 /* 2 Dec 2026 · onEdit: an Edit button between ✕ and ✓ — Edit and approve for the front card (when it can be edited) */
-export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = true, className }) {
+export function SwipeActions({ onReject, onApprove, onEdit = null, saved = false, canDecide = true, className }) {
   const round = 'pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35';
   return (
     <div className={cx('pointer-events-none flex items-center justify-center', onEdit ? 'gap-8' : 'gap-16', className)}>
@@ -276,8 +389,9 @@ export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = t
         ✕
       </button>
       {onEdit ? (
-        <button type="button" aria-label="Edit" disabled={!canDecide} onClick={onEdit} className={cx(round, 'size-12 text-brand-text')}>
+        <button type="button" aria-label={saved ? 'Edit (changes saved for later)' : 'Edit'} disabled={!canDecide} onClick={onEdit} className={cx(round, 'relative size-12 text-brand-text')}>
           <Icon name="pencil" />
+          {saved ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-2.5 rounded-full border-2 border-surface bg-brand-fill" /> : null}
         </button>
       ) : null}
       <button type="button" aria-label="Approve" disabled={!canDecide} onClick={onApprove} className={cx(round, 'text-28 font-extrabold text-success')}>
@@ -289,13 +403,19 @@ export function SwipeActions({ onReject, onApprove, onEdit = null, canDecide = t
 
 /* 3 Dec 2026 · while editing: two small round buttons, no words. ← back (nothing kept), ✓ approve with the changes.
    The same pair on a card and in the sheet. */
-export function EditActions({ onBack, onApprove, className }) {
+/* 4 Dec 2026 · onSave: a small bookmark between them — keep the changes on this phone for later, nothing approved */
+export function EditActions({ onBack, onApprove, onSave = null, className }) {
   const round = 'pointer-events-auto grid size-12 place-items-center rounded-full border shadow-pop transition-transform active:scale-95';
   return (
-    <div className={cx('pointer-events-none flex items-center justify-center gap-10', className)}>
+    <div className={cx('pointer-events-none flex items-center justify-center', onSave ? 'gap-6' : 'gap-10', className)}>
       <button type="button" aria-label="Back" onClick={onBack} className={cx(round, 'border-line bg-surface text-heading')}>
         <Icon name="arrow-left" />
       </button>
+      {onSave ? (
+        <button type="button" aria-label="Save the changes for later" title="Save for later" onClick={onSave} className={cx(round, 'size-10 border-line bg-surface text-brand-text')}>
+          <Icon name="bookmark" size="var(--fs-14, 14px)" />
+        </button>
+      ) : null}
       <button type="button" aria-label="Approve with your changes" onClick={onApprove} className={cx(round, 'border-success bg-success text-24 font-extrabold text-white')}>
         ✓
       </button>
@@ -356,7 +476,7 @@ const BACK_MS = 420;
 /* 4 Dec 2026 · mediaLight (see SwipeCard) and count: the "N more" tab on the deck's side (off where the screen shows the count) */
 /* 4 Dec 2026 · docked: the buttons inside the card, in its own footer — the details end above them, so nothing is under
    a fade (the prescriptions deck) */
-export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, docked = false, className }) {
+export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actions = null, empty = null, holding, locked = false, mediaBasis, stamps, mediaLight = false, count = true, docked = false, cover = false, className }) {
   const front = items[0] || null;
   const next = items[1] || null;
   const [mi, setMi] = useState(0);
@@ -496,7 +616,7 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
           {items.length > 2 ? <div aria-hidden="true" className="absolute inset-y-6 -right-3 left-6 rounded-[22px] border border-line bg-surface shadow-pop" /> : null}
           {next ? (
             <div ref={nextCard} aria-hidden="true" className="absolute inset-y-3 -right-1.5 left-3 origin-bottom will-change-transform" style={{ transform: 'scale(.96)' }}>
-              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} />
+              <SwipeCard key={next.id} item={next} front={false} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} cover={cover} />
             </div>
           ) : null}
           <div
@@ -515,17 +635,20 @@ export function SwipeDeck({ items = [], onApprove, onReject, renderDetail, actio
               }
             }}
           >
-            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} />
+            <SwipeCard item={front} mediaIndex={mi} onMediaIndex={setMi} detail={renderDetail ? renderDetail(front.id, mi) : null} mediaBasis={mediaBasis} stamps={stamps} mediaLight={mediaLight} room={!docked} cover={cover} lift={locked} />
           </div>
           {/* how many are left, on the side of the deck */}
           {count && items.length > 1 ? (
-            <span className="pointer-events-none absolute -right-2 top-[49%] z-[5] rounded-l-full bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums">
+            <span className={cx('pointer-events-none absolute -right-2 z-[5] rounded-l-full', cover && (front.media || []).length ? 'top-14' : 'top-[49%]', ' bg-heading py-1 pl-3 pr-2.5 text-12 font-bold text-on-brand shadow-pop tabular-nums')}>
               {items.length - 1} more
             </span>
           ) : null}
           {/* the floating ✕ ✓, on a soft fade so the details under them stay readable */}
           {actionsNode && docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] flex h-[74px] flex-col justify-center">{actionsNode}</div> : null}
-          {actionsNode && !docked ? <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t from-surface via-surface/85 to-transparent pb-4 pt-10">{actionsNode}</div> : null}
+          {/* a cover card: no fade under the ✕ ✓ (they carry their own white), so the photo and the words' tint show there */}
+          {actionsNode && !docked ? (
+            <div className={cx('pointer-events-none absolute inset-x-0 bottom-0 z-[4] rounded-b-[22px] bg-gradient-to-t to-transparent pb-4 pt-10', cover && (front.media || []).length ? 'from-transparent' : 'from-surface via-surface/85')}>{actionsNode}</div>
+          ) : null}
         </>
       ) : (
         <div className="absolute inset-0 grid place-items-center p-6 text-center">

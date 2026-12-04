@@ -303,7 +303,8 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
          the rep's mapped doctors only — ranked against the name the AI read (the closest = the AI's pick), or searched
        rxSend({ campaign, doctor, how, read, files }) → { response, status, approval, photos, added, redo }
          one doctor's photos (each { url, name, size, read_of, job, anyway, how }) into that doctor's answer, sent */
-    rxMatch: ({ campaign, name = '', q = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim() } }),
+    /* 4 Dec 2026 · response: an approver looking for the rep's doctors (that answer's rep) */
+    rxMatch: ({ campaign, name = '', q = '', response = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim(), ...(response ? { response } : {}) } }),
     async rxSend({ campaign, doctor, how = 'ai', read = '', files = [] }) {
       needWrites();
       return call('POST', 'survey_rx', { body: { action: 'send', campaign, doctor, how, read, files: JSON.stringify(files) } });

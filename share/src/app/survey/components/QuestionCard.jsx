@@ -713,7 +713,33 @@ function IssueAnswer({ issue, disabled, onRes, compact = false }) {
 }
 
 /* 29 Nov 2026 · `review`: the approver's copy (read only) — the rep's corrections in yellow, the lines removed */
-export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
+/* 4 Dec 2026 · an AI-read value typed over by the approver, by its kind: a date gets the date picker (kept as
+   dd/mm/yyyy, as read — no letters), a number takes only digits (and one point), anything else is text */
+const DMY = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/;
+function editInput(k, v, set) {
+  const raw = v == null ? '' : String(v).trim();
+  if (/date/i.test(k) || DMY.test(raw)) {
+    const m = DMY.exec(raw);
+    const y = m ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : '';
+    const iso = m ? `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+    return {
+      type: 'date',
+      value: iso,
+      onChange: (e) => {
+        const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
+        set(d ? `${d[3]}/${d[2]}/${d[1]}` : '');
+      },
+    };
+  }
+  if (typeof v === 'number' || /qty|quantity|tablets?|strips?|count|amount|rate|price|total|units?|\bnos?\b/i.test(k)) {
+    return { type: 'text', inputMode: 'decimal', value: raw, placeholder: '0', onChange: (e) => set(e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1')) };
+  }
+  return { type: 'text', value: raw, placeholder: 'Not on the file', onChange: (e) => set(e.target.value) };
+}
+
+/* 4 Dec 2026 · edit: the approver's Edit — every value read is changed in place (tap it, type); slot(k): a value that
+   brings its own control instead (a prescription's doctor: the rep's closest doctors and a search) */
+export function AiCheck({ f, disabled, onPatch, onReplace, review = false, edit = false, slot = null }) {
   const ai = f.ai || {};
   const fields = ai.fields && typeof ai.fields === 'object' ? ai.fields : {};
   const issues = aiIssues(f);
@@ -801,7 +827,22 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false }) {
                     </>
                   ) : null}
                 </dt>
-                <dd className={cx('break-words text-13 leading-5', none ? 'text-ds-muted' : 'font-semibold text-heading')}>{none ? 'Not on the file' : showVal(v)}</dd>
+                {slot && slot(k, v) ? (
+                  slot(k, v)
+                ) : edit && !disabled ? (
+                  <dd>
+                    <input
+                      {...editInput(k, v, (val) => onPatch((a) => ({ ...a, orig: a.orig || { ...(a.fields || {}) }, fields: { ...a.fields, [k]: val } })))}
+                      aria-label={readWord(k)}
+                      className={cx(
+                        '-mx-1 h-7 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-13 font-semibold text-heading placeholder:font-normal placeholder:text-ds-muted hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
+                        changed(k) && 'bg-warning-wash',
+                      )}
+                    />
+                  </dd>
+                ) : (
+                  <dd className={cx('break-words text-13 leading-5', none ? 'text-ds-muted' : 'font-semibold text-heading')}>{none ? 'Not on the file' : showVal(v)}</dd>
+                )}
               </div>
             );
           })}

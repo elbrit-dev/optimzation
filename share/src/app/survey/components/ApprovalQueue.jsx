@@ -10,6 +10,8 @@ import { loadMaps } from './MapLocation';
 import { reviewFile } from '../data/shape';
 import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, placesOf, questionsOf, toItems, valuesBack } from '../data/approvalItems';
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
+import { docTone } from './NodeCircles';
+import L from '@/app/approval-layout/components/look.module.css';
 
 /* 1 Dec 2026 · SURVEY "TO APPROVE" ON THE SHARED APPROVAL LAYOUT (share/src/app/approval-layout).
  *   Circles by person (or HQ, or day) · All / Need you / AI flagged / Approved / Rejected · List (first) or Cards.
@@ -277,7 +279,8 @@ export function ApprovalTrail({ row }) {
   );
 }
 
-function SurveyDetail({ api, item, compact = false }) {
+/* 4 Dec 2026 · `only`: on a card, the address of the photo on screen — its own AI read only (‹ › moves to the next) */
+function SurveyDetail({ api, item, compact = false, only = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, null).filter((q) => q.type !== 'file_upload');
@@ -321,7 +324,7 @@ function SurveyDetail({ api, item, compact = false }) {
             Loading what the AI read…
           </p>
         ) : (
-          files.map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />)
+          (only && files.some(([, f]) => f.url === only) ? files.filter(([, f]) => f.url === only) : files).map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />)
         )
       ) : null}
       {qs.length ? (
@@ -357,7 +360,155 @@ function EditorFile({ api, f, response }) {
   return <PhotoThumb src={src} name={f.name || 'Photo'} size={f.size ? `${Math.max(1, Math.round(f.size / 1024))} KB` : ''} loading={Boolean(f.url) && !src && photos.has(f.url)} />;
 }
 
-function SurveyEditor({ api, item, forms, value, onChange }) {
+/* 4 Dec 2026 · THE DOCTOR OF ONE PRESCRIPTION, for the approver (Edit), as one row of "Checked by the AI": tap the
+   name and it is a search box in place; under it a short list (about four rows, it scrolls) — the rep's doctors
+   closest to the name the AI read first, or what the typing finds among all the rep's doctors. One line a doctor. A
+   different doctor is kept with the edit; ✓ moves the photo to that doctor's answer. */
+function DoctorPick({ api, row, read, value, onChange }) {
+  const was = { name: row.subject?.name || '', label: row.subject?.label || row.subject?.name || 'No doctor' };
+  const cur = value || was;
+  const moved = Boolean(value && value.name !== was.name);
+  const [open, setOpen] = useState(false);
+  const [near, setNear] = useState(null);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true });
+  }, [open]);
+  useEffect(() => {
+    if (!open || near || typeof api?.rxMatch !== 'function') return undefined;
+    let gone = false;
+    Promise.resolve(api.rxMatch({ campaign: row.campaign, name: read || '', response: row.response }))
+      .then((m) => !gone && setNear(m || { doctors: [] }))
+      .catch(() => !gone && setNear({ doctors: [] }));
+    return () => {
+      gone = true;
+    };
+  }, [api, open, near, read, row.campaign, row.response]);
+  useEffect(() => {
+    if (!open || !q.trim() || typeof api?.rxMatch !== 'function') {
+      setFound(null);
+      return undefined;
+    }
+    let gone = false;
+    setBusy(true);
+    const t = setTimeout(() => {
+      Promise.resolve(api.rxMatch({ campaign: row.campaign, q, response: row.response }))
+        .then((m) => !gone && setFound(m?.doctors ?? []))
+        .catch(() => !gone && setFound([]))
+        .finally(() => !gone && setBusy(false));
+    }, 220);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [api, open, q, row.campaign, row.response]);
+  const close = () => {
+    setOpen(false);
+    setQ('');
+  };
+  const pick = (d) => {
+    onChange(d.name === was.name ? null : { name: d.name, label: d.label });
+    close();
+  };
+  const typing = Boolean(q.trim());
+  const list = typing ? found || [] : near?.doctors || [];
+  const best = !typing && near && (near.pick || (near.fit || 0) > 0) ? list[0]?.name : null;
+  const differs = read && read.replace(/[^a-z]/gi, '').toLowerCase() !== String(cur.label).replace(/[^a-z]/gi, '').toLowerCase();
+  return (
+    <dd className="flex flex-col gap-1">
+      {open ? (
+        <div className="-mx-1 flex h-7 w-[calc(100%+8px)] items-center gap-1.5 rounded-md border border-brand-fill bg-surface px-1.5">
+          <Icon name="search" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
+          <input
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={`docs-${row.response}`}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') close();
+              if (e.key === 'Enter' && list[0]) {
+                e.preventDefault();
+                pick(list[0]);
+              }
+            }}
+            onBlur={close}
+            placeholder={cur.label}
+            aria-label={`Doctor: search ${String(row.rep || 'the rep').split(' ')[0]}’s doctors`}
+            className="h-full min-w-0 flex-1 bg-transparent text-13 font-semibold text-heading placeholder:font-semibold placeholder:text-ds-muted focus:outline-none"
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Doctor: ${cur.label}. Change it`}
+          className="-mx-1 flex h-7 w-[calc(100%+8px)] items-center gap-1.5 rounded-md border border-transparent px-1 text-left hover:border-line focus-visible:border-brand-fill"
+        >
+          <span className={cx('min-w-0 flex-1 truncate text-13 font-semibold text-heading', moved && 'rounded bg-warning-wash px-1')}>{cur.label}</span>
+          <Icon name="pencil" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
+        </button>
+      )}
+      {open ? (
+        <ul id={`docs-${row.response}`} role="listbox" aria-label="Doctors" className="-mx-1 max-h-[148px] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface">
+          {(typing ? busy && !found : !near) ? (
+            <li className="flex h-9 items-center gap-1.5 px-2 text-12 text-ds-muted">
+              <Icon name="spinner pi-spin" size="var(--fs-10, 10px)" />
+              {typing ? 'Searching…' : 'Finding the closest…'}
+            </li>
+          ) : null}
+          {typing && found && !found.length ? <li className="flex h-9 items-center px-2 text-12 text-ds-muted">No doctor matches “{q.trim()}”.</li> : null}
+          {list.map((d) => {
+            const on = d.name === cur.name;
+            const meta = String(d.meta || '').trim();
+            return (
+              <li key={d.name}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={() => pick(d)}
+                  className={cx('flex h-9 w-full items-center gap-1.5 border-b border-line-subtle px-2 text-left last:border-b-0', on ? 'bg-brand-tint-weak' : 'hover:bg-sunken')}
+                >
+                  <span className="min-w-0 flex-1 truncate text-12">
+                    <b className="font-semibold text-heading">{d.label}</b>
+                    {meta ? <span className="text-ds-muted"> · {meta}</span> : null}
+                  </span>
+                  {on ? (
+                    <Icon name="check" size="var(--fs-10, 10px)" className="shrink-0 text-brand-text" />
+                  ) : d.name === best ? (
+                    <span className="shrink-0 rounded-full bg-brand-tint px-1.5 text-10 font-semibold leading-4 text-brand-text">Closest</span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {!open && differs ? <span className="text-11 text-ds-muted">The photo says “{read}”</span> : null}
+      {!open && moved ? (
+        <span className="text-11 text-warning-text">
+          Moves from {was.label} when you ✓ ·{' '}
+          <button type="button" onClick={() => onChange(null)} className="font-semibold underline underline-offset-2">
+            Keep
+          </button>
+        </span>
+      ) : null}
+    </dd>
+  );
+}
+
+/* 4 Dec 2026 · `only`: the address of the photo on the card's screen — on a card, Edit corrects that photo only (the
+   card's ‹ › moves to the next one; every change is kept and ✓ sends them all) */
+function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, forms);
@@ -378,6 +529,98 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [want, reads]);
   const set = (id, v) => onChange((cur) => ({ ...cur, work: { ...(cur?.work || {}), [id]: v } }));
+  /* 4 Dec 2026 · ON A CARD, A PRESCRIPTION'S OWN LINES ARE THE EDITORS: the product (on it / not on it), the doctor
+     (tap: the rep's closest doctors and a search), the date (the date picker) — the same three lines the card shows,
+     each changed in place; nothing else to open */
+  const rxRows = (q, list, f) => {
+    const ph = (row.rx?.photos || []).find((x) => x.url === f.url) || {};
+    const product = row.rx?.product || 'The product';
+    const found = value?.rx_found && f.url in value.rx_found ? value.rx_found[f.url] : Boolean(ph.found);
+    const foundChanged = Boolean(value?.rx_found && f.url in value.rx_found && value.rx_found[f.url] !== Boolean(ph.found));
+    const dateKey = f.ai?.fields && Object.keys(f.ai.fields).find((k) => /date/i.test(k));
+    const dateVal = dateKey ? f.ai.fields[dateKey] : value?.rx_date?.[f.url] ?? ph.date ?? '';
+    const dateWas = dateKey ? (f.ai.orig || f.ai.fields)[dateKey] : ph.date ?? '';
+    const setDate = (val) =>
+      dateKey
+        ? set(q.id, list.map((x) => (x.url === f.url ? { ...x, touched: true, ai: { ...x.ai, orig: x.ai.orig || { ...x.ai.fields }, fields: { ...x.ai.fields, [dateKey]: val } } } : x)))
+        : onChange((cur) => ({ ...cur, rx_date: { ...(cur?.rx_date || {}), [f.url]: val } }));
+    const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(String(dateVal || '').trim());
+    const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+    const mark = (ok) => (
+      <span aria-hidden="true" className={cx('mt-1 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-extrabold', ok ? 'bg-success-wash text-success' : 'bg-danger-wash text-danger-text')}>
+        {ok ? '✓' : '✕'}
+      </span>
+    );
+    return (
+      <dl className="flex flex-col divide-y divide-line-subtle rounded-lg border border-line bg-surface">
+        <div className="flex items-start gap-2 px-2.5 py-1.5">
+          {mark(found)}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <dt className="text-11 leading-4 text-ds-muted">{product} on the prescription</dt>
+            <dd className="flex gap-1.5" role="radiogroup" aria-label={`${product} on the prescription`}>
+              {[
+                [true, 'On it'],
+                [false, 'Not on it'],
+              ].map(([v, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={found === v}
+                  onClick={() => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: v } }))}
+                  className={cx(
+                    'h-7 rounded-full border px-3 text-12 font-semibold transition-colors',
+                    found === v ? (v ? 'border-success bg-success-wash text-success' : 'border-danger-border bg-danger-wash text-danger-text') : 'border-line-strong bg-surface text-ds-secondary hover:bg-sunken',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+              {foundChanged ? <span className="self-center text-11 text-warning-text">changed</span> : null}
+            </dd>
+          </div>
+        </div>
+        <div className="flex items-start gap-2 px-2.5 py-1.5">
+          {mark(true)}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <dt className="text-11 leading-4 text-ds-muted">Doctor</dt>
+            {doctorRow(f)}
+          </div>
+        </div>
+        <div className="flex items-start gap-2 px-2.5 py-1.5">
+          {mark(Boolean(dateVal))}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <dt className="text-11 leading-4 text-ds-muted">Date on it</dt>
+            <dd>
+              <input
+                type="date"
+                value={iso}
+                onChange={(e) => {
+                  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
+                  setDate(d ? `${d[3]}/${d[2]}/${d[1]}` : '');
+                }}
+                aria-label="Date on the prescription"
+                className={cx(
+                  '-mx-1 h-7 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-13 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
+                  String(dateVal || '') !== String(dateWas || '') && 'bg-warning-wash',
+                )}
+              />
+            </dd>
+          </div>
+        </div>
+      </dl>
+    );
+  };
+  /* a prescription's doctor, as one row of what the AI read (tap: the rep's closest doctors and a search) */
+  const doctorRow = (f) => (
+    <DoctorPick
+      api={api}
+      row={row}
+      read={(row.rx?.photos || []).find((x) => x.url === f.url)?.read || ''}
+      value={value?.rx_doctor?.[f.url] || null}
+      onChange={(d) => onChange((cur) => ({ ...cur, rx_doctor: { ...(cur?.rx_doctor || {}), [f.url]: d } }))}
+    />
+  );
   return (
     <div className="flex flex-col gap-3">
       <p className="text-12 text-ds-secondary">Change what’s wrong, then ✓ approves it with your changes. ← goes back, nothing kept. The rep and Tracking see what you changed.</p>
@@ -394,11 +637,14 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
         }
         if (q.type === 'file_upload') {
           const list = Array.isArray(v) ? v : [];
+          const shown = only && list.some((f) => f.url === only) ? list.filter((f) => f.url === only) : list;
+          const at = only ? list.findIndex((f) => f.url === only) : -1;
           return (
             <div key={q.id} className="flex flex-col gap-2 rounded-xl border border-line p-3">
               <p className="text-13 font-semibold text-heading">
                 <span className="font-medium text-ds-muted">{i + 1}. </span>
                 {fillLabel(q.label, row.subject)}
+                {at >= 0 && list.length > 1 ? <span className="font-medium text-ds-muted"> · photo {at + 1} of {list.length}</span> : null}
               </p>
               {want && !reads ? (
                 <p role="status" className="flex items-center gap-1.5 text-12 text-ds-muted">
@@ -406,14 +652,25 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
                   Loading what the AI read…
                 </p>
               ) : null}
-              {list.map((f) => (
+              {shown.map((f) => (
                 <div key={f.url} className="flex min-w-0 flex-col gap-1.5">
-                  <EditorFile api={api} f={f} response={row.response} />
-                  {f.ai ? (
+                  {/* on a card the photo is already on top: no second copy of it here */}
+                  {only ? null : <EditorFile api={api} f={f} response={row.response} />}
+
+                  {row.rx && only ? (
+                    rxRows(q, list, f)
+                  ) : f.ai ? (
                     <AiCheck
                       f={f}
+                      edit
+                      slot={row.rx ? (k) => (/doctor/i.test(k) ? doctorRow(f) : null) : null}
                       onPatch={(fn) => set(q.id, list.map((x) => (x.url === f.url ? { ...x, ai: fn(x.ai), touched: true } : x)))}
                     />
+                  ) : row.rx ? (
+                    <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface px-2.5 py-1.5">
+                      <span className="text-11 leading-4 text-ds-muted">Doctor</span>
+                      {doctorRow(f)}
+                    </div>
                   ) : reads ? (
                     <span className="text-11 text-ds-muted">Nothing read from this file to correct.</span>
                   ) : null}
@@ -442,6 +699,15 @@ function SurveyEditor({ api, item, forms, value, onChange }) {
 /* the answers the editor starts from: the rep's, by question */
 const startValues = (row) => ({ work: Object.fromEntries((row.answers || []).filter((a) => a && a.id).map((a) => [a.id, a.answer])) });
 const editedOf = (row, value) => changedAnswers(row, valuesBack(value?.work || {}));
+/* 4 Dec 2026 · the prescriptions whose doctor the approver changed: { photo address: doctor (Lead) } */
+const rxFlagsOf = (row, value) => {
+  const ph = Object.fromEntries((row?.rx?.photos || []).map((p) => [p.url, p]));
+  const found = Object.fromEntries(Object.entries(value?.rx_found || {}).filter(([u, v]) => ph[u] && Boolean(ph[u].found) !== v).map(([u, v]) => [u, v ? 1 : 0]));
+  const date = Object.fromEntries(Object.entries(value?.rx_date || {}).filter(([u, v]) => ph[u] && String(ph[u].date || '') !== String(v || '')));
+  return { found, date };
+};
+const doctorsOf = (row, value) =>
+  Object.fromEntries(Object.entries(value?.rx_doctor || {}).filter(([, d]) => d && d.name && d.name !== row?.subject?.name).map(([u, d]) => [u, d.name]));
 
 /* ---- the screen ---- */
 
@@ -474,7 +740,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     const media = [
       ...filesOf(row)
         .filter(([, f]) => IMG_RX.test(f.name || f.url))
-        .map(([key, f, where]) => ({ id: `${key}|${f.url}`, kind: 'photo', label: where || questionsOf(row, forms).find((q) => q.id === key)?.label || 'Photo', src: photos.get(f.url) || null })),
+        .map(([key, f, where]) => ({ id: `${key}|${f.url}`, url: f.url, kind: 'photo', label: where || questionsOf(row, forms).find((q) => q.id === key)?.label || 'Photo', src: photos.get(f.url) || null })),
       ...placesOf(row).map((p, i) => ({ id: `pin${i}`, kind: 'map', label: p.name || 'Pin', ownZoom: true, node: <LiveMap load={loadMap} point={p} label={p.name || ''} /> })),
     ];
     return {
@@ -485,6 +751,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
       amount: null,
       score: null,
       checks: it.checks || [],
+      /* 4 Dec 2026 · a prescription's card: the checks of the photo on screen only */
+      mediaChecks: it.photoChecks ? media.map((m) => it.photoChecks[m.url] || null) : null,
       media,
       questionCount: (it.questions || []).length,
     };
@@ -552,12 +820,23 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           defaultView="list"
           reasons={(it) => generalReasons(it?.row)}
           toCard={toCard}
-          renderDetail={(it, o) => <SurveyDetail api={api} item={it} compact={Boolean(o?.card)} />}
+          cardCover
+          renderDetail={(it, o) => {
+            /* on a card: the photo on screen (its address), so the details are that photo's own */
+            const media = o?.card && o.mediaIndex != null ? toCard(it).media.filter((m) => m.url) : [];
+            const only = media.length ? media[((o.mediaIndex % media.length) + media.length) % media.length].url : null;
+            return <SurveyDetail api={api} item={it} compact={Boolean(o?.card)} only={only} />;
+          }}
           editor={{
             can: (it) => Boolean(it?.canEdit),
             init: (it) => startValues(it.row),
-            changed: (it, v) => editedOf(it.row, v).length > 0,
-            render: ({ item, value, onChange }) => <SurveyEditor key={item.id} api={api} item={item} forms={forms} value={value} onChange={onChange} />,
+            changed: (it, v) => editedOf(it.row, v).length > 0 || Object.keys(doctorsOf(it.row, v)).length > 0 || Object.keys(rxFlagsOf(it.row, v).found).length > 0 || Object.keys(rxFlagsOf(it.row, v).date).length > 0,
+            render: ({ item, value, onChange, mediaIndex }) => {
+              /* on a card: the photo on screen (its address), so Edit corrects that one */
+              const media = mediaIndex == null ? [] : toCard(item).media.filter((m) => m.url);
+              const only = media.length ? media[((mediaIndex % media.length) + media.length) % media.length].url : null;
+              return <SurveyEditor key={item.id} api={api} item={item} forms={forms} value={value} onChange={onChange} only={only} />;
+            },
           }}
           onApprove={(ids) =>
             send(
@@ -568,9 +847,21 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           onEditApprove={(id, value) => {
             const row = items.find((x) => x.id === id)?.row;
             const answers = row ? editedOf(row, value) : [];
+            const docs = row ? doctorsOf(row, value) : {};
+            const flags = row ? rxFlagsOf(row, value) : { found: {}, date: {} };
+            const edited = answers.length > 0 || Object.keys(docs).length > 0 || Object.keys(flags.found).length > 0 || Object.keys(flags.date).length > 0;
             return send(
-              () => api.approval({ action: 'decide', response: id, decision: answers.length ? 'edit_approve' : 'approve', note: '', ...(answers.length ? { answers: JSON.stringify(answers) } : {}) }),
-              (r) => resultText(r, answers.length > 0),
+              () =>
+                api.approval({
+                  action: 'decide',
+                  response: id,
+                  decision: edited ? 'edit_approve' : 'approve',
+                  note: '',
+                  ...(edited ? { answers: JSON.stringify(answers) } : {}),
+                  ...(Object.keys(docs).length ? { doctors: JSON.stringify(docs) } : {}),
+                  ...(Object.keys(flags.found).length || Object.keys(flags.date).length ? { rx: JSON.stringify(flags) } : {}),
+                }),
+              (r) => resultText(r, edited),
             );
           }}
           onReject={(id, reason) => {

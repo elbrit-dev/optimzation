@@ -17,7 +17,8 @@ const STEP = 1.6;
 const clampZ = (z) => Math.min(MAX, Math.max(1, z));
 const EASE = 'transform .26s cubic-bezier(.2,.8,.2,1)';
 
-/* 4 Dec 2026 · small: smaller + / − (the prescriptions' light photo) */
+/* 4 Dec 2026 · small: smaller + / − (the prescriptions' light photo); controls 'top': up on the right, under the
+   photo's own top line (a cover card, whose words cover the bottom half) */
 export function ZoomPane({ children, resetKey, className, controls = 'right', small = false }) {
   const box = useRef(null);
   const inner = useRef(null);
@@ -232,7 +233,7 @@ export function ZoomPane({ children, resetKey, className, controls = 'right', sm
       <div ref={inner} className="absolute inset-0 origin-center will-change-transform">
         {children}
       </div>
-      <div className={cx('pointer-events-none absolute top-1/2 z-[3] flex -translate-y-1/2 flex-col items-center gap-1.5', controls === 'left' ? 'left-2' : 'right-2')}>
+      <div data-zoom-controls="" className={cx('pointer-events-none absolute z-[3] flex flex-col items-center gap-1.5', controls === 'top' ? 'bottom-7 right-2' : 'top-1/2 -translate-y-1/2', controls === 'left' ? 'left-2' : 'right-2')}>
         <div className="flex flex-col items-center overflow-hidden rounded-full bg-black/55 shadow-pop backdrop-blur-md">
           <button type="button" aria-label="Zoom in" disabled={atMax} onPointerDown={stopTap} onClick={(e) => (e.stopPropagation(), zoomAt(v.current.z * STEP, 0, 0, true))} className={btn}>
             <Icon name="plus" size="sm" />
