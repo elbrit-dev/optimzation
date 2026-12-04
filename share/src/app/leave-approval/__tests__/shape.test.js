@@ -6,10 +6,12 @@ import { MOCK_ABM, MOCK_RBM, MOCK_TODAY, buildMockRows } from '../data/mockData'
 const shape = (viewer) => shapeLeaves(buildMockRows(), { viewer, today: MOCK_TODAY });
 
 describe('leave approval shape', () => {
-  it('lists the open leaves routed to the approver, most urgent first', () => {
+  it('lists the open leaves routed to the approver, in the order the ERP sends', () => {
     const { waiting } = shape(MOCK_ABM);
     expect(waiting.map((l) => l.employeeName)).toEqual(['Karthik S', 'Divya R', 'Manoj K', 'Priya V', 'Suresh B']);
     expect(waiting.map((l) => l.urgency)).toEqual(['started', 'started', 'soon', 'soon', 'later']);
+    const flipped = shapeLeaves([...buildMockRows()].reverse(), { viewer: MOCK_ABM, today: MOCK_TODAY });
+    expect(flipped.waiting.map((l) => l.employeeName)).toEqual(['Suresh B', 'Priya V', 'Manoj K', 'Divya R', 'Karthik S']);
   });
 
   it('works out how long a leave has waited', () => {
@@ -25,7 +27,7 @@ describe('leave approval shape', () => {
     expect(waiting.every((l) => l.role === 'escalation')).toBe(true);
   });
 
-  it('keeps decided leaves for the Decided tab, newest first', () => {
+  it('keeps decided leaves for the Decided tab, in the order the ERP sends', () => {
     expect(shape(MOCK_ABM).decided.map((l) => l.name)).toEqual(['HR-LAP-2026-00490', 'HR-LAP-2026-00488', 'HR-LAP-2026-00481']);
   });
 

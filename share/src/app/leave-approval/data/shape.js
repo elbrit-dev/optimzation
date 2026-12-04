@@ -134,10 +134,11 @@ export function normalizeLeave(row) {
  * The rows are already the ones the viewer may see (the ERP's
  * elbrit_leave_approvals decides: HR, IT, the CEO everyone's; anyone else
  * their team's), so:
- *   waiting  Open leaves the viewer may decide, most urgent first
+ *   waiting  Open leaves the viewer may decide
  *   others   the other Open leaves — waiting on someone else, shown with who
- *            the decision waits on, no buttons — most urgent first
- *   decided  every Approved / Rejected leave, newest first */
+ *            the decision waits on, no buttons
+ *   decided  every Approved / Rejected leave
+ * Each list keeps the order the ERP sends: latest application first. */
 export function shapeLeaves(rows, { viewer, today }) {
   const me = lower(viewer);
   const t = dayNumber(today);
@@ -161,20 +162,15 @@ export function shapeLeaves(rows, { viewer, today }) {
     const urgency = start <= t ? 'started' : start - t <= UPCOMING_DAYS ? 'soon' : 'later';
     return { ...l, role, urgency, startsIn: start - t, waitingDays: waitedOf(l) };
   };
-  const bySoonest = (a, b) => dayNumber(a.from) - dayNumber(b.from) || b.waitingDays - a.waitingDays;
   const open = all.filter((l) => l.status === 'Open');
   const waiting = open
     .filter((l) => !!me && reachesMe(l))
-    .map((l) => withTiming(l, roleOf(l)))
-    .sort(bySoonest);
+    .map((l) => withTiming(l, roleOf(l)));
   const others = open
     .filter((l) => !(me && reachesMe(l)))
-    .map((l) => withTiming(l, 'watcher'))
-    .sort(bySoonest);
+    .map((l) => withTiming(l, 'watcher'));
 
-  const decided = all
-    .filter((l) => l.status === 'Approved' || l.status === 'Rejected')
-    .sort((a, b) => String(b.decidedOn).localeCompare(String(a.decidedOn)));
+  const decided = all.filter((l) => l.status === 'Approved' || l.status === 'Rejected');
 
   return { waiting, others, decided };
 }

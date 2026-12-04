@@ -93,7 +93,7 @@ function RejectSheet({ open, leaves, busy, error, onClose, onConfirm }) {
   );
 }
 
-/* "Waiting on you · 3      Oldest first" — the list's heading, as in the design. */
+/* "Waiting on you · 3      Latest first" — the list's heading, as in the design. */
 function ListHeading({ children, hint }) {
   return (
     <div className="flex items-baseline justify-between px-1 pt-1">
@@ -332,7 +332,7 @@ export function LeaveApproval({
               ) : null}
               {waiting.length ? (
                 <>
-                  <ListHeading hint="Oldest first">Waiting on you · {waiting.length}</ListHeading>
+                  <ListHeading hint="Latest first">Waiting on you · {waiting.length}</ListHeading>
                   {waiting.map((l) => (
                     <LeaveCard
                       key={l.name}
