@@ -51,23 +51,23 @@ a key starting with `custom_` is stored on the Enrollment without the prefix
 
 | Section | On Employee | On Employee Enrollment |
 |---|---|---|
-| Personal | first_name, last_name, date_of_birth, gender, blood_group, marital_status | identification_mark, religion, position_applied_for, total_experience |
+| Personal | first_name, last_name, date_of_birth, gender, blood_group, marital_status | identification_mark, religion, total_experience (position_applied_for is no longer asked) |
 | Contact | cell_number, fsl_whatsapp_number, personal_email | |
-| Licence | | driving_licence_number |
+| Licence | | driving_licence_number (optional) |
 | Bank and EPF | bank_ac_no, bank_name, ifsc_code (+ custom_ifsc_code); provident_fund_account (UAN, not shown — from the applicant's payslips) | bank_branch, bank_account_type |
 | Education | `education` table | |
 | Previous experience | `external_work_history` table (custom_department is a Custom Field on Employee External Work History) | |
 | Current / permanent address | fsl_current_* / fsl_permanent_* (not shown — from the applicant's Aadhaar) | current_/permanent_ location, district, contact number |
-| Family | | father_* / mother_* (name, age, occupation, dependent), spouse_* (name, age, occupation), marriage_date |
+| Family | | father_* / mother_* (name, date of birth, occupation, dependent), spouse_* (name, occupation), marriage_date — the *_age columns are no longer asked |
 | Other information | | languages_known |
 | Emergency contact | person_to_be_contacted, relation, emergency_phone_number | |
-| EPF Form 11 | | epf_earlier_member, eps_earlier_member, previous_pf_number, previous_exit_date, international_worker, country_of_origin |
-| EPF Form 2 | | epf_no_family, eps_no_family; `epf_nominees` (Employee EPF Nominee — shares must add up to 100%) and `eps_family` (Employee EPS Family Member) tables |
+| EPF Form 11 | | epf_earlier_member, eps_earlier_member, previous_pf_number (labelled **UAN**), previous_exit_date, international_worker, country_of_origin |
+| EPF Form 2 | | epf_no_family, eps_no_family; `epf_nominees` (Employee EPF Nominee — shares must add up to 100%) and `eps_family` (Employee EPS Family Member) tables. Once an EPF nominee is named, **Same as EPF nominee** (on by default) saves the EPF nominees as the EPS rows; turning it off shows the EPS table to fill in |
 | Declaration | | declaration_accepted, declaration_date, status = Submitted, submitted_on (set by the script on submit) |
 | Documents | private Files attached to the Employee, named `enroll-<kind>-<file>`; the photo also becomes Employee.image |
 
-Documents: photo, bank passbook / cancelled cheque and driving licence, all
-required. 5 MB each. Submit also needs the
+Documents: photo (required); driving licence and passport (optional). The bank
+passbook is no longer asked. 5 MB each. Submit also needs the
 declaration ticked. Aadhaar, PAN, payslips and the experience / relieving
 letter are NOT asked here — the careers portal collects them with the
 application (Job Applicant custom_aadhaar_card, custom_pan_card,
@@ -75,7 +75,7 @@ custom_payslip_1..3, custom_previous_offer_letter).
 
 **Every field is required on submit**, in the screen (data/fields.js) and the
 server script alike, except both addresses and the UAN, which come from the
-job application and are not on the form. A few are
+job application and are not on the form, and the driving licence number and passport, which are optional. A few are
 required only when they apply: spouse details and marriage date (shown only when
 Married); previous PF number and exit date when earlier an EPF / EPS member;
 country of origin for an international worker; a nominee's guardian when the

@@ -78,7 +78,6 @@ export const ADDRESS_PAIRS = ADDRESS.map(([part, key]) => ({ part, current: addr
    goes by its `short` label; errors still use the full one. */
 const parent = (who, label) => [
   f(`custom_${who}_name`, `${label}'s name`, { group: who, short: 'Name' }),
-  f(`custom_${who}_age`, `${label}'s age`, { inputMode: 'numeric', pattern: 'age', group: who, short: 'Age' }),
   f(`custom_${who}_date_of_birth`, `${label}'s date of birth`, { type: 'date', notFuture: true, group: who, short: 'Date of birth' }),
   f(`custom_${who}_occupation`, `${label}'s occupation`, { group: who, short: 'Occupation' }),
   f(`custom_${who}_dependent`, `${label} dependent on you?`, { type: 'select', choices: YES_NO, group: who, short: 'Dependent on you?' }),
@@ -117,7 +116,6 @@ export const SECTIONS = [
       f('marital_status', 'Marital status', { type: 'select', options: 'marital_status' }),
       f('custom_identification_mark', 'Identification mark', { placeholder: 'A mole on the left cheek…' }),
       f('custom_religion', 'Religion', { type: 'select', choices: RELIGIONS }),
-      f('custom_position_applied_for', 'Position applied for'),
       f('custom_total_experience', 'Total experience (years)', { inputMode: 'decimal', pattern: 'years', hint: 'Enter 0 if this is your first job.' }),
     ],
   },
@@ -134,7 +132,7 @@ export const SECTIONS = [
     id: 'ids',
     title: 'Driving licence and passport',
     fields: [
-      f('custom_driving_licence_number', 'Driving licence number', { upper: true }),
+      f('custom_driving_licence_number', 'Driving licence number', { required: false, upper: true, hint: 'Only if you have a driving licence.' }),
       /* Passport: optional; Employee's own passport fields. */
       f('passport_number', 'Passport number', { required: false, upper: true, pattern: 'passport', hint: 'Only if you have a passport.' }),
       f('date_of_issue', 'Passport date of issue', { required: false, type: 'date', notFuture: true }),
@@ -166,7 +164,6 @@ export const SECTIONS = [
       ...parent('father', 'Father'),
       ...parent('mother', 'Mother'),
       f('custom_spouse_name', "Spouse's name", { when: married, onlyWhen: true, group: 'spouse', short: 'Name' }),
-      f('custom_spouse_age', "Spouse's age", { inputMode: 'numeric', pattern: 'age', when: married, onlyWhen: true, group: 'spouse', short: 'Age' }),
       f('custom_spouse_occupation', "Spouse's occupation", { when: married, onlyWhen: true, group: 'spouse', short: 'Occupation' }),
       f('custom_marriage_date', 'Marriage date', { type: 'date', when: married, onlyWhen: true, group: 'spouse' }),
     ],
@@ -195,7 +192,7 @@ export const SECTIONS = [
     fields: [
       f('custom_epf_earlier_member', 'Were you earlier a member of the Employee Provident Fund (EPF) Scheme, 1952?', { type: 'select', choices: YES_NO }),
       f('custom_eps_earlier_member', 'Were you earlier a member of the Employee Pension Scheme (EPS), 1995?', { type: 'select', choices: YES_NO }),
-      f('custom_previous_pf_number', 'Previous PF account number', { upper: true, hint: 'If yes to either question above.', when: earlierMember }),
+      f('custom_previous_pf_number', 'UAN', { upper: true, hint: 'If yes to either question above.', when: earlierMember }),
       f('custom_previous_exit_date', 'Date of exit from previous job', { type: 'date', hint: 'If yes to either question above.', when: earlierMember }),
       f('custom_international_worker', 'Are you an international worker?', { type: 'select', choices: YES_NO }),
       f('custom_country_of_origin', 'Country of origin', { hint: 'If you are an international worker.', when: YES('custom_international_worker') }),
@@ -320,7 +317,7 @@ export function familyMembers(values = {}) {
   if (married(values)) people.push(['spouse', 'Spouse']);
   return people
     .filter(([who]) => v(`custom_${who}_name`))
-    .map(([who, relationship]) => ({ key: who, name: v(`custom_${who}_name`), relationship, address: home, age: v(`custom_${who}_age`), dob: v(`custom_${who}_date_of_birth`) }));
+    .map(([who, relationship]) => ({ key: who, name: v(`custom_${who}_name`), relationship, address: home, dob: v(`custom_${who}_date_of_birth`) }));
 }
 /* Older names, kept for callers that use them. */
 export const EDU_FIELDS = TABLE.education.fields;
@@ -329,8 +326,7 @@ export const EXP_FIELDS = TABLE.experience.fields;
 /* Documents. `required`: true, false, or 'experience' (only with previous experience). */
 export const DOCUMENTS = [
   { kind: 'photo', label: 'Passport-size photo', noun: 'passport-size photo', accept: '.jpg,.jpeg,.png', multiple: false, required: true, hint: 'JPG or PNG, plain background.' },
-  { kind: 'passbook', label: 'Bank passbook or cancelled cheque', noun: 'bank passbook or cancelled cheque', accept: '.pdf,.jpg,.jpeg,.png', multiple: false, required: true, hint: 'The page with your name, account number and IFSC.' },
-  { kind: 'driving_licence', label: 'Driving licence', noun: 'driving licence', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: true, hint: 'Front and back. PDF, JPG or PNG.' },
+  { kind: 'driving_licence', label: 'Driving licence', noun: 'driving licence', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: false, hint: 'Only if you have one. Front and back. PDF, JPG or PNG.' },
   { kind: 'passport', label: 'Passport', noun: 'passport', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, required: false, hint: 'The photo page and the address page. PDF, JPG or PNG.' },
 ];
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -419,9 +415,15 @@ export function fromServer(answer) {
     const rows = (answer?.[t.key] ?? []).map((r) => ({ ...emptyRow(t.key), ...pickStrings(r, t.fields) }));
     tables[t.key] = rows.length ? rows : [emptyRow(t.key)];
   }
+  /* EPS nominees follow the EPF nominees unless different ones were saved. */
+  const epf = answer?.epf_nominees ?? [];
+  const eps = answer?.eps_family ?? [];
+  const epsSameAsEpf = !eps.length || (eps.length === epf.length
+    && eps.every((r, i) => clean(r.member_name).toLowerCase() === clean(epf[i]?.nominee_name).toLowerCase()));
   return {
     values,
     sameAddress,
+    epsSameAsEpf,
     hasExperience: (answer?.experience ?? []).length > 0,
     declaration: Boolean(answer?.declaration),
     ...tables,
@@ -429,7 +431,8 @@ export function fromServer(answer) {
 }
 
 /* The form's state → the save payload:
-   { values, declaration, education, experience, epf_nominees, eps_family }. */
+   { values, declaration, education, experience, epf_nominees, eps_family }.
+   With epsSameAsEpf, eps_family is the EPF nominees again (epfAsEps). */
 export function toPayload(form) {
   const values = {};
   for (const x of FIELDS) values[x.name] = isShown(x, form.values) ? normalizeValue(x, form.values[x.name]) : '';
@@ -445,8 +448,16 @@ export function toPayload(form) {
         .map((r) => Object.fromEntries(t.fields.map((x) => [x.name, normalizeValue(x, r[x.name])])))
       : [];
   }
+  if (form.epsSameAsEpf) payload.eps_family = epfAsEps(payload.epf_nominees);
   return payload;
 }
+
+/* "Same as EPF nominee": the EPS rows are copies of the EPF nominee rows. */
+export const epfAsEps = (rows) => rows.map((r) => ({
+  member_name: r.nominee_name ?? '', address: r.address ?? '', date_of_birth: r.date_of_birth ?? '', relationship: r.relationship ?? '',
+}));
+/* Whether a table is asked on the form (the EPS one is not while it follows the EPF nominees). */
+export const tableAsked = (t, form) => (!t.gate || Boolean(form[t.gate])) && !(t.key === 'eps_family' && form.epsSameAsEpf);
 
 export const documentRequired = (doc, form) => doc.required === true || (doc.required === 'experience' && Boolean(form.hasExperience));
 
@@ -463,7 +474,7 @@ export function validate(form, documents = {}, { submit = false } = {}) {
     if (e) errors[x.name] = e;
   }
   for (const t of TABLES) {
-    if (t.gate && !form[t.gate]) continue;
+    if (!tableAsked(t, form)) continue;
     (form[t.key] ?? []).forEach((r, i) => {
       const filled = rowFilled(r, t.fields);
       for (const x of t.fields) {
@@ -509,7 +520,7 @@ export function progress(form, documents = {}) {
   const errors = validate(form, documents, { submit: true });
   const ids = [
     ...SECTIONS.filter((s) => s.fields.some((x) => isRequired(x, form.values)) && !(s.sameAs && form.sameAddress)).map((s) => s.id),
-    ...TABLES.filter((t) => minRows(t, form) && (!t.gate || form[t.gate])).map((t) => t.key),
+    ...TABLES.filter((t) => minRows(t, form) && tableAsked(t, form)).map((t) => t.key),
     'documents',
     'declaration',
   ];
