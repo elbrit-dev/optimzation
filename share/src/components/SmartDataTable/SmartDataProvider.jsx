@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SmartDataCache } from './smartDataCache';
-import { DataProvider as PlasmicDataProvider } from '@plasmicapp/loader-nextjs';
+import { DataProvider as PlasmicDataProvider } from '../../lib/dataCtx';
 import { useStore } from 'zustand';
 import { SmartDataContext, SmartDataConfigContext } from './SmartDataContext';
 import { createSmartDataStore, registerStoreInstance, DEFAULT_VIEW_STATE } from './useSmartDataStore';

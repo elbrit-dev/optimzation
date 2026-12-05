@@ -1,7 +1,6 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import Router from 'next/router';
 import * as Sentry from '@sentry/nextjs';
-import { DataProvider, GlobalActionsProvider } from '@plasmicapp/host';
 import app from '../firebase';
 
 /**
@@ -17,9 +16,9 @@ import app from '../firebase';
  *                               from A to B keeps it (A's is never saved)
  *   backToSelf()                puts your own token back
  *
- * The Plasmic Login page (/login/<id>/<name>/<reason>) still does the swap: it
- * asks the ERP for the person's token (userToken) and stores it as
- * localStorage "token". Both actions load a whole new page rather than
+ * The Login page (/login/<id>/<name>/<reason>) still does the swap: it asks
+ * /api/auth/impersonate for the person's token (the server checks the real
+ * person may impersonate) and stores it as localStorage "token". Both actions load a whole new page rather than
  * routing client-side, so nothing from the previous person's session stays in
  * memory. Logout's localStorage.clear() drops the saved token too.
  *
@@ -28,7 +27,7 @@ import app from '../firebase';
  * impersonator.
  *
  * Used by components/ImpersonateSwitch.jsx (the button and sheet) and by the
- * "Impersonation" global context below ($ctx.impersonation + global actions).
+ * app shell (components/shell/AppShell.jsx).
  */
 
 const STORE = 'elbrit.impersonation';
@@ -273,9 +272,6 @@ function refresh() {
 }
 
 function install() {
-  // Studio's canvas (/plasmic-host) has no session to act on.
-  if (window.location.pathname.startsWith('/plasmic-host')) return () => {};
-
   // A switch that didn't come through switchTo (an old modal, a typed URL):
   // still save the own token before the Login page replaces it. The Login
   // page only writes the token after its ERP call returns, so this is first.
@@ -372,46 +368,3 @@ export function isAllowed(me, { active, departments = DEFAULT_DEPARTMENTS, desig
 export function useImpersonation() {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
-
-/* ---------------------------------------------
-   PLASMIC GLOBAL CONTEXT
---------------------------------------------- */
-
-function asList(value, fallback) {
-  if (Array.isArray(value)) return value.map(String);
-  if (typeof value === 'string' && value.trim()) return value.split(',').map((s) => s.trim());
-  return fallback;
-}
-
-/**
- * $ctx.impersonation for any page (.active, .target, .reason, .actor,
- * .isAllowed(me)) and the global actions "Switch to person" / "Back to me",
- * for building something the ImpersonateSwitch component doesn't cover.
- */
-export function Impersonation({ children, allowedDepartments, allowedDesignations }) {
-  const state = useImpersonation();
-  const departments = asList(allowedDepartments, DEFAULT_DEPARTMENTS);
-  const designations = asList(allowedDesignations, DEFAULT_DESIGNATIONS);
-  const rulesKey = `${departments.join('|')}#${designations.join('|')}`;
-
-  const data = useMemo(
-    () => ({
-      ...state,
-      isAllowed: (me) => isAllowed(me, { active: state.active, departments, designations }),
-    }),
-    // departments/designations are rebuilt each render; rulesKey is their content.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, rulesKey]
-  );
-  const actions = useMemo(() => ({ switchTo, backToSelf }), []);
-
-  return (
-    <GlobalActionsProvider contextName="Impersonation" actions={actions}>
-      <DataProvider name="impersonation" data={data}>
-        {children}
-      </DataProvider>
-    </GlobalActionsProvider>
-  );
-}
-
-export default Impersonation;

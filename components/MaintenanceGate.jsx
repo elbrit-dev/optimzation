@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Router from 'next/router';
 
 /**
- * Replaces the WHOLE app with the maintenance screen while the "Maintenance
- * Mode" switch in Plasmic Studio is on (see pages/api/maintenance.js for how
- * the switch is read).
+ * Replaces the WHOLE app with the maintenance screen while the maintenance
+ * switch (Firestore appConfig/maintenance) is on; see pages/api/maintenance.js.
  *
  * Mounted in _app around every page, so it covers signed-in and signed-out
  * users, the login page, deep links and the installed PWA alike. The page
@@ -62,10 +61,6 @@ export default function MaintenanceGate({ children }) {
   const down = Boolean(status?.enabled);
 
   useEffect(() => {
-    // Plasmic Studio loads the app in an iframe through /plasmic-host; the
-    // screen must never block editing.
-    if (window.location.pathname.startsWith('/plasmic-host')) return undefined;
-
     // Event listeners pass an event object, never `true`, so they stay throttled.
     const soft = () => check();
     check();
@@ -86,22 +81,6 @@ export default function MaintenanceGate({ children }) {
 
   if (!down) return children;
   return <MaintenanceScreen {...status} onRetry={forceCheck} />;
-}
-
-/**
- * The switch as it appears in Plasmic Studio: a global context, so its
- * settings live in Studio's project settings rather than on any one page.
- *
- * It renders nothing of its own, anywhere: the settings it carries in the
- * page's (possibly 10-minute-old) published bundle are NOT what decides
- * maintenance; MaintenanceGate asks /api/maintenance, which reads Studio's
- * latest saved state. It must ALWAYS render its children — Studio drops a
- * global context from Project Settings when it doesn't (a "preview" mode that
- * swapped the canvas for the screen did exactly that), so preview the screen
- * on the test app with "Applies to: Test only" instead.
- */
-export function MaintenanceMode({ children }) {
-  return children;
 }
 
 export function MaintenanceScreen({ title, message, backBy, onRetry }) {
