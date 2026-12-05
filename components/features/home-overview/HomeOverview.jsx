@@ -245,7 +245,7 @@ function CommandBoard({ L, view, open, pop }) {
             <MiniCard dot="#2563eb" card={S.card} onOpen={() => open("secondary")}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <div style={{ display: "flex", height: 12, borderRadius: 99, overflow: "hidden", gap: 2 }}><span style={{ width: S.card.soldW, background: "#2563eb" }} /><span style={{ flex: 1, background: "#dbe5f7" }} /></div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#5b6576" }}><span>Sold</span><span>Closing</span></div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#5b6576" }}><span>{S.card.barL || "Sold"}</span><span>{S.card.barR || "Closing"}</span></div>
               </div>
             </MiniCard>
           )}
