@@ -174,15 +174,25 @@ function buildSecondary(s, level) {
     return { t: signed(g) + " vs last month", c: g >= 0 ? "#067647" : "#b42318", bg: g >= 0 ? "#ecfdf3" : "#fef3f2" };
   };
   const tile = (t, name, key, all) => ({ key, name, dist: t.dist, pctTxt: pc(ratio(t.s, t.o)), w: pct(ratio(t.s, t.o)), cells: cells(t), growth: growthOf(t), all });
-  const v = rT >= 0.5 ? ["Healthy", ...OK] : rT >= 0.3 ? ["Watch stock", ...WN] : ["Slow", ...BD];
+  /* HEADLINE = SALES VALUE ÷ TARGET, the same "% of target" the Secondary
+     page's Total Summary shows (Nov 2026: ₹6.83 Cr of ₹7.31 Cr = 93.5%).
+     It used to be stock sold (Nos sold ÷ sold + closing, 40.5% that month),
+     which read as the achievement and disagreed with the page. Stock sold
+     stays only when no unit sent a target. Verdict bands = Primary's. */
+  const rTgt = num(tot.t) > 0 ? ratio(tot.sv, num(tot.t)) : null;
+  const v = rTgt != null ? band(rTgt).slice(0, 3)
+    : rT >= 0.5 ? ["Healthy", ...OK] : rT >= 0.3 ? ["Watch stock", ...WN] : ["Slow", ...BD];
+  const head = rTgt != null
+    ? { big: pc(rTgt), sub: "of target", note: cr(tot.sv) + " of " + cr(num(tot.t)), w: pct(rTgt), barL: "Sales", barR: "Target" }
+    : { big: pc(rT), sub: "stock sold", note: nos(tot.c) + " Nos still in distributor stock", w: pct(rT), barL: "Sold", barR: "Closing" };
   const stock = [...units].sort((a, b) => ratio(b.c, b.o) - ratio(a.c, a.o))[0];
   const heroU = [...units].sort((a, b) => b.o - a.o).slice(0, 6), hMax = Math.max(1, ...heroU.map((x) => x.o));
   return {
-    period: Pd, units, tot, rT, days,
+    period: Pd, units, tot, rT, rTgt, days,
     tiles: [tile(tot, level === "dept" ? "All teams" : "All HQs", null, true)].concat(units.map((u) => tile(u, u.short, u.key, false))),
-    card: { kicker: "Secondary · " + (Pd.label || ""), verdict: v[0], vFg: v[1], vBg: v[2], big: pc(rT), sub: "stock sold", note: nos(tot.c) + " Nos still in distributor stock", soldW: pct(rT) },
+    card: { kicker: "Secondary · " + (Pd.label || ""), verdict: v[0], vFg: v[1], vBg: v[2], big: head.big, sub: head.sub, note: head.note, soldW: head.w, barL: head.barL, barR: head.barR },
     slide: {
-      key: "secondary", name: "Secondary", dot: "#2563eb", kicker: "Secondary · " + (Pd.label || ""), title: pc(rT), sub: "of stock sold", isBars: true,
+      key: "secondary", name: "Secondary", dot: "#2563eb", kicker: "Secondary · " + (Pd.label || ""), title: head.big, sub: head.sub, isBars: true,
       bars: heroU.map((u) => ({ gh: (u.o / hMax) * 86 + "%", h: (u.s / hMax) * 86 + "%", c: "#2563eb" })),
       mstats: [{ v: cr(tot.sv), l: "sales value" }, { v: nos(tot.c), l: "Nos closing stock" }, { v: tot.t == null ? "—" : cr(tot.t), l: "target" }, { v: tot.dist, l: "distributors" }],
     },
@@ -415,6 +425,14 @@ export function secondaryPanel(view, key) {
   return {
     kicker: "Secondary · " + (S.period.label || ""), dot: "#2563eb", title: key == null ? t.name : t.short, sub: plural(num(t.dist), "distributor"),
     kpis: [
+      // Target first, as on the card: sales value ÷ target, and the gap left.
+      ...(num(t.t) > 0 ? (() => {
+        const r = ratio(num(t.sv), num(t.t)), gap = num(t.t) - num(t.sv);
+        return [
+          { l: "Of target", v: pc(r), s: cr(num(t.sv)) + " of " + cr(num(t.t)), c: band(r)[1] },
+          { l: "Gap to target", v: gap > 0 ? cr(gap) : "Target met", s: gap > 0 ? "still to sell" : cr(-gap) + " over", c: gap > 0 ? "#b42318" : "#067647" },
+        ];
+      })() : []),
       { l: "Sell-through", v: pc(ratio(t.s, t.o)), s: nos(t.s) + " of " + nos(t.o) + " Nos", c: "#1d4ed8" },
       { l: "Sales value", v: cr(num(t.sv)), s: nos(t.s) + " Nos sold" },
       { l: "Closing stock", v: cr(num(t.cv)), s: nos(t.c) + " Nos" },
