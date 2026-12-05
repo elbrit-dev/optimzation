@@ -394,11 +394,11 @@ export default function DoctorPeekDialog({
         ref={panelRef}
         aria-labelledby={titleId}
         initialFocus={panelRef}
-        className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-2xl outline-none sm:max-w-lg md:h-[min(52rem,calc(100dvh_-_48px))]"
+        className="max-h-[90dvh] w-full overflow-hidden rounded-t-2xl bg-white shadow-2xl outline-none sm:max-w-lg md:h-[min(52rem,calc(100dvh_-_48px))]"
       >
         <Drawer.Handle />
 
-        <div className="flex items-start gap-3 border-b border-gray-100 p-4">
+        <div className="flex shrink-0 items-start gap-3 border-b border-gray-100 p-4">
           <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold ${avatarTone}`}>
             {initials}
           </div>
@@ -442,7 +442,12 @@ export default function DoctorPeekDialog({
           </button>
         </div>
 
-        <div className="space-y-4 p-4">
+        {/* THE SCROLL REGION. The panel is touch-action:none on a phone so the
+            drawer owns the drag (swipe down to close); scrolling the panel
+            itself therefore never worked on a phone. This is Sheet.Body's
+            pattern: Content scrolls and hands the finger back to the browser;
+            a drag starting with it at the top still moves the drawer. */}
+        <Drawer.Content className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 [touch-action:auto]">
           {facts.length ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               {facts.map((fact) => (
@@ -487,14 +492,14 @@ export default function DoctorPeekDialog({
           {doctorRow && erpUrl && authToken ? (
             <PeekHistory doctor={doctorRow} erpUrl={erpUrl} authToken={authToken} employee={employee} visibleDepartments={visibleDepartments} showCoverage={!roleRows.length && !tags.length} />
           ) : null}
-        </div>
+        </Drawer.Content>
 
         {/* Both actions are explicit and named. Opening the full record is the
             secondary one: it costs the reader their place in the list, so it
             should never be the thing a stray press does. With neither wired the
             bar is dropped rather than left as an empty ruled strip. */}
         {(showAddPob && onAddPob) || onOpenDetail ? (
-        <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-gray-100 bg-white p-4">
+        <div className="flex shrink-0 flex-wrap gap-2 border-t border-gray-100 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           {showAddPob && onAddPob ? (
             <button
               type="button"
