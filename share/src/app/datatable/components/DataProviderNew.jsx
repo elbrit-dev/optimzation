@@ -1,7 +1,7 @@
 'use client';
 import { indexedDBService } from '@/app/datatable/utils/indexedDBService';
 import RangePicker from '@/components/RangePicker';
-import { DataProvider as PlasmicDataProvider } from "@plasmicapp/loader-nextjs";
+import { DataProvider as PlasmicDataProvider } from '../../../lib/dataCtx';
 import { Switch } from 'antd';
 import * as Comlink from 'comlink';
 import {

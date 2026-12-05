@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { usePlasmicCanvasContext } from "@plasmicapp/loader-nextjs";
 import ProductCard from "./ProductCard";
 
 /**
@@ -268,7 +267,7 @@ function LetterSection({ resolvedLetter, showLetter, stickyLetter, stickyOffset,
   const [pin, setPin] = useState({ mode: "static", left: 0, width: 0, height: 0 });
   // Inside Plasmic Studio the artboard pans instead of scrolling, so viewport
   // math is meaningless — always render the letter in flow at the top there.
-  const inCanvas = usePlasmicCanvasContext();
+  const inCanvas = false; // was Plasmic Studio's canvas check
 
   useEffect(() => {
     if (!showLetter || !stickyLetter || inCanvas) return undefined;

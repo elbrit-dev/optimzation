@@ -4,10 +4,9 @@
  *
  * 1. NEVER hand respondWith() anything but a Response. A promise resolving to
  *    undefined becomes a network error, and for a NAVIGATION that means a blank
- *    frame rather than a failed request — which is how this worker silently
- *    broke Plasmic Studio: Studio loads /plasmic-host in an iframe, the worker
- *    answered undefined, and Studio waited forever for a handshake that could
- *    never arrive.
+ *    frame rather than a failed request — which is how this worker once silently
+ *    broke an embedded editor page (it answered undefined, and the frame
+ *    waited forever).
  *
  * 2. NEVER cache a 200 without looking at what is in it. Netlify answers 200
  *    with the SPA's HTML for an asset that does not exist, so a missing font
@@ -17,7 +16,8 @@
  * Bump CACHE_NAME whenever this file changes. Without it every browser that
  * already has the old cache keeps serving out of it.
  */
-const CACHE_NAME = 'app-cache-v13';
+/* v14 (Dec 2026): pages are plain Next.js pages now, no longer Plasmic's. */
+const CACHE_NAME = 'app-cache-v14';
 
 const PRE_CACHE_URLS = [
   '/',
@@ -28,9 +28,7 @@ const PRE_CACHE_URLS = [
 /**
  * Paths the worker must keep its hands off.
  *
- * The Plasmic host page is a live handshake with Studio — there is nothing
- * about it worth caching and everything about it worth not breaking. API calls
- * and auth callbacks are the same: an offline copy of a POST result or an OAuth
+ * API calls and auth callbacks: an offline copy of a POST result or an OAuth
  * redirect is worse than no answer.
  */
 function isBypassed(url) {
@@ -40,11 +38,9 @@ function isBypassed(url) {
     // until a second reload. On localhost the worker does nothing.
     self.location.hostname === 'localhost' ||
     self.location.hostname === '127.0.0.1' ||
-    url.pathname.startsWith('/plasmic-host') ||
     url.pathname.startsWith('/api/') ||
-    // A page's data (its Plasmic design) for an in-app navigation. Cache-first
-    // here meant moving between pages showed the design as it was when the
-    // file was first cached, long after a Plasmic publish.
+    // A page's data for an in-app navigation: cache-first here meant moving
+    // between pages showed a page as it was when the file was first cached.
     url.pathname.startsWith('/_next/data/') ||
     url.pathname.startsWith('/google-callback') ||
     url.pathname.startsWith('/onesignal') ||

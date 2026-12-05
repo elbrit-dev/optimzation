@@ -7,8 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /* CORE VERSION — which commit of this code a build is, and when it was built,
-   stamped into the bundle (lib/coreVersion.js). "App Version" is the Plasmic
-   design's own number; this is the engine underneath it. The commit comes from
+   stamped into the bundle (lib/coreVersion.js). The commit comes from
    whichever variable the build platform sets, else from git, else "unknown". */
 function coreCommit() {
   const fromEnv = ['COMMIT_SHA', 'SHORT_SHA', 'GIT_COMMIT_SHA', 'SOURCE_VERSION', 'GITHUB_SHA', 'COMMIT_REF']
@@ -61,6 +60,11 @@ const nextConfig = {
     return config;
   },
   // The PWA manifest names the app after its site (pages/api/manifest.js).
+  /* /approval was the old Studio secondary-approval page (an ERP token typed
+     into it, nothing links to it); /secondary/approval replaced it. */
+  async redirects() {
+    return [{ source: '/approval', destination: '/secondary/approval', permanent: false }];
+  },
   async rewrites() {
     return [{ source: '/manifest.webmanifest', destination: '/api/manifest' }];
   },
