@@ -125,6 +125,70 @@ const clean = (value) => {
 export const pairKey = (department, hq) =>
   String(department ?? "").replace(/\s*-\s*[A-Z]{2,6}\s*$/, "").trim().toLowerCase() + "|" + String(hq ?? "").trim();
 
+/**
+ * The seat a row holds — `custom_role_profile` ONLY. `role_id` is never read:
+ * it is not maintained on promotion or transfer. E00499 (Kamal D) moved from
+ * ABM4-CND-CH-CHE to RBM2-ELBR-CH-CHE and kept the old seat in `role_id`.
+ */
+const seatOf = (row) => clean(row?.custom_role_profile);
+
+/**
+ * Does this row still speak for a place in the team?
+ *
+ * `reports_to` on people who have gone is NOT cleaned up when their manager
+ * moves. After Kamal D's promotion to RBM Elbrit Chennai, a Left CND BE
+ * (E00550) and a seatless vacant record (V01773, old role_id BE1-CND-CH-CHE)
+ * still reported to him. Both said "CND Chennai", which put his OLD division
+ * back in his span. So:
+ *   - Active          -> counts;
+ *   - anything else   -> counts only while it holds a seat that is still an
+ *                        EMPTY CHAIR — the vacant seats Doctor Service rows are
+ *                        written against (see header). With the whole org in
+ *                        hand (`activeSeats`), a seat an Active employee now
+ *                        holds is not empty: on prod 92 of 146 non-active seat
+ *                        holders are leftovers like that, e.g. V01686 still on
+ *                        BE2-AURA-KA-BAN under Vasco ABM E00906 while E01351
+ *                        actually holds that seat under an Aura ABM.
+ * Left people's rows are stamped with the seat, which whoever holds it now
+ * still carries, so nothing real is lost. The walk still passes THROUGH such
+ * rows, so anyone active beneath them stays.
+ */
+export function holdsPlace(row, activeSeats = null) {
+  const status = String(row?.status ?? "Active").trim().toLowerCase();
+  if (!status || status === "active") return true;
+  const seat = seatOf(row);
+  if (!seat) return false;
+  return !activeSeats || !activeSeats.has(seat);
+}
+
+const isBucket = (department) => /^sales\s*-/i.test(String(department ?? ""));
+
+/**
+ * The (department, HQ) pairs one person contributes. THE SEAT LEADS: a
+ * promotion or department move updates the Role Profile, and the Employee's own
+ * `department` can lag. Where the seat names a department, that is the
+ * division; the Employee's HQ is added only when its department agrees with the
+ * seat's (same division, a second HQ really held — E00102 on ABM2-ELBR-CO-ERO
+ * sits at HQ-Erode by seat and HQ-Salem by Employee). Where the seat is silent
+ * (every SM/ZSM seat), the Employee row answers.
+ */
+function personPairs(row, seats) {
+  const info = seats?.get?.(seatOf(row)) ?? null;
+  const seatDept = info?.department && !isBucket(info.department) ? info.department : null;
+  const seatHq = info?.hq ?? null;
+  const ownDept = clean(row?.department);
+  const ownHq = clean(row?.fsl_hq) ?? clean(row?.custom_territory);
+
+  if (seatDept) {
+    const out = [{ department: seatDept, hq: seatHq ?? ownHq }];
+    if (ownHq && ownHq !== seatHq && normDept(ownDept) === normDept(seatDept)) {
+      out.push({ department: seatDept, hq: ownHq });
+    }
+    return out;
+  }
+  return [{ department: ownDept && !isBucket(ownDept) ? ownDept : null, hq: ownHq ?? seatHq }];
+}
+
 function chunk(list, size) {
   const out = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -302,11 +366,11 @@ export async function fetchRoleProfiles() {
  * seat carries `custom_department = null` (verified on all 8), and their real
  * divisions arrive from the BEs beneath them, who are in the same row set.
  *
- * BOTH SOURCES ARE EMITTED WHERE THEY DISAGREE, because each is a true fact and
- * neither supersedes the other. E00102 sits on seat ABM2-ELBR-CO-ERO, which
- * says HQ-Erode, while their Employee row says HQ-Salem — they hold both, and
- * taking only one loses a territory the ABM really covers. Where the two agree,
- * which is the normal case, the pair dedupes back down to one.
+ * A SECOND HQ is kept, a second DIVISION is not. E00102 sits on seat
+ * ABM2-ELBR-CO-ERO, which says HQ-Erode, while their Employee row says
+ * HQ-Salem — same division, they hold both. But an Employee department that
+ * disagrees with the seat's is a promotion or move the Employee row has not
+ * caught up with, and is dropped (personPairs).
  *
  * "Sales - ELPL" is the holding bucket every SM and ZSM sits in and is dropped
  * from whichever side offers it. Head-office departments (IT, HR) are left in —
@@ -332,19 +396,12 @@ export function coveragePairs(rows, seats) {
     out.push({ hq, department: name });
   };
 
+  // Seat first, then the person, by the one rule the read span uses
+  // (personPairs). People who have left, and seatless vacant records still
+  // hanging off a manager's `reports_to`, contribute nothing — see holdsPlace.
   for (const row of rows ?? []) {
-    const seat = seats?.get?.(clean(row?.custom_role_profile) ?? clean(row?.role_id));
-
-    const seatDepartment = seat?.department ?? null;
-    const seatHq = seat?.hq ?? null;
-    const ownDepartment = clean(row?.department);
-    const ownHq = clean(row?.fsl_hq) ?? clean(row?.custom_territory);
-
-    // Seat first, then the person. Each pair still comes from ONE asserting
-    // side, with the other only filling in a half the first left blank — so
-    // nothing here invents a combination neither source states.
-    add(seatDepartment ?? ownDepartment, seatHq ?? ownHq);
-    add(ownDepartment ?? seatDepartment, ownHq ?? seatHq);
+    if (!holdsPlace(row)) continue;
+    for (const p of personPairs(row, seats)) add(p.department, p.hq);
   }
 
   return out;
@@ -357,7 +414,7 @@ export function coveragePairs(rows, seats) {
  * of them: support and POB rows name a role profile, Doctor Service rows name
  * only a department and an HQ, and an Event names both plus the employee.
  */
-function collect(rows) {
+function collect(rows, seats = null, activeSeats = null) {
   const roleProfiles = new Set();
   const departments = new Set();
   const hqs = new Set();
@@ -365,18 +422,23 @@ function collect(rows) {
   const pairs = new Set();
 
   for (const row of rows) {
-    const seat = clean(row?.custom_role_profile) ?? clean(row?.role_id);
-    // "Sales - ELPL" is the holding bucket every SM and ZSM sits in. Letting it
-    // into the department set would widen an SM to every division in the
-    // company the moment any row happened to carry it.
-    const department = clean(row?.department);
-    const hq = clean(row?.fsl_hq) ?? clean(row?.custom_territory);
+    // A Left reportee or a leftover vacant record still on someone's
+    // `reports_to` is not part of their team any more — see holdsPlace.
+    if (!holdsPlace(row, activeSeats)) continue;
 
+    const seat = seatOf(row);
     if (seat) roleProfiles.add(seat);
-    if (department && !/^sales\s*-/i.test(department)) departments.add(department);
-    if (hq) hqs.add(hq);
-    if (department && hq && !/^sales\s*-/i.test(department)) pairs.add(pairKey(department, hq));
     if (clean(row?.name)) employees.add(row.name);
+
+    // The seat's department leads, the Employee row only fills in where the
+    // seat is silent (personPairs). "Sales - ELPL" — the holding bucket every SM
+    // and ZSM sits in — is dropped there: letting it in would widen an SM to
+    // every division in the company.
+    for (const { department, hq } of personPairs(row, seats)) {
+      if (department) departments.add(department);
+      if (hq) hqs.add(hq);
+      if (department && hq) pairs.add(pairKey(department, hq));
+    }
   }
 
   return { roleProfiles, departments, hqs, employees, pairs };
@@ -423,7 +485,11 @@ async function backfillFromSeats(span) {
  * whose Employee record happens to be missing.
  */
 export async function resolveScope(viewerRow, { employee, roleProfile } = {}, deps = REST_DEPS) {
-  const { walk, findEmployee, backfill } = deps;
+  // `seats` (name -> { department, hq }) lets the seat lead; without it (the
+  // REST route) the Employee rows answer alone, as before.
+  // `activeSeats` (seats an Active employee holds) tells a vacant chair from a
+  // leftover record — see holdsPlace.
+  const { walk, findEmployee, backfill, seats = null, activeSeats = null } = deps;
   const self = viewerRow ?? null;
   const rank = gradeRank({
     roleId: self?.custom_role_profile ?? self?.role_id,
@@ -484,7 +550,7 @@ export async function resolveScope(viewerRow, { employee, roleProfile } = {}, de
   }
 
   const people = [self, ...subtree];
-  const span = collect(people);
+  const span = collect(people, seats, activeSeats);
 
   if (!span.departments.size || !span.hqs.size) {
     await backfill(span).catch(() => {});
@@ -507,7 +573,7 @@ export async function resolveScope(viewerRow, { employee, roleProfile } = {}, de
     const found = await findEmployee(wantEmployee).catch(() => null);
     const rows = found ? [found] : [];
     const under = rows.length ? await walk(wantEmployee).catch(() => []) : [];
-    narrowed = intersect(narrowed, collect([...rows, ...under]));
+    narrowed = intersect(narrowed, collect([...rows, ...under], seats, activeSeats));
     focus = { employee: wantEmployee };
   }
 
@@ -515,8 +581,8 @@ export async function resolveScope(viewerRow, { employee, roleProfile } = {}, de
   if (wantSeat) {
     // The seat, plus the department and HQ of whoever actually sits in it — a
     // seat alone cannot say which department its rows belong to.
-    const holders = people.filter((r) => (clean(r?.custom_role_profile) ?? clean(r?.role_id)) === wantSeat);
-    const seatSpan = collect(holders);
+    const holders = people.filter((r) => seatOf(r) === wantSeat);
+    const seatSpan = collect(holders, seats, activeSeats);
     seatSpan.roleProfiles = new Set([wantSeat]);
     narrowed = intersect(narrowed, seatSpan);
     focus = { ...(focus ?? {}), roleProfile: wantSeat };
@@ -548,9 +614,26 @@ const REST_DEPS = {
  * same one the Support Report makes. Nothing about WHO counts changes; only
  * where the rows come from.
  */
-export function resolveScopeFromOrg(viewerRow, { rows = [], seats = new Map() } = {}, opts = {}) {
+export function resolveScopeFromOrg(viewerRow, { rows: orgRows = [], seats = new Map() } = {}, opts = {}) {
+  /*
+   * A row with no `custom_role_profile` takes the seat whose Role Profile names
+   * it as holder (`custom_employee_id`) — the Role Profile, never the stale
+   * `role_id`. V02029 is the vacant chair BE6-ELBR-RA-AJM points at, but only
+   * its role_id says so. Kamal D's leftover V01773 is named by no seat, so it
+   * stays seatless and drops out (holdsPlace).
+   */
+  const heldBy = new Map();
+  for (const [name, s] of seats) if (s?.holder && !heldBy.has(s.holder)) heldBy.set(s.holder, name);
+  const rows = orgRows.map((r) =>
+    !seatOf(r) && heldBy.has(clean(r?.name)) ? { ...r, custom_role_profile: heldBy.get(clean(r.name)) } : r
+  );
   const byId = new Map(rows.map((r) => [clean(r?.name), r]));
+  const activeSeats = new Set(
+    rows.filter((r) => String(r?.status ?? "Active").toLowerCase() === "active").map(seatOf).filter(Boolean)
+  );
   return resolveScope(viewerRow, opts, {
+    seats,
+    activeSeats,
     // descendantsOf includes the root; walkSubtree does not.
     walk: async (id) => descendantsOf(rows, id).slice(1),
     findEmployee: async (id) => byId.get(clean(id)) ?? null,
