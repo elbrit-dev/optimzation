@@ -333,7 +333,7 @@ function SurveyDetail({ api, item, compact = false, only = null }) {
           {qs.map((a, i) => (
             <div key={a.id || i} className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
               <dt className="text-12 leading-4 text-ds-muted [overflow-wrap:anywhere]">{fillLabel(a.label, row.subject)}</dt>
-              <dd className="min-w-0 [&_p]:text-15 [&_p]:font-semibold">
+              <dd className="min-w-0 [&_p]:text-[15px] [&_p]:font-semibold">
                 <ReadAnswer q={a} value={answerOf(row, a.id)} />
               </dd>
             </div>
@@ -518,7 +518,7 @@ const showWas = (q, v) => (v == null || v === '' || (Array.isArray(v) && !v.leng
 function EditRow({ q, label, value, was, onChange }) {
   const changed = JSON.stringify(value ?? null) !== JSON.stringify(was ?? null);
   const box = cx(
-    'h-10 w-full rounded-lg border bg-surface px-3 text-15 font-semibold text-heading placeholder:font-normal placeholder:text-placeholder focus:border-brand-fill focus:outline-none',
+    'h-10 w-full rounded-lg border bg-surface px-3 text-[15px] font-semibold text-heading placeholder:font-normal placeholder:text-placeholder focus:border-brand-fill focus:outline-none',
     changed ? 'border-warning bg-warning-wash' : 'border-line-strong',
   );
   const chip = (on) =>

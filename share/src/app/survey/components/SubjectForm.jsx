@@ -509,7 +509,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         <div key={q.id} className="contents">
           {sections[q.id] && Object.keys(sections).length > 1 ? <SectionHead title={sections[q.id].title} done={sections[q.id].ids.filter((id) => isAnswered(questions.find((x) => x.id === id), answers[id])).length} total={sections[q.id].ids.length} /> : null}
         <QuestionCard
-          q={q}
+          q={q.table ? { ...q, campaign: survey.campaign } /* a table of distributors lists this survey's rep's */ : q}
           index={numberOf[q.id] ?? 0}
           value={live[q.id]}
           readOnly={!editable}

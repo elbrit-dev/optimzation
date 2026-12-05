@@ -99,8 +99,9 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
     getMyList: () => call('GET', 'survey_my_list'),
 
     /* 27 Nov 2026 · Survey Studio: lat / lng = "near me" (5 km), q = search the whole ERP */
-    getMySubjects: (campaign, q = '', { start = 0, limit = 200, lat, lng } = {}) =>
-      call('GET', 'survey_my_subjects', { query: { campaign, q: q.trim(), start, limit, ...(lat != null && lng != null ? { lat, lng } : {}) } }),
+    /* 5 Dec 2026 · pick: 'distributor' — a Table's rows: the rep's distributors, whatever the survey is about */
+    getMySubjects: (campaign, q = '', { start = 0, limit = 200, lat, lng, pick } = {}) =>
+      call('GET', 'survey_my_subjects', { query: { campaign, q: q.trim(), start, limit, ...(lat != null && lng != null ? { lat, lng } : {}), ...(pick ? { pick } : {}) } }),
 
     async startSubject(campaign, subject) {
       needWrites();

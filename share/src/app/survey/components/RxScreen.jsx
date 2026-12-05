@@ -2151,6 +2151,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     for (const ch of String(k)) h = (h * 31 + ch.charCodeAt(0)) % 997;
     return AV_TONES[h % AV_TONES.length];
   };
+  /* List | Cards (see where it is placed below) */
+  const lookSwitch = (
+    <ViewSwitch
+      value={look}
+      onChange={(v) => {
+        setLook(v);
+        setSel('all');
+        setOpenPick(null);
+      }}
+      hint={look === 'cards' ? 'Swipe right to send · left for later' : 'Pick what to see, or a doctor'}
+    />
+  );
   return (
     <div ref={rootRef} className="mx-auto flex min-h-full w-full max-w-[640px] shrink-0 flex-col">
       {/* THE TOP, the same as every survey (nothing pinned; it scrolls with the page) and on every view — To do, one
@@ -2229,18 +2241,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           )}
         </section>
 
-        {/* List | Cards — the same switch as To approve. Cards: one photo at a time; List: every photo, by what is left */}
-        {!history && items.length ? (
-          <ViewSwitch
-            value={look}
-            onChange={(v) => {
-              setLook(v);
-              setSel('all');
-              setOpenPick(null);
-            }}
-            hint={look === 'cards' ? 'Swipe right to send · left for later' : 'Pick what to see, or a doctor'}
-          />
-        ) : null}
+        {/* List | Cards — the same switch as To approve. Cards: one photo at a time; List: every photo, by what is left.
+            5 Dec 2026 · in the List it sits under the circles and the status tags (just above the list it switches) */}
+        {!history && items.length && look === 'cards' ? lookSwitch : null}
 
         {/* what's left, and the two actions — in the page (nothing floats over the list) */}
         {!history && items.length && look === 'cards' ? (
@@ -2443,6 +2446,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       );
                     })}
                   </div>
+                  {lookSwitch}
                 </div>
               );
             })()

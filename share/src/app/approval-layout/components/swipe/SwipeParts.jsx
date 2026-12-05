@@ -322,14 +322,12 @@ const heroTone = (k) => {
   for (const ch of String(k || '')) h = (h * 31 + ch.charCodeAt(0)) % 997;
   return HERO_TONES[h % HERO_TONES.length];
 };
-const heroInitials = (t) =>
-  String(t || '')
-    .replace(/^dr\.?\s+/i, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('') || '?';
+/* the first and last word's first letters ("Ganga Pharma Agencies" → GA), as the survey's circles show them */
+const heroInitials = (t) => {
+  const w = String(t || '').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return '?';
+  return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[w.length - 1][0]).toUpperCase();
+};
 /* 4 Dec 2026 · answering a survey (the rep's own cards) uses the same card: `progress` { done, total } draws a ring of
    how much is answered around the initials and a thin bar under the slim line; `facts` are small chips (the code, the
    town, the speciality); `toneKey` keeps one colour per doctor. All optional — an approval card has none of them. */

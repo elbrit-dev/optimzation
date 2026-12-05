@@ -1992,7 +1992,7 @@ function Input({ q, value, onChange, disabled, onUpload, api, response, answers,
     case 'file_upload':
       return <FileUpload q={q} value={value} onChange={onChange} disabled={disabled} onUpload={onUpload} api={api} response={response} />;
     case 'repeat':
-      if (q.table) return <TableInput q={q} value={value} onChange={onChange} disabled={disabled} showErrors={showErrors} />;
+      if (q.table) return <TableInput q={q} value={value} onChange={onChange} disabled={disabled} showErrors={showErrors} api={api} />;
       return <RepeatInput q={q} value={value} onChange={onChange} disabled={disabled} onUpload={onUpload} api={api} response={response} showErrors={showErrors} />;
     default:
       /* 25 Nov 2026 · a password is typed hidden (the ERP saves it encrypted to the record, never in the answers);
@@ -2031,9 +2031,17 @@ const tableNum = (v) => {
   return t !== '' && Number.isFinite(Number(t)) ? Number(t) : null;
 };
 const tableFmt = (n) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
-function TableInput({ q, value, onChange, disabled, showErrors = false }) {
+/* 5 Dec 2026 · what a row is (Survey Center: "Each row is a"): DISTRIBUTOR or DOCTOR (pick: 'distributor' / 'doctor')
+   — the rep's own, searched as they type (survey_my_subjects with pick= — the ones mapped to them, else their HQ's;
+   typing searches every active one); a row keeps the ERP ID in `item` and its name in `item_label` (Submit sets the
+   name from the ERP). MEDICINE (pick: 'product') — Elbrit's products, the same list for every rep, in the question. */
+function TableInput({ q, value, onChange, disabled, showErrors = false, api = null }) {
   const kids = q.fields ?? [];
-  const pk = kids.find((k) => k.pick === 'product') || kids[0] || { id: 'item', options: [] };
+  const pk = kids.find((k) => k.pick === 'product' || k.pick === 'distributor' || k.pick === 'doctor') || kids[0] || { id: 'item', options: [] };
+  /* listed from the ERP, the rep's own (distributors, doctors) — or a fixed list in the question (medicines) */
+  const dist = pk.pick === 'distributor' || pk.pick === 'doctor';
+  const noun = pk.pick === 'doctor' ? 'doctor' : pk.pick === 'distributor' ? 'distributor' : 'medicine';
+  const nameOf = (r) => (r ? r[`${pk.id}_label`] || r[pk.id] : '');
   const cols = kids.filter((k) => k !== pk);
   const rows = (Array.isArray(value) ? value : []).filter((r) => r && typeof r === 'object');
   const max = Number(q.max) || 200;
@@ -2055,17 +2063,47 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
   const used = new Set(rows.map((r) => r[pk.id]).filter(Boolean));
   const mine = picking === false || picking === 'new' ? null : rows[picking]?.[pk.id];
   const needle = find.trim().toLowerCase();
-  const shown = (pk.options ?? []).filter((o) => !needle || o.toLowerCase().includes(needle));
-  const free = shown.filter((o) => !used.has(o) || o === mine);
+  /* the distributors: asked for when the search opens and as the rep types */
+  const [found, setFound] = useState({ rows: [], busy: false, err: '' });
+  useEffect(() => {
+    if (!dist || picking === false || disabled) return undefined;
+    if (!api?.getMySubjects || !q.campaign) {
+      setFound({ rows: [], busy: false, err: `Your ${noun}s can’t be listed here.` });
+      return undefined;
+    }
+    let alive = true;
+    setFound((f) => ({ ...f, busy: true, err: '' }));
+    const t = setTimeout(
+      () => {
+        api
+          .getMySubjects(q.campaign, find, { limit: 50, pick: pk.pick })
+          .then((m) => alive && setFound({ rows: Array.isArray(m?.rows) ? m.rows : [], busy: false, err: m?.problem || '' }))
+          .catch((e) => alive && setFound({ rows: [], busy: false, err: e?.message || `Your ${noun}s could not be loaded. Try again.` }));
+      },
+      find.trim() ? 300 : 0,
+    );
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dist, picking === false, find, q.campaign, disabled]);
+  const shown = dist
+    ? found.rows.map((r) => ({ value: r.name, label: r.label || r.name, meta: [r.code, r.extra, r.city || r.hq].filter(Boolean).join(' · ') }))
+    : (pk.options ?? []).filter((o) => !needle || o.toLowerCase().includes(needle)).map((o) => ({ value: o, label: o, meta: '' }));
+  const free = shown.filter((o) => !used.has(o.value) || o.value === mine);
   const shut = () => {
     setPicking(false);
     setFind('');
   };
-  const pick = (o) => {
+  const pick = (opt) => {
+    const o = opt.value;
+    /* a distributor / doctor keeps its name beside its ID, to show it */
+    const named = dist ? { [pk.id]: o, [`${pk.id}_label`]: opt.label } : { [pk.id]: o };
     if (picking === 'new') {
-      set([...rows, { [pk.id]: o }]);
+      set([...rows, named]);
       if (cols.length) setFocusCell(`${rows.length}.0`);
-    } else set(rows.map((r, i) => (i === picking ? { ...r, [pk.id]: o } : r)));
+    } else set(rows.map((r, i) => (i === picking ? { ...r, ...named } : r)));
     shut();
   };
   const setCell = (i, id, v) => set(rows.map((r, j) => (j === i ? { ...r, [id]: v } : r)));
@@ -2074,16 +2112,21 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
     set(rows.filter((_, j) => j !== i));
   };
   const bad = (k, v) => showErrors && ((k.required && isEmpty(v)) || (!isEmpty(v) && tableNum(v) == null));
-  const grid = { gridTemplateColumns: `minmax(112px,1fr) repeat(${cols.length}, 72px)${disabled ? '' : ' 36px'}` };
+  /* 5 Dec 2026 · the same table, cleaner: the columns fit the screen (it scrolls sideways only with many columns),
+     every number box looks the same (16px, so a phone does not zoom in), the total names how many medicines, a
+     full-width Add under it */
+  const grid = { gridTemplateColumns: `minmax(96px,1fr) repeat(${cols.length}, minmax(60px,78px))${disabled ? '' : ' 32px'}`, minWidth: 96 + cols.length * 64 + (disabled ? 0 : 32) };
   const head = 'px-2 text-11 font-semibold uppercase tracking-wide text-ds-muted';
+  const nMed = rows.filter((r) => r[pk.id]).length;
+  const addLabel = q.button || `Add ${noun}`;
   return (
     <div className="flex flex-col gap-2.5">
       {rows.length ? (
-        <div className="overflow-x-auto rounded-[10px] border border-line bg-surface [scrollbar-width:thin]">
-          <div role="table" aria-label={q.label} className="min-w-full w-max">
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface [scrollbar-width:thin]">
+          <div role="table" aria-label={q.label} className="w-full">
             <div role="row" style={grid} className="grid h-9 items-center border-b border-line bg-sunken">
               <span role="columnheader" className={head}>
-                {pk.label || 'Medicine'}
+                {pk.label || noun.charAt(0).toUpperCase() + noun.slice(1)}
               </span>
               {cols.map((k) => (
                 <span key={k.id} role="columnheader" className={cx(head, 'truncate text-right')} title={k.label}>
@@ -2093,10 +2136,10 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
               {disabled ? null : <span aria-hidden="true" />}
             </div>
             {rows.map((r, i) => (
-              <div key={`${r[pk.id] || 'row'}-${i}`} role="row" style={grid} className={cx('grid min-h-12 items-center border-b border-line last:border-b-0', picking === i && 'bg-brand-tint-weak')}>
+              <div key={`${r[pk.id] || 'row'}-${i}`} role="row" style={grid} className={cx('grid items-center border-b border-line-subtle last:border-b-0', disabled ? 'min-h-11' : 'min-h-[52px] py-1', picking === i && 'bg-brand-tint-weak')}>
                 <span role="cell" className="min-w-0 px-1">
                   {disabled ? (
-                    <span className="line-clamp-2 px-1 text-13 font-semibold leading-4 text-heading">{r[pk.id] || '—'}</span>
+                    <span title={nameOf(r) || undefined} className="line-clamp-2 px-1 text-13 font-semibold leading-4 text-heading">{nameOf(r) || '—'}</span>
                   ) : (
                     <button
                       type="button"
@@ -2104,13 +2147,13 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
                         setFind('');
                         setPicking(picking === i ? false : i);
                       }}
-                      aria-label={r[pk.id] ? `${r[pk.id]}: change the medicine` : 'Pick the medicine'}
+                      aria-label={r[pk.id] ? `${nameOf(r)}: change the ${noun}` : `Pick the ${noun}`}
                       className={cx(
-                        'flex min-h-10 w-full items-center gap-1 rounded-md px-1 text-left hover:bg-sunken',
+                        'flex min-h-11 w-full items-center gap-1 rounded-lg px-1 text-left hover:bg-sunken',
                         showErrors && !r[pk.id] ? 'text-danger-text' : 'text-heading',
                       )}
                     >
-                      <span className="line-clamp-2 min-w-0 flex-1 text-13 font-semibold leading-4">{r[pk.id] || 'Pick the medicine'}</span>
+                      <span title={nameOf(r) || undefined} className="line-clamp-2 min-w-0 flex-1 text-13 font-semibold leading-4">{nameOf(r) || `Pick the ${noun}`}</span>
                       <Icon name="chevron-down" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
                     </button>
                   )}
@@ -2118,13 +2161,13 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
                 {cols.map((k, c) => (
                   <span key={k.id} role="cell" className="px-1">
                     {disabled ? (
-                      <span className="block px-1 text-right text-13 tabular-nums text-heading">{isEmpty(r[k.id]) ? '—' : tableFmt(Number(r[k.id]))}</span>
+                      <span className="block pl-1 pr-[9px] text-right text-[15px] font-semibold tabular-nums text-heading">{isEmpty(r[k.id]) ? '—' : tableFmt(Number(r[k.id]))}</span>
                     ) : (
                       <input
                         ref={(el) => {
                           cells.current[`${i}.${c}`] = el;
                         }}
-                        aria-label={`${r[pk.id] || `Row ${i + 1}`} · ${k.label}`}
+                        aria-label={`${nameOf(r) || `Row ${i + 1}`} · ${k.label}`}
                         type="text"
                         inputMode="decimal"
                         enterKeyHint={c < cols.length - 1 || i < rows.length - 1 ? 'next' : 'done'}
@@ -2139,27 +2182,31 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
                           else e.currentTarget.blur();
                         }}
                         className={cx(
-                          'h-10 w-full rounded-lg border bg-surface px-2 text-right text-14 tabular-nums text-heading shadow-field placeholder:text-placeholder focus:border-brand focus:outline-none',
-                          bad(k, r[k.id]) ? 'border-danger-border' : 'border-transparent',
+                          'h-11 w-full rounded-lg border px-2 text-right text-16 font-semibold tabular-nums text-heading transition-colors placeholder:font-normal placeholder:text-placeholder focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20',
+                          bad(k, r[k.id]) ? 'border-danger-border bg-danger-wash' : 'border-line bg-sunken/60',
                         )}
                       />
                     )}
                   </span>
                 ))}
                 {disabled ? null : (
-                  <button type="button" aria-label={`Remove ${r[pk.id] || `row ${i + 1}`}`} onClick={() => drop(i)} className="flex size-9 items-center justify-center rounded-md text-ds-muted hover:bg-sunken hover:text-danger-text">
+                  <button type="button" aria-label={`Remove ${nameOf(r) || `row ${i + 1}`}`} onClick={() => drop(i)} className="flex size-8 items-center justify-center justify-self-center rounded-full text-ds-muted hover:bg-danger-wash hover:text-danger-text">
                     <Icon name="times" size="var(--fs-12, 12px)" />
                   </button>
                 )}
               </div>
             ))}
             {cols.length ? (
-              <div role="row" style={grid} className="grid h-10 items-center border-t border-line-strong bg-sunken">
-                <span role="cell" className="px-2 text-12 font-semibold text-heading">
-                  Total <span className="font-normal text-ds-muted">· {rows.length}</span>
+              <div role="row" style={grid} className="grid min-h-12 items-center border-t border-line bg-sunken">
+                <span role="cell" className="flex flex-col px-2 leading-tight">
+                  <span className="text-13 font-bold text-heading">Total</span>
+                  <span className="text-11 text-ds-muted">
+                    {nMed} {noun}
+                    {nMed === 1 ? '' : 's'}
+                  </span>
                 </span>
                 {cols.map((k) => (
-                  <span key={k.id} role="cell" className="px-2 text-right text-13 font-bold tabular-nums text-heading">
+                  <span key={k.id} role="cell" className="pl-2 pr-[13px] text-right text-[15px] font-bold tabular-nums text-heading">
                     {tableFmt(rows.reduce((t, r) => t + (tableNum(r[k.id]) ?? 0), 0))}
                   </span>
                 ))}
@@ -2169,12 +2216,19 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
           </div>
         </div>
       ) : disabled ? (
-        <p className="text-12 text-ds-muted">No medicines.</p>
-      ) : (
-        <p className="text-12 text-ds-muted">Add each medicine{cols.length ? `, then type its ${cols.map((k) => k.label).filter(Boolean).join(' and ')}` : ''}.</p>
-      )}
+        <p className="text-12 text-ds-muted">No {noun}s.</p>
+      ) : picking === false ? (
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-line-strong bg-sunken/50 px-3 py-3">
+          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-brand-text shadow-[0_1px_3px_rgba(16,24,40,0.08)]">
+            <Icon name="table" size="var(--fs-14, 14px)" />
+          </span>
+          <p className="min-w-0 text-13 leading-5 text-ds-secondary">
+            No {noun}s yet. Add each one{cols.length ? `, then type its ${cols.map((k) => k.label).filter(Boolean).join(' and ')}` : ''}.
+          </p>
+        </div>
+      ) : null}
       {disabled ? null : picking !== false ? (
-        <div className="flex flex-col gap-1.5 rounded-[10px] border border-brand bg-surface p-2 shadow-pop">
+        <div className="flex flex-col gap-1.5 rounded-xl border border-brand bg-surface p-2 shadow-pop">
           <div className="flex items-center gap-2">
             <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg bg-sunken px-2.5">
               <Icon name="search" size="var(--fs-12, 12px)" className="shrink-0 text-ds-muted" />
@@ -2190,17 +2244,18 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
                     pick(free[0]);
                   }
                 }}
-                placeholder={picking === 'new' ? 'Search Elbrit medicines' : `Change ${mine || 'the medicine'}`}
-                aria-label="Search Elbrit medicines"
-                className="h-full min-w-0 flex-1 bg-transparent text-14 text-heading placeholder:text-placeholder focus:outline-none"
+                placeholder={picking === 'new' ? `Search ${noun}s` : `Change ${nameOf(rows[picking]) || `the ${noun}`}`}
+                aria-label={dist ? `Search your ${noun}s` : 'Search Elbrit medicines'}
+                className="h-full min-w-0 flex-1 bg-transparent text-16 text-heading placeholder:text-placeholder focus:outline-none"
               />
             </span>
             <button type="button" onClick={shut} className="h-10 shrink-0 rounded-lg px-2.5 text-13 font-semibold text-ds-secondary hover:bg-sunken">
               Cancel
             </button>
           </div>
-          <ul role="listbox" aria-label="Elbrit medicines" className="max-h-[248px] overflow-y-auto overscroll-contain">
-            {shown.slice(0, 120).map((o) => {
+          <ul role="listbox" aria-label={dist ? `Your ${noun}s` : 'Elbrit medicines'} aria-busy={found.busy || undefined} className="max-h-[248px] overflow-y-auto overscroll-contain">
+            {shown.slice(0, 120).map((opt) => {
+              const o = opt.value;
               const taken = used.has(o) && o !== mine;
               return (
                 <li key={o}>
@@ -2209,32 +2264,46 @@ function TableInput({ q, value, onChange, disabled, showErrors = false }) {
                     role="option"
                     aria-selected={o === mine}
                     disabled={taken}
-                    onClick={() => pick(o)}
+                    onClick={() => pick(opt)}
                     className={cx(
-                      'flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left text-13',
+                      'flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-13',
                       o === mine ? 'bg-brand-tint-weak font-semibold text-brand-text' : taken ? 'cursor-default text-ds-muted' : 'text-heading hover:bg-sunken',
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate">{o}</span>
-                    {o === mine ? <Icon name="check" size="var(--fs-12, 12px)" /> : taken ? <span className="shrink-0 text-11">Added</span> : null}
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{opt.label}</span>
+                      {opt.meta ? <span className="truncate text-11 font-normal text-ds-muted">{opt.meta}</span> : null}
+                    </span>
+                    {o === mine ? (
+                      <Icon name="check" size="var(--fs-12, 12px)" />
+                    ) : taken ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-wash px-2 py-0.5 text-11 font-semibold text-success">
+                        <Icon name="check" size="var(--fs-10, 10px)" />
+                        Added
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               );
             })}
-            {shown.length ? null : <li className="px-2.5 py-3 text-12 text-ds-muted">No medicine matches “{find.trim()}”.</li>}
+            {dist && found.busy && !shown.length ? <li className="px-2.5 py-3 text-12 text-ds-muted">Finding your {noun}s…</li> : null}
+            {dist && found.err ? <li className="px-2.5 py-3 text-12 text-danger-text">{found.err}</li> : null}
+            {shown.length || (dist && (found.busy || found.err)) ? null : (
+              <li className="px-2.5 py-3 text-12 text-ds-muted">{find.trim() ? `No ${noun} matches “${find.trim()}”.` : dist ? `No ${noun}s are mapped to you yet. Type a name to search.` : `No ${noun}s to pick.`}</li>
+            )}
           </ul>
         </div>
-      ) : rows.length < max && used.size < (pk.options ?? []).length ? (
+      ) : rows.length < max && (dist || used.size < (pk.options ?? []).length) ? (
         <button
           type="button"
           onClick={() => {
             setFind('');
             setPicking('new');
           }}
-          className="flex h-10 items-center gap-1.5 self-start rounded-lg border border-dashed border-brand px-3 text-13 font-semibold text-brand-text hover:bg-brand-tint-weak"
+          className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand bg-surface text-14 font-semibold text-brand-text transition-colors hover:bg-brand-tint-weak"
         >
           <Icon name="plus" size="sm" />
-          {q.button || 'Add medicine'}
+          {addLabel}
         </button>
       ) : null}
     </div>

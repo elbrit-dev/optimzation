@@ -718,14 +718,17 @@ function repeatProblem(q, v) {
   if (q.max && filled.length > q.max) return `You can add up to ${q.max} ${repeatPlural(noun)} here.`;
   let n = 0;
   if (q.table) {
-    const pk = (q.fields ?? []).find((k) => k.pick === 'product') || q.fields?.[0];
+    /* 5 Dec 2026 · a row is a medicine, a distributor or a doctor (its name beside its ID) */
+    const pk = (q.fields ?? []).find((k) => k.pick === 'product' || k.pick === 'distributor' || k.pick === 'doctor') || q.fields?.[0];
+    const rowNoun = pk?.pick === 'doctor' ? 'doctor' : pk?.pick === 'distributor' ? 'distributor' : 'medicine';
     const seen = new Set();
     for (const r of filled) {
       n += 1;
-      const name = pk && r[pk.id];
-      if (!name) return `Row ${n}: pick the medicine.`;
-      if (seen.has(name)) return `${name} is in the table twice.`;
-      seen.add(name);
+      const id = pk && r[pk.id];
+      const name = (pk && r[`${pk.id}_label`]) || id;
+      if (!id) return `Row ${n}: pick the ${rowNoun}.`;
+      if (seen.has(id)) return `${name} is in the table twice.`;
+      seen.add(id);
       for (const k of q.fields ?? []) {
         if (k === pk) continue;
         if (isEmpty(r[k.id])) {
@@ -795,9 +798,9 @@ export function answerText(q, v) {
     const rows = repeatRows(repeatList(q, v));
     if (!rows.length) return '—';
     if (q.table) {
-      /* 4 Dec 2026 · a table: "BRITVIT: Sales 20 · Closing 6", one line per medicine */
+      /* 4 Dec 2026 · a table: "BRITVIT: Sales 20 · Closing 6", one line per row (a distributor / doctor by its name) */
       const [pk, ...cols] = q.fields ?? [];
-      return rows.map((r) => `${r[pk?.id] || '—'}: ${cols.map((k) => `${k.label} ${isEmpty(r[k.id]) ? '—' : r[k.id]}`).join(' · ')}`).join('\n');
+      return rows.map((r) => `${r[`${pk?.id}_label`] || r[pk?.id] || '—'}: ${cols.map((k) => `${k.label} ${isEmpty(r[k.id]) ? '—' : r[k.id]}`).join(' · ')}`).join('\n');
     }
     return rows
       .map((r, i) => `${i + 1}. ${(q.fields ?? []).map((k) => (isEmpty(r[k.id]) ? '' : answerText(k, r[k.id]))).filter(Boolean).join(' · ')}`)

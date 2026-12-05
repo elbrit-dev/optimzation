@@ -299,6 +299,20 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     );
   }
 
+  /* List | Cards (see where it is placed below) */
+  const lookSwitch = (
+    <ViewSwitch
+      value={look}
+      onChange={(v) => {
+        setLook(v);
+        if (v === 'list') {
+          setAllMode(true);
+          setShut(true);
+        }
+      }}
+      hint={look === 'cards' ? 'One at a time · ✓ sends it · Later for later' : 'Pick what to see, or one of them'}
+    />
+  );
   return (
     <div className="flex flex-col gap-3" style={{ paddingBottom: navGap }}>
       {/* 28 Nov 2026 · no second big title: the top bar already names the survey. The due date sits in the progress line. */}
@@ -363,19 +377,8 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
       {/* the doctors / records still to do as tabs (History: the submitted ones) — a tab shows that one's questions below */}
       {/* 28 Nov 2026 · History is a list (below), not tags */}
       {/* 4 Dec 2026 · List | Cards (the prescriptions' switch) for a survey of several */}
-      {multi && !history ? (
-        <ViewSwitch
-          value={look}
-          onChange={(v) => {
-            setLook(v);
-            if (v === 'list') {
-              setAllMode(true);
-              setShut(true);
-            }
-          }}
-          hint={look === 'cards' ? 'One at a time · ✓ sends it · Later for later' : 'Pick what to see, or one of them'}
-        />
-      ) : null}
+      {/* 5 Dec 2026 · in the List it sits under the circles and the status tags; in Cards (no circles) on top */}
+      {multi && !history && look === 'cards' ? lookSwitch : null}
       {multi && !history && look === 'list' ? (
         <div className="flex flex-col gap-2.5">
           <NodeCircles
@@ -416,6 +419,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
               {`Add a ${t.one}`}
             </button>
           ) : null}
+          {lookSwitch}
         </div>
       ) : (multi || canAdd) && !(history && multi) && !multi ? (
         <RecordTabs
