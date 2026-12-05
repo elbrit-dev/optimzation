@@ -66,7 +66,7 @@ const EMPLOYEES_QUERY = `
 const ROLE_PROFILES_QUERY = `
   query DoctorSeats($first: Int) {
     RoleProfiles(first: $first) { edges { node {
-      name custom_department { name } custom_territory { name }
+      name custom_department { name } custom_territory { name } custom_employee_id { name }
     } } }
   }
 `;
@@ -99,6 +99,9 @@ export function fetchOrg(conn) {
         .then((d) => new Map(d.RoleProfiles.edges.map(({ node: n }) => [n.name, {
           department: clean(n.custom_department?.name),
           hq: clean(n.custom_territory?.name),
+          // The seat's own back-link to whoever holds it — names the chair a vacant
+          // record sits on when its Employee row has no custom_role_profile.
+          holder: clean(n.custom_employee_id?.name),
         }])))
         // The seats only fill gaps; a token that cannot read them still works.
         .catch(() => new Map()),
