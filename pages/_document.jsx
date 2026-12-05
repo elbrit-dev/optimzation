@@ -9,9 +9,10 @@ class MyDocument extends Document {
           {/* Critical connection hints - prioritized */}
           <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
           <link rel="preconnect" href="https://fonts.googleapis.com" />
-          <link rel="dns-prefetch" href="//img.plasmic.app" />
-          <link rel="dns-prefetch" href="//img.plasmiccdn.com" />
-          <link rel="dns-prefetch" href="//images.plasmic.app" />
+          {/* Inter on every page (24 Nov 2026): the screens' styles (from
+              Plasmic Studio) ask for "Inter"; load it once here so a page
+              opened directly never falls back to Roboto. */}
+          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
           
           {/* Performance: Preconnect to Firebase if used */}
           <link rel="preconnect" href="https://firebase.googleapis.com" />

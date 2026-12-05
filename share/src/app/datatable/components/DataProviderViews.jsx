@@ -1,6 +1,6 @@
 'use client';
 
-import { DataProvider as PlasmicDataProvider } from '@plasmicapp/loader-nextjs';
+import { DataProvider as PlasmicDataProvider } from '../../../lib/dataCtx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DataProvider from './DataProvider';
 import AlphabetRail from './views/AlphabetRail';

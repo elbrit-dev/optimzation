@@ -4,13 +4,10 @@
 # site's variables — the base file mirrors the UAT site, not live.
 
 env:
-  # "prod" loads ONLY versions published with the prod tag in Plasmic Studio.
-  - variable: NEXT_PUBLIC_PLASMIC_TAG
-    value: prod
-  # Arms scripts/release-guard.js — without it a prod-tag build is blocked.
-  - variable: RELEASE_CHANNEL
-    value: prod
-    availability: [BUILD]
+  # The live deployment: the maintenance switch's "live" environment.
+  - variable: APP_CHANNEL
+    value: live
+    availability: [RUNTIME]
 
   - variable: APP_URL
     value: https://app.elbrit.org

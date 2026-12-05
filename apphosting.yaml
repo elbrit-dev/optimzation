@@ -160,14 +160,13 @@ env:
     secret: SENTRY_AUTH_TOKEN
     availability: [BUILD]
 
-  # ── Plasmic + release guard (see plasmic-init.js, scripts/release-guard.js)
-  # "dev" loads the LATEST publish of any tag, so a dev publish in Studio shows
-  # here (after the page's 10-min ISR window) while live stays on "prod".
-  - variable: NEXT_PUBLIC_PLASMIC_TAG
-    value: dev
-  - variable: RELEASE_CHANNEL
-    value: dev
-    availability: [BUILD]
+  # ── Channel: "live" on the prod backend (apphosting.prod.yaml), "test"
+  # here. The maintenance switch (Firestore appConfig/maintenance) can target
+  # one of them. Signing in uses the ERP pair above; ERP_LOGIN_TOKEN (optional
+  # secret) gives /api/auth/* a key of its own.
+  - variable: APP_CHANNEL
+    value: test
+    availability: [RUNTIME]
 
   # Netlify-only switch; meaningless here but mirrored for parity.
   - variable: SECRETS_SCAN_ENABLED
