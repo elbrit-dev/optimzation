@@ -157,7 +157,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
   /* the deck: the ones still to do, the open one in front, Later ones at the back */
   const deckRows = (() => {
     const list = rowsOfTab(rows, 'todo')
-      .filter((r) => r.view !== 'missed')
+      .filter((r) => r.view !== 'missed' && (!['new', 'draft', 'back'].includes(sfOn) || catOf(r) === sfOn))
       .map((r, i) => ({ r, i, at: deckBack[r.response] || 0 }))
       .sort((x, y) => x.at - y.at || x.i - y.i)
       .map((x) => x.r);
@@ -377,14 +377,13 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
       {/* the doctors / records still to do as tabs (History: the submitted ones) — a tab shows that one's questions below */}
       {/* 28 Nov 2026 · History is a list (below), not tags */}
       {/* 4 Dec 2026 · List | Cards (the prescriptions' switch) for a survey of several */}
-      {/* 5 Dec 2026 · in the List it sits under the circles and the status tags; in Cards (no circles) on top */}
-      {multi && !history && look === 'cards' ? lookSwitch : null}
-      {multi && !history && look === 'list' ? (
+      {/* 5 Dec 2026 · List | Cards sits under the circles and the status tags, in both views */}
+      {multi && !history ? (
         <div className="flex flex-col gap-2.5">
           <NodeCircles
             items={nodeItems}
             ariaLabel={`${t.Many}`}
-            value={allMode ? null : openResponse}
+            value={look === 'cards' ? openResponse : allMode ? null : openResponse}
             all={{
               label: `All ${t.many}`,
               line: left ? `${left} to do` : 'All done',
@@ -447,12 +446,6 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
         <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2 text-13 font-semibold">
             <span className="tabular-nums text-heading">{deckRows.length ? `${deckRows.length} to do` : 'All done'}</span>
-            {canAdd ? (
-              <button type="button" onClick={() => setAdding(true)} className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-brand px-3 text-12 font-semibold text-brand-text hover:bg-brand-tint-weak">
-                <Icon name="plus" size="var(--fs-10, 10px)" />
-                {`Add a ${t.one}`}
-              </button>
-            ) : null}
           </div>
           <div
             ref={deckRef}

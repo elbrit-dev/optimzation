@@ -2144,6 +2144,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     });
     return out;
   })();
+  /* 5 Dec 2026 · Cards follow the circle and the chip picked, as the List does */
+  const shownKeys = new Set((ldOn ? inCat.filter((e) => gkey(e) === ldOn) : inCat).map((e) => e.key));
+  const deckShown = deckEntries.filter((e) => shownKeys.has(e.id));
+  const deckShownFront = deckShown[0] || null;
   /* the circles' colours (as the Approvals' teams), each doctor always the same one */
   const AV_TONES = ['bg-[#a3520b]', 'bg-[#0e7490]', 'bg-[#92400e]', 'bg-[#c2410c]', 'bg-[#1d4ed8]', 'bg-[#0f766e]', 'bg-[#6d28d9]', 'bg-[#be123c]'];
   const toneOf = (k) => {
@@ -2241,47 +2245,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           )}
         </section>
 
-        {/* List | Cards — the same switch as To approve. Cards: one photo at a time; List: every photo, by what is left.
-            5 Dec 2026 · in the List it sits under the circles and the status tags (just above the list it switches) */}
-        {!history && items.length && look === 'cards' ? lookSwitch : null}
-
-        {/* what's left, and the two actions — in the page (nothing floats over the list) */}
-        {!history && items.length && look === 'cards' ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-13 font-semibold tabular-nums">
-              {look === 'cards' ? (
-                <span className="text-heading">{deckEntries.length ? `${deckEntries.length} to check` : 'All checked'}</span>
-              ) : needN ? (
-                <span className="text-pending-text">{needN} need you</span>
-              ) : (
-                <span className="text-success">All ready</span>
-              )}
-            </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                disabled={survey.state === 'missed'}
-                onClick={() => setCamera({ redo: null, session: [] })}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-fill bg-surface px-3 text-13 font-medium text-brand-text transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.97] disabled:opacity-50"
-              >
-                <Icon name="camera" size="var(--fs-12, 12px)" />
-                Add photos
-              </button>
-              <button
-                type="button"
-                disabled={!readyN || sending || survey.state === 'missed'}
-                onClick={() => setSendAsk(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-fill px-3.5 text-13 font-semibold text-on-brand shadow-[0_2px_8px_rgba(9,88,217,0.25)] transition-[background-color,transform] duration-150 hover:bg-brand-fill-hover active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
-              >
-                {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-12, 12px)" />}
-                {sending ? 'Sending…' : readyN ? `Send ${readyN}` : 'Send'}
-              </button>
-            </span>
-          </div>
-        ) : null}
-
-        {/* 4 Dec 2026 · the List, like Settlement Approvals: the status tags, then the circles (All, a doctor or a day each) */}
-        {!history && items.length && look === 'list'
+        {/* 4 Dec 2026 · the List, like Settlement Approvals: the status tags, then the circles (All, a doctor or a day each).
+            5 Dec 2026 · Cards too: the same circles and chips (the deck shows the ones picked), then List | Cards */}
+        {!history && items.length
           ? (() => {
               const allNeed = inCat.filter((e) => e.cat === 'need' || e.cat === 'back').length;
               const allPhotos = inCat.reduce((t, e) => t + e.n, 0);
@@ -2451,6 +2417,41 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               );
             })()
           : null}
+
+        {/* what's left, and the two actions — in the page (nothing floats over the list) */}
+        {!history && items.length && look === 'cards' ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-13 font-semibold tabular-nums">
+              {look === 'cards' ? (
+                <span className="text-heading">{deckShown.length ? `${deckShown.length} to check` : 'All checked'}</span>
+              ) : needN ? (
+                <span className="text-pending-text">{needN} need you</span>
+              ) : (
+                <span className="text-success">All ready</span>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={survey.state === 'missed'}
+                onClick={() => setCamera({ redo: null, session: [] })}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-fill bg-surface px-3 text-13 font-medium text-brand-text transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.97] disabled:opacity-50"
+              >
+                <Icon name="camera" size="var(--fs-12, 12px)" />
+                Add photos
+              </button>
+              <button
+                type="button"
+                disabled={!readyN || sending || survey.state === 'missed'}
+                onClick={() => setSendAsk(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-fill px-3.5 text-13 font-semibold text-on-brand shadow-[0_2px_8px_rgba(9,88,217,0.25)] transition-[background-color,transform] duration-150 hover:bg-brand-fill-hover active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
+              >
+                {sending ? <Spinner className="size-3.5 border-on-brand/40 border-t-on-brand" /> : <Icon name="send" size="var(--fs-12, 12px)" />}
+                {sending ? 'Sending…' : readyN ? `Send ${readyN}` : 'Send'}
+              </button>
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-3.5 px-4 pb-4 pt-3">
@@ -2547,13 +2548,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               <div className="mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
                 <div className="flex h-[min(600px,calc(100dvh-150px))] min-h-[500px] flex-col pr-2">
                   <SwipeDeck
-                    items={deckEntries.map(toDeckCard)}
+                    items={deckShown.map(toDeckCard)}
                     mediaBasis="basis-[48%]"
                     mediaLight
                     count={false}
                     docked
                     stamps={{ right: 'SENT', left: 'LATER', leftTone: 'neutral' }}
-                    locked={Boolean(deckFront) && (deckFront.r ? true : deckFront.g ? deckFront.g.nf.length > 0 : rxState(deckFront.it) !== 'ready')}
+                    locked={Boolean(deckShownFront) && (deckShownFront.r ? true : deckShownFront.g ? deckShownFront.g.nf.length > 0 : rxState(deckShownFront.it) !== 'ready')}
                     onApprove={(id) => {
                       frontRef.current = null;
                       if (String(id).startsWith('doc:')) {
