@@ -11,6 +11,7 @@ import { reviewFile } from '../data/shape';
 import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, placesOf, questionsOf, toItems, valuesBack } from '../data/approvalItems';
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
+import { RxQtyMini } from './RxScreen';
 import L from '@/app/approval-layout/components/look.module.css';
 
 /* 1 Dec 2026 · SURVEY "TO APPROVE" ON THE SHARED APPROVAL LAYOUT (share/src/app/approval-layout).
@@ -659,6 +660,9 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
       dateKey
         ? set(q.id, list.map((x) => (x.url === f.url ? { ...x, touched: true, ai: { ...x.ai, orig: x.ai.orig || { ...x.ai.fields }, fields: { ...x.ai.fields, [dateKey]: val } } } : x)))
         : onChange((cur) => ({ ...cur, rx_date: { ...(cur?.rx_date || {}), [f.url]: val } }));
+    /* the count as sent (the rep's, else the AI's) is what "was" means here */
+    const qtyWas = ph.qty != null ? Number(ph.qty) : null;
+    const qtyVal = value?.rx_qty && f.url in value.rx_qty ? value.rx_qty[f.url] : qtyWas;
     const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(String(dateVal || '').trim());
     const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
     const mark = (ok) => (
@@ -671,8 +675,12 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
         <div className="flex items-start gap-2 px-2.5 py-1.5">
           {mark(found)}
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <dt className="text-11 leading-4 text-ds-muted">{product} on the prescription</dt>
-            <dd className="flex gap-1.5" role="radiogroup" aria-label={`${product} on the prescription`}>
+            <dt className="flex items-baseline justify-between gap-2 text-11 leading-4 text-ds-muted">
+              <span className="min-w-0 truncate">{product} on the prescription</span>
+              {found ? <span className="shrink-0">How many</span> : null}
+            </dt>
+            <dd className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span className="flex items-center gap-1" role="radiogroup" aria-label={`${product} on the prescription`}>
               {[
                 [true, 'On it'],
                 [false, 'Not on it'],
@@ -684,15 +692,49 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
                   aria-checked={found === v}
                   onClick={() => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: v } }))}
                   className={cx(
-                    'h-7 rounded-full border px-3 text-12 font-semibold transition-colors',
+                    'h-7 rounded-full border px-2.5 text-12 font-semibold transition-colors',
                     found === v ? (v ? 'border-success bg-success-wash text-success' : 'border-danger-border bg-danger-wash text-danger-text') : 'border-line-strong bg-surface text-ds-secondary hover:bg-sunken',
                   )}
                 >
                   {label}
                 </button>
               ))}
-              {foundChanged ? <span className="self-center text-11 text-warning-text">changed</span> : null}
+              </span>
+              {found ? (
+                <span className="ml-auto">
+                  <RxQtyMini
+                    label={`How many ${product}`}
+                    value={qtyVal}
+                    changed={qtyVal !== qtyWas}
+                    onChange={(n) => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: n } }))}
+                  />
+                </span>
+              ) : null}
             </dd>
+            {/* one short line for what changed (the product, the count) */}
+            {foundChanged || (found && qtyVal !== qtyWas) || (found && qtyVal == null) ? (
+              <span className="flex flex-wrap items-center gap-x-2 text-11 leading-4">
+                {foundChanged ? <span className="text-warning-text">Changed from {ph.found ? 'On it' : 'Not on it'}</span> : null}
+                {found && qtyVal == null ? <span className="text-ds-muted">Type how many</span> : null}
+                {found && !foundChanged && qtyVal != null && qtyVal !== qtyWas ? (
+                  <span className="text-warning-text">
+                    {qtyWas != null ? `Count sent as ${qtyWas}` : 'Not counted when sent'}
+                    {qtyWas != null ? (
+                      <>
+                        {' · '}
+                        <button
+                          type="button"
+                          onClick={() => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: qtyWas } }))}
+                          className="font-semibold underline underline-offset-2"
+                        >
+                          Undo
+                        </button>
+                      </>
+                    ) : null}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="flex items-start gap-2 px-2.5 py-1.5">
@@ -810,7 +852,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
         return (
           <QuestionCard
             key={q.id}
-            q={{ ...q, label: fillLabel(q.label, row.subject) }}
+            q={{ ...q, label: fillLabel(q.label, row.subject), ...(q.table ? { rowsLocked: true } : {}) }}
             index={i}
             value={v}
             onChange={(x) => set(q.id, x)}
@@ -832,7 +874,8 @@ const rxFlagsOf = (row, value) => {
   const ph = Object.fromEntries((row?.rx?.photos || []).map((p) => [p.url, p]));
   const found = Object.fromEntries(Object.entries(value?.rx_found || {}).filter(([u, v]) => ph[u] && Boolean(ph[u].found) !== v).map(([u, v]) => [u, v ? 1 : 0]));
   const date = Object.fromEntries(Object.entries(value?.rx_date || {}).filter(([u, v]) => ph[u] && String(ph[u].date || '') !== String(v || '')));
-  return { found, date };
+  const qty = Object.fromEntries(Object.entries(value?.rx_qty || {}).filter(([u, v]) => ph[u] && v != null && Number(ph[u].qty ?? -1) !== Number(v)));
+  return { found, date, qty };
 };
 const doctorsOf = (row, value) =>
   Object.fromEntries(Object.entries(value?.rx_doctor || {}).filter(([, d]) => d && d.name && d.name !== row?.subject?.name).map(([u, d]) => [u, d.name]));
@@ -967,7 +1010,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           editor={{
             can: (it) => Boolean(it?.canEdit),
             init: (it) => startValues(it.row),
-            changed: (it, v) => editedOf(it.row, v).length > 0 || Object.keys(doctorsOf(it.row, v)).length > 0 || Object.keys(rxFlagsOf(it.row, v).found).length > 0 || Object.keys(rxFlagsOf(it.row, v).date).length > 0,
+            changed: (it, v) => editedOf(it.row, v).length > 0 || Object.keys(doctorsOf(it.row, v)).length > 0 || Object.keys(rxFlagsOf(it.row, v).found).length > 0 || Object.keys(rxFlagsOf(it.row, v).date).length > 0 || Object.keys(rxFlagsOf(it.row, v).qty).length > 0,
             render: ({ item, value, onChange, mediaIndex }) => {
               /* on a card: the photo on screen (its address), so Edit corrects that one */
               const media = mediaIndex == null ? [] : toCard(item).media.filter((m) => m.url);
@@ -985,7 +1028,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
             const row = items.find((x) => x.id === id)?.row;
             const answers = row ? editedOf(row, value) : [];
             const docs = row ? doctorsOf(row, value) : {};
-            const flags = row ? rxFlagsOf(row, value) : { found: {}, date: {} };
+            const flags = row ? rxFlagsOf(row, value) : { found: {}, date: {}, qty: {} };
             const edited = answers.length > 0 || Object.keys(docs).length > 0 || Object.keys(flags.found).length > 0 || Object.keys(flags.date).length > 0;
             return send(
               () =>
@@ -996,7 +1039,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
                   note: '',
                   ...(edited ? { answers: JSON.stringify(answers) } : {}),
                   ...(Object.keys(docs).length ? { doctors: JSON.stringify(docs) } : {}),
-                  ...(Object.keys(flags.found).length || Object.keys(flags.date).length ? { rx: JSON.stringify(flags) } : {}),
+                  ...(Object.keys(flags.found).length || Object.keys(flags.date).length || Object.keys(flags.qty).length ? { rx: JSON.stringify(flags) } : {}),
                 }),
               (r) => resultText(r, edited),
             );

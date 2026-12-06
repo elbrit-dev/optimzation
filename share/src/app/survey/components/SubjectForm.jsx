@@ -6,7 +6,7 @@ import { aiOpen, aiUnchecked, aiWaiting, formProblems, isAnswered, repeatList, s
 import { dropFile, fileKey, keepFile, keptFile, tidyFiles } from '../data/localFiles';
 import { filledQuestions } from '../data/view';
 import { SubjectCard } from './SubjectCard';
-import { AiLandCtx, QuestionCard } from './QuestionCard';
+import { AiLandCtx, FormSubmitCtx, QuestionCard } from './QuestionCard';
 import { SurveyView } from './SurveyView';
 
 /* the longest the file shows "Checking the file…" (the server finishes and keeps the read anyway) */
@@ -417,6 +417,17 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
 
   if (handle) handle.current = { submit };
   const readyNow = editable && !busy && !uploading && !aiBusy && nLeft === 0;
+  /* 5 Dec 2026 · the whole form is one table of the rep's distributors / doctors: its cards' ✓ submits (the last one),
+     so no Save for later / Submit under it — leaving asks to save for later */
+  const boardOnly =
+    editable &&
+    answerable.length === 1 &&
+    Boolean(answerable[0].table) &&
+    (answerable[0].fields ?? []).some((k) => k.pick === 'distributor' || k.pick === 'doctor') &&
+    Boolean(api?.getMySubjects) &&
+    Boolean(survey.campaign);
+  const quiet = noActions || boardOnly;
+  const formCtx = boardOnly ? { submit, ready: readyNow, busy: Boolean(busy) || uploading > 0 || aiBusy > 0 } : null;
   /* 4 Dec 2026 · how many are answered, as they are typed (the card's ring) */
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
@@ -447,6 +458,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
 
   return (
     <AiLandCtx.Provider value={land}>
+    <FormSubmitCtx.Provider value={formCtx}>
     <div ref={rootRef} className="flex flex-col gap-3" onPointerDownCapture={touch} onKeyDownCapture={touch} onChangeCapture={touch}>
       {/* 26 Nov 2026: the doctors / records strip and the progress are the survey's (SurveyScreen), above this form. */}
       {/* 28 Nov 2026 · opened from History's list (`inList`): its row already names the record, the date and the state */}
@@ -530,7 +542,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
 
       {/* 28 Nov 2026 · the end of the form: Submit alone and centred when nothing is left; Take action (n) beside it
           while something needs the rep. Submit is grey until then. */}
-      {editable && !(noActions && !error && !(!whyNot && todo.length)) ? (
+      {editable && !(quiet && !error && (boardOnly || !(!whyNot && todo.length))) ? (
         <div className="pt-1" ref={barRef}>
             <Card className="flex flex-col gap-2" role="region" aria-label="Send this survey">
               {error ? (
@@ -540,7 +552,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                 </p>
               ) : null}
               {/* 1 Dec 2026 · why Submit is grey: each question still left, in plain words — a tap goes there */}
-              {!whyNot && todo.length ? (
+              {!whyNot && todo.length && !boardOnly ? (
                 /* one short line per thing left: the question, then what to do; the whole line goes there */
                 <div className="flex flex-col rounded-md bg-danger-wash px-2.5 py-1.5">
                   <p className="text-11 font-semibold text-danger-text">To submit, finish {todo.length === 1 ? 'this' : `these ${todo.length}`}:</p>
@@ -563,7 +575,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                   ) : null}
                 </div>
               ) : null}
-              {noActions ? null : (
+              {quiet ? null : (
               <div className="grid grid-cols-2 gap-2">
                 <Button type="default" size="lg" block disabled={Boolean(busy)} onClick={saveForLater}>
                   Save for later
@@ -573,7 +585,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
                 </Button>
               </div>
               )}
-              {!noActions && (whyNot || !todo.length) ? (
+              {!quiet && (whyNot || !todo.length) ? (
                 <p className={cx('flex items-center justify-center gap-1.5 text-center text-11', whyNot ? 'text-ds-secondary' : 'text-ds-muted')}>
                   {whyNot ? <Icon name="info-circle" size="var(--fs-11)" className="shrink-0" /> : null}
                   <span>{whyNot || 'Ready to send. You can’t change it after.'}</span>
@@ -583,6 +595,7 @@ export function SubjectForm({ survey, row, rows, me, draft, api, onBack, onDraft
         </div>
       ) : null}
     </div>
+    </FormSubmitCtx.Provider>
     </AiLandCtx.Provider>
   );
 }

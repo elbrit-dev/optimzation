@@ -45,7 +45,8 @@ export function kindOf(questions) {
 export function questionsOf(row, forms) {
   const qs = forms?.[row?.campaign];
   if (Array.isArray(qs) && qs.length) return qs.filter((q) => q && q.type !== 'erp_info' && q.type !== 'section');
-  return (row?.answers || []).filter(Boolean).map((a) => ({ id: a.id, type: a.type, label: a.label, fields: a.fields || [], ...(a.of ? { of: a.of } : {}) }));
+  /* 5 Dec 2026 · a table answer says so (table, and its rows' kind in fields[].pick) — it shows as the table */
+  return (row?.answers || []).filter(Boolean).map((a) => ({ id: a.id, type: a.type, label: a.label, fields: a.fields || [], ...(a.of ? { of: a.of } : {}), ...(a.table ? { table: a.table } : {}) }));
 }
 
 export const answerOf = (row, id) => (row?.answers || []).find((a) => a && a.id === id)?.answer;
@@ -128,6 +129,10 @@ export function rxLines(row) {
       p.found ? { ok: true, text: `${product} on it` } : { ok: false, text: `${product} not found${p.anyway ? ` · ${rep} sent it anyway` : ''}` },
       { ok: true, text: `${p.how === 'rep' ? `Doctor picked by ${rep}` : 'Doctor found by the AI'}${read ? ` (read “${read}”)` : p.how === 'rep' ? ' (name not readable)' : ''}` },
       ...(p.date ? [{ ok: true, text: `Date on it: ${p.date}` }] : []),
+      /* 5 Dec 2026 · how many of the product (the rep's count when they changed the AI's) */
+      ...(p.found && p.qty != null
+        ? [{ ok: true, text: `${p.qty} × ${product}${p.qty_ai != null && Number(p.qty_ai) !== Number(p.qty) ? ` · ${rep} changed it (AI counted ${p.qty_ai})` : ' · counted by the AI'}` }]
+        : []),
     ];
   });
   return { note, checks, product, rep, byUrl };

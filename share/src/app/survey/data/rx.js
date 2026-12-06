@@ -44,6 +44,14 @@ export function rxFound(it) {
 }
 export const rxReadName = (it) => String(it?.read?.fields?.doctor_name ?? '').trim();
 export const rxDate = (it) => String(it?.read?.fields?.date ?? '').trim();
+/* 5 Dec 2026 · HOW MANY of the product the prescription has (the AI counts it: tablets, capsules, sachets); the rep can
+   change it — `it.qty` — and the approver too. null: not counted (not on it, or the AI couldn't tell) */
+const posInt = (v) => {
+  const n = Number(String(v ?? '').trim());
+  return Number.isFinite(n) && n >= 0 && String(v ?? '').trim() !== '' ? Math.round(n) : null;
+};
+export const rxCountAi = (it) => posInt(it?.read?.fields?.count);
+export const rxCount = (it) => (it?.qty != null && it.qty !== '' ? posInt(it.qty) : rxCountAi(it));
 /* the photo couldn't be read at all (blurred, dark) or its check never finished */
 export const rxUnread = (it) => it?.step === 'failed' || it?.read?.readable === false;
 

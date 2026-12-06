@@ -11,6 +11,9 @@ import { NodeCircles, StatusTags, docTone } from './NodeCircles';
 import { SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
 import L from '@/app/approval-layout/components/look.module.css';
 import { rxFirst } from '../data/rx';
+import { PeekCards } from './PeekCards';
+import { useFilePhoto } from './QuestionCard';
+import { fileKey } from '../data/localFiles';
 
 /* 26 Nov 2026 (later) · SURVEY STUDIO layout (the artifact the user designed): the progress says "N of M doctors
  * done" with a "History · N" button and "X to do · next: Dr …"; the strip shows the ones still TO DO (unfilled
@@ -56,6 +59,26 @@ function seenBox(sp) {
     if (window.getComputedStyle(n).position === 'fixed' && b.height > 0 && b.height < 160 && Math.abs(b.bottom - window.innerHeight) < 3) bottom = Math.min(bottom, b.top);
   });
   return { top: Math.max(0, r.top), bottom };
+}
+
+/* 6 Dec 2026 · a photo survey's card top: the photo answered (from this phone first), else who it is, in their colour */
+function RowPhoto({ ph, api, tone, label }) {
+  const src = useFilePhoto(ph ? { url: ph.url, name: ph.name } : null, api, ph ? fileKey(ph.response, ph.q, ph.url) : '');
+  return src ? (
+    <div className="relative h-[calc(var(--peek-h,700px)*0.42)] min-h-[200px] w-full overflow-hidden bg-[#e7ebf1]">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="The photo added" draggable={false} className="size-full select-none object-contain" />
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-[#f3f5f9]" />
+    </div>
+  ) : (
+    <div className="relative flex h-[calc(var(--peek-h,700px)*0.3)] min-h-[170px] w-full flex-col items-center justify-center gap-2 overflow-hidden bg-gradient-to-b from-[#e9edf5] to-[#f3f5f9]">
+      <span className={cx('grid size-16 place-items-center rounded-full text-[20px] font-bold text-white shadow-[0_6px_16px_-6px_rgba(16,24,40,0.45)]', tone)}>{initialsOf(label)}</span>
+      <span className="inline-flex items-center gap-1.5 text-12 font-semibold text-ds-secondary">
+        <Icon name={ph ? 'image' : 'camera'} size="var(--fs-12, 12px)" />
+        {ph ? 'Photo added · see it below' : 'No photo yet · add it below'}
+      </span>
+    </div>
+  );
 }
 
 export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged, tab = 'todo', onTab, form = null, openResponse = null, notice: outerNotice = null, allSignal = 0 }) {
@@ -125,6 +148,13 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     return out;
   }, [rows, drafts, survey.questions]);
   const multi = rows.length >= 2;
+  /* 6 Dec 2026 · A SURVEY WITH PHOTOS OR FILES (a file question) opens each one as a card over the list — the
+     prescriptions' way (PeekCards): the photo on top, the record and its questions under it, Submit in the bar. The
+     rest keep the circles, the chips and List | Cards. */
+  const blink = multi && (survey.questions ?? []).some((q) => q.type === 'file_upload');
+  const [peek, setPeek] = useState(null);
+  const peekAt = useRef(0);
+  const rootRef = useRef(null);
   const totalQs = (survey.questions ?? []).filter((q) => q.type !== 'erp_info').length;
   /* 4 Dec 2026 · each one's place: submitted, sent back, saved on this phone, not started, missed */
   const catOf = (r) => (r.view === 'done' ? 'done' : r.view === 'missed' ? 'missed' : r.returned ? 'back' : r.view === 'draft' ? 'draft' : 'new');
@@ -165,7 +195,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     if (at > 0) list.unshift(list.splice(at, 1)[0]);
     return list;
   })();
-  const cardsOn = multi && tab !== 'done' && look === 'cards';
+  const cardsOn = multi && tab !== 'done' && look === 'cards' && !blink;
   /* 4 Dec 2026 · the deck is as tall as what is seen of the page; scrolling inside a card brings the whole card into
      view first (the survey's heading slides away), so it is one scroll, not the page's and then the card's */
   const deckRef = useRef(null);
@@ -202,6 +232,35 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     if (!deckRows.some((r) => r.response === openResponse)) onOpenRow?.(deckRows[0].response);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardsOn, deckRows.length, openResponse]);
+  const fileQs = (survey.questions ?? []).filter((q) => q.type === 'file_upload');
+  const answersOf = (r) => drafts?.[r.response] ?? (r.returned ? r.answers : null) ?? r.answers ?? {};
+  const photoOfRow = (r) => {
+    const a = answersOf(r);
+    for (const q of fileQs) {
+      const f = (Array.isArray(a?.[q.id]) ? a[q.id] : []).find((x) => x && x.url && !/\.pdf$/i.test(x.name || x.url));
+      if (f) return { url: f.url, name: f.name || '', q: q.id, response: r.response };
+    }
+    return null;
+  };
+  const peekEntries = blink && tab !== 'done' ? listRowsF.filter((r) => catOf(r) !== 'done' && catOf(r) !== 'missed').map((r) => ({ id: r.response, r })) : [];
+  const peekIdx = (() => {
+    if (!peek) return -1;
+    const i = peekEntries.findIndex((e) => e.id === peek);
+    return i >= 0 ? i : peekEntries.length ? Math.min(peekAt.current, peekEntries.length - 1) : -1;
+  })();
+  if (peekIdx >= 0) peekAt.current = peekIdx;
+  /* the one shown is the open one (its form): sent, it leaves — the next one takes its place */
+  useEffect(() => {
+    if (!peek || peekIdx < 0) return;
+    const id = peekEntries[peekIdx]?.id;
+    if (id && id !== peek) setPeek(id);
+    if (id && id !== openResponse) onOpenRow?.(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, peekIdx, peekEntries.length]);
+  const openPeek = (id) => {
+    setPeek(id);
+    if (id !== openResponse) onOpenRow?.(id);
+  };
   const days = daysLeft(today, survey.due_date);
   const late = survey.state === 'todo' && days != null && days <= 0;
   /* Survey Studio: Self-tag (they add their own) and Both (the mapping, and they can add more) */
@@ -314,7 +373,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     />
   );
   return (
-    <div className="flex flex-col gap-3" style={{ paddingBottom: navGap }}>
+    <div ref={rootRef} className="flex flex-col gap-3" style={{ paddingBottom: navGap }}>
       {/* 28 Nov 2026 · no second big title: the top bar already names the survey. The due date sits in the progress line. */}
       {survey.description ? <p className="text-13 leading-5 text-ds-secondary">{survey.description}</p> : null}
       {selfEmpty || rows.length ? null : <div className="flex justify-end">{duePill}</div>}
@@ -378,7 +437,17 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
       {/* 28 Nov 2026 · History is a list (below), not tags */}
       {/* 4 Dec 2026 · List | Cards (the prescriptions' switch) for a survey of several */}
       {/* 5 Dec 2026 · List | Cards sits under the circles and the status tags, in both views */}
-      {multi && !history ? (
+      {multi && !history && blink ? (
+        <div className="flex flex-col gap-2.5">
+          <StatusTags tags={tagsAll} value={sfOn} onChange={(id) => setSf(id)} />
+          {canAdd ? (
+            <button type="button" onClick={() => setAdding(true)} className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand text-13 font-semibold text-brand-text hover:bg-brand-tint-weak">
+              <Icon name="plus" size="var(--fs-12, 12px)" />
+              {`Add a ${t.one}`}
+            </button>
+          ) : null}
+        </div>
+      ) : multi && !history ? (
         <div className="flex flex-col gap-2.5">
           <NodeCircles
             items={nodeItems}
@@ -535,7 +604,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
             />
           </div>
         </div>
-      ) : allMode && !history && multi ? (
+      ) : (allMode || blink) && !history && multi ? (
         <div className="flex flex-col gap-3">
           <p className="text-13 font-medium text-ds-muted">
             {listRowsF.length} {sfOn === 'all' ? 'here' : tagsAll.find((x) => x.id === sfOn)?.label.toLowerCase()} · tap one to answer it here
@@ -543,17 +612,21 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
           {listRowsF.length ? (
             <ul aria-label={`${t.Many}: to do`} className="flex flex-col gap-3">
               {listRowsF.map((r) => {
-                const on = r.response === openResponse && !shut;
+                const on = !blink && r.response === openResponse && !shut;
                 const n = counts[r.response];
                 const state = r.view === 'done' ? ['success', 'Submitted'] : r.view === 'missed' ? ['neutral', 'Missed'] : r.returned ? ['danger', 'Sent back'] : r.view === 'draft' ? ['warning', 'Saved'] : ['neutral', 'Not started'];
                 return (
-                  <li key={r.response} data-row={r.response} className={cx('flex scroll-mt-2 flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
+                  <li key={r.response} data-row={r.response} data-peek={r.response} className={cx('flex scroll-mt-2 flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
                     <button
                       type="button"
                       aria-expanded={on}
                       disabled={r.view === 'missed'}
                       onClick={() => {
                         if (openAny(r.response)) return;
+                        if (blink) {
+                          openPeek(r.response);
+                          return;
+                        }
                         if (r.response === openResponse) setShut((x) => !x);
                         else {
                           setShut(false);
@@ -576,7 +649,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
                       <StatusPill status={state[0]} className="shrink-0">
                         {state[1]}
                       </StatusPill>
-                      <Icon name="chevron-down" size="var(--fs-12)" className={cx('shrink-0 text-ds-muted transition-transform', on && 'rotate-180')} />
+                      <Icon name={blink ? 'chevron-right' : 'chevron-down'} size="var(--fs-12)" className={cx('shrink-0 text-ds-muted transition-transform', on && 'rotate-180')} />
                     </button>
                     {on && form ? <div className={cx('border-t border-line px-3 pb-3.5 pt-3', L.rowIn)}>{cloneElement(form, { inList: true })}</div> : null}
                   </li>
@@ -671,6 +744,77 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
           <p className="py-8 text-center text-12 text-ds-muted">Nothing to answer here.</p>
         ))}
 
+
+      {/* 6 Dec 2026 · a photo survey's card: the photo, who, the questions, Submit */}
+      {blink ? (
+        <PeekCards
+          open={peekIdx >= 0 && !history}
+          frame={rootRef}
+          originOf={(id) => rootRef.current?.querySelector(`[data-peek="${CSS.escape(id)}"]`) || null}
+          entries={peekEntries}
+          index={peekIdx}
+          onIndex={(i) => peekEntries[i] && openPeek(peekEntries[i].id)}
+          onClose={() => setPeek(null)}
+          title={(e) => e.r.subject?.label || 'Your answers'}
+          hero={(e) => <RowPhoto ph={photoOfRow(e.r)} api={api} tone={docTone(e.r.subject?.name || e.r.response)} label={e.r.subject?.label} />}
+          body={(e) => {
+            const r = e.r;
+            const c = catOf(r);
+            const st = c === 'back' ? ['Sent back', 'text-danger-text', 'bg-danger-text'] : c === 'draft' ? ['Saved on this phone', 'text-pending-text', 'bg-[#d97706]'] : ['Not started', 'text-ds-secondary', 'bg-[#64748b]'];
+            const facts = [r.subject?.code, ...(survey.studio?.card ?? []).map((f) => r.values?.[f.k]).filter((v) => v != null && v !== '').map(String)].filter(Boolean).slice(0, 3);
+            const mine = e.id === openResponse && form;
+            return (
+              <>
+                <div className="px-1 pt-0.5">
+                  <p className={cx('m-0 flex items-center gap-1.5 text-12 font-semibold', st[1])}>
+                    <span aria-hidden="true" className={cx('size-1.5 rounded-full', st[2])} />
+                    {st[0]}
+                    {r.returned?.by_name ? <span className="font-medium text-ds-muted">· by {r.returned.by_name}</span> : null}
+                  </p>
+                  <h2 className="m-0 mt-1 text-[22px] font-bold leading-7 tracking-[-0.01em] text-heading [overflow-wrap:anywhere]">{r.subject?.label || 'Your answers'}</h2>
+                  {facts.length ? <p className="m-0 mt-0.5 text-13 text-ds-secondary">{facts.join(' · ')}</p> : null}
+                </div>
+                {r.returned?.note ? (
+                  <div className="flex items-start gap-3 rounded-2xl border border-danger-border bg-danger-wash px-3.5 py-3">
+                    <Icon name="comment" size="var(--fs-14, 14px)" className="mt-0.5 shrink-0 text-danger-text" />
+                    <span className="text-14 font-medium leading-5 text-[#7f1d1d]">“{r.returned.note}”</span>
+                  </div>
+                ) : null}
+                {mine ? (
+                  cloneElement(form, { inList: true, noActions: true, handle: formHandle, onReadyChange: setFormReady })
+                ) : (
+                  <p className="py-6 text-center text-12 text-ds-muted">Opening…</p>
+                )}
+              </>
+            );
+          }}
+          bar={(e) => {
+            const mine = e.id === openResponse;
+            const ok = mine && formReady.ready;
+            const tot = mine && formReady.total ? formReady.total : totalQs;
+            const ans = mine && formReady.total ? formReady.answered || 0 : totalQs - (counts[e.id] ?? totalQs);
+            return (
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-14 font-bold leading-5 text-heading">
+                    {ans} of {tot} answered
+                  </p>
+                  <p className="m-0 truncate text-12 leading-4 text-ds-secondary">{ok ? 'Ready to send' : mine && formReady.left ? `${formReady.left} left to answer` : 'Answer the questions below'}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!ok || formReady.busy}
+                  onClick={() => formHandle.current?.submit?.()}
+                  className="inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-fill px-4 text-14 font-bold text-on-brand shadow-[0_8px_18px_-10px_rgba(16,24,40,0.5)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97] disabled:bg-sunken disabled:text-ds-muted disabled:shadow-none"
+                >
+                  <Icon name="send" size="var(--fs-14, 14px)" />
+                  {formReady.busy && mine ? 'Sending…' : 'Submit'}
+                </button>
+              </div>
+            );
+          }}
+        />
+      ) : null}
       <AddSubjectsSheet
         open={adding}
         onClose={() => {

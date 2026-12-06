@@ -40,7 +40,7 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     {
       response: 'SR-MOCK-RX2', campaign: 'SC-2026-RX01', title: 'CALBRIT 60K prescriptions', rep: 'Rahul Verma', rep_id: 'E-RV', submitted_on: '2026-11-29 10:40', waited: 1, days: 2, overdue: 0,
       subject: { doctype: 'Lead', name: 'RXL-1', label: 'Dr Sanjay Gupta', code: 'D-1001', hq: 'HQ-Varanasi' }, status: 'Pending', ai: { state: 'clear', why: 'Clear: every file passed its checks' },
-      approver: 'You', rep_hq: 'Varanasi', can_edit: 1, rx: { product: 'CALBRIT 60K', photos: [{ url: '/private/files/rx-gupta.jpg', read: 'Dr. S. Gupta', date: '28/11/2026', how: 'rep', found: 1, checked: 1, anyway: 0 }] },
+      approver: 'You', rep_hq: 'Varanasi', can_edit: 1, rx: { product: 'CALBRIT 60K', photos: [{ url: '/private/files/rx-gupta.jpg', read: 'Dr. S. Gupta', date: '28/11/2026', how: 'rep', found: 1, checked: 1, anyway: 0, qty: 6, qty_ai: 8 }] },
       answers: [{ id: 'rx_photo', label: 'Photo of the prescription', type: 'file_upload', answer: [{ url: '/private/files/rx-gupta.jpg', name: 'rx-gupta.jpg', size: 98000 }] }],
     },
     {
@@ -84,9 +84,9 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
     { name: 'RXL-7', label: 'Dr Rakesh Pandey', meta: 'Orthopaedic · Lanka, Varanasi', code: 'D-1007' },
   ];
   const RXREADS = [
-    { doctor_name: 'Dr. Kavita Rao', date: '27/11/2026', check_product: true },
-    { doctor_name: 'Dr. S. Gupta', date: '28/11/2026', check_product: true },
-    { doctor_name: null, date: '29/11/2026', check_product: true },
+    { doctor_name: 'Dr. Kavita Rao', date: '27/11/2026', check_product: true, count: 4 },
+    { doctor_name: 'Dr. S. Gupta', date: '28/11/2026', check_product: true, count: 8 },
+    { doctor_name: null, date: '29/11/2026', check_product: true, count: 2 },
     { doctor_name: 'Dr. Meera Joshi', date: '26/11/2026', check_product: false },
   ];
   let rxTurn = 0;
@@ -357,7 +357,9 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
       const add = (files || []).map((f) => {
         const j = [...jobs.values()].find((x) => x && x.rx && x.temp === f.read_of) || null;
         const read = j?.rx || {};
-        return { url: f.url, name: f.name, size: f.size, rx: { how: f.how || 'ai', read: read.doctor_name || '', date: read.date || '', found: read.check_product ? 1 : 0, checked: 1, anyway: f.anyway ? 1 : 0, at: now } };
+        const qAi = read.count != null ? Number(read.count) : null;
+        const qty = f.qty != null ? Number(f.qty) : qAi;
+        return { url: f.url, name: f.name, size: f.size, rx: { how: f.how || 'ai', read: read.doctor_name || '', date: read.date || '', found: read.check_product ? 1 : 0, checked: 1, anyway: f.anyway ? 1 : 0, at: now, ...(qty != null ? { qty, qty_ai: qAi } : {}) } };
       });
       r.files = redo ? add : [...r.files, ...add];
       delete r.returned;

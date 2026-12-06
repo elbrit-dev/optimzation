@@ -2,12 +2,16 @@
 
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Card, Dialog, Field, Icon, ProgressBar, Sheet, cx } from '@/design-system';
+import { Card, Dialog, Field, Icon, ProgressBar, Sheet, StatusPill, cx } from '@/design-system';
 import { JOB_WAIT_MS, reviewFile, LOGIN_EXCEPTIONS, TIMING_DAYS, aiEdits, aiFlags, aiIssues, aiOpen, aiReading, aiUnchecked, answerProblem, answerText, fileProblem, fileRules, isAnswered, isEmpty, loginExceptions, mapIsPoint, mapParseLatLng, mapUrl, repeatList, repeatNoun, repeatRows, scaleRange, timingDayError } from '../data/shape';
 import { MapLocation, loadMaps } from './MapLocation';
 import { PhotoThumb, usePhotos } from './ReadMedia';
 import { LiveMap } from '@/app/approval-layout/components/swipe/LiveMap';
 import { dropFile, fileKey, keptFile } from '../data/localFiles';
+import { NodeCircles, StatusTags, docTone } from './NodeCircles';
+import { CircleBadge, initialsOf } from './RecordTabs';
+import LK from '@/app/approval-layout/components/look.module.css';
+import { SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
 
 /* One question, by its type (SURVEYS_CONTEXT.md §3) — answered, or shown
  * read-only for a sent or missed response.
@@ -1017,11 +1021,16 @@ export function AiCheck({ f, disabled, onPatch, onReplace, review = false, edit 
    A PDF, or a photo that can't be had, keeps its icon. */
 const IMG_RX = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
 const photoOf = new Map(); /* file address → a picture address on this phone, kept while the app is open */
-function FilePhoto({ f, api, keyOf }) {
-  const isImg = IMG_RX.test(f.name || f.url || '');
-  const [src, setSrc] = useState(() => photoOf.get(f.url) || null);
-  const [open, setOpen] = useState(false);
+/* 6 Dec 2026 · the picture of a file answered (the copy kept on this phone first, else the ERP's) — the question's
+   thumbnail and a photo survey's card top share it */
+export function useFilePhoto(f, api, keyOf) {
+  const isImg = IMG_RX.test(f?.name || f?.url || '');
+  const [src, setSrc] = useState(() => (f?.url && photoOf.get(f.url)) || null);
   useEffect(() => {
+    if (!f?.url) {
+      setSrc(null);
+      return undefined;
+    }
     if (!isImg || !f.url) return undefined;
     if (photoOf.has(f.url)) {
       setSrc(photoOf.get(f.url));
@@ -1040,7 +1049,15 @@ function FilePhoto({ f, api, keyOf }) {
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f.url]);
+  }, [f?.url]);
+  /* loaded meanwhile by another view of the same file (the question's thumbnail): use it */
+  const cached = f?.url ? photoOf.get(f.url) : null;
+  return isImg ? src || cached || null : null;
+}
+function FilePhoto({ f, api, keyOf }) {
+  const isImg = IMG_RX.test(f.name || f.url || '');
+  const src = useFilePhoto(f, api, keyOf);
+  const [open, setOpen] = useState(false);
   if (!src) {
     return (
       <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-md bg-sunken text-brand-text">
@@ -1427,6 +1444,9 @@ function aiOfRead(read) {
 /* 29 Nov 2026 · an AI result landing on a file (not the rep's own change): the form saves it to the draft straight away
    (no "Leave this form?"), so opening the form again shows the result, not the check running again */
 export const AiLandCtx = createContext(null);
+/* 5 Dec 2026 · the form's Submit (SubjectForm): { submit, ready, busy } — a table of the rep's distributors that is the
+   whole form sends it from its last card's ✓ */
+export const FormSubmitCtx = createContext(null);
 /* what each job last said, and how far its bar got: the form opened again carries on from there, not from 0% */
 const jobSeen = new Map();
 const jobBar = new Map();
@@ -2035,7 +2055,435 @@ const tableFmt = (n) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
    — the rep's own, searched as they type (survey_my_subjects with pick= — the ones mapped to them, else their HQ's;
    typing searches every active one); a row keeps the ERP ID in `item` and its name in `item_label` (Submit sets the
    name from the ERP). MEDICINE (pick: 'product') — Elbrit's products, the same list for every rep, in the question. */
-function TableInput({ q, value, onChange, disabled, showErrors = false, api = null }) {
+/* 5 Dec 2026 · A TABLE OF THE REP'S DISTRIBUTORS / DOCTORS, IN THE SURVEYS' OWN LAYOUT: a circle per distributor (the
+   ones mapped to the rep, and any other already in the table), the chips (All · To fill · Filled), List | Cards. Cards:
+   one distributor at a time, its numbers (Sales, Closing …) right in the card; ✓ when they are filled, Later to the
+   back. List: the table with its totals (add any other distributor there). One Submit still sends the whole table. */
+const tablePk = (q) => (q.fields ?? []).find((k) => k.pick === 'product' || k.pick === 'distributor' || k.pick === 'doctor') || q.fields?.[0] || { id: 'item', options: [] };
+function TableInput(props) {
+  const pk = tablePk(props.q);
+  const listed = pk.pick === 'distributor' || pk.pick === 'doctor';
+  return listed && !props.disabled && props.api?.getMySubjects && props.q.campaign ? <TableBoard {...props} /> : <TableGrid {...props} locked={Boolean(props.locked || (listed && props.q.rowsLocked))} />;
+}
+function TableBoard({ q, value, onChange, disabled, showErrors = false, api }) {
+  const form = useContext(FormSubmitCtx);
+  const pk = tablePk(q);
+  const cols = (q.fields ?? []).filter((k) => k !== pk);
+  const noun = pk.pick === 'doctor' ? 'doctor' : 'distributor';
+  const rows = (Array.isArray(value) ? value : []).filter((r) => r && typeof r === 'object');
+  const [mine, setMine] = useState({ list: [], busy: true, err: '' });
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve(api.getMySubjects(q.campaign, '', { limit: 200, pick: pk.pick }))
+      .then((m) => alive && setMine({ list: Array.isArray(m?.rows) ? m.rows : [], busy: false, err: m?.problem || '' }))
+      .catch((e) => alive && setMine({ list: [], busy: false, err: e?.message || `Your ${noun}s could not be loaded.` }));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q.campaign, pk.pick]);
+  const [look, setLook] = useState('cards');
+  const [chip, setChip] = useState('all');
+  const [front, setFront] = useState(null);
+  /* 5 Dec 2026 · the List, as the other surveys': each one its own card; the open one shows its numbers */
+  const [sel, setSel] = useState(null);
+  const listRef = useRef(null);
+  /* 5 Dec 2026 · the List's circle: that one on its own page (as the other surveys' circles); All: back to the list */
+  const [one, setOne] = useState(null);
+  const pageRef = useRef(null);
+  const [back, setBack] = useState({});
+  /* the one being typed in stays in front until ✓ or Later, even if it now counts as Filled (or leaves the chip) */
+  const [typing, setTyping] = useState(null);
+  /* the rep's own (pre-tagged for them), and any already in the table */
+  const people = (() => {
+    const by = new Map();
+    mine.list.forEach((r) => by.set(r.name, { id: r.name, label: r.label || r.name, meta: [r.code, r.extra, r.city || r.hq].filter(Boolean) }));
+    rows.forEach((r) => {
+      const id = r[pk.id];
+      if (id && !by.has(id)) by.set(id, { id, label: r[`${pk.id}_label`] || id, meta: [] });
+    });
+    return [...by.values()];
+  })();
+  const rowOf = (id) => rows.find((r) => r[pk.id] === id);
+  const need = cols.filter((k) => k.required).length ? cols.filter((k) => k.required) : cols;
+  const filledN = (id) => {
+    const r = rowOf(id);
+    return r ? cols.filter((k) => !isEmpty(r[k.id])).length : 0;
+  };
+  const isDone = (id) => {
+    const r = rowOf(id);
+    return Boolean(r) && need.every((k) => !isEmpty(r[k.id]) && tableNum(r[k.id]) != null);
+  };
+  const setCell = (who, colId, v) => {
+    const at = rows.findIndex((r) => r[pk.id] === who.id);
+    const next = at >= 0 ? rows.map((r, i) => (i === at ? { ...r, [colId]: v } : r)) : [...rows, { [pk.id]: who.id, [`${pk.id}_label`]: who.label, [colId]: v }];
+    /* this one with every number cleared leaves the table */
+    const kept = next.filter((r) => r[pk.id] !== who.id || cols.some((k) => !isEmpty(r[k.id])));
+    onChange(kept.length ? kept : null);
+  };
+  const nDone = people.filter((x) => isDone(x.id)).length;
+  const tags = [
+    { id: 'all', label: 'All', icon: 'th-large', tone: 'blue', n: people.length },
+    { id: 'todo', label: 'To fill', icon: 'circle', tone: 'amber', n: people.length - nDone },
+    { id: 'done', label: 'Filled', icon: 'check', tone: 'green', n: nDone },
+  ];
+  const chipOn = chip === 'all' || tags.find((x) => x.id === chip)?.n ? chip : 'all';
+  const inChip = people.filter((x) => chipOn === 'all' || x.id === typing || (chipOn === 'done') === isDone(x.id));
+  /* the deck: the one picked first, then in their order; Later / ✓ send one to the back (nothing moves while typing) */
+  const deck = inChip
+    .map((x, i) => ({ x, i, at: back[x.id] || 0 }))
+    .sort((a, b) => (b.x.id === front) - (a.x.id === front) || (b.x.id === typing) - (a.x.id === typing) || a.at - b.at || a.i - b.i)
+    .map((e) => e.x);
+  const toBack = (id) => {
+    setBack((b) => ({ ...b, [id]: Date.now() }));
+    if (front === id) setFront(null);
+    if (typing === id) setTyping(null);
+  };
+  const totals = cols.map((k) => ({ k, t: rows.reduce((t, r) => t + (tableNum(r[k.id]) ?? 0), 0) }));
+  /* a pre-tagged row counts once it has a number: a row with none (an old draft) is dropped, so it never blocks Submit */
+  useEffect(() => {
+    const blank = (r) => !cols.some((k) => !isEmpty(r[k.id]));
+    if (!rows.some(blank)) return;
+    const kept = rows.filter((r) => !blank(r));
+    onChange(kept.length ? kept : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  /* the List: the ones of the chip, each its own card (the one open keeps its place while typed in) */
+  const listPeople = people.filter((x) => chipOn === 'all' || x.id === sel || (chipOn === 'done') === isDone(x.id));
+  const selOn = sel && listPeople.some((x) => x.id === sel) ? sel : null;
+  const openRow = (id) => {
+    setSel(id);
+    if (!id) return;
+    window.setTimeout(() => {
+      const el = listRef.current?.querySelector(`[data-row="${CSS.escape(id)}"]`);
+      el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      el?.querySelector('input')?.focus({ preventScroll: true });
+    }, 60);
+  };
+  const oneOn = look === 'list' && one && people.some((x) => x.id === one) ? one : null;
+  useEffect(() => {
+    if (!oneOn) return;
+    pageRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    pageRef.current?.querySelector('input')?.focus({ preventScroll: true });
+  }, [oneOn]);
+  /* the whole table so far: under the list and under one's page */
+  const totalCard = (
+    <div className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2.5">
+      <span className="flex min-w-0 flex-1 flex-col">
+        <b className="text-13 leading-5 text-heading">
+          Total · all {people.length} {noun}s
+        </b>
+        <span className="text-11 leading-4 tabular-nums text-ds-muted">
+          {nDone} filled{people.length - nDone ? ` · ${people.length - nDone} to fill` : ''}
+        </span>
+      </span>
+      <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+        {totals.map(({ k, t }) => (
+          <span key={k.id} className="flex flex-col items-end leading-none">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-ds-muted">{k.label}</span>
+            <span className="mt-0.5 text-[15px] font-bold text-heading">{tableFmt(t)}</span>
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+  /* one on its own page: who (big), its numbers, ← the one before · the next one → */
+  const pageOf = (x) => {
+    const d = isDone(x.id);
+    const n = filledN(x.id);
+    const order = people;
+    const at = order.findIndex((p) => p.id === x.id);
+    const next = at >= 0 && at < order.length - 1 ? order[at + 1] : null;
+    return (
+      <div key={x.id} ref={pageRef} className={cx('flex scroll-mt-2 flex-col gap-3', LK.rowIn)}>
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" onClick={() => setOne(null)} className="-ml-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-13 font-semibold text-brand-text transition-colors hover:bg-brand-tint-weak">
+            <Icon name="arrow-left" size="var(--fs-10, 10px)" />
+            All {noun}s
+          </button>
+          <span className="text-12 font-medium tabular-nums text-ds-muted">
+            {noun[0].toUpperCase() + noun.slice(1)} {at + 1} of {order.length}
+          </span>
+        </div>
+        <div className="flex flex-col overflow-clip rounded-2xl border border-line bg-surface shadow-sm">
+          <div className="flex items-center gap-3 px-3.5 py-3">
+            <span className={cx('relative flex size-12 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white', docTone(x.id))}>
+              {initialsOf(x.label)}
+              {d ? <CircleBadge done /> : null}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-16 font-semibold leading-snug text-heading [overflow-wrap:anywhere]">{x.label}</span>
+              {x.meta.length ? <span className="truncate text-12 text-ds-muted">{x.meta.slice(0, 3).join(' · ')}</span> : null}
+            </span>
+            <StatusPill status={d ? 'success' : n ? 'warning' : 'neutral'} className="shrink-0">
+              {d ? 'Filled' : n ? `${n} of ${cols.length}` : 'To fill'}
+            </StatusPill>
+          </div>
+          <div className="border-t border-line bg-sunken/40 px-3.5 pb-3.5 pt-3">{numBoxes(x, () => (next ? setOne(next.id) : document.activeElement?.blur?.()))}</div>
+        </div>
+      </div>
+    );
+  };
+  /* the next one still to fill after `id` (in the List's order), else none */
+  const nextToFill = (id) => {
+    const at = listPeople.findIndex((x) => x.id === id);
+    return [...listPeople.slice(at + 1), ...listPeople.slice(0, Math.max(at, 0))].find((x) => !isDone(x.id))?.id ?? null;
+  };
+  /* one number's box (the card: a row per number · the List: side by side) */
+  const numInput = (who, k, c, onLast, cls) => {
+    const id = who.id;
+    const r = rowOf(id) || {};
+    return (
+            <input
+              type="text"
+              inputMode="decimal"
+              enterKeyHint={c < cols.length - 1 ? 'next' : 'done'}
+              placeholder="0"
+              aria-label={`${who.label} · ${k.label}`}
+              value={r[k.id] ?? ''}
+              onFocus={() => setTyping(id)}
+              onChange={(e) => {
+                setTyping(id);
+                setCell(who, k.id, e.target.value.replace(/[^\d.]/g, ''));
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                const box = e.currentTarget.closest('[data-boxes]')?.querySelectorAll('input');
+                const nx = box ? box[c + 1] : null;
+                if (nx) nx.focus();
+                else if (onLast) onLast();
+                else e.currentTarget.blur();
+              }}
+              className={cx(
+                'h-11 shrink-0 rounded-lg border px-3 text-right text-16 font-semibold tabular-nums text-heading transition-colors placeholder:font-normal placeholder:text-placeholder focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20',
+                cls,
+                showErrors && k.required && rowOf(id) && isEmpty(r[k.id]) ? 'border-danger-border bg-danger-wash' : 'border-line bg-surface',
+              )}
+            />
+    );
+  };
+  const numBoxes = (who, onLast) => (
+    <div data-boxes className="flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface">
+      {cols.map((k, c) => (
+        <label key={k.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+          <span className="min-w-0 text-14 font-semibold text-heading">
+            {k.label}
+            {k.required ? <span className="text-danger-text"> *</span> : null}
+          </span>
+          {numInput(who, k, c, onLast, 'w-28')}
+        </label>
+      ))}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2.5">
+      {mine.busy ? <p className="m-0 text-12 text-ds-muted">Finding your {noun}s…</p> : null}
+      {mine.err ? <p className="m-0 text-12 text-danger-text">{mine.err}</p> : null}
+      {people.length ? (
+        <>
+          <NodeCircles
+            ariaLabel={`Your ${noun}s`}
+            items={inChip.map((x) => {
+              const d = isDone(x.id);
+              const n = filledN(x.id);
+              return {
+                key: x.id,
+                label: x.label,
+                short: x.label.split(/\s+/)[0],
+                initials: initialsOf(x.label),
+                tone: docTone(x.id),
+                badge: d ? 0 : 1,
+                done: d,
+                line: d ? 'Filled' : n ? `${n} of ${cols.length}` : 'To fill',
+                lineTone: d ? 'ok' : n ? 'need' : 'wait',
+              };
+            })}
+            value={look === 'cards' ? deck[0]?.id ?? null : oneOn}
+            all={{ label: `All ${noun}s`, line: people.length - nDone ? `${people.length - nDone} to fill` : 'All filled', lineTone: people.length - nDone ? 'need' : 'ok', badge: people.length - nDone, faces: people.slice(0, 3).map((x) => initialsOf(x.label)) }}
+            onChange={(k) => {
+              /* Cards: that one comes to the front · List: that one on its own page (All: the list) */
+              if (look === 'cards') setFront(k);
+              else {
+                setOne(k);
+                setSel(null);
+              }
+            }}
+          />
+          <StatusTags
+            tags={tags}
+            value={chipOn}
+            onChange={(id) => {
+              setChip(id);
+              setOne(null);
+            }}
+            ariaLabel="What is left"
+          />
+        </>
+      ) : null}
+      <ViewSwitch value={look} onChange={setLook} hint={look === 'cards' ? `One ${noun} at a time · ✓ when filled · Later for later` : `Your ${noun}s · type each one's numbers`} />
+      {!people.length ? (
+        mine.busy || mine.err ? null : <p className="m-0 rounded-xl bg-sunken px-3 py-3 text-13 text-ds-secondary">No {noun}s are given to you for this survey. Ask your manager.</p>
+      ) : look === 'list' && oneOn ? (
+        pageOf(people.find((x) => x.id === oneOn))
+      ) : look === 'list' ? (
+        listPeople.length ? (
+          <div className="flex flex-col gap-3">
+            <ul ref={listRef} aria-label={`Your ${noun}s`} className="m-0 flex list-none flex-col gap-3 p-0">
+              {listPeople.map((x) => {
+                const on = x.id === selOn;
+                const d = isDone(x.id);
+                const n = filledN(x.id);
+                const r = rowOf(x.id) || {};
+                const nx = on ? nextToFill(x.id) : null;
+                return (
+                  <li key={x.id} data-row={x.id} className={cx('flex scroll-mt-2 flex-col overflow-clip rounded-xl border bg-surface shadow-sm', on ? 'border-line-strong' : 'border-line')}>
+                    <button
+                      type="button"
+                      aria-expanded={on}
+                      onClick={() => (on ? setSel(null) : openRow(x.id))}
+                      className={cx('flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken', on && 'bg-sunken')}
+                    >
+                      <span className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-full text-13 font-bold text-white', docTone(x.id))}>
+                        {initialsOf(x.label)}
+                        {d ? <CircleBadge done /> : null}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-14 font-semibold text-heading">{x.label}</span>
+                        <span className="truncate text-12 tabular-nums text-ds-muted">
+                          {n ? cols.map((k) => `${k.label} ${isEmpty(r[k.id]) ? '—' : tableFmt(tableNum(r[k.id]) ?? 0)}`).join(' · ') : x.meta.slice(0, 2).join(' · ') || 'Not filled yet'}
+                        </span>
+                      </span>
+                      <StatusPill status={d ? 'success' : n ? 'warning' : 'neutral'} className="shrink-0">
+                        {d ? 'Filled' : n ? `${n} of ${cols.length}` : 'To fill'}
+                      </StatusPill>
+                      <Icon name="chevron-down" size="var(--fs-12)" className={cx('shrink-0 text-ds-muted transition-transform', on && 'rotate-180')} />
+                    </button>
+                    {on ? (
+                      <div className={cx('flex flex-col gap-2 border-t border-line px-3 pb-3 pt-2.5', LK.rowIn)}>
+                        <div data-boxes className={cx('grid gap-2', cols.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
+                          {cols.map((k, c) => (
+                            <label key={k.id} className="flex min-w-0 flex-col gap-1">
+                              <span className="text-11 font-semibold text-ds-secondary">
+                                {k.label}
+                                {k.required ? <span className="text-danger-text"> *</span> : null}
+                              </span>
+                              {numInput(x, k, c, () => openRow(nextToFill(x.id)), 'w-full')}
+                            </label>
+                          ))}
+                        </div>
+                        {nx && d ? (
+                          <button
+                            type="button"
+                            onClick={() => openRow(nx)}
+                            className={cx('inline-flex h-9 items-center gap-1 self-end rounded-lg px-2.5 text-13 font-semibold text-brand-text transition-colors hover:bg-brand-tint-weak', LK.rowIn)}
+                          >
+                            Next: {people.find((p) => p.id === nx)?.label.split(/\s+/)[0]}
+                            <Icon name="arrow-right" size="var(--fs-10, 10px)" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            {totalCard}
+          </div>
+        ) : (
+          <p className="m-0 rounded-xl bg-sunken px-3 py-3 text-13 text-ds-secondary">{chipOn === 'done' ? `No ${noun} filled yet.` : `Every ${noun} is filled.`}</p>
+        )
+      ) : (
+        <>
+          <div className="flex h-[580px] flex-col pr-2">
+            <SwipeDeck
+              items={deck.map((x) => {
+                const d = isDone(x.id);
+                return {
+                  id: x.id,
+                  type: d ? { label: 'Filled', color: 'var(--color-success, #12b76a)' } : { label: 'To fill', color: 'var(--color-warning-text, #8a5a00)' },
+                  title: x.label,
+                  toneKey: x.id,
+                  facts: x.meta.slice(0, 3),
+                  progress: { done: filledN(x.id), total: cols.length },
+                  detailLabel: 'Show the numbers',
+                  checks: [],
+                };
+              })}
+              docked
+              cover
+              lift={false}
+              locked
+              count={false}
+              stamps={{ right: 'DONE', left: 'LATER', leftTone: 'neutral' }}
+              onApprove={(id) => toBack(id)}
+              onReject={(id) => toBack(id)}
+              renderDetail={(id) => {
+                const who = people.find((x) => x.id === id);
+                return who ? (
+                  <div className="flex flex-col gap-2.5">
+                  {/* the whole table so far, inside the card */}
+                  <div className="flex flex-col gap-1 rounded-xl bg-sunken px-3 py-2.5">
+                    <span className="flex items-baseline justify-between gap-2 text-12 text-ds-secondary">
+                      <b className="text-13 text-heading">Total so far</b>
+                      <span className="tabular-nums">
+                        {nDone} of {people.length} filled
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap gap-x-4 gap-y-0.5 text-13 text-ds-secondary">
+                      {totals.map(({ k, t }) => (
+                        <span key={k.id}>
+                          {k.label} <b className="text-[15px] tabular-nums text-heading">{tableFmt(t)}</b>
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                  {numBoxes(who)}
+                  </div>
+                ) : null;
+              }}
+              actions={({ approve, reject, canDecide }) => {
+                const ok = deck[0] && isDone(deck[0].id);
+                const last = Boolean(form) && deck[0] && people.every((x) => x.id === deck[0].id || isDone(x.id));
+                const send = last && ok && form.ready && !form.busy;
+                const round =
+                  'pointer-events-auto grid size-12 place-items-center rounded-full border border-line bg-surface shadow-pop transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none';
+                return (
+                  <div className="pointer-events-none flex items-start justify-center gap-14">
+                    <span className="flex w-20 flex-col items-center gap-1">
+                      <button type="button" aria-label="Later: to the back" disabled={!canDecide || deck.length < 2} onClick={reject} className={cx(round, 'text-heading')}>
+                        <Icon name="forward" size="var(--fs-16, 16px)" />
+                      </button>
+                      <span className="text-11 font-semibold text-ds-secondary">Later</span>
+                    </span>
+                    <span className="flex w-20 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={last ? (send ? 'Submit the table' : 'Fill the numbers first') : ok ? 'Done: next one' : 'Fill the numbers first'}
+                        disabled={!canDecide || !ok || (last && !send)}
+                        onClick={last ? () => form.submit() : approve}
+                        className={cx(round, 'text-[24px] font-extrabold leading-none', ok ? 'text-success' : 'text-ds-muted')}
+                      >
+                        ✓
+                      </button>
+                      <span className={cx('whitespace-nowrap text-11 font-semibold', ok ? 'text-success' : 'text-ds-muted')}>
+                        {last ? (form.busy ? 'Sending…' : ok ? 'Submit' : 'Fill first') : ok ? 'Next' : 'Fill first'}
+                      </span>
+                    </span>
+                  </div>
+                );
+              }}
+              empty={{ title: chipOn === 'done' ? `No ${noun} filled yet` : `Every ${noun} is filled`, text: 'The List shows the whole table.', action: { label: 'See the List', onClick: () => setLook('list') } }}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+/* `locked` (5 Dec 2026): the rows are the rep's own distributors / doctors, given (pre-tagged) — only the numbers are
+   typed; no row is picked, changed, removed or added */
+function TableGrid({ q, value, onChange, disabled, showErrors = false, api = null, locked = false }) {
   const kids = q.fields ?? [];
   const pk = kids.find((k) => k.pick === 'product' || k.pick === 'distributor' || k.pick === 'doctor') || kids[0] || { id: 'item', options: [] };
   /* listed from the ERP, the rep's own (distributors, doctors) — or a fixed list in the question (medicines) */
@@ -2115,7 +2563,8 @@ function TableInput({ q, value, onChange, disabled, showErrors = false, api = nu
   /* 5 Dec 2026 · the same table, cleaner: the columns fit the screen (it scrolls sideways only with many columns),
      every number box looks the same (16px, so a phone does not zoom in), the total names how many medicines, a
      full-width Add under it */
-  const grid = { gridTemplateColumns: `minmax(96px,1fr) repeat(${cols.length}, minmax(60px,78px))${disabled ? '' : ' 32px'}`, minWidth: 96 + cols.length * 64 + (disabled ? 0 : 32) };
+  const fixed = disabled || locked;
+  const grid = { gridTemplateColumns: `minmax(96px,1fr) repeat(${cols.length}, minmax(60px,78px))${fixed ? '' : ' 32px'}`, minWidth: 96 + cols.length * 64 + (fixed ? 0 : 32) };
   const head = 'px-2 text-11 font-semibold uppercase tracking-wide text-ds-muted';
   const nMed = rows.filter((r) => r[pk.id]).length;
   const addLabel = q.button || `Add ${noun}`;
@@ -2133,12 +2582,12 @@ function TableInput({ q, value, onChange, disabled, showErrors = false, api = nu
                   {k.label}
                 </span>
               ))}
-              {disabled ? null : <span aria-hidden="true" />}
+              {fixed ? null : <span aria-hidden="true" />}
             </div>
             {rows.map((r, i) => (
               <div key={`${r[pk.id] || 'row'}-${i}`} role="row" style={grid} className={cx('grid items-center border-b border-line-subtle last:border-b-0', disabled ? 'min-h-11' : 'min-h-[52px] py-1', picking === i && 'bg-brand-tint-weak')}>
                 <span role="cell" className="min-w-0 px-1">
-                  {disabled ? (
+                  {fixed ? (
                     <span title={nameOf(r) || undefined} className="line-clamp-2 px-1 text-13 font-semibold leading-4 text-heading">{nameOf(r) || '—'}</span>
                   ) : (
                     <button
@@ -2189,7 +2638,7 @@ function TableInput({ q, value, onChange, disabled, showErrors = false, api = nu
                     )}
                   </span>
                 ))}
-                {disabled ? null : (
+                {fixed ? null : (
                   <button type="button" aria-label={`Remove ${nameOf(r) || `row ${i + 1}`}`} onClick={() => drop(i)} className="flex size-8 items-center justify-center justify-self-center rounded-full text-ds-muted hover:bg-danger-wash hover:text-danger-text">
                     <Icon name="times" size="var(--fs-12, 12px)" />
                   </button>
@@ -2210,7 +2659,7 @@ function TableInput({ q, value, onChange, disabled, showErrors = false, api = nu
                     {tableFmt(rows.reduce((t, r) => t + (tableNum(r[k.id]) ?? 0), 0))}
                   </span>
                 ))}
-                {disabled ? null : <span aria-hidden="true" />}
+                {fixed ? null : <span aria-hidden="true" />}
               </div>
             ) : null}
           </div>
@@ -2227,7 +2676,7 @@ function TableInput({ q, value, onChange, disabled, showErrors = false, api = nu
           </p>
         </div>
       ) : null}
-      {disabled ? null : picking !== false ? (
+      {fixed ? null : picking !== false ? (
         <div className="flex flex-col gap-1.5 rounded-xl border border-brand bg-surface p-2 shadow-pop">
           <div className="flex items-center gap-2">
             <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg bg-sunken px-2.5">
