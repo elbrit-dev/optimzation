@@ -12,7 +12,7 @@ import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, p
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
-import { RxAsks, RxFound, RxFoundSwitch, RxReset, RxTable } from './RxTable';
+import { RxFound, RxFoundSwitch, RxReset, RxTable } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
@@ -284,7 +284,7 @@ export function ApprovalTrail({ row }) {
 
 /* 4 Dec 2026 · `only`: on a card, the address of the photo on screen — its own AI read only (‹ › moves to the next) */
 /* 7 Dec 2026 · a prescription photo, read only: Doctor, Date, then the medicine (as the rep's card and the Edit) */
-function rxViewRows(row, ph, onAsk) {
+function rxViewRows(row, ph) {
   const product = row.rx?.product || 'The product';
   const doc = row.subject?.label || row.subject?.name || '';
   const read = String(ph.read || '').trim();
@@ -296,14 +296,13 @@ function rxViewRows(row, ph, onAsk) {
       ok: Boolean(ph.found),
       value: <RxFound found={Boolean(ph.found)} anyway={Boolean(ph.anyway)} />,
       end: ph.found && ph.qty != null ? <span className="text-16 font-bold tabular-nums text-heading">× {ph.qty}</span> : null,
-      foot: !ph.found && onAsk ? <RxAsks onAsk={onAsk} /> : null,
     },
     { key: 'd', label: 'Doctor', ok: doc ? true : null, value: doc || '—', foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : null },
     { key: 't', label: 'Date on it', ok: ph.date ? true : false, value: ph.date || <span className="font-normal text-ds-muted">Not on the photo</span> },
   ];
 }
 
-function SurveyDetail({ api, item, compact = false, only = null, onAsk = null }) {
+function SurveyDetail({ api, item, compact = false, only = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, null).filter((q) => q.type !== 'file_upload');
@@ -349,7 +348,7 @@ function SurveyDetail({ api, item, compact = false, only = null, onAsk = null })
         ) : (
           (only && files.some(([, f]) => f.url === only) ? files.filter(([, f]) => f.url === only) : files).map(([key, f, where]) => {
             const ph = (row.rx?.photos || []).find((x) => x.url === f.url);
-            return ph ? <RxTable key={`${key}|${f.url}`} rows={rxViewRows(row, ph, onAsk)} /> : <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />;
+            return ph ? <RxTable key={`${key}|${f.url}`} rows={rxViewRows(row, ph)} /> : <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />;
           })
         )
       ) : null}
@@ -649,7 +648,7 @@ function EditRow({ q, label, value, was, onChange }) {
 
 /* 4 Dec 2026 · `only`: the address of the photo on the card's screen — on a card, Edit corrects that photo only (the
    card's ‹ › moves to the next one; every change is kept and ✓ sends them all) */
-function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = null }) {
+function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, forms);
@@ -724,7 +723,6 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = 
                   </span>
                 ) : null}
                 {qtyNote}
-                {!found ? <RxAsks onAsk={onAsk} /> : null}
               </>
             ),
           },
@@ -899,6 +897,9 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
   const [peekMode, setPeekMode] = useState(null); // null | 'edit' | 'reject' | 'return'
   const [peekVal, setPeekVal] = useState(null);
   const [peekNote, setPeekNote] = useState('');
+  /* 7 Dec 2026 · Reject / Send back: the reasons are tags (pick one or more); typing only behind “Other…” */
+  const [peekTags, setPeekTags] = useState([]);
+  const [peekOther, setPeekOther] = useState(false);
   /* 2 Dec 2026 · the cards' maps are real Google maps (zoom out to the state, Move map) — the same key the rep's map uses */
   const loadMap = useCallback(() => loadMaps(api), [api]);
   const toCard = (it) => {
@@ -982,6 +983,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     setPeekMode(null);
     setPeekVal(null);
     setPeekNote('');
+    setPeekTags([]);
+    setPeekOther(false);
   };
   const peekOpen = (id) => {
     if (!pendingSet.has(id)) return false;
@@ -989,6 +992,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     setPeekId(id);
     return true;
   };
+  const reasonOf = () => [...peekTags, peekOther ? peekNote.trim() : ''].filter(Boolean).join('; ');
   const peekDecide = async (id, body, ok) => {
     const at = peekEntries.findIndex((e) => e.id === id);
     const next = peekEntries[at + 1]?.id || peekEntries[at - 1]?.id || null;
@@ -996,12 +1000,6 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     /* the next one slides in first, so the card on screen never disappears under the finger when the list reloads */
     setPeekId(next);
     await send(() => api.approval({ action: 'decide', response: id, to: 'rep', ...body }), ok);
-  };
-  const askBack = (it, kind) => {
-    const product = it.row?.rx?.product || 'the product';
-    const note = kind === 'retake' ? `Retake the photo: ${product} isn’t on it or can’t be read.` : `Upload the right prescription: ${product} isn’t on this one.`;
-    setPeekMode('return');
-    setPeekNote(note);
   };
   const peekHero = (e) => {
     const ps = photosOf(e.it);
@@ -1088,36 +1086,60 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           </span>
         </div>
         {mode === 'edit' ? (
-          <SurveyEditor api={api} item={it} forms={forms} value={peekVal} onChange={setPeekVal} only={url} onAsk={(kind) => askBack(it, kind)} />
+          <SurveyEditor api={api} item={it} forms={forms} value={peekVal} onChange={setPeekVal} only={url} />
         ) : mode === 'reject' || mode === 'return' ? (
-          <div className="flex flex-col gap-2">
-            <span className="text-12 font-semibold text-ds-secondary">{mode === 'reject' ? 'Why it is rejected (the rep sees it)' : 'What the rep should fix'}</span>
-            {mode === 'reject' ? (
-              <span className="flex flex-wrap gap-1.5">
-                {[...(row.rx ? [`${product} not on the prescription`, 'Not a prescription'] : []), ...generalReasons(row)].map((r) => (
+          <div className="flex flex-col gap-2.5">
+            <span className="text-12 font-semibold text-ds-secondary">{mode === 'reject' ? 'Why it is rejected · the rep sees it' : 'What the rep should fix'}</span>
+            <span role="group" aria-label="Reasons" className="flex flex-wrap gap-2">
+              {[
+                ...(row.rx ? ['Retake the photo', 'Upload the right prescription', `${product} not on the prescription`, 'Not a prescription'] : ['Photo or file unreadable', 'Answer does not match']),
+                ...generalReasons(row),
+              ].map((r) => {
+                const on = peekTags.includes(r);
+                return (
                   <button
                     key={r}
                     type="button"
-                    onClick={() => setPeekNote(r)}
-                    className={cx('h-8 rounded-full border px-3 text-12 font-semibold', peekNote === r ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-line-strong bg-surface text-heading')}
+                    aria-pressed={on}
+                    onClick={() => setPeekTags((t) => (t.includes(r) ? t.filter((x) => x !== r) : [...t, r]))}
+                    className={cx(
+                      'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-13 font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
+                      on ? (mode === 'reject' ? 'border-danger-text bg-danger-text text-white' : 'border-brand-fill bg-brand-fill text-on-brand') : 'border-line-strong bg-surface text-heading hover:bg-sunken',
+                    )}
                   >
+                    {on ? <Icon name="check" size="var(--fs-10, 10px)" /> : null}
                     {r}
                   </button>
-                ))}
-              </span>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={peekOther}
+                onClick={() => {
+                  setPeekOther((o) => !o);
+                  setPeekNote('');
+                }}
+                className={cx('inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed px-3.5 text-13 font-semibold', peekOther ? 'border-heading text-heading' : 'border-line-strong text-ds-secondary hover:text-heading')}
+              >
+                <Icon name={peekOther ? 'times' : 'pencil'} size="var(--fs-10, 10px)" />
+                Other…
+              </button>
+            </span>
+            {peekOther ? (
+              <input
+                autoFocus
+                value={peekNote}
+                onChange={(ev) => setPeekNote(ev.target.value)}
+                placeholder="Say it in a few words"
+                aria-label="Other reason"
+                className="h-10 w-full rounded-xl border border-line-strong bg-surface px-3 text-14 text-heading focus:border-brand-fill focus:outline-none"
+              />
             ) : null}
-            <textarea
-              value={peekNote}
-              onChange={(ev) => setPeekNote(ev.target.value)}
-              rows={3}
-              aria-label="Reason"
-              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-14 text-heading focus:border-brand-fill focus:outline-none"
-            />
           </div>
         ) : (
           <>
             {/* 7 Dec 2026 · as it was: the answer itself — a prescription as its one table (Doctor, Date, the medicine) */}
-            <SurveyDetail api={api} item={it} compact only={url} onAsk={row.rx ? (kind) => askBack(it, kind) : null} />
+            <SurveyDetail api={api} item={it} compact only={url} />
           </>
         )}
       </div>
@@ -1154,11 +1176,11 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           </button>
           <button
             type="button"
-            disabled={!peekNote.trim()}
+            disabled={!reasonOf()}
             onClick={() =>
               mode === 'reject' && !it.redo
-                ? peekDecide(e.id, { decision: 'reject', note: peekNote.trim() }, () => 'Rejected — the rep sees your reason.')
-                : peekDecide(e.id, { decision: 'return', note: peekNote.trim() }, () => `Sent back to ${it.redo?.to || it.person.name} to redo.`)
+                ? peekDecide(e.id, { decision: 'reject', note: reasonOf() }, () => 'Rejected — the rep sees your reason.')
+                : peekDecide(e.id, { decision: 'return', note: reasonOf() }, () => `Sent back to ${it.redo?.to || it.person.name} to redo.`)
             }
             className={cx('ml-auto inline-flex h-11 items-center gap-1.5 rounded-xl px-5 text-14 font-bold text-white disabled:opacity-50', mode === 'reject' ? 'bg-danger-text' : 'bg-brand-fill')}
           >
@@ -1170,7 +1192,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     return (
       <div className="flex items-center gap-2">
         {/* 7 Dec 2026 · ONE "no", as the survey is set: Send back (the rep redoes it) or Reject (final) */}
-        <button type="button" className={cx(ghost, 'min-w-[64px] hover:text-danger-text')} onClick={() => { setPeekMode(it.redo ? 'return' : 'reject'); setPeekNote(''); }}>
+        <button type="button" className={cx(ghost, 'min-w-[64px] hover:text-danger-text')} onClick={() => { setPeekMode(it.redo ? 'return' : 'reject'); setPeekNote(''); setPeekTags([]); setPeekOther(false); }}>
           <Icon name={it.redo ? 'replay' : 'times'} size="sm" />
           {it.redo ? 'Send back' : 'Reject'}
         </button>

@@ -30,17 +30,18 @@ export function RxMark({ ok }) {
 
 export function RxFound({ found, anyway = false }) {
   return found ? (
-    <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
-      <Icon name="check" size="sm" />
+    /* 7 Dec 2026 · a word, not a pill: the row stays as short as Doctor and Date */
+    <span className="inline-flex items-center gap-1 text-14 font-bold text-success">
+      <Icon name="check" size="var(--fs-12, 12px)" />
       Found
     </span>
   ) : (
-    <span className="inline-flex items-center gap-2">
-      <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
-        <Icon name="times" size="sm" />
+    <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-1 text-14 font-bold text-danger-text">
+        <Icon name="times" size="var(--fs-12, 12px)" />
         Not found
       </span>
-      {anyway ? <span className="text-12 font-medium text-ds-secondary">sent anyway</span> : null}
+      {anyway ? <span className="text-12 font-medium text-ds-secondary">· sent anyway</span> : null}
     </span>
   );
 }
@@ -93,33 +94,10 @@ export function RxReset({ was, onReset }) {
       type="button"
       onClick={onReset}
       aria-label={`Put it back: ${was}`}
-      className="inline-flex h-7 items-center gap-1.5 self-start rounded-full border border-warning-border bg-warning-wash px-2.5 text-12 font-semibold text-warning-text transition-[filter,transform] hover:brightness-95 active:scale-[0.97]"
+      className="inline-flex h-6 items-center gap-1 self-center rounded-full border border-warning-border bg-warning-wash px-2 text-11 font-semibold leading-none text-warning-text transition-[filter,transform] hover:brightness-95 active:scale-[0.97]"
     >
       <Icon name="replay" size="var(--fs-10, 10px)" />
       {was}
     </button>
-  );
-}
-
-/* the approver's two asks on a photo the product isn't on */
-export function RxAsks({ onAsk }) {
-  if (!onAsk) return null;
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      {[
-        ['retake', 'camera', 'Ask to retake'],
-        ['reupload', 'upload', 'Ask to reupload'],
-      ].map(([k, icon, label]) => (
-        <button
-          key={k}
-          type="button"
-          onClick={() => onAsk(k)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading hover:bg-sunken"
-        >
-          <Icon name={icon} size="sm" />
-          {label}
-        </button>
-      ))}
-    </span>
   );
 }

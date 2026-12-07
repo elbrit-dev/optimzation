@@ -2515,7 +2515,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               key: 'p',
               label: product,
               ok: found === true ? true : false,
-              value: rxUnread(it) && found !== true ? <span className="text-danger-text">Can’t read the photo</span> : <RxFound found={found === true} anyway={Boolean(it.anyway)} />,
+              /* the reset sits on the same line as Found (the row stays short) */
+              value:
+                rxUnread(it) && found !== true ? (
+                  <span className="text-danger-text">Can’t read the photo</span>
+                ) : (
+                  <>
+                    <RxFound found={found === true} anyway={Boolean(it.anyway)} />
+                    {found === true && qtyMoved ? <RxReset was={ai != null ? `AI read ${ai}` : qtyBase != null ? `Was ${qtyBase}` : 'Not counted'} onReset={() => patch(it.id, { qty: ai != null ? null : qtyBase })} /> : null}
+                  </>
+                ),
               /* the count goes back to what the AI read — or, when the AI didn't count, to where the rep started (up or down) */
               end:
                 found === true ? (
@@ -2523,9 +2532,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 ) : null,
               foot:
                 found === true ? (
-                  qtyMoved ? (
-                    <RxReset was={ai != null ? `AI read ${ai}` : qtyBase != null ? `Was ${qtyBase}` : 'Not counted'} onReset={() => patch(it.id, { qty: ai != null ? null : qtyBase })} />
-                  ) : qty == null ? (
+                  qty == null ? (
                     <span className="text-ds-muted">Set how many</span>
                   ) : null
                 ) : it.anyway ? (
