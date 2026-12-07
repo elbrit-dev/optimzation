@@ -480,24 +480,24 @@ export function HelpSheet({ TripHelp }) {
         type="button"
         disabled={!r.item}
         onClick={() => r.item && setOpen({ item: r.item, chat: r.t.name })}
-        className="flex w-[152px] shrink-0 snap-start flex-col gap-1 rounded-2xl bg-white p-3 text-left ring-1 ring-gray-100 transition active:scale-[0.98] active:bg-gray-50 enabled:cursor-pointer enabled:hover:ring-gray-300"
+        className="flex w-[136px] shrink-0 snap-start flex-col gap-0.5 rounded-xl bg-white px-2.5 py-2 text-left ring-1 ring-gray-100 transition active:scale-[0.98] active:bg-gray-50 enabled:cursor-pointer enabled:hover:ring-gray-300"
       >
         <span className="flex items-center gap-1.5">
-          <span className={cn("rounded-md border px-2 py-px text-[11px] font-semibold", STEP[r.k][1])}>{fresh ? "Replied" : STEP[r.k][0]}</span>
+          <span className={cn("rounded-md border px-1.5 text-[10.5px] font-semibold", STEP[r.k][1])}>{fresh ? "Replied" : STEP[r.k][0]}</span>
           {fresh && <i className="h-[7px] w-[7px] shrink-0 rounded-full bg-orange-500" />}
         </span>
-        <b className="mt-1 truncate text-[14px] font-semibold text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
-        <small className="text-[12px] text-gray-500">{spanLabel(r.t.from, r.t.to)}</small>
-        <small className="truncate text-[11px] text-gray-500">{r.t.name}</small>
+        <b className="mt-0.5 truncate text-[13.5px] font-semibold leading-tight text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
+        <small className="text-[11.5px] leading-tight text-gray-500">{spanLabel(r.t.from, r.t.to)}</small>
+        <small className="truncate text-[10.5px] leading-tight text-gray-500">{r.t.name}</small>
       </button>
     );
   };
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-hidden bg-gray-50">
-      <div className="bg-white px-4 pb-3">
+      <div className="bg-white px-4 pb-1.5">
         <ModalTitle className="pr-10 text-[17px] font-bold text-gray-900">Help</ModalTitle>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain py-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pb-3 pt-2">
         <span className="flex px-5 text-[12px] font-bold uppercase tracking-wide text-gray-600">
           My requests<span className="ml-auto font-semibold normal-case tracking-normal text-gray-500">{list.length}</span>
         </span>
@@ -508,9 +508,14 @@ export function HelpSheet({ TripHelp }) {
             ))}
           </div>
         ) : (
-          <p className="mx-4 rounded-2xl bg-white px-4 py-4 text-center text-[13px] text-gray-500 ring-1 ring-gray-100">No help requests this month.</p>
+          <p className="mx-4 rounded-xl bg-white px-3 py-2.5 text-center text-[13px] text-gray-500 ring-1 ring-gray-100">No help requests this month.</p>
         )}
-        <div className="flex flex-col gap-3 px-4 pt-1">
+        {/* 7 Dec 2026 (the user): right under the requests, not pinned at the bottom.
+            27 Nov: no new request from here -- it is raised on the trip it is about */}
+        <p className="px-5 text-[12px] text-gray-500">
+          To ask about a trip, open its card and tap <b className="font-semibold text-gray-700">Help</b>.
+        </p>
+        <div className="flex flex-col gap-2 px-4 pt-1">
           <span className="flex items-center gap-2 px-1">
             <b className="text-[12px] font-bold uppercase tracking-wide text-gray-600">How it works</b>
             <i className="h-px flex-1 bg-gray-200" />
@@ -518,10 +523,6 @@ export function HelpSheet({ TripHelp }) {
           <HowItWorks />
         </div>
       </div>
-      {/* 27 Nov 2026 (the user): no new request from here -- it is raised on the trip it is about */}
-      <p className="border-t border-gray-100 bg-white px-4 pb-4 pt-3 text-center text-[12.5px] text-gray-500">
-        To ask about a trip, open its card and tap <b className="font-semibold text-gray-700">Help</b>.
-      </p>
       {open && <TripHelp key={`${open.item.trip.id}:${open.chat || "new"}`} item={open.item} bare initialChat={open.chat} onClose={() => { setOpen(null); f.actions?.refreshHelp?.(); }} />}
     </div>
   );
@@ -539,40 +540,40 @@ function HowItWorks() {
   const rate = local ? Math.round((Number(local.fare) / (Number(local.rounded_km ?? local.km) * (local.both_ways ? 2 : 1))) * 100) / 100 : null;
   const be = !f.canCar;
   const Rule = ({ tag, tone, title, sub, pay, payNote }) => (
-    <div className="flex gap-3 border-t border-gray-100 px-3.5 py-3 first:border-t-0">
-      <span className={cn("h-fit w-10 shrink-0 rounded-lg py-1 text-center text-[10.5px] font-extrabold", tone)}>{tag}</span>
+    <div className="flex items-center gap-2.5 border-t border-gray-100 px-3 py-2 first:border-t-0">
+      <span className={cn("h-fit w-9 shrink-0 rounded-md py-0.5 text-center text-[10.5px] font-extrabold", tone)}>{tag}</span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <b className="text-[13.5px] font-semibold text-gray-900">{title}</b>
-        <small className="text-[12px] text-gray-400">{sub}</small>
+        <b className="text-[13px] font-semibold leading-tight text-gray-900">{title}</b>
+        <small className="text-[11.5px] leading-tight text-gray-500">{sub}</small>
       </span>
       <span className="shrink-0 text-right">
-        <b className="block text-[14px] font-bold text-gray-900">{pay}</b>
-        <small className="text-[11px] text-gray-400">{payNote}</small>
+        <b className="block text-[13.5px] font-bold leading-tight text-gray-900">{pay}</b>
+        <small className="text-[10.5px] leading-tight text-gray-500">{payNote}</small>
       </span>
     </div>
   );
   const Tip = ({ Icon, children }) => (
-    <div className="flex items-center gap-2.5 border-t border-gray-100 px-3.5 py-2.5 first:border-t-0">
-      <Icon className="h-[18px] w-[18px] shrink-0 text-gray-500" strokeWidth={1.8} aria-hidden />
-      <span className="text-[13px] text-gray-700">{children}</span>
+    <div className="flex items-center gap-2.5 border-t border-gray-100 px-3 py-1.5 first:border-t-0">
+      <Icon className="h-4 w-4 shrink-0 text-gray-500" strokeWidth={1.8} aria-hidden />
+      <span className="text-[12.5px] leading-snug text-gray-700">{children}</span>
     </div>
   );
   return (
     <>
-      <div className="grid grid-cols-3 divide-x divide-gray-100 rounded-2xl bg-white ring-1 ring-gray-100">
+      <div className="grid grid-cols-3 divide-x divide-gray-100 rounded-xl bg-white ring-1 ring-gray-100">
         {[
           ["Role", f.role || "—"],
           ["Month", `${MON[Number(f.month.slice(5, 7)) - 1]} ${f.month.slice(0, 4)}`],
           ["Rate", rate ? `₹${rate}/km` : "—"],
         ].map(([k, v]) => (
-          <span key={k} className="flex flex-col px-3.5 py-2.5">
-            <small className="text-[10.5px] font-semibold text-gray-400">{k}</small>
-            <b className="truncate text-[14px] font-bold text-gray-900">{v}</b>
+          <span key={k} className="flex flex-col px-3 py-1.5">
+            <small className="text-[10.5px] font-semibold leading-tight text-gray-500">{k}</small>
+            <b className="truncate text-[13.5px] font-bold leading-tight text-gray-900">{v}</b>
           </span>
         ))}
       </div>
       <b className="px-1 text-[12px] font-bold uppercase tracking-wide text-gray-600">Day types</b>
-      <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-gray-100">
+      <div className="overflow-hidden rounded-xl bg-white ring-1 ring-gray-100">
         <Rule tag="HQ" tone="bg-slate-100 text-slate-600" title="Within 20 km" sub="No TA" pay={hqDa ? inr(hqDa) : "—"} payNote="DA" />
         <Rule tag="EQ" tone="bg-sky-50 text-sky-800" title="20 km or more, same day" sub={rate ? `TA (km + 10) × ₹${rate} × 2` : "TA (km + 10) × rate × 2"} pay={eqDa ? inr(eqDa) : "—"} payNote="DA" />
         <Rule
@@ -585,7 +586,7 @@ function HowItWorks() {
         />
       </div>
       <b className="px-1 text-[12px] font-bold uppercase tracking-wide text-gray-600">Good to know</b>
-      <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-gray-100">
+      <div className="overflow-hidden rounded-xl bg-white ring-1 ring-gray-100">
         <Tip Icon={Train}>Over 100 km is paid at the 3A rail fare</Tip>
         <Tip Icon={RotateCcw}>The trip home is paid on your next working day</Tip>
         {be ? (

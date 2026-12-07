@@ -862,8 +862,15 @@ function FieldSheets() {
   // the design system's edge rules set width and max height themselves.
   const cls =
     "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+  // 7 Dec 2026 (the user): a trip opened from the month summary is a layer over it --
+  // the summary stays open below and closing the trip shows it again
+  const kpiOpen = kind === "kpi" || (kind === "trip" && f.sheet?.from === "kpi");
   return (
     <>
+      {/* first, so the trip opened from it sits on top */}
+      <Modal side={side} open={kpiOpen} onOpenChange={(open) => !open && kind === "kpi" && f.closeSheet()}>
+        <ModalContent className={cls}>{kpiOpen && <KpiSheet />}</ModalContent>
+      </Modal>
       <Modal side={side} open={!!item} onOpenChange={close}>
         <ModalContent className={cls}>{item && <TripSheet item={item} />}</ModalContent>
       </Modal>
@@ -884,9 +891,6 @@ function FieldSheets() {
       </Modal>
       <Modal side={side} open={kind === "help"} onOpenChange={close}>
         <ModalContent className={cls}>{kind === "help" && <HelpSheet TripHelp={TripHelp} />}</ModalContent>
-      </Modal>
-      <Modal side={side} open={kind === "kpi"} onOpenChange={close}>
-        <ModalContent className={cls}>{kind === "kpi" && <KpiSheet />}</ModalContent>
       </Modal>
     </>
   );

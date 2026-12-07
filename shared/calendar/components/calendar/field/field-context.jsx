@@ -387,7 +387,11 @@ export function FieldExpensesProvider({ children }) {
   // date: open straight on that day's form
   const openNonReport = useCallback((date) => setSheet({ kind: "nonreport", ...(date ? { date } : {}) }), []);
   const openCab = useCallback(() => setSheet({ kind: "cab" }), []);
-  const closeSheet = useCallback(() => setSheet((s) => (s?.from === "local" ? { kind: "local", ...(s.ids ? { ids: s.ids } : {}) } : null)), []);
+  // from: "kpi" (7 Dec 2026) -- opened from the month summary, which stays open under it; closing goes back to it
+  const closeSheet = useCallback(
+    () => setSheet((s) => (s?.from === "local" ? { kind: "local", ...(s.ids ? { ids: s.ids } : {}) } : s?.from === "kpi" ? { kind: "kpi" } : null)),
+    []
+  );
   const toggleStrip = useCallback(() => setStripOpen((v) => !v), []);
 
   /* one hotel bill over several cards (23 Nov 2026): whenever the trips or

@@ -273,7 +273,7 @@ export function KpiSheet() {
                 <button
                   key={x.trip.id}
                   type="button"
-                  onClick={() => f.openTrip(x.trip.id)}
+                  onClick={() => f.openTrip(x.trip.id, "kpi")}
                   className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2.5 text-left first:border-t-0 hover:bg-gray-50 active:bg-gray-50"
                 >
                   <span className="min-w-0 flex-1">
