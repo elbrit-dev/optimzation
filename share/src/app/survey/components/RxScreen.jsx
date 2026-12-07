@@ -11,7 +11,7 @@ import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/compone
 import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
-import { RxFound, RxTable } from './RxTable';
+import { RxFound, RxTable, rxTotalRow } from './RxTable';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
@@ -2561,6 +2561,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 />
               ),
             },
+            /* the doctor's several prescriptions: the total, last */
+            e.g && n > 1
+              ? rxTotalRow({
+                  n,
+                  have: e.g.its.filter((x) => rxFound(x) === true).length,
+                  total: e.g.its.reduce((t, x) => t + (rxFound(x) === true ? rxCount(x) || 0 : 0), 0),
+                  uncounted: e.g.its.filter((x) => rxFound(x) === true && rxCount(x) == null).length,
+                  product,
+                })
+              : null,
           ]}
         />
       );

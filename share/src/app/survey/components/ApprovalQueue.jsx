@@ -13,7 +13,7 @@ import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
 import { rxDmy, rxIso } from '../data/rx';
-import { RxFound, RxFoundSwitch, RxTable } from './RxTable';
+import { RxFound, RxFoundSwitch, RxTable, rxTotalRow } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
@@ -285,6 +285,18 @@ export function ApprovalTrail({ row }) {
 
 /* 4 Dec 2026 · `only`: on a card, the address of the photo on screen — its own AI read only (‹ › moves to the next) */
 /* 7 Dec 2026 · a prescription photo, read only: Doctor, Date, then the medicine (as the rep's card and the Edit) */
+/* 7 Dec 2026 · the total over the answer's prescriptions (with the approver's changes, in Edit) */
+function rxTotalOf(row, value = null) {
+  const all = row.rx?.photos || [];
+  const f = (p) => (value?.rx_found && p.url in value.rx_found ? Boolean(value.rx_found[p.url]) : Boolean(p.found));
+  const q = (p) => {
+    const v = value?.rx_qty && p.url in value.rx_qty ? value.rx_qty[p.url] : p.qty;
+    return v == null || v === '' ? null : Number(v);
+  };
+  const withIt = all.filter(f);
+  return rxTotalRow({ n: all.length, have: withIt.length, total: withIt.reduce((t, p) => t + (q(p) || 0), 0), uncounted: withIt.filter((p) => q(p) == null).length, product: row.rx?.product || 'the product' });
+}
+
 function rxViewRows(row, ph) {
   const product = row.rx?.product || 'The product';
   const doc = row.subject?.label || row.subject?.name || '';
@@ -300,6 +312,7 @@ function rxViewRows(row, ph) {
     },
     { key: 'd', label: 'Doctor', ok: doc ? true : null, value: doc || '—', foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : null },
     { key: 't', label: 'Date on it', ok: ph.date ? true : false, value: ph.date || <span className="font-normal text-ds-muted">Not on the photo</span> },
+    rxTotalOf(row),
   ];
 }
 
@@ -724,6 +737,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
               />
             ),
           },
+          rxTotalOf(row, value),
         ]}
       />
     );

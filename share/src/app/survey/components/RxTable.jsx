@@ -46,11 +46,38 @@ export function RxFound({ found, anyway = false }) {
   );
 }
 
+/* 7 Dec 2026 · A DOCTOR'S SEVERAL PRESCRIPTIONS: one more row, last, with the total of the medicine over all of them
+   ("All 3 prescriptions · 19 × CALBRIT 60K", and "2 of 3 have it" when not all do). null for one prescription. */
+export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
+  if (!n || n < 2) return null;
+  return {
+    key: 'all',
+    total: true,
+    label: `All ${n} prescriptions`,
+    ok: have === n ? true : have === 0 ? false : null,
+    value: have ? (
+      <span className="tabular-nums">
+        {total} × {product}
+      </span>
+    ) : (
+      <span className="text-danger-text">No {product}</span>
+    ),
+    foot:
+      have && have < n ? (
+        <span className="text-ds-secondary">
+          {have} of {n} have it
+        </span>
+      ) : uncounted ? (
+        <span className="text-ds-muted">{uncounted} not counted</span>
+      ) : null,
+  };
+}
+
 export function RxTable({ rows, label = 'The prescription', className = '' }) {
   return (
     <dl aria-label={label} className={cx('m-0 flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface', className)}>
       {rows.filter(Boolean).map((r) => (
-        <div key={r.key} className="flex items-start gap-2.5 px-3 py-2.5">
+        <div key={r.key} className={cx('flex items-start gap-2.5 px-3 py-2.5', r.total && 'bg-sunken/70')}>
           <RxMark ok={r.ok} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <dt className="text-11 leading-4 text-ds-muted [overflow-wrap:anywhere]">{r.label}</dt>
