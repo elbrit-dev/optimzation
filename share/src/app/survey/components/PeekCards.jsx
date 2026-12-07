@@ -28,8 +28,13 @@ const OUT_MS = 400;
 const GAP = 8; /* between two cards */
 const EDGE = 16; /* each side while peeking: the gap and the edge of the next card */
 const RADIUS = 26;
-/* 7 Dec 2026 · on a wide screen the card stays phone-sized, in the middle (the ones before / after peek beside it) */
-const CARD_MAX = 480;
+/* 7 Dec 2026 · ON A WIDE SCREEN (desktop) the card is a phone-sized card in the middle — at most CARD_MAX wide and
+   CARD_MAX_H tall, with room around it — and the ones before / after sit beside it smaller and darker (SIDE_SC), a clear
+   gap between (SIDE_GAP). A phone is unchanged: the card fills the area. */
+const CARD_MAX = 400;
+const CARD_MAX_H = 720;
+const SIDE_SC = 0.86;
+const SIDE_GAP = 32;
 const PULL_CLOSE = 96; /* px pulled down (finger / mouse) to close on letting go */
 const PULL_CARD = 56; /* the photo open: pulled this far, it goes back to the card… */
 const PULL_LIST = 190; /* …and this far, all the way back to the list */
@@ -89,9 +94,12 @@ function useRoom(frame, on) {
 export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep }) {
   const box = useRoom(frame, open);
   const roomW = box?.w || 390;
-  const w = Math.min(roomW, CARD_MAX); /* the card's width; the room (and its veil) stays the whole area */
+  const roomH = box?.h || 700;
+  const wide = roomW > CARD_MAX + 120;
+  const w = wide ? CARD_MAX : roomW; /* the card's size; the room (and its veil) stays the whole area */
+  const h = wide ? Math.min(roomH - 48, CARD_MAX_H) : roomH;
   const ox = Math.round((roomW - w) / 2);
-  const h = box?.h || 700;
+  const oy = Math.round((roomH - h) / 2);
   const [zoom, setZoom] = useState(false);
   /* full: the card is shown full (no peeks) whatever its scroll — e.g. while its photo is open big */
   const zoomed = zoom || Boolean(full);
@@ -133,9 +141,9 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
       const r = el.getBoundingClientRect();
       const top = r.top - box.top;
       if (r.width < 40 || top + r.height < 0 || top > box.h) return null;
-      return { x: r.left - box.left - ox, y: top, w: r.width, h: r.height };
+      return { x: r.left - box.left - ox, y: top - oy, w: r.width, h: r.height };
     },
-    [originOf, box, ox],
+    [originOf, box, ox, oy],
   );
 
   /* every card's place: k (its place from the one shown), the drag (dx, dy), and where it is going */
@@ -155,14 +163,17 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
     if (zoomed && k === 0) {
       const f = Math.max(0, opts.fy || 0);
       const sc = Math.max(0.72, 1 - f / (f > PULL_LIST ? 900 : 1500));
-      return { x: (w - w * sc) / 2, y: f * 0.6, sc, r: Math.min(RADIUS, f / 3) / sc, op: 1 };
+      /* wide: it floats in the middle, so its corners stay round */
+      return { x: (w - w * sc) / 2, y: f * 0.6, sc, r: (wide ? 20 : Math.min(RADIUS, f / 3)) / sc, op: 1 };
     }
     if (zoomed) return { x: k * w + dx, y: 0, sc: s, r: RADIUS / s, op: 0 };
     /* peeking — the one shown follows a pull down (smaller as it goes); the others fade as it is pulled */
     const pullK = k === 0 ? dy : 0;
-    const sc = k === 0 ? s * (1 - Math.min(dy, 400) / 1500) : s;
+    const sc = k === 0 ? s * (1 - Math.min(dy, 400) / 1500) : wide ? s * SIDE_SC : s;
+    /* wide: the ones beside are smaller, a clear gap from the one in the middle */
+    const along = wide ? k * ((w * s + w * s * SIDE_SC) / 2 + SIDE_GAP) : k * step;
     return {
-      x: (w - w * sc) / 2 + k * step + dx,
+      x: (w - w * sc) / 2 + along + dx,
       y: (h - h * sc) / 2 + pullK,
       sc,
       r: RADIUS / sc,
@@ -558,7 +569,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
           r.scrollTop = 0;
         }
       }}
-      style={{ top: box.top, left: box.left, width: roomW, height: h, '--peek-h': `${h}px` }}
+      style={{ top: box.top, left: box.left, width: roomW, height: roomH, '--peek-h': `${h}px` }}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -573,7 +584,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
     >
       {/* the dark veil over the list (lighter as the card is pulled down, so the list shows through) */}
       <div ref={veilRef} aria-hidden="true" className="absolute inset-0 bg-[#1c1e23]/90 backdrop-blur-[2px]" style={{ opacity: 0 }} onClick={shut} />
-      <div className="pointer-events-none absolute top-0 [&>section]:pointer-events-auto" style={{ left: ox, width: w, height: h }}>
+      <div className="pointer-events-none absolute [&>section]:pointer-events-auto" style={{ left: ox, top: oy, width: w, height: h }}>
       {shown.map((i) => {
         const e = entries[i];
         const me = i === at;
@@ -588,7 +599,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
             data-scrolled={me && zoomed && !full ? 'true' : undefined}
             onClick={me ? undefined : () => onIndex(i)}
             /* on a wide screen the ones beside are darker (still solid): the one in the middle is the one you're on */
-            className={cx('group/peek absolute left-0 top-0 origin-top-left overflow-hidden bg-[#f3f5f9] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)] will-change-transform', !me && 'cursor-pointer', !me && ox ? 'brightness-[0.45] transition-[filter] duration-200' : '')}
+            className={cx('group/peek absolute left-0 top-0 origin-top-left overflow-hidden bg-[#f3f5f9] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)] will-change-transform', !me && 'cursor-pointer', !me && wide ? 'brightness-[0.5] transition-[filter] duration-200' : '')}
             style={{ width: w, height: h, opacity: 0 }}
           >
             <div
