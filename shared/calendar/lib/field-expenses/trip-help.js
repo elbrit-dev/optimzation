@@ -3,7 +3,8 @@
    project -- assigned to the team that answers, shared with the managers --
    carrying the trip itself, day by day, so nobody has to ask. The rep then
    sees each request's progress and the team's replies (the Task's comments)
-   on the same trip, and may raise another.
+   on the same trip. ONE request per trip (7 Dec 2026): still wrong after it
+   is resolved? the rep writes in it and that reopens it.
    ERP side: Server Script "Field Trip Help API" (method field_trip_help,
    share/src/app/field-expense/server/field_trip_help_api.py), called with
    the rep's own token: reps cannot read Task themselves. */
@@ -182,12 +183,14 @@ export async function listMonthHelp(from, to) {
   }
 }
 
-/* The rep's reply inside their own request -> { by, mine, at, content } */
-export async function replyTripHelp(name, message) {
+/* The rep's reply inside their own request -> { by, mine, at, content }
+   file (7 Dec 2026): a bill photo / PDF with it -- the words may then be left out */
+export async function replyTripHelp(name, message, file = null) {
   const text = String(message || "").trim();
-  if (text.length < 2) throw new Error("Write your reply first.");
+  if (text.length < 2 && !file) throw new Error("Write your reply first.");
+  const fileUrl = file ? await uploadHelpFile(file) : null;
   try {
-    const r = await callHelp({ action: "reply", name, message: text });
+    const r = await callHelp({ action: "reply", name, message: text, ...(fileUrl ? { file: fileUrl } : {}) });
     return r.reply || null;
   } catch (e) {
     if (/unknown action/i.test(e.message)) throw new Error("Replies from the app aren't switched on yet — raise a new request instead.");
@@ -225,6 +228,12 @@ export async function uploadHelpFile(file) {
 
 // the request carries a bill photo (the Task's description says so)
 export const hasHelpPhoto = (description) => /Bill photo:/i.test(String(description || ""));
+// a reply with a bill (7 Dec 2026): its words, and whether a file went with it
+export const replyParts = (content) => {
+  const s = String(content || "");
+  const at = s.search(/(<br>\s*)*Bill attached:/i);
+  return at < 0 ? { html: s, file: false } : { html: s.slice(0, at), file: true };
+};
 
 /* -> the new request ({ name, status, ... }, as listTripHelp's)
    file: a bill photo / PDF to attach (optional) */

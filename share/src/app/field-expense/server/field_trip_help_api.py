@@ -35,9 +35,12 @@
 #        raised (no reply from the team), in progress (a reply, not done),
 #        resolved (Completed / Cancelled).
 #   action=reply   name, message                                (24 Nov 2026)
-#     -> { ok: 1, reply: { by, mine, at, content } }
-#        The rep answers inside their OWN request (a comment on the Task),
-#        while it is not done. The team sees it on the Task as usual.
+#     -> { ok: 1, reopened: 0 | 1, reply: { by, mine, at, content } }
+#        The rep answers inside their OWN request (a comment on the Task);
+#        file=<file_url> (optional, 7 Dec 2026) attaches a bill photo / PDF to the
+#        Task, linked at the end of the comment ("Bill attached: open it").
+#        On a resolved one it REOPENS it (status Open, back in the assignee's
+#        ToDo list) -- 7 Dec 2026: one request per trip, raise refuses a second.
 #   action=settle                                               (24 Nov 2026)
 #     -> { tasks: [{ name, status, subject, creation, modified, completed_on,
 #                    description, replies: [{ by, mine, at, content }] }] }
@@ -92,6 +95,11 @@ if action == "raise":
     details = str(fd.get("details") or "").strip()[:8000]
     kind = str(fd.get("kind") or "")[:4]
     title = str(fd.get("title") or "").strip()[:60]
+    # 7 Dec 2026: ONE request per trip -- a trip that has one continues in it (a reply reopens it)
+    if str(fd.get("source") or "") != "settlement":
+        had = frappe.get_all("Task", filters=mine, pluck="name", order_by="creation desc", limit_page_length=1)
+        if had:
+            frappe.throw("This trip already has a request (" + had[0] + ") -- write in it instead.")
     open_now = frappe.get_all("Task", filters={"owner": user, "project": PROJECT, "exp_start_date": d_from,
                                                  "exp_end_date": d_to, "status": ["in", OPEN]}, pluck="name")
     if len(open_now) >= MAX_OPEN:
@@ -242,13 +250,35 @@ elif action == "settle":
 elif action == "reply":
     name = str(fd.get("name") or "")[:40]
     message = str(fd.get("message") or "").strip()[:1000]
-    if len(message) < 2:
+    # 7 Dec 2026: a reply may carry a bill photo / PDF -- only the caller's own
+    # private File, attached to nothing yet (as raise)
+    rphoto = None
+    rurl = str(fd.get("file") or "").strip()[:300]
+    if rurl:
+        rhit = frappe.get_all("File", filters={"file_url": rurl, "owner": user, "is_private": 1}, fields=["name", "file_url", "attached_to_name"],
+                              order_by="creation desc", limit_page_length=1)
+        if not rhit or rhit[0].attached_to_name:
+            frappe.throw("That file is not yours to send -- attach it again.")
+        rphoto = rhit[0]
+    if len(message) < 2 and not rphoto:
         frappe.throw("Write your reply first.")
     t = frappe.db.get_value("Task", name, ["name", "owner", "project", "status"], as_dict=True) if name else None
     if not t or t.owner != user or t.project != PROJECT:
         frappe.throw("That is not your request.", frappe.PermissionError)
+    # 7 Dec 2026: one request per trip -- a reply on a resolved one reopens it,
+    # back in the assignee's list (was: "closed -- raise a new one")
+    reopened = 0
     if t.status in ["Completed", "Cancelled"]:
-        frappe.throw("This request is closed -- raise a new one if something is still wrong.")
+        frappe.db.set_value("Task", t.name, {"status": "Open", "completed_on": None})
+        todo = frappe.get_all("ToDo", filters={"reference_type": "Task", "reference_name": t.name, "allocated_to": ASSIGNEE},
+                              fields=["name", "status"], order_by="creation desc", limit_page_length=1)
+        if todo:
+            if todo[0].status != "Open":
+                frappe.db.set_value("ToDo", todo[0].name, "status", "Open")
+        else:
+            frappe.get_doc({"doctype": "ToDo", "allocated_to": ASSIGNEE, "reference_type": "Task", "reference_name": t.name,
+                            "description": "Reopened by the employee", "priority": "Medium", "assigned_by": user}).insert(ignore_permissions=True)
+        reopened = 1
     c = frappe.get_doc({
         "doctype": "Comment",
         "comment_type": "Comment",
@@ -256,9 +286,12 @@ elif action == "reply":
         "reference_name": t.name,
         "comment_email": user,
         "comment_by": str(emp.employee_name or user),
-        "content": esc(message).replace(chr(10), "<br>"),
+        "content": esc(message).replace(chr(10), "<br>")
+                   + (("<br><br>" if message else "") + "Bill attached: <a href=\"" + esc(rphoto.file_url) + "\">open it</a>" if rphoto else ""),
     }).insert(ignore_permissions=True)
-    frappe.response["message"] = {"ok": 1, "reply": {"by": str(emp.employee_name or user), "mine": True, "at": str(c.creation), "content": c.content}}
+    if rphoto:
+        frappe.db.set_value("File", rphoto.name, {"attached_to_doctype": "Task", "attached_to_name": t.name})
+    frappe.response["message"] = {"ok": 1, "reopened": reopened, "reply": {"by": str(emp.employee_name or user), "mine": True, "at": str(c.creation), "content": c.content}}
 
 else:
     frappe.throw("Unknown action.")

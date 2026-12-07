@@ -39,6 +39,7 @@ import {
   Plane,
   Plus,
   Receipt,
+  RotateCcw,
   Route as RouteIcon,
   SendHorizontal,
   ShieldCheck,
@@ -77,6 +78,7 @@ import {
   htmlText,
   listTripHelp,
   markHelpSeen,
+  replyParts,
   replyTripHelp,
   routeChangeText,
   sendTripHelp,
@@ -1052,6 +1054,20 @@ function HelpChat({ t, onBack, onReply }) {
   const asked = askedText(t.description);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // a resolved request shows no box until the rep taps Reopen (7 Dec 2026)
+  const [reopening, setReopening] = useState(false);
+  // a bill photo / PDF with the reply (7 Dec 2026)
+  const [file, setFile] = useState(null);
+  const preview = useMemo(() => (file && /^image\//.test(file.type) ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  const pick = (e) => {
+    const x = e.target.files?.[0] || null;
+    e.target.value = "";
+    if (!x) return;
+    if (!/^image\/|^application\/pdf$/i.test(x.type || "")) return toast.error("Attach a photo or a PDF of the bill.");
+    if (x.size > HELP_FILE_MAX) return toast.error("The file is over 10 MB — take a smaller photo of the bill.");
+    setFile(x);
+  };
   const endRef = useRef(null);
   useEffect(() => {
     markHelpSeen(t.name, team);
@@ -1063,9 +1079,11 @@ function HelpChat({ t, onBack, onReply }) {
   const send = async () => {
     setBusy(true);
     try {
-      const r = await replyTripHelp(t.name, text);
-      if (r) onReply(t.name, r);
+      const r = await replyTripHelp(t.name, text, file);
+      // 7 Dec 2026: one request per trip -- a reply on a resolved one reopens it
+      if (r) onReply(t.name, r, st === "done");
       setText("");
+      setFile(null);
       f.actions?.refreshHelp?.();
     } catch (e) {
       toast.error(errText(e));
@@ -1114,7 +1132,14 @@ function HelpChat({ t, onBack, onReply }) {
         {t.replies.map((r, i) =>
           r.mine ? (
             <div key={i} className="flex max-w-[85%] flex-col items-end gap-0.5 self-end">
-              <p className="whitespace-pre-line rounded-2xl rounded-br-md bg-blue-600 px-3 py-2 text-[13.5px] leading-snug text-white">{htmlText(r.content)}</p>
+              {htmlText(replyParts(r.content).html).trim() && (
+                <p className="whitespace-pre-line rounded-2xl rounded-br-md bg-blue-600 px-3 py-2 text-[13.5px] leading-snug text-white">{htmlText(replyParts(r.content).html)}</p>
+              )}
+              {replyParts(r.content).file && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-gray-600 ring-1 ring-gray-200">
+                  <Paperclip className="h-3 w-3" aria-hidden /> Bill attached
+                </span>
+              )}
               <small className="text-[10.5px] text-gray-400">You · {whenText(r.at)}</small>
             </div>
           ) : (
@@ -1134,13 +1159,29 @@ function HelpChat({ t, onBack, onReply }) {
         <span ref={endRef} />
       </div>
       <div className="border-t border-gray-100 px-4 pt-2.5">
-        {st === "done" ? (
-          <button type="button" onClick={onBack} className="flex w-full items-center justify-between rounded-2xl bg-green-50 px-3 py-2.5 text-left text-[12.5px] font-semibold text-green-800">
-            Resolved. Still wrong? Raise a new request
-            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+        {/* 7 Dec 2026 (the user): one request per trip -- resolved shows no box, only
+            Reopen; tapping it opens the box (focused) and the message reopens the request
+            (was "Raise a new request"). An open one's box is never focused on opening. */}
+        {st === "done" && !reopening ? (
+          <button
+            type="button"
+            onClick={() => setReopening(true)}
+            className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 py-2.5 text-[13px] font-bold text-gray-800 hover:bg-gray-50"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden /> Still an issue? Reopen
           </button>
         ) : (
-          <HelpComposer value={text} onChange={setText} onSend={send} busy={busy} ready={text.trim().length >= 2} placeholder="Reply to the expense team" rows={1} />
+          <HelpComposer
+            value={text}
+            onChange={setText}
+            onSend={send}
+            busy={busy}
+            ready={text.trim().length >= 2 || !!file}
+            placeholder={st === "done" ? "What is still wrong?" : "Reply to the expense team"}
+            rows={1}
+            autoFocus={st === "done" && reopening}
+            attach={{ file, preview, onPick: pick, onRemove: () => setFile(null) }}
+          />
         )}
       </div>
     </div>
@@ -1417,7 +1458,14 @@ function TripHelp({ item, day = false, bare = false, initialChat = null, onClose
       setBusy(false);
     }
   };
-  const onReply = (name, r) => setTasks((cur) => (cur || []).map((x) => (x.name === name ? { ...x, replies: [...x.replies, r] } : x)));
+  const onReply = (name, r, reopened = false) =>
+    setTasks((cur) => (cur || []).map((x) => (x.name === name ? { ...x, replies: [...x.replies, r], ...(reopened ? { status: "Open", completed_on: null } : {}) } : x)));
+  // 7 Dec 2026 (the user): one request per trip -- a trip that has one opens straight
+  // into its chat (the latest still open, else the latest); a new request only when none
+  const only = (tasks || []).find((x) => helpState(x.status, teamReplies(x)) !== "done") || (tasks || [])[0] || null;
+  useEffect(() => {
+    if (open && !chat && only) setChat(only.name);
+  }, [open, only?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const st = sum.state;
   const tone = st ? HELP_TONE[st] : null;
@@ -1469,7 +1517,12 @@ function TripHelp({ item, day = false, bare = false, initialChat = null, onClose
           >
             <span className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden />
             {open1 ? (
-              <HelpChat t={open1} onBack={() => setChat(null)} onReply={onReply} />
+              <HelpChat t={open1} onBack={() => ((tasks || []).length > 1 ? setChat(null) : setOpen(false))} onReply={onReply} />
+            ) : chat && tasks === null ? (
+              // opened on a request: wait for it -- never the new-request form (its box took the focus and the keyboard)
+              <span className="flex items-center gap-2 px-4 py-6 text-[12.5px] text-gray-500">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Opening your request…
+              </span>
             ) : (
               <>
                 <span className="flex items-center gap-2 px-4 pb-2.5">
@@ -1524,8 +1577,8 @@ function TripHelp({ item, day = false, bare = false, initialChat = null, onClose
                     )
                   )}
                   {loadError && <small className="text-[11.5px] font-semibold text-amber-700">Couldn&apos;t load your earlier requests: {loadError}</small>}
-                  <section className="flex flex-col gap-2">
-                    <b className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">{(tasks || []).length ? "New request" : "What is it about?"}</b>
+                  {tasks !== null && !tasks.length && <section className="flex flex-col gap-2">
+                    <b className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">What is it about?</b>
                     <div className="flex flex-wrap gap-1.5" role="group" aria-label="What is it about">
                       {HELP_TOPICS.map((x) => (
                         <button
@@ -1582,12 +1635,12 @@ function TripHelp({ item, day = false, bare = false, initialChat = null, onClose
                         busy={busy}
                         ready={ready}
                         placeholder={T.hint}
-                        autoFocus={!(tasks || []).length}
+                        autoFocus={tasks !== null && !tasks.length}
                         attach={topic === "bill" ? { file: billFile, preview: billPreview, onPick: pickBill, onRemove: () => setBillFile(null) } : null}
                       />
                     )}
                     <small className="text-[11px] text-gray-400">{trip.from === trip.to ? "This day's" : "This trip's"} details go with it, day by day — no need to type the amounts.</small>
-                  </section>
+                  </section>}
                 </div>
               </>
             )}
@@ -1950,10 +2003,39 @@ function TripSheet({ item }) {
               {calc.pool.full > calc.pool.paid && !calc.fullNoBill ? <span className="text-gray-400"> / {inr(calc.pool.full)}</span> : null}
             </span>
           </span>
+          {/* one bar a night, side by side (7 Dec 2026, the user): each starts at its 50 %, its own
+              bills on top, then what other nights spent over their full -- the same total as the pool */}
           {!calc.fullNoBill && calc.pool.full > 0 && (
-            <span className="mt-2 block h-[5px] overflow-hidden rounded-full bg-gray-100">
-              <i className="block h-full rounded-full bg-green-600" style={{ width: `${Math.min(100, Math.round((calc.pool.paid / calc.pool.full) * 100))}%` }} />
-            </span>
+            <div className={cn("mt-2 grid gap-2", calc.nights.length > 4 ? "grid-cols-4" : ["grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4"][calc.nights.length - 1])}>
+              {calc.nights.map((n) => {
+                const s = n.eve
+                  ? { share: Math.round(n.paid || 0), base: 0, own: Math.round(n.paid || 0), moved: 0, full: Math.round(n.full || 0), bills: Math.round(n.billSum || 0) }
+                  : shares[n.date] || { share: n.amount, base: n.amount, own: 0, moved: 0, full: n.full, bills: 0 };
+                const pct = (v) => (s.full > 0 ? `${Math.max(0, Math.min(100, (v / s.full) * 100))}%` : "0%");
+                return (
+                  <div key={n.date} className="flex min-w-0 flex-col gap-1" title={`${dayLabel(n.date)}: ${inr(s.share)} of ${inr(s.full)}`}>
+                    <span className="relative flex h-[6px] overflow-hidden rounded-full bg-gray-100">
+                      <i className="block h-full bg-green-600" style={{ width: pct(s.own) }} />
+                      <i className="block h-full bg-green-300" style={{ width: pct(s.base) }} />
+                      <i className="block h-full bg-teal-500" style={{ width: pct(s.moved) }} />
+                      {/* the 50 % mark */}
+                      {!n.eve && <i className="absolute inset-y-0 left-1/2 w-px bg-white" aria-hidden />}
+                    </span>
+                    <span className="flex min-w-0 items-baseline justify-between gap-1 text-[11px] leading-tight">
+                      <b className="truncate font-bold text-gray-700">{dayLabel(n.date, false)}</b>
+                      <b className="shrink-0 font-extrabold tabular-nums text-gray-900">{inr(s.share)}</b>
+                    </span>
+                    <small className="truncate text-[10.5px] leading-tight text-gray-500">
+                      {n.eve
+                        ? "arrival night"
+                        : !calc.pool.on
+                          ? "no bill · 50 %"
+                          : [s.bills ? `bills ${inr(s.bills)}` : "no bill", s.moved ? `+${inr(s.moved)} from other days` : null].filter(Boolean).join(" · ")}
+                    </small>
+                  </div>
+                );
+              })}
+            </div>
           )}
           <span className="mt-1.5 block text-[12px] leading-snug text-gray-500">
             {calc.fullNoBill
@@ -2359,20 +2441,59 @@ function MoneyRow({ label, amount, note, children }) {
   );
 }
 
-/* each outstation night's share of the trip's DA (27 Nov 2026, the owner): the pooled DA split
-   in proportion to each night's own allowance -- shown per day only, the claim keeps the pool.
-   -> { [date]: { share, i, n } } */
+/* each outstation night's share of the trip's DA -- shown per day only; the claim keeps the
+   pool and its total never changes (7 Dec 2026, the user: display only, nobody's pay moves).
+   Was: the pool split in proportion to each night's 50 %.
+   Each night shows its own stay + food bills up to its full outstation DA, or its 50 % if
+   that is more. What the pool holds beyond that (nights that spent over their full) raises
+   the nights with room, in date order -- only past their 50 %. If the nights so shown add up
+   to more than the pool (bills below half the trip), the 50 % shown on nights short of bills
+   is trimmed in proportion. e.g. full ₹3,000 a night:
+     bills ₹3,500 / ₹4,000 / none -> ₹3,000 / ₹3,000 / ₹1,500 = the pool's ₹7,500
+     bills ₹4,000 / ₹4,000 / none -> ₹3,000 / ₹3,000 / ₹2,000 = the pool's ₹8,000
+   -> { [date]: { share, i, n, base (the 50 % part, not from its bills), own, moved, full, bills } } */
 export function daShares(calc) {
   const ns = (calc.nights || []).filter((n) => !n.eve);
-  const base = ns.reduce((a, n) => a + (n.amount || 0), 0);
-  const total = calc.pool?.on ? calc.pool.paid - ((calc.nights || []).find((n) => n.eve)?.paid || 0) : base;
-  const out = {};
-  let given = 0;
-  ns.forEach((n, i) => {
-    const share = i === ns.length - 1 ? Math.round(total - given) : base ? Math.round((total * (n.amount || 0)) / base) : 0;
-    given += share;
-    out[n.date] = { share, i: i + 1, n: ns.length };
+  const rows = ns.map((n) => {
+    const half = Math.round(n.amount || 0);
+    const full = Math.max(Math.round(n.full || 0), half);
+    const bills = Math.round(n.billSum || 0);
+    const own = calc.pool?.on ? Math.min(bills, full) : 0;
+    const share = Math.max(half, own);
+    return { n, half, full, bills, own, share, base: share - own, moved: 0 };
   });
+  const out = {};
+  if (calc.pool?.on) {
+    const total = Math.round(calc.pool.paid - ((calc.nights || []).find((n) => n.eve)?.paid || 0));
+    let diff = total - rows.reduce((a, r) => a + r.share, 0);
+    // more in the pool: the nights with room, past their 50 %
+    for (const r of rows) {
+      if (diff <= 0) break;
+      const add = Math.min(diff, r.full - r.share);
+      r.share += add;
+      r.moved = add;
+      diff -= add;
+    }
+    // less in the pool: trim the 50 % shown on nights short of bills, in proportion
+    if (diff < 0) {
+      let cut = -diff;
+      const floors = rows.reduce((a, r) => a + r.base, 0);
+      rows.forEach((r, i) => {
+        const take = i === rows.length - 1 ? Math.min(cut, r.base) : floors ? Math.min(r.base, cut, Math.round((-diff * r.base) / floors)) : 0;
+        r.share -= take;
+        r.base -= take;
+        cut -= take;
+      });
+      for (const r of rows) {
+        if (cut <= 0) break;
+        const take = Math.min(cut, r.base);
+        r.share -= take;
+        r.base -= take;
+        cut -= take;
+      }
+    }
+  }
+  rows.forEach((r, i) => (out[r.n.date] = { share: r.share, i: i + 1, n: rows.length, base: r.base, own: r.own, moved: r.moved, full: r.full, bills: r.bills }));
   return out;
 }
 

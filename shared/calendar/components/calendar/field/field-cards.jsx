@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BedDouble, BookOpen, Car, CarTaxiFront, Fuel, MessageSquare, Plane, Plus, Receipt, RotateCcw, Train } from "lucide-react";
+import { BedDouble, BookOpen, Car, CarTaxiFront, CircleCheck, Clock, Fuel, MessageSquare, Plane, Plus, Receipt, RotateCcw, Train } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
 import { ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
@@ -458,6 +458,8 @@ export function useFuelUpload(c) {
 
 /* ---------- Help sheet ---------- */
 const STEP = { raised: ["Open", "border-red-200 bg-red-50 text-red-700"], prog: ["In progress", "border-amber-200 bg-amber-50 text-amber-700"], done: ["Resolved", "border-green-200 bg-green-50 text-green-700"] };
+// 7 Dec 2026 (the user): the request card's status is an icon beside the place, no chip
+const STEP_ICON = { raised: [MessageSquare, "text-red-600"], prog: [Clock, "text-amber-600"], done: [CircleCheck, "text-green-600"] };
 export function HelpSheet({ TripHelp }) {
   const f = useFieldExpenses();
   // { item, chat } -- a request opened (chat = its name) or a new one (chat null)
@@ -475,20 +477,21 @@ export function HelpSheet({ TripHelp }) {
 
   const Req = ({ r }) => {
     const fresh = r.k !== "done" && (r.t.team || 0) > helpSeen(r.t.name);
+    const [Icon, tone] = STEP_ICON[r.k];
+    const label = fresh ? "Replied" : STEP[r.k][0];
     return (
       <button
         type="button"
         disabled={!r.item}
         onClick={() => r.item && setOpen({ item: r.item, chat: r.t.name })}
-        className="flex w-[136px] shrink-0 snap-start flex-col gap-0.5 rounded-xl bg-white px-2.5 py-2 text-left ring-1 ring-gray-100 transition active:scale-[0.98] active:bg-gray-50 enabled:cursor-pointer enabled:hover:ring-gray-300"
+        aria-label={`${r.item ? r.item.trip.name.split(" · ")[0] : "Request"}, ${spanLabel(r.t.from, r.t.to)}: ${label}`}
+        className="flex w-[124px] shrink-0 snap-start flex-col gap-0.5 rounded-xl bg-white px-2.5 py-2 text-left ring-1 ring-gray-100 transition active:scale-[0.98] active:bg-gray-50 enabled:cursor-pointer enabled:hover:ring-gray-300"
       >
         <span className="flex items-center gap-1.5">
-          <span className={cn("rounded-md border px-1.5 text-[10.5px] font-semibold", STEP[r.k][1])}>{fresh ? "Replied" : STEP[r.k][0]}</span>
-          {fresh && <i className="h-[7px] w-[7px] shrink-0 rounded-full bg-orange-500" />}
+          <b className="min-w-0 flex-1 truncate text-[13.5px] font-semibold leading-tight text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
+          {fresh ? <i className="h-2 w-2 shrink-0 rounded-full bg-orange-500" title="New reply" /> : <Icon className={cn("h-4 w-4 shrink-0", tone)} aria-hidden />}
         </span>
-        <b className="mt-0.5 truncate text-[13.5px] font-semibold leading-tight text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
         <small className="text-[11.5px] leading-tight text-gray-500">{spanLabel(r.t.from, r.t.to)}</small>
-        <small className="truncate text-[10.5px] leading-tight text-gray-500">{r.t.name}</small>
       </button>
     );
   };

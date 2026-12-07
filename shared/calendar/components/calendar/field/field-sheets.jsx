@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { BedDouble, Car, ChevronRight, Info, Loader2, Route, Undo2, Zap } from "lucide-react";
+import { BedDouble, Car, ChevronRight, Fuel, Info, Loader2, MessageSquare, Plane, Route, TrainFront, Undo2, UtensilsCrossed, Zap } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
 import { ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
@@ -156,6 +156,32 @@ export function KpiSheet() {
   // user: never a change or its reason -- tapping one opens its trip card)
   const KIND = { hq: ["HQ", "bg-slate-100 text-slate-600"], day: ["EQ", "bg-sky-50 text-sky-800"], tour: ["OS", "bg-indigo-50 text-indigo-700"] };
   const inClaim = f.claimed.filter((x) => x.claim.status !== "unclaimed" && x.claim.status !== "rejected").sort((a, b) => a.trip.from.localeCompare(b.trip.from));
+  // 7 Dec 2026 (the user): a row reads "1 → 2" (day numbers only), the tag, the city
+  // below; TA and DA apart, as the dashboard; then icons with the trip's own bills
+  const dd = (iso) => String(Number(String(iso).slice(8, 10)));
+  const dayRange = (t) => (t.from === t.to ? dd(t.from) : `${dd(t.from)} → ${dd(t.to)}`);
+  const billSum = (arr) => (arr || []).reduce((s, b) => s + (Number(b.amount) || 0), 0);
+  const HELP_TONE = { raised: "bg-red-50 text-red-700", prog: "bg-orange-50 text-orange-700", done: "bg-green-50 text-green-700" };
+  // the icon chips: [key, Icon, tone, count (shown when > 1 or no amount), amount, label]
+  const chipsOf = ({ trip, claim, calc }) => {
+    const stays = calc.billsAllowed ? claim.stays || [] : [];
+    const foods = calc.billsAllowed ? claim.foods || [] : [];
+    const fuels = claim.fuels || [];
+    const tickets = calc.travelAllowed ? claim.travels || [] : [];
+    const flown = trip.days.filter((d) => d.flight || d.company === "Travel").length;
+    const coStay = trip.days.filter((d) => d.company === "Stay").length;
+    const help = f.helpFor ? f.helpFor(trip) : null;
+    return [
+      stays.length > 0 && ["stay", BedDouble, "bg-indigo-50 text-indigo-700", stays.length, billSum(stays), "Stay bills"],
+      foods.length > 0 && ["food", UtensilsCrossed, "bg-amber-50 text-amber-800", foods.length, billSum(foods), "Food bills"],
+      tickets.length > 0 && ["ticket", TrainFront, "bg-sky-50 text-sky-800", tickets.length, billSum(tickets), "Train / bus tickets"],
+      fuels.length > 0 && ["fuel", Fuel, "bg-green-50 text-green-700", fuels.length, billSum(fuels), "Fuel bills"],
+      !fuels.length && calc.car && ["car", Car, "bg-green-50 text-green-700", 0, 0, "Own car"],
+      flown > 0 && ["flight", Plane, "bg-sky-50 text-sky-700", flown, 0, "Travel by company"],
+      coStay > 0 && ["costay", BedDouble, "bg-sky-50 text-sky-700", coStay, 0, "Stay by company"],
+      help?.total > 0 && ["help", MessageSquare, HELP_TONE[help.state] || HELP_TONE.done, help.total, 0, "Help requests"],
+    ].filter(Boolean);
+  };
 
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&>*]:shrink-0 gap-3">
@@ -269,22 +295,48 @@ export function KpiSheet() {
           <div className="overflow-hidden rounded-xl border border-gray-100">
             {inClaim.map((x) => {
               const k = KIND[x.trip.kind] || KIND.day;
+              const chips = chipsOf(x);
               return (
                 <button
                   key={x.trip.id}
                   type="button"
                   onClick={() => f.openTrip(x.trip.id, "kpi")}
-                  className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2.5 text-left first:border-t-0 hover:bg-gray-50 active:bg-gray-50"
+                  aria-label={`${rangeLabel(x.trip.from, x.trip.to)}, ${k[0]}, TA ${inr(taOf(x))}, DA ${inr(daOf(x))}`}
+                  className="flex w-full flex-col gap-1 border-t border-gray-100 px-3 py-2 text-left first:border-t-0 hover:bg-gray-50 active:bg-gray-50"
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <b className="truncate text-[13.5px] font-bold text-gray-900">{rangeLabel(x.trip.from, x.trip.to)}</b>
-                      <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[10px] font-extrabold", k[1])}>{k[0]}</span>
+                  <span className="flex w-full items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <b className="whitespace-nowrap text-[14px] font-bold tabular-nums text-gray-900">{dayRange(x.trip)}</b>
+                        <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[10px] font-extrabold", k[1])}>{k[0]}</span>
+                      </span>
+                      <small className="block truncate text-[12px] text-gray-500">{x.trip.places?.length ? x.trip.places.join(" → ") : x.trip.name}</small>
                     </span>
-                    <small className="block truncate text-[12px] text-gray-500">{x.trip.places?.length ? x.trip.places.join(" → ") : x.trip.name}</small>
+                    {/* TA and DA apart, as the dashboard (was one total) */}
+                    <span className="grid shrink-0 grid-cols-[64px_64px] gap-1 text-right tabular-nums">
+                      <span className="flex flex-col leading-tight">
+                        <small className="text-[9.5px] font-bold uppercase tracking-wide text-gray-500">TA</small>
+                        <b className="text-[13px] font-extrabold text-gray-900">{inr(taOf(x))}</b>
+                      </span>
+                      <span className="flex flex-col leading-tight">
+                        <small className="text-[9.5px] font-bold uppercase tracking-wide text-gray-500">DA</small>
+                        <b className="text-[13px] font-extrabold text-gray-900">{inr(daOf(x))}</b>
+                      </span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
                   </span>
-                  <b className="shrink-0 text-[13.5px] font-extrabold tabular-nums text-gray-900">{inr(taOf(x) + daOf(x))}</b>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+                  {chips.length > 0 && (
+                    <span className="flex flex-wrap items-center gap-1">
+                      {chips.map(([key, Icon, tone, n, amt, label]) => (
+                        <span key={key} title={label} className={cn("inline-flex h-[22px] items-center gap-1 rounded-md px-1.5 text-[11px] font-bold tabular-nums", tone)}>
+                          <Icon className="h-3.5 w-3.5" aria-hidden />
+                          {(n > 1 || !amt) && n > 0 ? <span>{n}</span> : null}
+                          {amt > 0 && <span>{inr(amt)}</span>}
+                          <span className="sr-only">{label}</span>
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -330,20 +382,8 @@ export function KpiSheet() {
         )}
       </div>
 
-      {/* RBM, ZSM and SM: ask the GM for the car on one of the month's trips */}
-      {f.canCar && (
-        <button
-          type="button"
-          onClick={() => f.openCarRequest({ pick: true })}
-          className="flex w-full items-center gap-2 rounded-2xl bg-blue-50 px-3 py-2.5 text-left text-blue-800 hover:bg-blue-100"
-        >
-          <Car className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">Going by car on a planned trip? Request it from {f.carApprover}</span>
-          <span className="flex shrink-0 items-center text-[13px] font-extrabold">
-            Request <ChevronRight className="h-4 w-4" aria-hidden />
-          </span>
-        </button>
-      )}
+      {/* 7 Dec 2026 (the user): no "Going by car? Request it" here -- the car is
+          asked for on its own Car card */}
       <SheetFoot label="To claim" value={inr(ta.toClaim + da.toClaim)}>
         {(claimState === "open" || claimState === "rejected") && mc?.lines.length ? (
           <FootBtn disabled={confirm} busy={busy === "send"} onClick={() => setConfirm(true)}>
