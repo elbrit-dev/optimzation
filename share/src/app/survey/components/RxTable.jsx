@@ -51,9 +51,9 @@ export function RxFound({ found, anyway = false }) {
 export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
   /* 7 Dec 2026 (user) · only when the Elbrit product is on at least one of them: no total of nothing */
   if (!n || n < 2 || !have) return null;
-  /* 7 Dec 2026 (user) · ONE SHORT LINE, like a bill's total: "Total · 2 prescriptions · 1 with CALBRIT 60K      × 30" */
-  const note = [`${n} prescriptions`, have === n ? '' : have ? `${have} with ${product}` : `none with ${product}`, uncounted ? `${uncounted} not counted` : ''].filter(Boolean).join(' · ');
-  return { key: 'all', total: true, label: note, value: have ? `× ${total}` : '—', none: !have };
+  /* 7 Dec 2026 (user) · ONE SHORT LINE, IN WORDS: "Total CALBRIT 60K · from 2 prescriptions ······ 18" */
+  const note = [`from ${n} prescriptions`, have < n ? `${have} have it` : '', uncounted ? `${uncounted} not counted` : ''].filter(Boolean).join(' · ');
+  return { key: 'all', total: true, title: `Total ${product}`, label: note, value: String(total) };
 }
 
 export function RxTable({ rows, label = 'The prescription', className = '' }) {
@@ -62,9 +62,11 @@ export function RxTable({ rows, label = 'The prescription', className = '' }) {
       {rows.filter(Boolean).map((r) =>
         r.total ? (
           <div key={r.key} className="flex items-center gap-2 bg-sunken/70 px-3 py-2">
-            <dt className="shrink-0 text-13 font-bold text-heading">Total</dt>
-            <span className="min-w-0 flex-1 truncate text-12 text-ds-muted">{r.label}</span>
-            <dd className={cx('m-0 shrink-0 text-16 font-bold tabular-nums', r.none ? 'text-danger-text' : 'text-heading')}>{r.value}</dd>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <dt className="truncate text-13 font-bold leading-5 text-heading">{r.title}</dt>
+              <span className="truncate text-11 leading-4 text-ds-muted">{r.label}</span>
+            </span>
+            <dd className="m-0 shrink-0 text-[20px] font-bold tabular-nums leading-6 text-heading">{r.value}</dd>
           </div>
         ) : (
         <div key={r.key} className="flex items-start gap-2.5 px-3 py-2.5">
@@ -100,6 +102,16 @@ export function RxFoundSwitch({ found, onChange }) {
         <Icon name="times" size="var(--fs-10, 10px)" />
         Not found
       </button>
+    </span>
+  );
+}
+
+/* 7 Dec 2026 (user) · a prescription's count, in words: "Qty 6" (not "× 6") */
+export function RxQty({ n }) {
+  return (
+    <span className="inline-flex items-baseline gap-1.5">
+      <span className="text-11 font-semibold uppercase tracking-wide text-ds-muted">Qty</span>
+      <span className="text-[18px] font-bold tabular-nums text-heading">{n}</span>
     </span>
   );
 }

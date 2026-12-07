@@ -13,7 +13,7 @@ import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
 import { rxDmy, rxIso } from '../data/rx';
-import { RxFound, RxFoundSwitch, RxTable, rxTotalRow } from './RxTable';
+import { RxFound, RxFoundSwitch, RxQty, RxTable, rxTotalRow } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
@@ -308,7 +308,7 @@ function rxViewRows(row, ph) {
       label: product,
       ok: Boolean(ph.found),
       value: <RxFound found={Boolean(ph.found)} anyway={Boolean(ph.anyway)} />,
-      end: ph.found && ph.qty != null ? <span className="text-16 font-bold tabular-nums text-heading">× {ph.qty}</span> : null,
+      end: ph.found && ph.qty != null ? <RxQty n={ph.qty} /> : null,
     },
     { key: 'd', label: 'Doctor', ok: doc ? true : null, value: doc || '—', foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : null },
     { key: 't', label: 'Date on it', ok: ph.date ? true : false, value: ph.date || <span className="font-normal text-ds-muted">Not on the photo</span> },
