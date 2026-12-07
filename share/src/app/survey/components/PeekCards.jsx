@@ -545,6 +545,15 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
       aria-modal="true"
       aria-label={title(cur)}
       className="fixed z-[900] touch-pan-y select-none overflow-hidden"
+      /* 7 Dec 2026 · focus moving to a button on a side card makes the browser scroll this clipped room sideways (the
+         cards then sit off-centre): the room never scrolls — the cards' own transforms are their places */
+      onScroll={(ev) => {
+        const r = ev.currentTarget;
+        if (r.scrollLeft || r.scrollTop) {
+          r.scrollLeft = 0;
+          r.scrollTop = 0;
+        }
+      }}
       style={{ top: box.top, left: box.left, width: w, height: h, '--peek-h': `${h}px` }}
       onWheel={onWheel}
       onPointerDown={onPointerDown}

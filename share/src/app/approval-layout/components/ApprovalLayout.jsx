@@ -189,6 +189,11 @@ export function ApprovalLayout({
      Edit swaps the sheet's content for render(); its ✓ Approve sends onEditApprove(id, value), its ← goes back to
      the card / list with nothing kept — 3 Dec 2026: nothing is approved without that ✓ tap. */
   editor = null,
+  /* 7 Dec 2026 · a screen's own viewer for an answer (e.g. the survey's photo cards): return true to open it there
+     instead of the sheet */
+  onOpenItem = null,
+  /* 7 Dec 2026 · true while the screen's own card is open: the pinned Approve bar steps aside */
+  barHidden = false,
 }) {
   const s = useApprovalLayout({
     items,
@@ -423,7 +428,10 @@ export function ApprovalLayout({
                         status={statusOf(it, s.viewerLevel)}
                         levels={levels}
                         showAmount={showAmount}
-                        onOpen={(id) => open(id)}
+                        onOpen={(id) => {
+                          if (onOpenItem && onOpenItem(id)) return;
+                          open(id);
+                        }}
                         onReject={(id) => open(id, 'reject')}
                       />
                     ))}
@@ -440,6 +448,7 @@ export function ApprovalLayout({
       {view === 'cards' ? null : <PinnedBarSpacer height={barHeight} bottomGap={barGap} />}
       {view === 'cards' ? null : (
       <ApproveBar
+        hidden={barHidden}
         anchorRef={rootRef}
         bottomGap={barGap}
         onHeight={setBarHeight}

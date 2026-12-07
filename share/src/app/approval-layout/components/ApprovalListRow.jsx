@@ -30,7 +30,7 @@ export function ApprovalListRow({ item, status, levels, showAmount, onOpen, onRe
   const tone = item.note?.tone;
 
   return (
-    <div className={s.brow}>
+    <div className={s.brow} data-peek={item.id}>
       <button type="button" onClick={() => onOpen(item.id)} className={s.browBtn}>
         <span className={s.bav} style={avStyle(item.person.name)} aria-hidden="true">
           {initialsOf(item.person.name)}

@@ -18,7 +18,7 @@ import s from './look.module.css';
    On Secondary Entry's PinnedBar — fixed and portalled, laid over the list's
    own box — for the reason given there: a sticky bar would sit at the end of
    a long list where nobody sees it. */
-export function ApproveBar({ anchorRef, bottomGap, onHeight, counts, showAmount, action, toast, onUndo, onInfo, pinned = true }) {
+export function ApproveBar({ anchorRef, bottomGap, onHeight, counts, showAmount, action, toast, onUndo, onInfo, pinned = true, hidden = false }) {
   const wait = counts.need
     ? `${counts.need} waiting for you${showAmount && counts.needAmount ? ` · ${formatAmount(counts.needAmount)}` : ''}`
     : counts.chain
@@ -52,6 +52,8 @@ export function ApproveBar({ anchorRef, bottomGap, onHeight, counts, showAmount,
   );
   /* `pinned={false}` draws the bar in place — for a preview of the parts. */
   if (!pinned) return bar;
+  /* 7 Dec 2026 · a screen's own card is open over the list: the bar steps aside */
+  if (hidden) return null;
   return (
     <PinnedBar anchorRef={anchorRef} bottomGap={bottomGap} onHeight={onHeight}>
       {bar}

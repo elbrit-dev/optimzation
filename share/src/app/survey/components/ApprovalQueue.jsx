@@ -12,6 +12,7 @@ import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, p
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
+import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
 /* 1 Dec 2026 · SURVEY "TO APPROVE" ON THE SHARED APPROVAL LAYOUT (share/src/app/approval-layout).
@@ -624,7 +625,7 @@ function EditRow({ q, label, value, was, onChange }) {
 
 /* 4 Dec 2026 · `only`: the address of the photo on the card's screen — on a card, Edit corrects that photo only (the
    card's ‹ › moves to the next one; every change is kept and ✓ sends them all) */
-function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
+function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, forms);
@@ -676,30 +677,23 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
           {mark(found)}
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <dt className="flex items-baseline justify-between gap-2 text-11 leading-4 text-ds-muted">
-              <span className="min-w-0 truncate">{product} on the prescription</span>
+              <span className="min-w-0 truncate">{product}</span>
               {found ? <span className="shrink-0">How many</span> : null}
             </dt>
-            <dd className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <span className="flex items-center gap-1" role="radiogroup" aria-label={`${product} on the prescription`}>
-              {[
-                [true, 'On it'],
-                [false, 'Not on it'],
-              ].map(([v, label]) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="radio"
-                  aria-checked={found === v}
-                  onClick={() => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: v } }))}
-                  className={cx(
-                    'h-7 rounded-full border px-2.5 text-12 font-semibold transition-colors',
-                    found === v ? (v ? 'border-success bg-success-wash text-success' : 'border-danger-border bg-danger-wash text-danger-text') : 'border-line-strong bg-surface text-ds-secondary hover:bg-sunken',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-              </span>
+            {/* 7 Dec 2026 · Found (and how many, counted up or down) — or Not found, and the rep can be asked to retake or
+               reupload it */}
+            <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {found ? (
+                <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
+                  <Icon name="check" size="sm" />
+                  Found
+                </span>
+              ) : (
+                <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
+                  <Icon name="times" size="sm" />
+                  Not found
+                </span>
+              )}
               {found ? (
                 <span className="ml-auto">
                   <RxQtyMini
@@ -711,10 +705,35 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
                 </span>
               ) : null}
             </dd>
+            <button
+              type="button"
+              onClick={() => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: !found } }))}
+              className="self-start text-12 font-semibold text-brand-text underline-offset-2 hover:underline"
+            >
+              {found ? 'Not found on this photo?' : 'It is on it — mark found'}
+            </button>
+            {!found && onAsk ? (
+              <span className="flex flex-wrap gap-1.5">
+                {[
+                  ['retake', 'camera', 'Ask to retake'],
+                  ['reupload', 'upload', 'Ask to reupload'],
+                ].map(([k, icon, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => onAsk(k)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading hover:bg-sunken"
+                  >
+                    <Icon name={icon} size="sm" />
+                    {label}
+                  </button>
+                ))}
+              </span>
+            ) : null}
             {/* one short line for what changed (the product, the count) */}
             {foundChanged || (found && qtyVal !== qtyWas) || (found && qtyVal == null) ? (
               <span className="flex flex-wrap items-center gap-x-2 text-11 leading-4">
-                {foundChanged ? <span className="text-warning-text">Changed from {ph.found ? 'On it' : 'Not on it'}</span> : null}
+                {foundChanged ? <span className="text-warning-text">Changed from {ph.found ? 'Found' : 'Not found'}</span> : null}
                 {found && qtyVal == null ? <span className="text-ds-muted">Type how many</span> : null}
                 {found && !foundChanged && qtyVal != null && qtyVal !== qtyWas ? (
                   <span className="text-warning-text">
@@ -780,7 +799,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
   );
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-12 text-ds-secondary">Tap an answer to change it. ✓ approves with your changes · ← nothing kept. The rep and Tracking see what you changed.</p>
+      <p className="text-12 text-ds-secondary">Change what’s wrong, then approve. The rep and Tracking see each change.</p>
       {qs.map((q, i) => {
         const v = work[q.id];
         /* a run of simple answers: one list, each answer changed in its row (drawn once, at the run's first) */
@@ -904,6 +923,15 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     [ap.items],
   );
   const photos = usePhotos(api, pendingUrls);
+  /* 7 Dec 2026 · THE APPROVAL CARDS (as Pulse's): an answer opens as a card inside the app — its photos on top (a swipe
+     moves between them), the AI's check, the product Found (how many) or Not found (Ask to retake / reupload), the
+     answers; Return · Reject · Edit · Approve at the bottom; the ones before and after peek at the sides */
+  const rootRef = useRef(null);
+  const [peekId, setPeekId] = useState(null);
+  const [peekMi, setPeekMi] = useState({});
+  const [peekMode, setPeekMode] = useState(null); // null | 'edit' | 'reject' | 'return'
+  const [peekVal, setPeekVal] = useState(null);
+  const [peekNote, setPeekNote] = useState('');
   /* 2 Dec 2026 · the cards' maps are real Google maps (zoom out to the state, Move map) — the same key the rep's map uses */
   const loadMap = useCallback(() => loadMaps(api), [api]);
   const toCard = (it) => {
@@ -960,6 +988,282 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     }
   };
 
+  /* what Edit sends: only what changed (answers, doctors, per photo: found, date, how many) */
+  const editPayload = (id, value) => {
+    const row = items.find((x) => x.id === id)?.row;
+    const answers = row ? editedOf(row, value) : [];
+    const docs = row ? doctorsOf(row, value) : {};
+    const flags = row ? rxFlagsOf(row, value) : { found: {}, date: {}, qty: {} };
+    const hasRx = Object.keys(flags.found).length > 0 || Object.keys(flags.date).length > 0 || Object.keys(flags.qty).length > 0;
+    const edited = answers.length > 0 || Object.keys(docs).length > 0 || hasRx;
+    return {
+      edited,
+      body: {
+        decision: edited ? 'edit_approve' : 'approve',
+        note: '',
+        ...(edited ? { answers: JSON.stringify(answers) } : {}),
+        ...(Object.keys(docs).length ? { doctors: JSON.stringify(docs) } : {}),
+        ...(hasRx ? { rx: JSON.stringify(flags) } : {}),
+      },
+    };
+  };
+  const pendingSet = new Set(ap.items.map((r) => r.response));
+  const peekEntries = items.filter((it) => pendingSet.has(it.id)).map((it) => ({ id: it.id, it }));
+  const peekIdx = peekEntries.findIndex((e) => e.id === peekId);
+  const photosOf = (it) => toCard(it).media.filter((m) => m.kind === 'photo');
+  const peekReset = () => {
+    setPeekMode(null);
+    setPeekVal(null);
+    setPeekNote('');
+  };
+  const peekOpen = (id) => {
+    if (!pendingSet.has(id)) return false;
+    peekReset();
+    setPeekId(id);
+    return true;
+  };
+  const peekDecide = async (id, body, ok) => {
+    const at = peekEntries.findIndex((e) => e.id === id);
+    const next = peekEntries[at + 1]?.id || peekEntries[at - 1]?.id || null;
+    peekReset();
+    /* the next one slides in first, so the card on screen never disappears under the finger when the list reloads */
+    setPeekId(next);
+    await send(() => api.approval({ action: 'decide', response: id, to: 'rep', ...body }), ok);
+  };
+  const askBack = (it, kind) => {
+    const product = it.row?.rx?.product || 'the product';
+    const note = kind === 'retake' ? `Retake the photo: ${product} isn’t on it or can’t be read.` : `Upload the right prescription: ${product} isn’t on this one.`;
+    setPeekMode('return');
+    setPeekNote(note);
+  };
+  const peekHero = (e) => {
+    const ps = photosOf(e.it);
+    const n = ps.length;
+    const k = (peekMi[e.id] || 0) % Math.max(1, n);
+    const byUrl = e.it.row?.rx?.photos || [];
+    return (
+      <div data-peek-photo="" className="relative h-[calc(var(--peek-h,700px)*0.46)] min-h-[220px] w-full overflow-hidden bg-[#111317]">
+        {n ? (
+          <div
+            data-peek-strip=""
+            data-n={n}
+            data-k={k}
+            className="flex h-full will-change-transform"
+            style={{ transform: `translate3d(${-k * 100}%, 0, 0)`, transition: 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          >
+            {ps.map((p, i) => (
+              <div key={p.id} className="grid h-full w-full shrink-0 place-items-center">
+                {p.src ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.src} alt={`Photo ${i + 1} of ${n}`} draggable={false} className="max-h-full max-w-full select-none object-contain" />
+                ) : (
+                  <span className="text-12 text-white/70">Loading the photo…</span>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid h-full place-items-center">
+            <span className="grid size-20 place-items-center rounded-full text-[26px] font-bold text-white" style={{ background: docTone(e.it.row?.subject?.name || e.it.title) }}>
+              {String(e.it.title || '?').replace(/^Dr\.?\s+/i, '').slice(0, 2).toUpperCase()}
+            </span>
+          </div>
+        )}
+        {n > 1 ? (
+          <span className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5" aria-hidden="true">
+            {ps.map((p, i) => {
+              const f = byUrl.find((x) => x.url === p.url);
+              return (
+                <i
+                  key={p.id}
+                  className={cx('h-1.5 rounded-full transition-all', i === k ? 'w-5' : 'w-1.5', f ? (f.found ? 'bg-success' : 'bg-danger') : 'bg-white', i === k ? 'opacity-100' : 'opacity-60')}
+                />
+              );
+            })}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
+  const peekBody = (e) => {
+    const it = e.it;
+    const row = it.row || {};
+    const ps = photosOf(it);
+    const k = (peekMi[e.id] || 0) % Math.max(1, ps.length);
+    const url = ps[k]?.url || null;
+    const rxp = (row.rx?.photos || []).find((x) => x.url === url) || null;
+    const product = row.rx?.product || 'The product';
+    const me = e.id === peekId;
+    const mode = me ? peekMode : null;
+    const ai = row.ai || {};
+    const nf = (row.rx?.photos || []).filter((x) => !x.found).length;
+    const why = row.rx?.photos?.length && nf ? `${product} not found${row.rx.photos.length > 1 ? ` on ${nf} of ${row.rx.photos.length}` : ''}` : String(ai.why || '').replace(/^(.*?):\s*not met\s*:\s*/i, '$1: ');
+    const tone = row.auto || ai.state === 'clear' ? 'ok' : ai.state === 'clerk' ? 'warn' : '';
+    return (
+      <div className="flex flex-col gap-3 px-4 pb-5 pt-3">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-[20px] font-bold leading-7 text-heading">{it.title}</h3>
+          <span className={cx('mt-1 inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-11 font-semibold', row.overdue ? 'bg-danger-wash text-danger-text' : 'bg-sunken text-ds-secondary')}>
+            <Icon name="clock" size="var(--fs-10, 10px)" />
+            {row.waited ?? 0} d{row.overdue ? ' · late' : ''}
+          </span>
+        </div>
+        <p className="-mt-2 text-13 text-ds-secondary">
+          <b className="font-semibold text-heading">{it.person.name}</b>
+          {row.rep_hq ? ` · ${row.rep_hq}` : ''}
+          {row.submitted_on ? ` · ${whenText(row.submitted_on)}` : ''}
+        </p>
+        <div className={cx('flex items-start gap-2 rounded-xl px-3 py-2.5 text-13', tone === 'ok' ? 'bg-success-wash text-success' : tone === 'warn' ? 'bg-warning-wash text-warning-text' : 'bg-sunken text-ds-secondary')}>
+          <Icon name={tone === 'ok' ? 'check-circle' : tone === 'warn' ? 'exclamation-triangle' : 'eye'} size="sm" className="mt-0.5 shrink-0" />
+          <span>
+            <b className="font-bold">{row.auto ? 'Approved by the AI' : tone === 'ok' ? 'AI clear' : tone === 'warn' ? 'Needs a look' : 'No AI check'}</b>
+            {why ? ` · ${why}` : ''}
+          </span>
+        </div>
+        {mode === 'edit' ? (
+          <SurveyEditor api={api} item={it} forms={forms} value={peekVal} onChange={setPeekVal} only={url} onAsk={(kind) => askBack(it, kind)} />
+        ) : mode === 'reject' || mode === 'return' ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-12 font-semibold text-ds-secondary">{mode === 'reject' ? 'Why it is rejected (the rep sees it)' : 'What the rep should fix'}</span>
+            {mode === 'reject' ? (
+              <span className="flex flex-wrap gap-1.5">
+                {[...(row.rx ? [`${product} not on the prescription`, 'Not a prescription'] : []), ...generalReasons(row)].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setPeekNote(r)}
+                    className={cx('h-8 rounded-full border px-3 text-12 font-semibold', peekNote === r ? 'border-danger-border bg-danger-wash text-danger-text' : 'border-line-strong bg-surface text-heading')}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </span>
+            ) : null}
+            <textarea
+              value={peekNote}
+              onChange={(ev) => setPeekNote(ev.target.value)}
+              rows={3}
+              aria-label="Reason"
+              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-14 text-heading focus:border-brand-fill focus:outline-none"
+            />
+          </div>
+        ) : (
+          <>
+            {row.rx && url ? (
+              <div className="flex flex-col gap-2">
+                <div className={cx('flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5', rxp?.found ? 'border-success' : 'border-danger-border')}>
+                  {rxp?.found ? (
+                    <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
+                      <Icon name="check" size="sm" />
+                      Found
+                    </span>
+                  ) : (
+                    <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
+                      <Icon name="times" size="sm" />
+                      Not found
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-14 font-semibold text-heading">{product}</span>
+                  {rxp?.found ? <span className="text-16 font-bold tabular-nums text-heading">{rxp.qty != null ? `× ${rxp.qty}` : ''}</span> : null}
+                </div>
+                {!rxp?.found ? (
+                  <span className="flex flex-wrap gap-1.5">
+                    {[
+                      ['retake', 'camera', 'Ask to retake'],
+                      ['reupload', 'upload', 'Ask to reupload'],
+                    ].map(([kk, icon, label]) => (
+                      <button
+                        key={kk}
+                        type="button"
+                        onClick={() => askBack(it, kk)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-13 font-semibold text-heading hover:bg-sunken"
+                      >
+                        <Icon name={icon} size="sm" />
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <SurveyDetail api={api} item={it} compact only={url} />
+          </>
+        )}
+      </div>
+    );
+  };
+  const peekBar = (e) => {
+    const it = e.it;
+    const mode = e.id === peekId ? peekMode : null;
+    const ghost = 'inline-flex h-11 min-w-[52px] flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-surface px-2 text-[10.5px] font-semibold text-ds-secondary hover:bg-sunken';
+    if (mode === 'edit')
+      return (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={peekReset} className="h-11 rounded-xl border border-line bg-surface px-4 text-14 font-semibold text-heading">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const p = editPayload(e.id, peekVal);
+              peekDecide(e.id, p.body, (r) => resultText(r, p.edited));
+            }}
+            className="ml-auto inline-flex h-11 items-center gap-1.5 rounded-xl bg-success px-5 text-14 font-bold text-white"
+          >
+            <Icon name="check" size="sm" />
+            Save &amp; approve
+          </button>
+        </div>
+      );
+    if (mode === 'reject' || mode === 'return')
+      return (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={peekReset} className="h-11 rounded-xl border border-line bg-surface px-4 text-14 font-semibold text-heading">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!peekNote.trim()}
+            onClick={() =>
+              mode === 'reject' && !it.redo
+                ? peekDecide(e.id, { decision: 'reject', note: peekNote.trim() }, () => 'Rejected — the rep sees your reason.')
+                : peekDecide(e.id, { decision: 'return', note: peekNote.trim() }, () => `Sent back to ${it.redo?.to || it.person.name} to redo.`)
+            }
+            className={cx('ml-auto inline-flex h-11 items-center gap-1.5 rounded-xl px-5 text-14 font-bold text-white disabled:opacity-50', mode === 'reject' ? 'bg-danger-text' : 'bg-brand-fill')}
+          >
+            <Icon name={mode === 'reject' ? 'times' : 'send'} size="sm" />
+            {mode === 'reject' ? 'Reject' : 'Send back'}
+          </button>
+        </div>
+      );
+    return (
+      <div className="flex items-center gap-2">
+        <button type="button" className={ghost} onClick={() => { setPeekMode('return'); setPeekNote(''); }}>
+          <Icon name="replay" size="sm" />
+          Return
+        </button>
+        <button type="button" className={cx(ghost, 'hover:text-danger-text')} onClick={() => { setPeekMode('reject'); setPeekNote(''); }}>
+          <Icon name="times" size="sm" />
+          Reject
+        </button>
+        {it.canEdit ? (
+          <button type="button" className={ghost} onClick={() => { setPeekVal(startValues(it.row)); setPeekMode('edit'); }}>
+            <Icon name="pencil" size="sm" />
+            Edit
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => peekDecide(e.id, { decision: 'approve', note: '' }, (r) => resultText(r, false))}
+          className="ml-auto inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-success px-4 text-[15px] font-bold text-white"
+        >
+          <Icon name="check" size="sm" />
+          Approve
+        </button>
+      </div>
+    );
+  };
+
   if (!ap.loaded) {
     return (
       <div role="status" aria-label="Loading" className="flex flex-col gap-3">
@@ -972,7 +1276,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
   const byAi = ap.done.filter((x) => x.auto).length;
   const days = ap.items[0]?.days ?? 3;
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3">
       {ap.err ? (
         <p role="alert" className="flex items-center gap-2 rounded-lg bg-danger-wash px-3 py-2.5 text-13 font-semibold text-danger-text">
           <Icon name="exclamation-circle" size="sm" />
@@ -998,6 +1302,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           views={['list', 'cards']}
           undoMs={undoMs}
           defaultView="list"
+          onOpenItem={peekOpen}
+          barHidden={peekIdx >= 0}
           reasons={(it) => generalReasons(it?.row)}
           toCard={toCard}
           cardCover
@@ -1025,24 +1331,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
             )
           }
           onEditApprove={(id, value) => {
-            const row = items.find((x) => x.id === id)?.row;
-            const answers = row ? editedOf(row, value) : [];
-            const docs = row ? doctorsOf(row, value) : {};
-            const flags = row ? rxFlagsOf(row, value) : { found: {}, date: {}, qty: {} };
-            const edited = answers.length > 0 || Object.keys(docs).length > 0 || Object.keys(flags.found).length > 0 || Object.keys(flags.date).length > 0;
-            return send(
-              () =>
-                api.approval({
-                  action: 'decide',
-                  response: id,
-                  decision: edited ? 'edit_approve' : 'approve',
-                  note: '',
-                  ...(edited ? { answers: JSON.stringify(answers) } : {}),
-                  ...(Object.keys(docs).length ? { doctors: JSON.stringify(docs) } : {}),
-                  ...(Object.keys(flags.found).length || Object.keys(flags.date).length || Object.keys(flags.qty).length ? { rx: JSON.stringify(flags) } : {}),
-                }),
-              (r) => resultText(r, edited),
-            );
+            const p = editPayload(id, value);
+            return send(() => api.approval({ action: 'decide', response: id, ...p.body }), (r) => resultText(r, p.edited));
           }}
           onReject={(id, reason) => {
             const it = items.find((x) => x.id === id);
@@ -1063,6 +1353,28 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
         </p>
       ) : null}
       <p className="text-center text-12 text-ds-muted">Approve within {days} days. Rejecting is final: the rep sees your reason.</p>
+      <PeekCards
+        open={peekIdx >= 0}
+        frame={rootRef}
+        originOf={(id) => rootRef.current?.querySelector(`[data-peek="${CSS.escape(id)}"]`) || null}
+        entries={peekEntries}
+        index={Math.max(0, peekIdx)}
+        onIndex={(i) => {
+          if (!peekEntries[i]) return;
+          peekReset();
+          setPeekId(peekEntries[i].id);
+        }}
+        onClose={() => {
+          peekReset();
+          setPeekId(null);
+        }}
+        title={(e) => e.it.title}
+        hero={peekHero}
+        body={peekBody}
+        bar={peekBar}
+        tools={() => null}
+        onPhotoStep={(id, to) => setPeekMi((m) => ({ ...m, [id]: to }))}
+      />
     </div>
   );
 }
