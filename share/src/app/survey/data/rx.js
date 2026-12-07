@@ -43,7 +43,8 @@ export function rxFound(it) {
   return null;
 }
 export const rxReadName = (it) => String(it?.read?.fields?.doctor_name ?? '').trim();
-export const rxDate = (it) => String(it?.read?.fields?.date ?? '').trim();
+/* the date on it: the rep's when they changed it (7 Dec 2026), else what the AI read */
+export const rxDate = (it) => String(it?.date || (it?.read?.fields?.date ?? '')).trim();
 /* 5 Dec 2026 · HOW MANY of the product the prescription has (the AI counts it: tablets, capsules, sachets); the rep can
    change it — `it.qty` — and the approver too. null: not counted (not on it, or the AI couldn't tell) */
 const posInt = (v) => {

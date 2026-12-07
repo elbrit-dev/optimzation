@@ -11,6 +11,7 @@ import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/compone
 import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
+import { RxFound, RxReset, RxTable } from './RxTable';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
@@ -1452,7 +1453,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       const file = await keptFile(it.key);
       if (!file) throw new Error(`A photo for ${label} is no longer on this phone. Take it again.`);
       const up = await api.uploadFile(file);
-      files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep', ...(rxCount(it) != null ? { qty: rxCount(it) } : {}) });
+      files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep', ...(rxCount(it) != null ? { qty: rxCount(it) } : {}), ...(it.date ? { date: it.date } : {}) });
     }
     await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
     removeIds(its.map((x) => x.id));
@@ -2493,70 +2494,98 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const qty = it ? rxCount(it) : null;
     const ai = it ? rxCountAi(it) : null;
     const rows = [];
-    /* a doctor's several prescriptions: all of them together first (they change as photos are removed or counted) */
-    const together = (() => {
-      if (!e.g || n < 2) return null;
-      const its = e.g.its;
-      const withIt = its.filter((x) => rxFound(x) === true);
-      const total = withIt.reduce((t, x) => t + (rxCount(x) || 0), 0);
-      const uncounted = withIt.filter((x) => rxCount(x) == null).length;
-      const without = its.length - withIt.length;
-      return [
-        line(
-          'all',
-          without ? 'warn' : 'ok',
-          'clone',
-          withIt.length ? `${total} × ${product} in all` : `No ${product} found`,
-          [
-            `${withIt.length} of ${its.length} prescriptions have it`,
-            without ? `${without} without` : '',
-            uncounted ? `${uncounted} not counted yet` : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        ),
-      ];
-    })();
+    let tbl = null;
     if (e.r) {
       rows.push(line('why', 'bad', 'comment', b.note ? `“${b.note}”` : 'No reason given', 'Upload a new photo: it replaces the one sent.'));
     } else if (st === 'reading') {
       rows.push(line('read', 'quiet', 'clock', 'Reading the photo…', `Finding the doctor and ${product}`));
     } else if (it && st !== 'error') {
-      /* the product on the photo */
-      if (found === true) rows.push(line('p', 'ok', 'check', `${product} is on it`, null));
-      else if (it.anyway)
-        rows.push(
-          line('p', 'warn', 'flag', `Sending without ${product}`, (
-            <>
-              It goes marked “not found”.{' '}
-              <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="font-semibold text-brand-text hover:underline">
-                Undo
-              </button>
-            </>
-          )),
-        );
-      else if (rxUnread(it)) rows.push(line('p', 'bad', 'eye-slash', 'Can’t read the photo', 'Retake it in good light, flat and close'));
-      else rows.push(line('p', 'bad', 'times', `${product} not found`, it.doctor ? 'Retake the photo, or send it anyway' : 'Check the photo'));
-      /* how many */
-      if (found === true)
-        rows.push(
-          line(
-            'q',
-            qty != null && ai != null && qty !== ai ? 'warn' : 'quiet',
-            'hashtag',
-            'How many',
-            ai == null ? 'Set how many' : qty !== ai ? (
-              <>
-                Changed ·{' '}
-                <button type="button" onClick={() => patch(it.id, { qty: ai })} className="font-semibold text-brand-text hover:underline">
-                  Undo
-                </button>
-              </>
-            ) : null,
-            <RxQtyMini label={`How many ${product}`} value={qty} changed={qty != null && ai != null && qty !== ai} onChange={(v) => patch(it.id, { qty: v })} />,
-          ),
-        );
-      /* the doctor: how it was matched */
+      /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
+         each changed right there (Change, the date picker, how many), and the card above follows */
+      const dm = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(date);
+      const iso = dm ? `${dm[3].length === 2 ? `20${dm[3]}` : dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}` : '';
+      const dateAi = String(it.read?.fields?.date ?? '').trim();
+      const qtyBase = ai != null ? ai : it.qty0 === undefined ? qty : it.qty0;
+      const qtyMoved = qty !== qtyBase;
+      const differs = read && it.doctor && read.replace(/[^a-z]/gi, '').toLowerCase() !== String(it.doctor.label).replace(/[^a-z]/gi, '').toLowerCase();
+      tbl = (
+        <RxTable
+          rows={[
+            {
+              key: 'p',
+              label: product,
+              ok: found === true ? true : false,
+              value: rxUnread(it) && found !== true ? <span className="text-danger-text">Can’t read the photo</span> : <RxFound found={found === true} anyway={Boolean(it.anyway)} />,
+              /* the count goes back to what the AI read — or, when the AI didn't count, to where the rep started (up or down) */
+              end:
+                found === true ? (
+                  <RxQtyMini label={`How many ${product}`} value={qty} changed={qtyMoved} onChange={(v) => patch(it.id, (x) => ({ qty: v, ...(x.qty0 === undefined ? { qty0: rxCount(x) } : {}) }))} />
+                ) : null,
+              foot:
+                found === true ? (
+                  qtyMoved ? (
+                    <RxReset was={ai != null ? `AI read ${ai}` : qtyBase != null ? `Was ${qtyBase}` : 'Not counted'} onReset={() => patch(it.id, { qty: ai != null ? null : qtyBase })} />
+                  ) : qty == null ? (
+                    <span className="text-ds-muted">Set how many</span>
+                  ) : null
+                ) : it.anyway ? (
+                  <span className="text-ds-secondary">
+                    It goes marked “not found” ·{' '}
+                    <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="font-semibold text-brand-text hover:underline">
+                      Undo
+                    </button>
+                  </span>
+                ) : rxUnread(it) ? (
+                  <span className="text-ds-secondary">Retake it in good light, flat and close</span>
+                ) : (
+                  <span className="text-ds-secondary">{it.doctor ? 'Retake the photo, or send it anyway' : 'Check the photo'}</span>
+                ),
+            },
+            it.doctor
+              ? {
+                  key: 'd',
+                  label: 'Doctor',
+                  ok: true,
+                  value: it.doctor.label,
+                  foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : aiPick ? <span className="text-ds-muted">Found by the AI</span> : null,
+                  end: (
+                    <DoctorSelect
+                      {...pickFor(it)}
+                      changeLabel="Change"
+                      pill="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-12 font-semibold text-heading transition-[background-color,transform] hover:bg-sunken active:scale-[0.97]"
+                    />
+                  ),
+                }
+              : null,
+            {
+              key: 't',
+              label: 'Date on it',
+              ok: date ? true : false,
+              value: (
+                <input
+                  type="date"
+                  value={iso}
+                  onChange={(ev) => {
+                    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ev.target.value);
+                    const v = d ? `${d[3]}/${d[2]}/${d[1]}` : '';
+                    patch(it.id, { date: v && v !== dateAi ? v : '' });
+                  }}
+                  aria-label="Date on the prescription"
+                  className={cx(
+                    '-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
+                    it.date && 'bg-warning-wash',
+                  )}
+                />
+              ),
+              foot: it.date ? (
+                <RxReset was={dateAi ? `Photo says ${dateAi}` : 'Not on the photo'} onReset={() => patch(it.id, { date: '' })} />
+              ) : !date ? (
+                <span className="text-ds-muted">Not on the photo — set it</span>
+              ) : null,
+            },
+          ]}
+        />
+      );
     }
     return (
       <>
@@ -2569,13 +2598,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </p>
           <div className="mt-1 flex items-start gap-3">
             <h2 className="m-0 min-w-0 flex-1 text-[22px] font-bold leading-7 tracking-[-0.01em] text-heading [overflow-wrap:anywhere]">{peekTitle(e)}</h2>
-            {it && st !== 'reading' && st !== 'error' && it.doctor ? (
-              <DoctorSelect
-                {...pickFor(it)}
-                changeLabel="Change"
-                pill="mt-0.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-12 font-semibold text-heading transition-[background-color,transform] hover:bg-sunken active:scale-[0.97]"
-              />
-            ) : null}
           </div>
           {facts.length ? <p className="m-0 mt-0.5 text-13 text-ds-secondary">{facts.join(' · ')}</p> : null}
         </div>
@@ -2586,15 +2608,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </div>
         ) : null}
         {it && st === 'error' ? <div className={cx(LIST, 'p-3')}>{card(it, false, true)}</div> : null}
-        {/* a doctor's several: all of them together, then the photo shown */}
-        {together ? <div className={cx(LIST, 'divide-y divide-line-subtle')}>{together}</div> : null}
-        {together && rows.length ? (
-          <p className="m-0 -mb-1 px-1 text-11 font-bold uppercase tracking-[0.06em] text-ds-muted">
-            This photo · {k + 1} of {n}
-          </p>
-        ) : null}
         {/* what was found */}
         {rows.length ? <div className={cx(LIST, 'divide-y divide-line-subtle')}>{rows}</div> : null}
+        {tbl}
       </>
     );
   };

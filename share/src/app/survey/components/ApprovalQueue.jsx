@@ -12,6 +12,7 @@ import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, p
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
+import { RxAsks, RxFound, RxFoundSwitch, RxReset, RxTable } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
@@ -282,7 +283,27 @@ export function ApprovalTrail({ row }) {
 }
 
 /* 4 Dec 2026 · `only`: on a card, the address of the photo on screen — its own AI read only (‹ › moves to the next) */
-function SurveyDetail({ api, item, compact = false, only = null }) {
+/* 7 Dec 2026 · a prescription photo, read only: Doctor, Date, then the medicine (as the rep's card and the Edit) */
+function rxViewRows(row, ph, onAsk) {
+  const product = row.rx?.product || 'The product';
+  const doc = row.subject?.label || row.subject?.name || '';
+  const read = String(ph.read || '').trim();
+  const differs = read && doc && read.replace(/[^a-z]/gi, '').toLowerCase() !== doc.replace(/[^a-z]/gi, '').toLowerCase();
+  return [
+    {
+      key: 'p',
+      label: product,
+      ok: Boolean(ph.found),
+      value: <RxFound found={Boolean(ph.found)} anyway={Boolean(ph.anyway)} />,
+      end: ph.found && ph.qty != null ? <span className="text-16 font-bold tabular-nums text-heading">× {ph.qty}</span> : null,
+      foot: !ph.found && onAsk ? <RxAsks onAsk={onAsk} /> : null,
+    },
+    { key: 'd', label: 'Doctor', ok: doc ? true : null, value: doc || '—', foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : null },
+    { key: 't', label: 'Date on it', ok: ph.date ? true : false, value: ph.date || <span className="font-normal text-ds-muted">Not on the photo</span> },
+  ];
+}
+
+function SurveyDetail({ api, item, compact = false, only = null, onAsk = null }) {
   const row = item.row;
   const { want, reads } = useReads(api, row);
   const qs = questionsOf(row, null).filter((q) => q.type !== 'file_upload');
@@ -320,13 +341,16 @@ function SurveyDetail({ api, item, compact = false, only = null }) {
         </div>
       ) : null}
       {files.length ? (
-        want && !reads ? (
+        want && !reads && !row.rx?.photos?.length ? (
           <p role="status" className="flex items-center gap-1.5 text-12 text-ds-muted">
             <Icon name="spinner pi-spin" size="sm" />
             Loading what the AI read…
           </p>
         ) : (
-          (only && files.some(([, f]) => f.url === only) ? files.filter(([, f]) => f.url === only) : files).map(([key, f, where]) => <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />)
+          (only && files.some(([, f]) => f.url === only) ? files.filter(([, f]) => f.url === only) : files).map(([key, f, where]) => {
+            const ph = (row.rx?.photos || []).find((x) => x.url === f.url);
+            return ph ? <RxTable key={`${key}|${f.url}`} rows={rxViewRows(row, ph, onAsk)} /> : <FileBlock key={`${key}|${f.url}`} api={api} f={f} where={where} read={reads?.[key]?.[f.url]} response={row.response} inCard={compact} />;
+          })
         )
       ) : null}
       {qs.length ? (
@@ -423,7 +447,7 @@ function DoctorPick({ api, row, read, value, onChange }) {
   const best = !typing && near && (near.pick || (near.fit || 0) > 0) ? list[0]?.name : null;
   const differs = read && read.replace(/[^a-z]/gi, '').toLowerCase() !== String(cur.label).replace(/[^a-z]/gi, '').toLowerCase();
   return (
-    <dd className="flex flex-col gap-1">
+    <div className="flex w-full flex-col gap-1">
       {open ? (
         <div className="-mx-1 flex h-7 w-[calc(100%+8px)] items-center gap-1.5 rounded-md border border-brand-fill bg-surface px-1.5">
           <Icon name="search" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
@@ -507,7 +531,7 @@ function DoctorPick({ api, row, read, value, onChange }) {
           </button>
         </span>
       ) : null}
-    </dd>
+    </div>
   );
 }
 
@@ -666,108 +690,50 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = 
     const qtyVal = value?.rx_qty && f.url in value.rx_qty ? value.rx_qty[f.url] : qtyWas;
     const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(String(dateVal || '').trim());
     const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
-    const mark = (ok) => (
-      <span aria-hidden="true" className={cx('mt-1 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-extrabold', ok ? 'bg-success-wash text-success' : 'bg-danger-wash text-danger-text')}>
-        {ok ? '✓' : '✕'}
-      </span>
-    );
+    /* 7 Dec 2026 · the same table as the card: Doctor, Date, then the medicine — each changed in its row */
+    const qtyNote =
+      found && qtyVal == null ? (
+        <span className="text-ds-muted">Type how many</span>
+      ) : found && !foundChanged && qtyVal != null && qtyVal !== qtyWas ? (
+        qtyWas != null ? (
+          <RxReset was={`Sent as ${qtyWas}`} onReset={() => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: qtyWas } }))} />
+        ) : (
+          <span className="text-ds-muted">Not counted when sent</span>
+        )
+      ) : null;
     return (
-      <dl className="flex flex-col divide-y divide-line-subtle rounded-lg border border-line bg-surface">
-        <div className="flex items-start gap-2 px-2.5 py-1.5">
-          {mark(found)}
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <dt className="flex items-baseline justify-between gap-2 text-11 leading-4 text-ds-muted">
-              <span className="min-w-0 truncate">{product}</span>
-              {found ? <span className="shrink-0">How many</span> : null}
-            </dt>
-            {/* 7 Dec 2026 · Found (and how many, counted up or down) — or Not found, and the rep can be asked to retake or
-               reupload it */}
-            <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {found ? (
-                <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
-                  <Icon name="check" size="sm" />
-                  Found
-                </span>
-              ) : (
-                <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
-                  <Icon name="times" size="sm" />
-                  Not found
-                </span>
-              )}
-              {found ? (
-                <span className="ml-auto">
-                  <RxQtyMini
+      <RxTable
+        rows={[
+          {
+            key: 'p',
+            label: product,
+            ok: found,
+            value: <RxFoundSwitch found={found} onChange={(v) => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: v } }))} />,
+            foot: (
+              <>
+                {foundChanged ? <span className="text-ds-muted">The rep sent it as {ph.found ? 'Found' : 'Not found'}</span> : null}
+                {found ? (
+                  <span className="flex items-center gap-2 text-12 font-semibold text-heading">
+                    How many
+                    <RxQtyMini
                     label={`How many ${product}`}
                     value={qtyVal}
                     changed={qtyVal !== qtyWas}
                     onChange={(n) => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: n } }))}
                   />
-                </span>
-              ) : null}
-            </dd>
-            <button
-              type="button"
-              onClick={() => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: !found } }))}
-              className="self-start text-12 font-semibold text-brand-text underline-offset-2 hover:underline"
-            >
-              {found ? 'Not found on this photo?' : 'It is on it — mark found'}
-            </button>
-            {!found && onAsk ? (
-              <span className="flex flex-wrap gap-1.5">
-                {[
-                  ['retake', 'camera', 'Ask to retake'],
-                  ['reupload', 'upload', 'Ask to reupload'],
-                ].map(([k, icon, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => onAsk(k)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading hover:bg-sunken"
-                  >
-                    <Icon name={icon} size="sm" />
-                    {label}
-                  </button>
-                ))}
-              </span>
-            ) : null}
-            {/* one short line for what changed (the product, the count) */}
-            {foundChanged || (found && qtyVal !== qtyWas) || (found && qtyVal == null) ? (
-              <span className="flex flex-wrap items-center gap-x-2 text-11 leading-4">
-                {foundChanged ? <span className="text-warning-text">Changed from {ph.found ? 'Found' : 'Not found'}</span> : null}
-                {found && qtyVal == null ? <span className="text-ds-muted">Type how many</span> : null}
-                {found && !foundChanged && qtyVal != null && qtyVal !== qtyWas ? (
-                  <span className="text-warning-text">
-                    {qtyWas != null ? `Count sent as ${qtyWas}` : 'Not counted when sent'}
-                    {qtyWas != null ? (
-                      <>
-                        {' · '}
-                        <button
-                          type="button"
-                          onClick={() => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: qtyWas } }))}
-                          className="font-semibold underline underline-offset-2"
-                        >
-                          Undo
-                        </button>
-                      </>
-                    ) : null}
                   </span>
                 ) : null}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex items-start gap-2 px-2.5 py-1.5">
-          {mark(true)}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <dt className="text-11 leading-4 text-ds-muted">Doctor</dt>
-            {doctorRow(f)}
-          </div>
-        </div>
-        <div className="flex items-start gap-2 px-2.5 py-1.5">
-          {mark(Boolean(dateVal))}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <dt className="text-11 leading-4 text-ds-muted">Date on it</dt>
-            <dd>
+                {qtyNote}
+                {!found ? <RxAsks onAsk={onAsk} /> : null}
+              </>
+            ),
+          },
+          { key: 'd', label: 'Doctor', ok: true, value: doctorRow(f) },
+          {
+            key: 't',
+            label: 'Date on it',
+            ok: Boolean(dateVal),
+            value: (
               <input
                 type="date"
                 value={iso}
@@ -777,14 +743,15 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = 
                 }}
                 aria-label="Date on the prescription"
                 className={cx(
-                  '-mx-1 h-7 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-13 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
+                  '-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
                   String(dateVal || '') !== String(dateWas || '') && 'bg-warning-wash',
                 )}
               />
-            </dd>
-          </div>
-        </div>
-      </dl>
+            ),
+            foot: String(dateVal || '') !== String(dateWas || '') ? <RxReset was={dateWas ? `Sent as ${dateWas}` : 'Not on the photo'} onReset={() => setDate(dateWas || '')} /> : null,
+          },
+        ]}
+      />
     );
   };
   /* a prescription's doctor, as one row of what the AI read (tap: the rep's closest doctors and a search) */
@@ -846,7 +813,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null, onAsk = 
                   {/* on a card the photo is already on top: no second copy of it here */}
                   {only ? null : <EditorFile api={api} f={f} response={row.response} />}
 
-                  {row.rx && only ? (
+                  {row.rx ? (
                     rxRows(q, list, f)
                   ) : f.ai ? (
                     <AiCheck
@@ -1099,39 +1066,6 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     const nf = (row.rx?.photos || []).filter((x) => !x.found).length;
     const why = row.rx?.photos?.length && nf ? `${product} not found${row.rx.photos.length > 1 ? ` on ${nf} of ${row.rx.photos.length}` : ''}` : String(ai.why || '').replace(/^(.*?):\s*not met\s*:\s*/i, '$1: ');
     const tone = row.auto || ai.state === 'clear' ? 'ok' : ai.state === 'clerk' ? 'warn' : '';
-    const SEC = 'text-11 font-bold uppercase tracking-[0.06em] text-ds-muted';
-    /* 7 Dec 2026 (user): one table, as the editor — rows split by lines, a small label over the value */
-    const mk = (ok) => (
-      <span aria-hidden="true" className={cx('mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-extrabold', ok ? 'bg-success-wash text-success' : 'bg-danger-wash text-danger-text')}>
-        {ok ? '✓' : '✕'}
-      </span>
-    );
-    const kv = (label, value, mark) => (
-      <div key={label} className="flex items-start gap-2 px-3 py-2">
-        {mark === undefined ? null : mk(mark)}
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <dt className="text-11 leading-4 text-ds-muted">{label}</dt>
-          <dd className="break-words text-13 font-semibold text-heading">{value}</dd>
-        </span>
-      </div>
-    );
-    const TBL = 'flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface';
-    const allPh = row.rx?.photos || [];
-    const nPh = allPh.length;
-    const havePh = allPh.filter((x) => x.found).length;
-    const totPh = allPh.reduce((n, x) => n + (Number(x.qty) || 0), 0);
-    const sentAt = (() => {
-      const t = String(row.submitted_on || '');
-      const d = new Date(t.replace(' ', 'T'));
-      return Number.isNaN(d.getTime()) ? t : `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${t.length > 10 ? ` · ${t.slice(11, 16)}` : ''}`;
-    })();
-    const details = [
-      ['Code', row.subject?.code],
-      ['HQ', row.subject?.hq || row.rep_hq],
-      ['Sent', sentAt],
-      ['Approver', [row.approver, row.level_role].filter(Boolean).join(' · ')],
-      ['Time to decide', row.days ? `${row.days} days` : ''],
-    ].filter((d) => d[1]);
     return (
       <div className="flex flex-col gap-3 px-4 pb-5 pt-3">
         <div className="flex items-start justify-between gap-3">
@@ -1182,73 +1116,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           </div>
         ) : (
           <>
-            {/* 7 Dec 2026 · the same card as Pulse's: PRESCRIPTION · ANSWERS · DETAILS */}
-            {row.rx && url ? (
-              <section className="flex flex-col gap-2">
-                <h4 className={SEC}>
-                  Prescription{nPh > 1 ? ` · photo ${k + 1} of ${nPh}` : ''}
-                </h4>
-                <dl className={TBL}>
-                  <div className="flex items-start gap-2 px-3 py-2">
-                    {mk(Boolean(rxp?.found))}
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <dt className="text-11 leading-4 text-ds-muted">{product} on the prescription</dt>
-                      <dd className="flex flex-wrap items-center gap-2">
-                        {rxp?.found ? (
-                          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
-                            <Icon name="check" size="sm" />
-                            Found
-                          </span>
-                        ) : (
-                          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
-                            <Icon name="times" size="sm" />
-                            Not found
-                          </span>
-                        )}
-                        {!rxp?.found && rxp?.anyway ? <span className="text-12 text-ds-secondary">sent anyway</span> : null}
-                        {rxp?.found && rxp.qty != null ? <span className="ml-auto text-16 font-bold tabular-nums text-heading">× {rxp.qty}</span> : null}
-                      </dd>
-                      {!rxp?.found ? (
-                        <span className="flex flex-wrap gap-1.5 pt-0.5">
-                          {[
-                            ['retake', 'camera', 'Ask to retake'],
-                            ['reupload', 'upload', 'Ask to reupload'],
-                          ].map(([kk, icon, label]) => (
-                            <button
-                              key={kk}
-                              type="button"
-                              onClick={() => askBack(it, kk)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading hover:bg-sunken"
-                            >
-                              <Icon name={icon} size="sm" />
-                              {label}
-                            </button>
-                          ))}
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-                  {kv('Doctor as read', rxp?.read || '—', Boolean(rxp?.read))}
-                  {kv('Date on it', rxp?.date || '—', Boolean(rxp?.date))}
-                </dl>
-                {nPh > 1 ? (
-                  <p className="text-12 text-ds-secondary">
-                    {havePh} of {nPh} photos have {product}
-                    {totPh ? ` · ${totPh} in all` : ''}
-                  </p>
-                ) : null}
-              </section>
-            ) : null}
-            <section className="flex flex-col gap-2">
-              <h4 className={SEC}>Answers</h4>
-              <SurveyDetail api={api} item={it} compact only={url} />
-            </section>
-            {details.length ? (
-              <section className="flex flex-col gap-2">
-                <h4 className={SEC}>Details</h4>
-                <dl className={TBL}>{details.map(([l, v]) => kv(l, v))}</dl>
-              </section>
-            ) : null}
+            {/* 7 Dec 2026 · as it was: the answer itself — a prescription as its one table (Doctor, Date, the medicine) */}
+            <SurveyDetail api={api} item={it} compact only={url} onAsk={row.rx ? (kind) => askBack(it, kind) : null} />
           </>
         )}
       </div>
