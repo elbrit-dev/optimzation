@@ -1099,6 +1099,29 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     const nf = (row.rx?.photos || []).filter((x) => !x.found).length;
     const why = row.rx?.photos?.length && nf ? `${product} not found${row.rx.photos.length > 1 ? ` on ${nf} of ${row.rx.photos.length}` : ''}` : String(ai.why || '').replace(/^(.*?):\s*not met\s*:\s*/i, '$1: ');
     const tone = row.auto || ai.state === 'clear' ? 'ok' : ai.state === 'clerk' ? 'warn' : '';
+    const SEC = 'text-11 font-bold uppercase tracking-[0.06em] text-ds-muted';
+    const kv = (label, value) => (
+      <div key={label} className="flex min-w-0 flex-col gap-0.5 rounded-xl border border-line px-3 py-2">
+        <dt className="text-11 text-ds-muted">{label}</dt>
+        <dd className="break-words text-13 font-semibold text-heading">{value}</dd>
+      </div>
+    );
+    const allPh = row.rx?.photos || [];
+    const nPh = allPh.length;
+    const havePh = allPh.filter((x) => x.found).length;
+    const totPh = allPh.reduce((n, x) => n + (Number(x.qty) || 0), 0);
+    const sentAt = (() => {
+      const t = String(row.submitted_on || '');
+      const d = new Date(t.replace(' ', 'T'));
+      return Number.isNaN(d.getTime()) ? t : `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${t.length > 10 ? ` · ${t.slice(11, 16)}` : ''}`;
+    })();
+    const details = [
+      ['Code', row.subject?.code],
+      ['HQ', row.subject?.hq || row.rep_hq],
+      ['Sent', sentAt],
+      ['Approver', [row.approver, row.level_role].filter(Boolean).join(' · ')],
+      ['Time to decide', row.days ? `${row.days} days` : ''],
+    ].filter((d) => d[1]);
     return (
       <div className="flex flex-col gap-3 px-4 pb-5 pt-3">
         <div className="flex items-start justify-between gap-3">
@@ -1149,8 +1172,12 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           </div>
         ) : (
           <>
+            {/* 7 Dec 2026 · the same card as Pulse's: PRESCRIPTION · ANSWERS · DETAILS */}
             {row.rx && url ? (
-              <div className="flex flex-col gap-2">
+              <section className="flex flex-col gap-2">
+                <h4 className={SEC}>
+                  Prescription{nPh > 1 ? ` · photo ${k + 1} of ${nPh}` : ''}
+                </h4>
                 <div className={cx('flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5', rxp?.found ? 'border-success' : 'border-danger-border')}>
                   {rxp?.found ? (
                     <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
@@ -1163,7 +1190,10 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
                       Not found
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 truncate text-14 font-semibold text-heading">{product}</span>
+                  <span className="min-w-0 flex-1 truncate text-14 font-semibold text-heading">
+                    {product}
+                    {!rxp?.found && rxp?.anyway ? ' · sent anyway' : ''}
+                  </span>
                   {rxp?.found ? <span className="text-16 font-bold tabular-nums text-heading">{rxp.qty != null ? `× ${rxp.qty}` : ''}</span> : null}
                 </div>
                 {!rxp?.found ? (
@@ -1184,9 +1214,28 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
                     ))}
                   </span>
                 ) : null}
-              </div>
+                <dl className="grid grid-cols-2 gap-2">
+                  {kv('Doctor as read', rxp?.read || '—')}
+                  {kv('Date on it', rxp?.date || '—')}
+                </dl>
+                {nPh > 1 ? (
+                  <p className="text-12 text-ds-secondary">
+                    {havePh} of {nPh} photos have {product}
+                    {totPh ? ` · ${totPh} in all` : ''}
+                  </p>
+                ) : null}
+              </section>
             ) : null}
-            <SurveyDetail api={api} item={it} compact only={url} />
+            <section className="flex flex-col gap-2">
+              <h4 className={SEC}>Answers</h4>
+              <SurveyDetail api={api} item={it} compact only={url} />
+            </section>
+            {details.length ? (
+              <section className="flex flex-col gap-2">
+                <h4 className={SEC}>Details</h4>
+                <dl className="grid grid-cols-2 gap-2">{details.map(([l, v]) => kv(l, v))}</dl>
+              </section>
+            ) : null}
           </>
         )}
       </div>
