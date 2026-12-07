@@ -50,34 +50,23 @@ export function RxFound({ found, anyway = false }) {
    ("All 3 prescriptions · 19 × CALBRIT 60K", and "2 of 3 have it" when not all do). null for one prescription. */
 export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
   if (!n || n < 2) return null;
-  return {
-    key: 'all',
-    total: true,
-    label: `All ${n} prescriptions`,
-    ok: have === n ? true : have === 0 ? false : null,
-    value: have ? (
-      <span className="tabular-nums">
-        {total} × {product}
-      </span>
-    ) : (
-      <span className="text-danger-text">No {product}</span>
-    ),
-    foot:
-      have && have < n ? (
-        <span className="text-ds-secondary">
-          {have} of {n} have it
-        </span>
-      ) : uncounted ? (
-        <span className="text-ds-muted">{uncounted} not counted</span>
-      ) : null,
-  };
+  /* 7 Dec 2026 (user) · ONE SHORT LINE, like a bill's total: "Total · 2 prescriptions · 1 with CALBRIT 60K      × 30" */
+  const note = [`${n} prescriptions`, have === n ? '' : have ? `${have} with ${product}` : `none with ${product}`, uncounted ? `${uncounted} not counted` : ''].filter(Boolean).join(' · ');
+  return { key: 'all', total: true, label: note, value: have ? `× ${total}` : '—', none: !have };
 }
 
 export function RxTable({ rows, label = 'The prescription', className = '' }) {
   return (
     <dl aria-label={label} className={cx('m-0 flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface', className)}>
-      {rows.filter(Boolean).map((r) => (
-        <div key={r.key} className={cx('flex items-start gap-2.5 px-3 py-2.5', r.total && 'bg-sunken/70')}>
+      {rows.filter(Boolean).map((r) =>
+        r.total ? (
+          <div key={r.key} className="flex items-center gap-2 bg-sunken/70 px-3 py-2">
+            <dt className="shrink-0 text-13 font-bold text-heading">Total</dt>
+            <span className="min-w-0 flex-1 truncate text-12 text-ds-muted">{r.label}</span>
+            <dd className={cx('m-0 shrink-0 text-16 font-bold tabular-nums', r.none ? 'text-danger-text' : 'text-heading')}>{r.value}</dd>
+          </div>
+        ) : (
+        <div key={r.key} className="flex items-start gap-2.5 px-3 py-2.5">
           <RxMark ok={r.ok} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <dt className="text-11 leading-4 text-ds-muted [overflow-wrap:anywhere]">{r.label}</dt>
@@ -86,7 +75,8 @@ export function RxTable({ rows, label = 'The prescription', className = '' }) {
           </div>
           {r.end ? <div className="shrink-0 self-center">{r.end}</div> : null}
         </div>
-      ))}
+        ),
+      )}
     </dl>
   );
 }
