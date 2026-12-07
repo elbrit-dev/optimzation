@@ -11,7 +11,7 @@ import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/compone
 import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
-import { RxFound, RxReset, RxTable } from './RxTable';
+import { RxFound, RxTable } from './RxTable';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
@@ -2492,7 +2492,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const read = it ? rxReadName(it) : '';
     const aiPick = it?.doctor && it.match?.pick && it.doctor.name === it.match.pick;
     const qty = it ? rxCount(it) : null;
-    const ai = it ? rxCountAi(it) : null;
     const rows = [];
     let tbl = null;
     if (e.r) {
@@ -2505,8 +2504,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       const dm = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(date);
       const iso = dm ? `${dm[3].length === 2 ? `20${dm[3]}` : dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}` : '';
       const dateAi = String(it.read?.fields?.date ?? '').trim();
-      const qtyBase = ai != null ? ai : it.qty0 === undefined ? qty : it.qty0;
-      const qtyMoved = qty !== qtyBase;
       const differs = read && it.doctor && read.replace(/[^a-z]/gi, '').toLowerCase() !== String(it.doctor.label).replace(/[^a-z]/gi, '').toLowerCase();
       tbl = (
         <RxTable
@@ -2515,27 +2512,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               key: 'p',
               label: product,
               ok: found === true ? true : false,
-              /* the reset sits on the same line as Found (the row stays short) */
-              value:
-                rxUnread(it) && found !== true ? (
-                  <span className="text-danger-text">Can’t read the photo</span>
-                ) : (
-                  <>
-                    <RxFound found={found === true} anyway={Boolean(it.anyway)} />
-                    {found === true && qtyMoved ? <RxReset was={ai != null ? `AI read ${ai}` : qtyBase != null ? `Was ${qtyBase}` : 'Not counted'} onReset={() => patch(it.id, { qty: ai != null ? null : qtyBase })} /> : null}
-                  </>
-                ),
-              /* the count goes back to what the AI read — or, when the AI didn't count, to where the rep started (up or down) */
-              end:
-                found === true ? (
-                  <RxQtyMini label={`How many ${product}`} value={qty} changed={qtyMoved} onChange={(v) => patch(it.id, (x) => ({ qty: v, ...(x.qty0 === undefined ? { qty0: rxCount(x) } : {}) }))} />
-                ) : null,
+              /* 7 Dec 2026 (user) · just the values, changed in place — no “was 8”, no undo pills */
+              value: rxUnread(it) && found !== true ? <span className="text-danger-text">Can’t read the photo</span> : <RxFound found={found === true} anyway={Boolean(it.anyway)} />,
+              end: found === true ? <RxQtyMini label={`How many ${product}`} value={qty} onChange={(v) => patch(it.id, { qty: v })} /> : null,
               foot:
-                found === true ? (
-                  qty == null ? (
-                    <span className="text-ds-muted">Set how many</span>
-                  ) : null
-                ) : it.anyway ? (
+                found === true ? null : it.anyway ? (
                   <span className="text-ds-secondary">
                     It goes marked “not found” ·{' '}
                     <button type="button" onClick={() => patch(it.id, { anyway: 0 })} className="font-semibold text-brand-text hover:underline">
@@ -2554,7 +2535,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                   label: 'Doctor',
                   ok: true,
                   value: it.doctor.label,
-                  foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : aiPick ? <span className="text-ds-muted">Found by the AI</span> : null,
+                  foot: differs ? <span className="text-ds-muted">The photo says “{read}”</span> : null,
                   end: (
                     <DoctorSelect
                       {...pickFor(it)}
@@ -2578,17 +2559,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     patch(it.id, { date: v && v !== dateAi ? v : '' });
                   }}
                   aria-label="Date on the prescription"
-                  className={cx(
-                    '-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
-                    it.date && 'bg-warning-wash',
-                  )}
+                  className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"
                 />
               ),
-              foot: it.date ? (
-                <RxReset was={dateAi ? `Photo says ${dateAi}` : 'Not on the photo'} onReset={() => patch(it.id, { date: '' })} />
-              ) : !date ? (
-                <span className="text-ds-muted">Not on the photo — set it</span>
-              ) : null,
             },
           ]}
         />

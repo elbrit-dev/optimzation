@@ -85,19 +85,3 @@ export function RxFoundSwitch({ found, onChange }) {
     </span>
   );
 }
-
-/* 7 Dec 2026 · a value changed from what the photo / the rep said: ONE small button that says what it was and puts it
-   back ("↺ AI read 8") — the same up or down, the same on every level */
-export function RxReset({ was, onReset }) {
-  return (
-    <button
-      type="button"
-      onClick={onReset}
-      aria-label={`Put it back: ${was}`}
-      className="inline-flex h-6 items-center gap-1 self-center rounded-full border border-warning-border bg-warning-wash px-2 text-11 font-semibold leading-none text-warning-text transition-[filter,transform] hover:brightness-95 active:scale-[0.97]"
-    >
-      <Icon name="replay" size="var(--fs-10, 10px)" />
-      {was}
-    </button>
-  );
-}

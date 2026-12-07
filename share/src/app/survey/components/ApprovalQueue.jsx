@@ -12,7 +12,7 @@ import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, p
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
-import { RxFound, RxFoundSwitch, RxReset, RxTable } from './RxTable';
+import { RxFound, RxFoundSwitch, RxTable } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
 
@@ -676,10 +676,8 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
     const ph = (row.rx?.photos || []).find((x) => x.url === f.url) || {};
     const product = row.rx?.product || 'The product';
     const found = value?.rx_found && f.url in value.rx_found ? value.rx_found[f.url] : Boolean(ph.found);
-    const foundChanged = Boolean(value?.rx_found && f.url in value.rx_found && value.rx_found[f.url] !== Boolean(ph.found));
     const dateKey = f.ai?.fields && Object.keys(f.ai.fields).find((k) => /date/i.test(k));
     const dateVal = dateKey ? f.ai.fields[dateKey] : value?.rx_date?.[f.url] ?? ph.date ?? '';
-    const dateWas = dateKey ? (f.ai.orig || f.ai.fields)[dateKey] : ph.date ?? '';
     const setDate = (val) =>
       dateKey
         ? set(q.id, list.map((x) => (x.url === f.url ? { ...x, touched: true, ai: { ...x.ai, orig: x.ai.orig || { ...x.ai.fields }, fields: { ...x.ai.fields, [dateKey]: val } } } : x)))
@@ -690,16 +688,6 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
     const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(String(dateVal || '').trim());
     const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
     /* 7 Dec 2026 · the same table as the card: Doctor, Date, then the medicine — each changed in its row */
-    const qtyNote =
-      found && qtyVal == null ? (
-        <span className="text-ds-muted">Type how many</span>
-      ) : found && !foundChanged && qtyVal != null && qtyVal !== qtyWas ? (
-        qtyWas != null ? (
-          <RxReset was={`Sent as ${qtyWas}`} onReset={() => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: qtyWas } }))} />
-        ) : (
-          <span className="text-ds-muted">Not counted when sent</span>
-        )
-      ) : null;
     return (
       <RxTable
         rows={[
@@ -710,19 +698,16 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
             value: <RxFoundSwitch found={found} onChange={(v) => onChange((cur) => ({ ...cur, rx_found: { ...(cur?.rx_found || {}), [f.url]: v } }))} />,
             foot: (
               <>
-                {foundChanged ? <span className="text-ds-muted">The rep sent it as {ph.found ? 'Found' : 'Not found'}</span> : null}
                 {found ? (
                   <span className="flex items-center gap-2 text-12 font-semibold text-heading">
                     How many
                     <RxQtyMini
                     label={`How many ${product}`}
                     value={qtyVal}
-                    changed={qtyVal !== qtyWas}
                     onChange={(n) => onChange((cur) => ({ ...cur, rx_qty: { ...(cur?.rx_qty || {}), [f.url]: n } }))}
                   />
                   </span>
                 ) : null}
-                {qtyNote}
               </>
             ),
           },
@@ -740,13 +725,9 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
                   setDate(d ? `${d[3]}/${d[2]}/${d[1]}` : '');
                 }}
                 aria-label="Date on the prescription"
-                className={cx(
-                  '-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none',
-                  String(dateVal || '') !== String(dateWas || '') && 'bg-warning-wash',
-                )}
+                className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"
               />
             ),
-            foot: String(dateVal || '') !== String(dateWas || '') ? <RxReset was={dateWas ? `Sent as ${dateWas}` : 'Not on the photo'} onReset={() => setDate(dateWas || '')} /> : null,
           },
         ]}
       />
