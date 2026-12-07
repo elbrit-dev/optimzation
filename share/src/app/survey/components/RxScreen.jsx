@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Icon, Sheet, cx } from '@/design-system';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen } from '../data/rx';
+import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -2490,7 +2490,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       : [e.g && n > 1 ? `${n} prescriptions` : '1 prescription', date ? `Dated ${date}` : ''].filter(Boolean);
     const found = it ? rxFound(it) : null;
     const read = it ? rxReadName(it) : '';
-    const aiPick = it?.doctor && it.match?.pick && it.doctor.name === it.match.pick;
     const qty = it ? rxCount(it) : null;
     const rows = [];
     let tbl = null;
@@ -2501,8 +2500,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     } else if (it && st !== 'error') {
       /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
          each changed right there (Change, the date picker, how many), and the card above follows */
-      const dm = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(date);
-      const iso = dm ? `${dm[3].length === 2 ? `20${dm[3]}` : dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}` : '';
+      const iso = rxIso(date);
       const dateAi = String(it.read?.fields?.date ?? '').trim();
       const differs = read && it.doctor && read.replace(/[^a-z]/gi, '').toLowerCase() !== String(it.doctor.label).replace(/[^a-z]/gi, '').toLowerCase();
       tbl = (
@@ -2553,10 +2551,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 <input
                   type="date"
                   value={iso}
+                  /* the same day as the AI read (whatever its writing) is no change; cleared is kept as "-" */
                   onChange={(ev) => {
-                    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ev.target.value);
-                    const v = d ? `${d[3]}/${d[2]}/${d[1]}` : '';
-                    patch(it.id, { date: v && v !== dateAi ? v : '' });
+                    const v = rxDmy(ev.target.value);
+                    patch(it.id, { date: !v ? (dateAi ? '-' : '') : rxIso(v) === rxIso(dateAi) ? '' : v });
                   }}
                   aria-label="Date on the prescription"
                   className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"

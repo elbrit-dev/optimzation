@@ -12,6 +12,7 @@ import { IMG_RX, answerOf, changedAnswers, filesOf, fillLabel, generalReasons, p
 import { AiCheck, QuestionCard, ReadAnswer } from './QuestionCard';
 import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
+import { rxDmy, rxIso } from '../data/rx';
 import { RxFound, RxFoundSwitch, RxTable } from './RxTable';
 import { PeekCards } from './PeekCards';
 import L from '@/app/approval-layout/components/look.module.css';
@@ -676,17 +677,14 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
     const ph = (row.rx?.photos || []).find((x) => x.url === f.url) || {};
     const product = row.rx?.product || 'The product';
     const found = value?.rx_found && f.url in value.rx_found ? value.rx_found[f.url] : Boolean(ph.found);
-    const dateKey = f.ai?.fields && Object.keys(f.ai.fields).find((k) => /date/i.test(k));
-    const dateVal = dateKey ? f.ai.fields[dateKey] : value?.rx_date?.[f.url] ?? ph.date ?? '';
-    const setDate = (val) =>
-      dateKey
-        ? set(q.id, list.map((x) => (x.url === f.url ? { ...x, touched: true, ai: { ...x.ai, orig: x.ai.orig || { ...x.ai.fields }, fields: { ...x.ai.fields, [dateKey]: val } } } : x)))
-        : onChange((cur) => ({ ...cur, rx_date: { ...(cur?.rx_date || {}), [f.url]: val } }));
+    /* 7 Dec 2026 fix · the date is the prescription's own (rx.date: what the card, the rep and Pulse show), changed as
+       rx_date — never the AI's raw read, which may be older than the rep's correction */
+    const dateVal = value?.rx_date && f.url in value.rx_date ? value.rx_date[f.url] : ph.date ?? '';
+    const setDate = (val) => onChange((cur) => ({ ...cur, rx_date: { ...(cur?.rx_date || {}), [f.url]: val } }));
     /* the count as sent (the rep's, else the AI's) is what "was" means here */
     const qtyWas = ph.qty != null ? Number(ph.qty) : null;
     const qtyVal = value?.rx_qty && f.url in value.rx_qty ? value.rx_qty[f.url] : qtyWas;
-    const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(String(dateVal || '').trim());
-    const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+    const iso = rxIso(dateVal);
     /* 7 Dec 2026 · the same table as the card: Doctor, Date, then the medicine — each changed in its row */
     return (
       <RxTable
@@ -720,10 +718,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
               <input
                 type="date"
                 value={iso}
-                onChange={(e) => {
-                  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
-                  setDate(d ? `${d[3]}/${d[2]}/${d[1]}` : '');
-                }}
+                onChange={(e) => setDate(rxDmy(e.target.value))}
                 aria-label="Date on the prescription"
                 className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"
               />
@@ -801,11 +796,6 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
                       slot={row.rx ? (k) => (/doctor/i.test(k) ? doctorRow(f) : null) : null}
                       onPatch={(fn) => set(q.id, list.map((x) => (x.url === f.url ? { ...x, ai: fn(x.ai), touched: true } : x)))}
                     />
-                  ) : row.rx ? (
-                    <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface px-2.5 py-1.5">
-                      <span className="text-11 leading-4 text-ds-muted">Doctor</span>
-                      {doctorRow(f)}
-                    </div>
                   ) : reads ? (
                     <span className="text-11 text-ds-muted">Nothing read from this file to correct.</span>
                   ) : null}
@@ -838,8 +828,10 @@ const editedOf = (row, value) => changedAnswers(row, valuesBack(value?.work || {
 const rxFlagsOf = (row, value) => {
   const ph = Object.fromEntries((row?.rx?.photos || []).map((p) => [p.url, p]));
   const found = Object.fromEntries(Object.entries(value?.rx_found || {}).filter(([u, v]) => ph[u] && Boolean(ph[u].found) !== v).map(([u, v]) => [u, v ? 1 : 0]));
-  const date = Object.fromEntries(Object.entries(value?.rx_date || {}).filter(([u, v]) => ph[u] && String(ph[u].date || '') !== String(v || '')));
-  const qty = Object.fromEntries(Object.entries(value?.rx_qty || {}).filter(([u, v]) => ph[u] && v != null && Number(ph[u].qty ?? -1) !== Number(v)));
+  const date = Object.fromEntries(Object.entries(value?.rx_date || {}).filter(([u, v]) => ph[u] && String(ph[u].date || '') !== String(v || '') && rxIso(ph[u].date) !== rxIso(v)));
+  /* 7 Dec 2026 fix · a count only for a photo that ends up with the product on it */
+  const endsFound = (u) => (u in found ? Boolean(found[u]) : Boolean(ph[u]?.found));
+  const qty = Object.fromEntries(Object.entries(value?.rx_qty || {}).filter(([u, v]) => ph[u] && endsFound(u) && v != null && Number(ph[u].qty ?? -1) !== Number(v)));
   return { found, date, qty };
 };
 const doctorsOf = (row, value) =>
@@ -1037,7 +1029,6 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     const ps = photosOf(it);
     const k = (peekMi[e.id] || 0) % Math.max(1, ps.length);
     const url = ps[k]?.url || null;
-    const rxp = (row.rx?.photos || []).find((x) => x.url === url) || null;
     const product = row.rx?.product || 'The product';
     const me = e.id === peekId;
     const mode = me ? peekMode : null;

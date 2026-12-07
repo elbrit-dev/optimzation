@@ -597,7 +597,17 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
             }}
             aria-hidden={!me}
             data-scrolled={me && zoomed && !full ? 'true' : undefined}
-            onClick={me ? undefined : () => onIndex(i)}
+            /* 7 Dec 2026 fix · a card beside the one shown is one tap target: the tap brings it to the middle, and nothing
+               on it (Approve, Send, ×) acts — the click is stopped before it reaches its buttons */
+            onClickCapture={
+              me
+                ? undefined
+                : (ev) => {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    onIndex(i);
+                  }
+            }
             /* on a wide screen the ones beside are darker (still solid): the one in the middle is the one you're on */
             className={cx('group/peek absolute left-0 top-0 origin-top-left overflow-hidden bg-[#f3f5f9] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)] will-change-transform', !me && 'cursor-pointer', !me && wide ? 'brightness-[0.5] transition-[filter] duration-200' : '')}
             style={{ width: w, height: h, opacity: 0 }}

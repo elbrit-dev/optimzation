@@ -43,8 +43,28 @@ export function rxFound(it) {
   return null;
 }
 export const rxReadName = (it) => String(it?.read?.fields?.doctor_name ?? '').trim();
-/* the date on it: the rep's when they changed it (7 Dec 2026), else what the AI read */
-export const rxDate = (it) => String(it?.date || (it?.read?.fields?.date ?? '')).trim();
+/* the date on it: the rep's when they changed it (7 Dec 2026; "-" = they cleared it), else what the AI read */
+export const rxDate = (it) => (it?.date === '-' ? '' : String(it?.date || (it?.read?.fields?.date ?? '')).trim());
+/* 7 Dec 2026 · a date as the AI wrote it ("28/11/2026", "28-11-26", "2026-11-28", "28 Nov 2026", "28-Nov-26") → yyyy-mm-dd
+   for the date picker ('' when it can't tell); day first, as on Indian prescriptions */
+const MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export function rxIso(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  const y4 = (y) => (y.length === 2 ? `20${y}` : y);
+  const ok = (y, m, d) => (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '');
+  let m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(t);
+  if (m) return ok(m[1], m[2], m[3]);
+  m = /^(\d{1,2})[/.\s-](\d{1,2})[/.\s-](\d{2}|\d{4})$/.exec(t);
+  if (m) return ok(y4(m[3]), m[2], m[1]);
+  m = /^(\d{1,2})(?:st|nd|rd|th)?[\s/.-]*([a-z]{3})[a-z]*[\s/.,-]*(\d{2}|\d{4})$/.exec(t);
+  if (m && MON3.includes(m[2])) return ok(y4(m[3]), MON3.indexOf(m[2]) + 1, m[1]);
+  return '';
+}
+/* yyyy-mm-dd → dd/mm/yyyy (as the ERP keeps it) */
+export const rxDmy = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+};
 /* 5 Dec 2026 · HOW MANY of the product the prescription has (the AI counts it: tablets, capsules, sachets); the rep can
    change it — `it.qty` — and the approver too. null: not counted (not on it, or the AI couldn't tell) */
 const posInt = (v) => {
