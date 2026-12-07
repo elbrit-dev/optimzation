@@ -55,7 +55,7 @@ export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
   return {
     key: 'all',
     label: 'Total',
-    ok: have === n ? true : null,
+    ok: true /* a ✓ like the other rows (it only shows when the product is on one) */,
     value: (
       <span title={`${have} of ${n} prescriptions have it${uncounted ? ` · ${uncounted} not counted` : ''}`}>
         {product} : <span className="tabular-nums">{total}</span>
