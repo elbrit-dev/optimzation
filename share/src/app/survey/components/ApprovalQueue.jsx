@@ -1299,7 +1299,8 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
           chips={CHIPS}
           showAmount={false}
           bulk={{ label: 'Approve all' }}
-          views={['list', 'cards']}
+          /* 7 Dec 2026 · one card for everything: a waiting answer opens as the peek card (no separate swipe deck) */
+          views={['list']}
           undoMs={undoMs}
           defaultView="list"
           onOpenItem={peekOpen}
