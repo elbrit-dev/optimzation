@@ -51,9 +51,8 @@ export function RxFound({ found, anyway = false }) {
 export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
   /* 7 Dec 2026 (user) · only when the Elbrit product is on at least one of them: no total of nothing */
   if (!n || n < 2 || !have) return null;
-  /* 7 Dec 2026 (user) · ONE SHORT LINE, IN WORDS: "Total CALBRIT 60K · from 2 prescriptions ······ 18" */
-  const note = [`from ${n} prescriptions`, have < n ? `${have} have it` : '', uncounted ? `${uncounted} not counted` : ''].filter(Boolean).join(' · ');
-  return { key: 'all', total: true, title: `Total ${product}`, label: note, value: String(total) };
+  /* 7 Dec 2026 (user) · ONE LINE: "Total : CALBRIT 60K : 30" */
+  return { key: 'all', total: true, product, value: String(total), label: `${have} of ${n} prescriptions have it${uncounted ? ` · ${uncounted} not counted` : ''}` };
 }
 
 export function RxTable({ rows, label = 'The prescription', className = '' }) {
@@ -61,12 +60,12 @@ export function RxTable({ rows, label = 'The prescription', className = '' }) {
     <dl aria-label={label} className={cx('m-0 flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface', className)}>
       {rows.filter(Boolean).map((r) =>
         r.total ? (
-          <div key={r.key} className="flex items-center gap-2 bg-sunken/70 px-3 py-2">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <dt className="truncate text-13 font-bold leading-5 text-heading">{r.title}</dt>
-              <span className="truncate text-11 leading-4 text-ds-muted">{r.label}</span>
-            </span>
-            <dd className="m-0 shrink-0 text-[20px] font-bold tabular-nums leading-6 text-heading">{r.value}</dd>
+          <div key={r.key} title={r.label} className="flex items-baseline gap-1.5 bg-sunken/70 px-3 py-2.5 text-14 leading-5">
+            <dt className="shrink-0 font-bold text-heading">Total</dt>
+            <span aria-hidden="true" className="text-ds-muted">:</span>
+            <span className="min-w-0 truncate font-semibold text-heading">{r.product}</span>
+            <span aria-hidden="true" className="text-ds-muted">:</span>
+            <dd className="m-0 shrink-0 text-[18px] font-bold tabular-nums text-heading">{r.value}</dd>
           </div>
         ) : (
         <div key={r.key} className="flex items-start gap-2.5 px-3 py-2.5">

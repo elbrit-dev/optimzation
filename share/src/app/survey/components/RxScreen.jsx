@@ -2630,7 +2630,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             {e.r
               ? 'Upload a new photo'
               : qty
-                ? `${qty} × ${product}`
+                ? `Total : ${product} : ${qty}`
                 : st === 'reading'
                   ? 'Reading the photo…'
                   : (g ? g.nf.length : st === 'notfound')
