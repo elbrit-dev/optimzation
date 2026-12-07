@@ -438,9 +438,8 @@ function LocalDaysSheet() {
                   </span>
                   <span className="truncate text-[11.5px] text-gray-500">
                     {trip.days.length > 1 ? `${rangeLabel(trip.from, trip.to)} · ` : ""}
-                    {trip.km > 0 ? (trip.kind === "day" ? `${trip.km}+${trip.km} km · ` : `${trip.km} km · `) : ""}TA{" "}
-                    {calc.taClaimed != null && calc.taClaimed !== calc.ta && <s className="text-gray-400">{inr(calc.taClaimed)}</s>}{" "}
-                    <span className={calc.taClaimed != null && calc.taClaimed !== calc.ta ? "font-bold text-amber-700" : ""}>{inr(taShown(calc))}</span> · DA {inr(calc.da)}
+                    {/* 7 Dec 2026 (the user): the rep sees only the amounts as paid -- never a change or why */}
+                    {trip.km > 0 ? (trip.kind === "day" ? `${trip.km}+${trip.km} km · ` : `${trip.km} km · `) : ""}TA {inr(taShown(calc))} · DA {inr(calc.da)}
                     {trip.days.some((dd) => dd.flight) ? " · travel by company, TA ₹0 there" : ""}
                   </span>
                   {trip.days.some((dd) => dd.stayRun) && (
@@ -460,10 +459,7 @@ function LocalDaysSheet() {
                   )}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
-                  <span className="flex items-baseline gap-1">
-                    {calc.taClaimed != null && calc.taClaimed !== calc.ta && <s className="text-[11.5px] text-gray-400">{inr(calc.total - calc.ta + calc.taClaimed)}</s>}
-                    <b className="text-[14px] font-extrabold text-gray-900">{inr(totalShown(calc))}</b>
-                  </span>
+                  <b className="text-[14px] font-extrabold text-gray-900">{inr(totalShown(calc))}</b>
                   <StatusPill claim={claim} className="px-1.5 text-[9.5px]" />
                   {tk?.total > 0 && (
                     <span className="flex items-center gap-1">
@@ -495,17 +491,6 @@ function LocalDaysSheet() {
                       />
                     ))}
                   </ol>
-                  {/* the officer's / final check's change, with why */}
-                  {(claim.changes || []).length > 0 && (
-                    <div className="flex flex-col gap-0.5 rounded-xl bg-amber-50 px-2.5 py-2 text-[12px] leading-snug text-amber-900">
-                      {claim.changes.map((a) => (
-                        <span key={a.id}>
-                          {a.type === "Travel" ? "TA" : a.type} · {dayLabel(a.date)}: <s>{inr(a.amount)}</s> → <b>{inr(a.final)}</b>
-                          {a.reason ? ` — “${a.reason}”` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                   {claim.officer?.decision === "rejected" && (
                     <span className="rounded-xl bg-rose-50 px-2.5 py-2 text-[12px] leading-snug text-rose-900">
                       <b>Rejected by {f.manager}</b>
@@ -650,16 +635,6 @@ function TripCard({ item, onOpen }) {
         </span>
       </span>
     </button>
-    {calc.taClaimed != null && calc.taClaimed !== calc.ta && (
-      <div className="border-t border-gray-100 px-2 py-1">
-        <span className="flex w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-extrabold text-amber-800" title={(claim.changes || []).map((a) => a.reason).filter(Boolean).join(" · ")}>
-          <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="truncate">
-            TA changed <s className="font-semibold opacity-70">{inr(calc.taClaimed)}</s> → {inr(calc.ta)}
-          </span>
-        </span>
-      </div>
-    )}
     {/* the extra row: ICONS ONLY (24 Nov 2026, the user) -- what the company
         paid and the car request; the days inside say the rest. The car is
         still asked for from the month summary card (14 Nov 2026). */}
@@ -2049,26 +2024,8 @@ function TripSheet({ item }) {
             </span>
           </div>
         )}
-        {/* amounts changed after it was sent: by the reporting officer, or on
-            the final check -- who, what and why (13 Nov 2026) */}
-        {(claim.changes || []).length > 0 && (
-          <div className="mt-1.5 flex flex-col gap-1 rounded-2xl bg-amber-50 px-3.5 py-2.5 text-[12.5px] leading-snug text-amber-900">
-            <b className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">
-              {claim.changes.every((a) => a.step === "officer" || (a.step !== "final" && f.approverId && a.by.toLowerCase() === f.approverId)) ? `Changed by ${f.manager}` : "Changed after you sent it"}
-            </b>
-            {claim.changes.map((a) => {
-              const officer = a.step === "officer" || (a.step !== "final" && f.approverId && a.by.toLowerCase() === f.approverId);
-              const named = (mc?.adjustments || []).find((x) => x.date === a.date && x.type === a.type)?.by;
-              return (
-                <span key={a.id}>
-                  {a.type === "Travel" ? "TA" : a.type} · {dayLabel(a.date)}: <s>{inr(a.amount)}</s> → <b>{inr(a.final)}</b>
-                  {officer ? "" : ` · on the final check${named || a.by ? ` by ${named || a.by}` : ""}`}
-                  {a.reason ? ` — “${a.reason}”` : ""}
-                </span>
-              );
-            })}
-          </div>
-        )}
+        {/* 7 Dec 2026 (the user): no "changed after you sent it" box -- the
+            trip shows only its amounts as paid (was: who, what and why, 13 Nov) */}
         <div className="mt-1.5 flex flex-col gap-2 rounded-2xl border border-blue-100 bg-blue-50 px-3.5 py-3">
           <div className="flex items-start justify-between gap-3">
             <small className="block pt-1 text-[11.5px] font-extrabold uppercase tracking-wider text-blue-700">Trip cost</small>
@@ -2097,18 +2054,12 @@ function TripSheet({ item }) {
             <div className="flex items-baseline gap-2">
               <span className="w-8 shrink-0 text-[12.5px] font-extrabold text-gray-500">TA</span>
               <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-gray-600">{taBasis}</span>
-              <span className="flex shrink-0 items-baseline gap-1.5">
-                {calc.taClaimed != null && calc.taClaimed !== calc.ta && <s className="text-[12.5px] tabular-nums text-gray-400">{inr(calc.taClaimed)}</s>}
-                <b className="text-[16px] font-extrabold tabular-nums text-gray-900">{inr(taShown(calc))}</b>
-              </span>
+              <b className="shrink-0 text-[16px] font-extrabold tabular-nums text-gray-900">{inr(taShown(calc))}</b>
             </div>
             <div className="flex items-baseline gap-2">
               <span className="w-8 shrink-0 text-[12.5px] font-extrabold text-gray-500">DA</span>
               <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-gray-600">{daBasis}</span>
-              <span className="flex shrink-0 items-baseline gap-1.5">
-                {calc.daClaimed != null && calc.daClaimed !== calc.da && <s className="text-[12.5px] tabular-nums text-gray-400">{inr(calc.daClaimed)}</s>}
-                <b className="text-[16px] font-extrabold tabular-nums text-gray-900">{inr(calc.da)}</b>
-              </span>
+              <b className="shrink-0 text-[16px] font-extrabold tabular-nums text-gray-900">{inr(calc.da)}</b>
             </div>
             {/* the office's own amounts on this trip (ERP Field Trip Adjustment, 29 Nov 2026) -- already in TA / DA above */}
             {(calc.office || []).map((r) => (

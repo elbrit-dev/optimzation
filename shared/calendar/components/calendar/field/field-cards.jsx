@@ -460,7 +460,6 @@ export function useFuelUpload(c) {
 const STEP = { raised: ["Open", "border-red-200 bg-red-50 text-red-700"], prog: ["In progress", "border-amber-200 bg-amber-50 text-amber-700"], done: ["Resolved", "border-green-200 bg-green-50 text-green-700"] };
 export function HelpSheet({ TripHelp }) {
   const f = useFieldExpenses();
-  const [tab, setTab] = useState(f.sheet?.tab || "tickets");
   // { item, chat } -- a request opened (chat = its name) or a new one (chat null)
   const [open, setOpen] = useState(null);
   const list = f.helpAll || [];
@@ -468,24 +467,28 @@ export function HelpSheet({ TripHelp }) {
   const rows = list
     .map((t) => ({ t, k: helpState(t.status, t.team), item: itemOf(t) }))
     .sort((a, b) => String(b.t.creation).localeCompare(String(a.t.creation)));
-  const openRows = rows.filter((r) => r.k !== "done");
-  const doneRows = rows.filter((r) => r.k === "done");
+  // 7 Dec 2026 (the user): one card, no tabs -- requests swipe sideways (open first), how it works below
+  const ordered = [...rows.filter((r) => r.k !== "done"), ...rows.filter((r) => r.k === "done")];
   useEffect(() => {
-    if (tab === "tickets") f.actions?.seenHelp?.();
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+    f.actions?.seenHelp?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const Row = ({ r }) => {
+  const Req = ({ r }) => {
     const fresh = r.k !== "done" && (r.t.team || 0) > helpSeen(r.t.name);
     return (
-      <button type="button" onClick={() => r.item && setOpen({ item: r.item, chat: r.t.name })} className="flex w-full flex-col gap-0.5 border-t border-gray-100 px-4 py-3 text-left first:border-t-0 active:bg-gray-50">
+      <button
+        type="button"
+        disabled={!r.item}
+        onClick={() => r.item && setOpen({ item: r.item, chat: r.t.name })}
+        className="flex w-[152px] shrink-0 snap-start flex-col gap-1 rounded-2xl bg-white p-3 text-left ring-1 ring-gray-100 transition active:scale-[0.98] active:bg-gray-50 enabled:cursor-pointer enabled:hover:ring-gray-300"
+      >
         <span className="flex items-center gap-1.5">
-          <b className="truncate text-[14px] font-semibold text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
+          <span className={cn("rounded-md border px-2 py-px text-[11px] font-semibold", STEP[r.k][1])}>{fresh ? "Replied" : STEP[r.k][0]}</span>
           {fresh && <i className="h-[7px] w-[7px] shrink-0 rounded-full bg-orange-500" />}
-          <span className={cn("ml-auto shrink-0 rounded-md border px-2 py-px text-[11px] font-semibold", STEP[r.k][1])}>{fresh ? "Replied" : STEP[r.k][0]}</span>
         </span>
-        <small className="text-[12px] text-gray-400">
-          {spanLabel(r.t.from, r.t.to)} · {r.t.name}
-        </small>
+        <b className="mt-1 truncate text-[14px] font-semibold text-gray-900">{r.item ? r.item.trip.name.split(" · ")[0] : "Request"}</b>
+        <small className="text-[12px] text-gray-500">{spanLabel(r.t.from, r.t.to)}</small>
+        <small className="truncate text-[11px] text-gray-500">{r.t.name}</small>
       </button>
     );
   };
@@ -493,49 +496,27 @@ export function HelpSheet({ TripHelp }) {
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-hidden bg-gray-50">
       <div className="bg-white px-4 pb-3">
         <ModalTitle className="pr-10 text-[17px] font-bold text-gray-900">Help</ModalTitle>
-        <div className="mt-3 flex rounded-xl bg-gray-100 p-[3px]">
-          {[
-            ["tickets", `My requests · ${list.length}`],
-            ["how", "How it works"],
-          ].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setTab(k)} className={cn("flex-1 rounded-[10px] py-1.5 text-[13px] font-semibold", tab === k ? "bg-white text-gray-900 shadow-sm" : "text-gray-500")}>
-              {l}
-            </button>
-          ))}
-        </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3">
-        {tab === "tickets" ? (
-          <>
-            {openRows.length > 0 && (
-              <section className="flex flex-col gap-2">
-                <span className="flex px-1 text-[12px] font-bold uppercase tracking-wide text-gray-600">
-                  Open<span className="ml-auto font-semibold normal-case tracking-normal text-gray-500">{openRows.length}</span>
-                </span>
-                <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-gray-100">
-                  {openRows.map((r) => (
-                    <Row key={r.t.name} r={r} />
-                  ))}
-                </div>
-              </section>
-            )}
-            {doneRows.length > 0 && (
-              <section className="flex flex-col gap-2">
-                <span className="flex px-1 text-[12px] font-bold uppercase tracking-wide text-gray-600">
-                  Resolved<span className="ml-auto font-semibold normal-case tracking-normal text-gray-500">{doneRows.length}</span>
-                </span>
-                <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-gray-100">
-                  {doneRows.map((r) => (
-                    <Row key={r.t.name} r={r} />
-                  ))}
-                </div>
-              </section>
-            )}
-            {!rows.length && <p className="px-1 py-6 text-center text-[13px] text-gray-500">No help requests this month.</p>}
-          </>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain py-3">
+        <span className="flex px-5 text-[12px] font-bold uppercase tracking-wide text-gray-600">
+          My requests<span className="ml-auto font-semibold normal-case tracking-normal text-gray-500">{list.length}</span>
+        </span>
+        {ordered.length ? (
+          <div className="flex shrink-0 snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {ordered.map((r) => (
+              <Req key={r.t.name} r={r} />
+            ))}
+          </div>
         ) : (
-          <HowItWorks />
+          <p className="mx-4 rounded-2xl bg-white px-4 py-4 text-center text-[13px] text-gray-500 ring-1 ring-gray-100">No help requests this month.</p>
         )}
+        <div className="flex flex-col gap-3 px-4 pt-1">
+          <span className="flex items-center gap-2 px-1">
+            <b className="text-[12px] font-bold uppercase tracking-wide text-gray-600">How it works</b>
+            <i className="h-px flex-1 bg-gray-200" />
+          </span>
+          <HowItWorks />
+        </div>
       </div>
       {/* 27 Nov 2026 (the user): no new request from here -- it is raised on the trip it is about */}
       <p className="border-t border-gray-100 bg-white px-4 pb-4 pt-3 text-center text-[12.5px] text-gray-500">

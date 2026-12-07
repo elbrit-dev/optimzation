@@ -13,7 +13,7 @@ import { BedDouble, Car, ChevronRight, Info, Loader2, Route, Undo2, Zap } from "
 import { cn } from "@calendar/lib/utils";
 import { ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
-import { TRAVEL_TYPES, dayLabel, inr, rangeLabel } from "@calendar/lib/field-expenses/field-days";
+import { TRAVEL_TYPES, inr, rangeLabel } from "@calendar/lib/field-expenses/field-days";
 import { FUEL_PRICE, MILEAGE_KM_PER_L, fuelCost } from "@calendar/lib/field-expenses/claim-rules";
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { ownLineTotals } from "@calendar/lib/field-expenses/erp-claim";
@@ -152,6 +152,10 @@ export function KpiSheet() {
   // own car and cab bills as rows of their own (no days)
   if (own.count) kinds.push(["Own car", { days: null, ta: own.total, da: 0 }]);
   if (cab.count) kinds.push(["Cab bills", { days: null, ta: cab.total, da: 0 }]);
+  // the claim's trips, day by day, at what they are paid (7 Dec 2026, the
+  // user: never a change or its reason -- tapping one opens its trip card)
+  const KIND = { hq: ["HQ", "bg-slate-100 text-slate-600"], day: ["EQ", "bg-sky-50 text-sky-800"], tour: ["OS", "bg-indigo-50 text-indigo-700"] };
+  const inClaim = f.claimed.filter((x) => x.claim.status !== "unclaimed" && x.claim.status !== "rejected").sort((a, b) => a.trip.from.localeCompare(b.trip.from));
 
   return (
     <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&>*]:shrink-0 gap-3">
@@ -258,21 +262,32 @@ export function KpiSheet() {
             <Stand label="In approval" value={ta.submitted + da.submitted} hi />
           </div>
         ) : null}
-        {/* what was changed -- by the reporting officer or on the final check --
-            who changed it and why (20 Nov 2026: the officer's change sat under
-            "Changed on the final check", dates read "01/10") */}
-        {mc?.adjustments?.length > 0 && (
-          <div className="flex flex-col gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] leading-snug text-amber-900">
-            <b className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">
-              {mc.adjustments.every((a) => a.byOfficer) ? "Changed by your manager" : mc.adjustments.some((a) => a.byOfficer) ? "Changes to this claim" : "Changed on the final check"}
-            </b>
-            {mc.adjustments.map((a, i) => (
-              <span key={i}>
-                {a.type === "Travel" ? "TA" : a.type} · {dayLabel(a.date)}: <s>{inr(a.amount)}</s> → <b>{inr(a.final)}</b>
-                {a.by ? ` · ${a.byOfficer ? "manager" : "final check"}, ${a.by}` : ""}
-                {a.reason ? ` — “${a.reason}”` : ""}
-              </span>
-            ))}
+        {/* 7 Dec 2026 (the user): the claim's trips day by day at what they are
+            paid -- no "changed on the final check", no old amounts, no reasons
+            (was: each change with who and why, 13/20 Nov); a row opens its trip card */}
+        {mc && inClaim.length > 0 && (
+          <div className="overflow-hidden rounded-xl border border-gray-100">
+            {inClaim.map((x) => {
+              const k = KIND[x.trip.kind] || KIND.day;
+              return (
+                <button
+                  key={x.trip.id}
+                  type="button"
+                  onClick={() => f.openTrip(x.trip.id)}
+                  className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2.5 text-left first:border-t-0 hover:bg-gray-50 active:bg-gray-50"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <b className="truncate text-[13.5px] font-bold text-gray-900">{rangeLabel(x.trip.from, x.trip.to)}</b>
+                      <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[10px] font-extrabold", k[1])}>{k[0]}</span>
+                    </span>
+                    <small className="block truncate text-[12px] text-gray-500">{x.trip.places?.length ? x.trip.places.join(" → ") : x.trip.name}</small>
+                  </span>
+                  <b className="shrink-0 text-[13.5px] font-extrabold tabular-nums text-gray-900">{inr(taOf(x) + daOf(x))}</b>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+                </button>
+              );
+            })}
           </div>
         )}
         <Note>
