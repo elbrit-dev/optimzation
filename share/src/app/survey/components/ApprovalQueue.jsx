@@ -1100,12 +1100,22 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     const why = row.rx?.photos?.length && nf ? `${product} not found${row.rx.photos.length > 1 ? ` on ${nf} of ${row.rx.photos.length}` : ''}` : String(ai.why || '').replace(/^(.*?):\s*not met\s*:\s*/i, '$1: ');
     const tone = row.auto || ai.state === 'clear' ? 'ok' : ai.state === 'clerk' ? 'warn' : '';
     const SEC = 'text-11 font-bold uppercase tracking-[0.06em] text-ds-muted';
-    const kv = (label, value) => (
-      <div key={label} className="flex min-w-0 flex-col gap-0.5 rounded-xl border border-line px-3 py-2">
-        <dt className="text-11 text-ds-muted">{label}</dt>
-        <dd className="break-words text-13 font-semibold text-heading">{value}</dd>
+    /* 7 Dec 2026 (user): one table, as the editor — rows split by lines, a small label over the value */
+    const mk = (ok) => (
+      <span aria-hidden="true" className={cx('mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-extrabold', ok ? 'bg-success-wash text-success' : 'bg-danger-wash text-danger-text')}>
+        {ok ? '✓' : '✕'}
+      </span>
+    );
+    const kv = (label, value, mark) => (
+      <div key={label} className="flex items-start gap-2 px-3 py-2">
+        {mark === undefined ? null : mk(mark)}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <dt className="text-11 leading-4 text-ds-muted">{label}</dt>
+          <dd className="break-words text-13 font-semibold text-heading">{value}</dd>
+        </span>
       </div>
     );
+    const TBL = 'flex flex-col divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-surface';
     const allPh = row.rx?.photos || [];
     const nPh = allPh.length;
     const havePh = allPh.filter((x) => x.found).length;
@@ -1178,45 +1188,48 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
                 <h4 className={SEC}>
                   Prescription{nPh > 1 ? ` · photo ${k + 1} of ${nPh}` : ''}
                 </h4>
-                <div className={cx('flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5', rxp?.found ? 'border-success' : 'border-danger-border')}>
-                  {rxp?.found ? (
-                    <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
-                      <Icon name="check" size="sm" />
-                      Found
+                <dl className={TBL}>
+                  <div className="flex items-start gap-2 px-3 py-2">
+                    {mk(Boolean(rxp?.found))}
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <dt className="text-11 leading-4 text-ds-muted">{product} on the prescription</dt>
+                      <dd className="flex flex-wrap items-center gap-2">
+                        {rxp?.found ? (
+                          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-success-wash px-2.5 text-12 font-bold text-success">
+                            <Icon name="check" size="sm" />
+                            Found
+                          </span>
+                        ) : (
+                          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
+                            <Icon name="times" size="sm" />
+                            Not found
+                          </span>
+                        )}
+                        {!rxp?.found && rxp?.anyway ? <span className="text-12 text-ds-secondary">sent anyway</span> : null}
+                        {rxp?.found && rxp.qty != null ? <span className="ml-auto text-16 font-bold tabular-nums text-heading">× {rxp.qty}</span> : null}
+                      </dd>
+                      {!rxp?.found ? (
+                        <span className="flex flex-wrap gap-1.5 pt-0.5">
+                          {[
+                            ['retake', 'camera', 'Ask to retake'],
+                            ['reupload', 'upload', 'Ask to reupload'],
+                          ].map(([kk, icon, label]) => (
+                            <button
+                              key={kk}
+                              type="button"
+                              onClick={() => askBack(it, kk)}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-12 font-semibold text-heading hover:bg-sunken"
+                            >
+                              <Icon name={icon} size="sm" />
+                              {label}
+                            </button>
+                          ))}
+                        </span>
+                      ) : null}
                     </span>
-                  ) : (
-                    <span className="inline-flex h-7 items-center gap-1 rounded-full bg-danger-wash px-2.5 text-12 font-bold text-danger-text">
-                      <Icon name="times" size="sm" />
-                      Not found
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-14 font-semibold text-heading">
-                    {product}
-                    {!rxp?.found && rxp?.anyway ? ' · sent anyway' : ''}
-                  </span>
-                  {rxp?.found ? <span className="text-16 font-bold tabular-nums text-heading">{rxp.qty != null ? `× ${rxp.qty}` : ''}</span> : null}
-                </div>
-                {!rxp?.found ? (
-                  <span className="flex flex-wrap gap-1.5">
-                    {[
-                      ['retake', 'camera', 'Ask to retake'],
-                      ['reupload', 'upload', 'Ask to reupload'],
-                    ].map(([kk, icon, label]) => (
-                      <button
-                        key={kk}
-                        type="button"
-                        onClick={() => askBack(it, kk)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-13 font-semibold text-heading hover:bg-sunken"
-                      >
-                        <Icon name={icon} size="sm" />
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                ) : null}
-                <dl className="grid grid-cols-2 gap-2">
-                  {kv('Doctor as read', rxp?.read || '—')}
-                  {kv('Date on it', rxp?.date || '—')}
+                  </div>
+                  {kv('Doctor as read', rxp?.read || '—', Boolean(rxp?.read))}
+                  {kv('Date on it', rxp?.date || '—', Boolean(rxp?.date))}
                 </dl>
                 {nPh > 1 ? (
                   <p className="text-12 text-ds-secondary">
@@ -1233,7 +1246,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
             {details.length ? (
               <section className="flex flex-col gap-2">
                 <h4 className={SEC}>Details</h4>
-                <dl className="grid grid-cols-2 gap-2">{details.map(([l, v]) => kv(l, v))}</dl>
+                <dl className={TBL}>{details.map(([l, v]) => kv(l, v))}</dl>
               </section>
             ) : null}
           </>
@@ -1287,13 +1300,10 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
       );
     return (
       <div className="flex items-center gap-2">
-        <button type="button" className={ghost} onClick={() => { setPeekMode('return'); setPeekNote(''); }}>
-          <Icon name="replay" size="sm" />
-          Return
-        </button>
-        <button type="button" className={cx(ghost, 'hover:text-danger-text')} onClick={() => { setPeekMode('reject'); setPeekNote(''); }}>
-          <Icon name="times" size="sm" />
-          Reject
+        {/* 7 Dec 2026 · ONE "no", as the survey is set: Send back (the rep redoes it) or Reject (final) */}
+        <button type="button" className={cx(ghost, 'min-w-[64px] hover:text-danger-text')} onClick={() => { setPeekMode(it.redo ? 'return' : 'reject'); setPeekNote(''); }}>
+          <Icon name={it.redo ? 'replay' : 'times'} size="sm" />
+          {it.redo ? 'Send back' : 'Reject'}
         </button>
         {it.canEdit ? (
           <button type="button" className={ghost} onClick={() => { setPeekVal(startValues(it.row)); setPeekMode('edit'); }}>
