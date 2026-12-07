@@ -51,8 +51,17 @@ export function RxFound({ found, anyway = false }) {
 export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
   /* 7 Dec 2026 (user) · only when the Elbrit product is on at least one of them: no total of nothing */
   if (!n || n < 2 || !have) return null;
-  /* 7 Dec 2026 (user) · ONE LINE: "Total : CALBRIT 60K : 30" */
-  return { key: 'all', total: true, product, value: String(total), label: `${have} of ${n} prescriptions have it${uncounted ? ` · ${uncounted} not counted` : ''}` };
+  /* 7 Dec 2026 (user) · A ROW LIKE THE OTHERS: a small "Total" over "CALBRIT 60K : 30", the same size as Doctor and Date */
+  return {
+    key: 'all',
+    label: 'Total',
+    ok: have === n ? true : null,
+    value: (
+      <span title={`${have} of ${n} prescriptions have it${uncounted ? ` · ${uncounted} not counted` : ''}`}>
+        {product} : <span className="tabular-nums">{total}</span>
+      </span>
+    ),
+  };
 }
 
 export function RxTable({ rows, label = 'The prescription', className = '' }) {
