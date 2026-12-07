@@ -49,7 +49,8 @@ export function RxFound({ found, anyway = false }) {
 /* 7 Dec 2026 · A DOCTOR'S SEVERAL PRESCRIPTIONS: one more row, last, with the total of the medicine over all of them
    ("All 3 prescriptions · 19 × CALBRIT 60K", and "2 of 3 have it" when not all do). null for one prescription. */
 export function rxTotalRow({ n, have, total, uncounted = 0, product }) {
-  if (!n || n < 2) return null;
+  /* 7 Dec 2026 (user) · only when the Elbrit product is on at least one of them: no total of nothing */
+  if (!n || n < 2 || !have) return null;
   /* 7 Dec 2026 (user) · ONE SHORT LINE, like a bill's total: "Total · 2 prescriptions · 1 with CALBRIT 60K      × 30" */
   const note = [`${n} prescriptions`, have === n ? '' : have ? `${have} with ${product}` : `none with ${product}`, uncounted ? `${uncounted} not counted` : ''].filter(Boolean).join(' · ');
   return { key: 'all', total: true, label: note, value: have ? `× ${total}` : '—', none: !have };
