@@ -1250,10 +1250,9 @@ function NonRepView({ conn }) {
 function UnlockBody({ r, leaveTypes, busy, onSave }) {
   const days = r.days_now || [];
   const [marks, setMarks] = useState({});
-  const [n, setN] = useState(3);
   const [note, setNote] = useState("");
-  const left = days.filter((d) => marks[d] === "rep").length;
-  const opts = ["LOP", ...leaveTypes.filter((t) => t !== "Leave Without Pay"), "rep"];
+  // 8 Dec 2026 (the owner): HR marks every day -- LOP or a leave type; no "They send it" / unlock-to-send
+  const opts = ["LOP", ...leaveTypes.filter((t) => t !== "Leave Without Pay")];
   if (r.status !== "waiting")
     return (
       <>
@@ -1289,7 +1288,7 @@ function UnlockBody({ r, leaveTypes, busy, onSave }) {
               </option>
               {opts.map((o) => (
                 <option key={o} value={o}>
-                  {o === "rep" ? "They send it" : o}
+                  {o}
                 </option>
               ))}
             </select>
@@ -1298,21 +1297,11 @@ function UnlockBody({ r, leaveTypes, busy, onSave }) {
       ) : (
         <p className="py-1 text-[12px] text-gray-500">No day left to settle — they sent them.</p>
       )}
-      {left > 0 && (
-        <div className="flex items-center gap-1.5 py-1.5">
-          <small className="flex-1 text-[12px] text-gray-600">Unlock to send</small>
-          {[1, 3, 7].map((x) => (
-            <button key={x} type="button" onClick={() => setN(x)} className={cn("rounded-lg border px-2 py-1 text-[12px] font-bold", n === x ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-300 text-gray-700")}>
-              {x}d
-            </button>
-          ))}
-        </div>
-      )}
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="mt-1.5 w-full rounded-lg border border-gray-300 p-2 text-[13px]" />
       <button
         type="button"
         disabled={!!busy || days.some((d) => !marks[d])}
-        onClick={() => onSave(marks, left ? n : 0, note)}
+        onClick={() => onSave(marks, 0, note)}
         className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg bg-green-600 py-2 text-[13px] font-bold text-white disabled:opacity-60"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}

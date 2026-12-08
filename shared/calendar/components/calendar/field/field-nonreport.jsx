@@ -20,6 +20,7 @@
    no close (NonReportBlock); the ERP works those days out live. */
 
 import { useEffect, useMemo, useState } from "react";
+import Router from "next/router";
 import { toast } from "sonner";
 import { Briefcase, CalendarX2, Check, ChevronRight, Loader2, Palmtree, Stethoscope } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
@@ -122,7 +123,7 @@ export function NonReportCard() {
 /* ---------- the sheet ---------- */
 
 /* block: { month, days: [date] } -- the Planner block's days (the running month, worked out live) */
-export function NonReportSheet({ block = null, top = null }) {
+export function NonReportSheet({ block = null, top = null, onClose = null }) {
   const f = useFieldExpenses();
   const month = block ? block.month : f.month;
   const nr = useNonReportTasks(month, true);
@@ -214,7 +215,7 @@ export function NonReportSheet({ block = null, top = null }) {
           </>
         )}
       </div>
-      {date && days.length > 0 && <SendBar month={month} date={date} tasks={map.get(date) || []} draft={draft} onSent={sent} />}
+      {date && days.length > 0 && <SendBar month={month} date={date} tasks={map.get(date) || []} draft={draft} onSent={sent} onClose={onClose} />}
     </div>
   );
 }
@@ -437,7 +438,7 @@ const Section = ({ kind, children }) => (
 );
 
 /* the sticky bottom: what goes, and Send */
-function SendBar({ month, date, tasks, draft, onSent }) {
+function SendBar({ month, date, tasks, draft, onSent, onClose = null }) {
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   useEffect(() => setTried(false), [date]);
@@ -486,6 +487,15 @@ function SendBar({ month, date, tasks, draft, onSent }) {
           </span>
           <b className="block truncate text-[15px] font-extrabold text-gray-900">{summary || "Nothing ticked yet"}</b>
         </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex min-h-[48px] shrink-0 items-center justify-center rounded-2xl border border-gray-300 bg-white px-4 text-[15px] font-bold text-gray-800 active:scale-[.98]"
+          >
+            Close
+          </button>
+        )}
         <button
           type="button"
           disabled={busy || !list.length}
@@ -803,11 +813,13 @@ export function NonReportBlock() {
   );
   const cls =
     "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
-  // can't be closed: no close button, a swipe or back does nothing
+  // 8 Dec 2026 (the owner): the rep may leave -- Close (or a swipe / back) goes to the home
+  // page; the Planner stays blocked and the sheet opens again next time
+  const home = () => Router.push("/");
   return (
-    <Modal open onOpenChange={() => {}}>
+    <Modal open onOpenChange={(o) => !o && home()}>
       <ModalContent className={cls} hideClose>
-        <NonReportSheet block={block} top={top} />
+        <NonReportSheet block={block} top={top} onClose={home} />
       </ModalContent>
     </Modal>
   );
