@@ -18,6 +18,23 @@ import { FUEL_PRICE, MILEAGE_KM_PER_L, fuelCost } from "@calendar/lib/field-expe
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { ownLineTotals } from "@calendar/lib/field-expenses/erp-claim";
 
+// the month summary's trip rows (8 Dec 2026): tag · date · place · TA · DA · chevron
+const ROW_GRID = "grid grid-cols-[46px_46px_minmax(0,1fr)_52px_52px_12px] items-center gap-x-1 px-3";
+/* the row's split tag (8 Dec 2026, the user): left = where the trip went (OS, or HQ for a day from home),
+   right = the work there from its days' own types -- HQ (in town), EQ (ex-HQ), H·E (both); empty on a
+   plain HQ day. A day's type: HQ | EQ (the ERP's HQ-EQ) | OS | OS-HQ | OS-EQ */
+function tripTag(trip) {
+  const types = new Set((trip.days || []).filter((d) => d.payable && d.dayType).map((d) => d.dayType));
+  if (trip.kind === "tour") {
+    const work = ["HQ", "EQ"].filter((s) => types.has(`OS-${s}`));
+    return { where: "OS", work: work.length === 2 ? "H·E" : work[0] || "", full: `Outstation${work.length ? ` · ${work.join(" and ")}` : ""}` };
+  }
+  return types.has("EQ") || trip.kind === "day" ? { where: "HQ", work: "EQ", full: "From HQ · ex-HQ" } : { where: "HQ", work: "", full: "HQ day" };
+}
+const TAG_TONE = {
+  OS: ["bg-indigo-600 text-white", "bg-indigo-50 text-indigo-700"],
+  HQ: ["bg-slate-500 text-white", "bg-sky-50 text-sky-800"],
+};
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthName = (ym) => MONTH_LONG[Number(ym.slice(5, 7)) - 1];
 const errText = (e) => e?.message || String(e);
@@ -154,7 +171,6 @@ export function KpiSheet() {
   if (cab.count) kinds.push(["Cab bills", { days: null, ta: cab.total, da: 0 }]);
   // the claim's trips, day by day, at what they are paid (7 Dec 2026, the
   // user: never a change or its reason -- tapping one opens its trip card)
-  const KIND = { hq: ["HQ", "bg-slate-100 text-slate-600"], day: ["EQ", "bg-sky-50 text-sky-800"], tour: ["OS", "bg-indigo-50 text-indigo-700"] };
   const inClaim = f.claimed.filter((x) => x.claim.status !== "unclaimed" && x.claim.status !== "rejected").sort((a, b) => a.trip.from.localeCompare(b.trip.from));
   // 7 Dec 2026 (the user): a row reads "1 → 2" (day numbers only), the tag, the city
   // below; TA and DA apart, as the dashboard; then icons with the trip's own bills
@@ -291,45 +307,53 @@ export function KpiSheet() {
         {/* 7 Dec 2026 (the user): the claim's trips day by day at what they are
             paid -- no "changed on the final check", no old amounts, no reasons
             (was: each change with who and why, 13/20 Nov); a row opens its trip card */}
+        {/* 8 Dec 2026 (the user): one line a trip -- day numbers, the tag, one place (as the strip
+            cards name a trip), TA and DA in columns under one header; the icon row below */}
         {mc && inClaim.length > 0 && (
           <div className="overflow-hidden rounded-xl border border-gray-100">
+            <div className={cn(ROW_GRID, "bg-gray-50 py-1.5 text-[10px] font-bold uppercase tracking-wide text-gray-500")}>
+              <span />
+              <span>Date</span>
+              <span>Place</span>
+              <span className="text-right">TA</span>
+              <span className="text-right">DA</span>
+              <span />
+            </div>
             {inClaim.map((x) => {
-              const k = KIND[x.trip.kind] || KIND.day;
               const chips = chipsOf(x);
+              const tag = tripTag(x.trip);
+              const place = x.trip.places?.[0] || String(x.trip.name || "").split(" · ").filter((s) => s !== "HQ")[0] || tag.where;
               return (
                 <button
                   key={x.trip.id}
                   type="button"
                   onClick={() => f.openTrip(x.trip.id, "kpi")}
-                  aria-label={`${rangeLabel(x.trip.from, x.trip.to)}, ${k[0]}, TA ${inr(taOf(x))}, DA ${inr(daOf(x))}`}
-                  className="flex w-full flex-col gap-1 border-t border-gray-100 px-3 py-2 text-left first:border-t-0 hover:bg-gray-50 active:bg-gray-50"
+                  aria-label={`${rangeLabel(x.trip.from, x.trip.to)}, ${tag.full}, ${place}, TA ${inr(taOf(x))}, DA ${inr(daOf(x))}`}
+                  className="flex w-full flex-col border-t border-gray-100 py-2 text-left hover:bg-gray-50 active:bg-gray-50"
                 >
-                  <span className="flex w-full items-center gap-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <b className="whitespace-nowrap text-[14px] font-bold tabular-nums text-gray-900">{dayRange(x.trip)}</b>
-                        <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[10px] font-extrabold", k[1])}>{k[0]}</span>
+                  <span className={cn(ROW_GRID, "w-full")}>
+                    {tag.work ? (
+                      <span title={tag.full} className="flex h-[18px] w-[46px] overflow-hidden rounded text-[9.5px] font-extrabold leading-[18px]">
+                        <span className={cn("w-[21px] text-center", TAG_TONE[tag.where][0])}>{tag.where}</span>
+                        <span className={cn("flex-1 text-center tracking-tight", TAG_TONE[tag.where][1])}>{tag.work}</span>
                       </span>
-                      <small className="block truncate text-[12px] text-gray-500">{x.trip.places?.length ? x.trip.places.join(" → ") : x.trip.name}</small>
-                    </span>
-                    {/* TA and DA apart, as the dashboard (was one total) */}
-                    <span className="grid shrink-0 grid-cols-[64px_64px] gap-1 text-right tabular-nums">
-                      <span className="flex flex-col leading-tight">
-                        <small className="text-[9.5px] font-bold uppercase tracking-wide text-gray-500">TA</small>
-                        <b className="text-[13px] font-extrabold text-gray-900">{inr(taOf(x))}</b>
+                    ) : (
+                      // a plain HQ day (or an OS trip with no in-town / ex-HQ day): one whole pill, same width
+                      <span title={tag.full} className={cn("h-[18px] w-[46px] rounded text-center text-[9.5px] font-extrabold leading-[18px]", tag.where === "HQ" ? "bg-slate-100 text-slate-600" : TAG_TONE.OS[0])}>
+                        {tag.where}
                       </span>
-                      <span className="flex flex-col leading-tight">
-                        <small className="text-[9.5px] font-bold uppercase tracking-wide text-gray-500">DA</small>
-                        <b className="text-[13px] font-extrabold text-gray-900">{inr(daOf(x))}</b>
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+                    )}
+                    <b className="whitespace-nowrap text-[13.5px] font-bold tabular-nums text-gray-900">{dayRange(x.trip)}</b>
+                    <span className="truncate text-[13px] text-gray-700">{place}</span>
+                    <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(taOf(x))}</b>
+                    <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(daOf(x))}</b>
+                    <ChevronRight className="h-3.5 w-3.5 justify-self-end text-gray-300" aria-hidden />
                   </span>
                   {chips.length > 0 && (
-                    <span className="flex flex-wrap items-center gap-1">
+                    <span className="mt-1 flex flex-wrap items-center gap-1 px-3">
                       {chips.map(([key, Icon, tone, n, amt, label]) => (
-                        <span key={key} title={label} className={cn("inline-flex h-[22px] items-center gap-1 rounded-md px-1.5 text-[11px] font-bold tabular-nums", tone)}>
-                          <Icon className="h-3.5 w-3.5" aria-hidden />
+                        <span key={key} title={label} className={cn("inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] font-semibold tabular-nums", tone)}>
+                          <Icon className="h-3 w-3" aria-hidden />
                           {(n > 1 || !amt) && n > 0 ? <span>{n}</span> : null}
                           {amt > 0 && <span>{inr(amt)}</span>}
                           <span className="sr-only">{label}</span>
