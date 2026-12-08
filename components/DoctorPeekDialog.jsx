@@ -2,7 +2,14 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { Drawer } from "@/design-system";
 
 import useDoctorDetail from "./DoctorDetail/lib/useDoctorDetail";
-import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, stripHqPrefix, titleCase } from "./doctorRow";
+import {
+  DOCTOR_FONT,
+  SKELETON_CSS,
+  SKELETON_CSS_HREF,
+  specialityLabel,
+  stripHqPrefix,
+  titleCase,
+} from "./doctorRow";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -58,6 +65,8 @@ const PEEK_CSS = `
 .dpk-ghost:hover{background:#f3f4f6}
 .dpk-primary:hover{background:#3727b5}
 .dpk-press:focus-visible,.dpk-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dpk-x::before{content:"";position:absolute;inset:-4px;border:2px solid #432dd7;border-radius:16px;pointer-events:none}
+.dpk-x:focus-visible{outline:none;background:#eef2ff}
 .dpk-body{scrollbar-width:none}
 .dpk-body::-webkit-scrollbar{display:none}
 .dpk-hx{box-shadow:0 -1px 0 #eef0f5;background:#fff;transition:background .24s ${EASE}}
@@ -747,7 +756,7 @@ export default function DoctorPeekDialog({
                       style={{ color: hex.text }}
                     >
                       <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-                      {speciality}
+                      {specialityLabel(speciality)}
                     </span>
                   ) : null}
                   {category ? (
@@ -763,11 +772,18 @@ export default function DoctorPeekDialog({
             </div>
           </div>
 
+          {/* The design's close button: a 44px rounded square with a violet
+              ring 2px outside it (.dpk-x::before in PEEK_CSS). The design
+              draws that ring as the button's focus ring, which it focuses on
+              opening; here it is always drawn, so it shows after a finger tap
+              too, and keyboard focus tints the square instead. Corners are
+              written in px: this app's design system makes rounded-xl 16px,
+              the design's square is 12px. */}
           <button
             type="button"
             onClick={close}
             aria-label="Close"
-            className="dpk-press dpk-ghost absolute right-2 top-2 grid h-11 w-11 cursor-pointer place-items-center rounded-xl border-0 bg-transparent text-[#4a5565]"
+            className="dpk-press dpk-ghost dpk-x absolute right-2 top-2 grid h-11 w-11 cursor-pointer place-items-center rounded-[12px] border-0 bg-transparent text-[#4a5565]"
           >
             <Icon name="close" size={20} />
           </button>
@@ -846,7 +862,7 @@ export default function DoctorPeekDialog({
               onClick={() => { setOpening(true); onOpenDetail(); }}
               disabled={opening}
               aria-busy={opening || undefined}
-              className="dpk-press dpk-primary box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#432dd7] px-3.5 text-[15px] font-semibold text-white shadow-[0_10px_20px_-12px_rgba(67,45,215,.8)] disabled:cursor-wait disabled:opacity-70"
+              className="dpk-press dpk-primary box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] border-0 bg-[#432dd7] px-3.5 text-[15px] font-semibold text-white shadow-[0_10px_20px_-12px_rgba(67,45,215,.8)] disabled:cursor-wait disabled:opacity-70"
             >
               {opening ? (
                 <>

@@ -65,11 +65,38 @@ export function pick(row, field, aliases) {
 
 export const SALUTATIONS = new Set(["dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "prof", "prof."]);
 
-/** "Dr Meenakshi R" -> "MR", "Dr Shanmugam" -> "S" (the salutation never counts). */
+// A salutation at the front of a name. It only counts when something other
+// than a letter or digit follows it (a dot, a space, a bracket), so a name
+// that merely STARTS with those letters ("Dravid", "Mrinal") is left whole,
+// and "Dr.Shanmugam" (no space) is still recognised.
+const LEADING_SALUTATION = /^(?:dr|prof|mrs|mr|ms|miss)(?=[^\p{L}\p{N}])/iu;
+// Anything in front of the first letter or digit: stray dots, spaces,
+// brackets and dashes ERP has left in ("Dr Dr .Ajay", "(Mrs) Rani").
+const LEADING_PUNCTUATION = /^[^\p{L}\p{N}]+/u;
+
+/**
+ * A name with everything in front of the real name taken off: salutations
+ * and stray punctuation, in any order and however many times ERP repeats
+ * them. "Dr Dr .Ajay Kumar" -> "Ajay Kumar", "Dr.Shanmugam" -> "Shanmugam",
+ * "Dr (Mrs) Rani" -> "Rani".
+ */
+function stripLead(name) {
+  let s = String(name ?? "").trim();
+  for (;;) {
+    const next = s.replace(LEADING_PUNCTUATION, "").replace(LEADING_SALUTATION, "");
+    if (next === s) return s.trim();
+    s = next;
+  }
+}
+
+/**
+ * "Dr Meenakshi R" -> "MR", "Dr Shanmugam" -> "S", "Dr Dr .Ajay" -> "A":
+ * salutations and punctuation never count, only the letters of the name.
+ */
 export function initialsOf(name) {
-  const words = String(name ?? "")
-    .trim()
+  const words = stripLead(name)
     .split(/\s+/)
+    .map((w) => w.replace(LEADING_PUNCTUATION, ""))
     .filter((w) => w && !SALUTATIONS.has(w.toLowerCase()));
   if (words.length === 0) return "?";
   return words
@@ -131,15 +158,12 @@ export function stripHqPrefix(text) {
 /**
  * The A–Z bar's filing rule (the design's azName): a doctor files under the
  * first letter of the name once any salutation is set aside, so "Dr. Anand"
- * is under A. The salutation is recognised the way displayName recognises it,
- * and stray dots or spaces ERP has left in front ("Dr Dr .Ajay") are skipped.
+ * is under A. Stray punctuation ERP has left in front is skipped too, however
+ * it is mixed with the salutations: "Dr Dr .Ajay" and "Dr .Dr Ajay" are both
+ * under A. The same rule as the avatar initials (stripLead).
  */
 export function azName(name) {
-  return String(name ?? "")
-    .trim()
-    .replace(/^((dr|prof|mrs|mr|ms)(\.\s*|\s+))+/i, "")
-    .replace(/^[\s.,'"()-]+/, "")
-    .trim();
+  return stripLead(name);
 }
 
 /** The letter a name files under, A to Z, or "#" for anything else. */
@@ -149,21 +173,13 @@ export function azLetter(name) {
 }
 
 /**
- * A speciality as its chip names it, the design's chip labels:
- *   "GYNAE" -> "Gynae", "Chest Phy" -> "Chest Phy", "GP" -> "GP", "ENT" -> "ENT"
- * (two-letter abbreviations, and ENT, stay in capitals).
+ * A speciality as the card's pill, the popup's pill and the Doctor List's
+ * chips all write it: in capitals, whatever case ERP stored it in.
+ *   "Diabeto" -> "DIABETO", "cp" -> "CP", "Gynae" -> "GYNAE"
+ * Display only: filters and colours still use ERP's own value.
  */
 export function specialityLabel(value) {
-  return String(value ?? "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) =>
-      w.length <= 2 || w.toUpperCase() === "ENT"
-        ? w.toUpperCase()
-        : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(),
-    )
-    .join(" ");
+  return String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
 }
 
 // Inter is loaded for the Plasmic pages in pages/_document.jsx, but a code
@@ -172,19 +188,21 @@ export function specialityLabel(value) {
 export const DOCTOR_FONT = { fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" };
 
 /*
- * The loading placeholders' shimmer: a soft light band sweeping over grey
- * bars, used by DoctorList's placeholder cards and the popup's placeholder
- * history. One copy, so the two always shimmer alike. Each renders it as
+ * The loading placeholders' shimmer: a light band sweeping over grey bars,
+ * used by DoctorList's placeholder cards and the popup's placeholder history.
+ * One copy, so the two always shimmer alike. Each renders it as
  *   <style href={SKELETON_CSS_HREF} precedence="default">{SKELETON_CSS}</style>
  * and React keeps a single copy in <head> whichever mounts first.
  *
+ * The grey is deliberately a step darker than a border grey: the paler
+ * #e6e9f0 it used to be read as plain white on a bright phone screen.
  * With "reduce motion" switched on the bars stay plain grey and still.
  */
 export const SKELETON_CSS_HREF = "elbrit-doctor-skeleton";
 export const SKELETON_CSS = `
 @keyframes drShimmer{from{background-position:100% 50%}to{background-position:0 50%}}
-.dr-sk{display:block;background:linear-gradient(90deg,#e6e9f0 25%,#f4f5f9 37%,#e6e9f0 63%);background-size:400% 100%;animation:drShimmer 1.4s ease infinite}
-@media (prefers-reduced-motion:reduce){.dr-sk{animation:none;background:#e6e9f0}}
+.dr-sk{display:block;background:linear-gradient(90deg,#dde1ea 25%,#eff1f6 37%,#dde1ea 63%);background-size:400% 100%;animation:drShimmer 1.4s ease infinite}
+@media (prefers-reduced-motion:reduce){.dr-sk{animation:none;background:#dde1ea}}
 `;
 
 /* ----------------------------------------------------------------- tones */

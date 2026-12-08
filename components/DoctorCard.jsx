@@ -5,6 +5,7 @@ import {
   copyText,
   deriveDoctor,
   payloadOf,
+  specialityLabel,
   stripHqPrefix,
   titleCase,
 } from "./doctorRow";
@@ -344,7 +345,7 @@ export default function DoctorCard({
                   style={{ background: tone.hex.chip, color: tone.hex.text }}
                 >
                   <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-                  {speciality}
+                  {specialityLabel(speciality)}
                 </span>
               ) : null}
               {category ? (
