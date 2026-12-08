@@ -837,7 +837,9 @@ const REASONS = ["Personal expense", "Duplicate bill", "Amount does not match", 
 
 /* the bill's photo, in the design's striped box; "Full size" opens the preview */
 function BillBox({ conn, r, onBill }) {
-  const files = r.bills.map((b) => billFile(b.bill)).filter(Boolean);
+  // built once: a fresh file object each render re-runs useFileUrl, whose
+  // setState re-renders this box -- an endless loop that froze the app
+  const files = useMemo(() => r.bills.map((b) => billFile(b.bill)).filter(Boolean), [r.bills]);
   const f = files[0] || null;
   const img = f?.kind === "image";
   const { status, url } = useFileUrl(img ? conn : null, img ? f : null);
