@@ -7,7 +7,9 @@
 # did, and it goes to their MANAGER to approve (was: a Task for the admin team to
 # key in by hand).
 #
-#   Who approves   the rep's direct parent seat (Role Profile.parent_role_profile);
+#   Who approves   SALES seats (8 Dec 2026): one level skipped, as leave approval --
+#                  the seat ABOVE the rep's parent seat, never above the GM (SM/ZSM -> GM,
+#                  GM -> CEO). Other seats: the rep's direct parent seat (Role Profile.parent_role_profile);
 #                  a seat with no real holder (none, "Vacant...", Left, a disabled
 #                  login) passes it up to the next seat that has one. No seat ->
 #                  the first real person up Employee.reports_to. Worked out LIVE on
@@ -99,6 +101,9 @@ def main():
     HR_DEPTS = ["HR - ELPL"]                      # who unlocks: these designations in these departments
     HR_DESIGNATIONS = ["Senior HR Manager", "HR Manager", "HR Executive"]
     UNLOCK_DAYS = [1, 3, 7]
+    # the leave rule's sales seats and CEO seats (8 Dec 2026: skip-level approval for sales)
+    SALES_CODES = ["BE", "TL", "KAM", "ABM", "RBM", "SRBM", "DEPUTY RBM", "DRBM", "SM", "ZSM", "GM"]
+    CEO_SEATS = ["Admin", "CEO"]
 
 
     def nr_engine():
@@ -154,12 +159,79 @@ def main():
                 n = n + 1
             return None
 
+        def code_of(seat):
+            head = (seat or "").split("-")[0]
+            out = ""
+            for ch in head:
+                if not ch.isdigit():
+                    out = out + ch
+            return out.strip().upper()
+
+        def is_gm(seat):
+            # the GM seat is "GM"; before that clean-up the GM sat on "Sales" itself
+            if not seat:
+                return False
+            if code_of(seat) == "GM":
+                return True
+            return seat == "Sales" and bool(S["holders"].get("Sales"))
+
+        def gm_seat():
+            if S["holders"].get("GM"):
+                return "GM"
+            if S["holders"].get("Sales"):
+                return "Sales"
+            return "GM"
+
+        def ceo():
+            for s in CEO_SEATS:
+                if S["holders"].get(s):
+                    return S["holders"].get(s)
+            return []
+
+        def up_held_gm(seat):
+            # the first held seat at or above `seat`, never past the GM seat
+            n = 0
+            while seat and n < 25:
+                if S["holders"].get(seat):
+                    return seat
+                if is_gm(seat):
+                    return seat
+                seat = S["parent"].get(seat)
+                n = n + 1
+            return None
+
+        def mine_out(users, me_user):
+            out = []
+            for u in users or []:
+                if u != me_user:
+                    out.append(u)
+            return out
+
         def route(employee):
             # -> {"approvers": [users], "escalation": [users], "seat", "esc_seat"}
+            # SALES (8 Dec 2026, the owner: "1 level skip, like leave approval"): skip the
+            # rep's immediate parent seat and take the one above it, never above the GM
+            # (SM / ZSM -> GM); the GM's own days -> the CEO. Same rule as the leave
+            # route ("Elbrit Leave Route Guard"). Other seats: the direct parent seat.
             load()
             e = S["emp"].get(employee) or frappe.db.get_value("Employee", employee, ["name", "custom_role_profile", "reports_to", "user_id"], as_dict=True) or {}
             me_user = e.get("user_id")
             seat = e.get("custom_role_profile")
+            if seat and (code_of(seat) in SALES_CODES or is_gm(seat)) and not seat.startswith("BO-"):
+                if is_gm(seat):
+                    return {"approvers": mine_out(ceo(), me_user), "escalation": [], "seat": None, "esc_seat": None}
+                gm = gm_seat()
+                p1 = S["parent"].get(seat)
+                target = gm
+                if p1 and not is_gm(p1):
+                    p2 = S["parent"].get(p1)
+                    if p2:
+                        target = p2
+                a = up_held_gm(target) or gm
+                if is_gm(a):
+                    return {"approvers": mine_out(S["holders"].get(a), me_user), "escalation": mine_out(ceo(), me_user), "seat": a, "esc_seat": None}
+                esc = up_held_gm(S["parent"].get(a))
+                return {"approvers": mine_out(S["holders"].get(a), me_user), "escalation": (S["holders"].get(esc) or []) if esc else [], "seat": a, "esc_seat": esc}
             if seat and S["parent"].get(seat):
                 a = up_held(S["parent"].get(seat))
                 if a:
@@ -489,6 +561,11 @@ def main():
         day = iso(fd.get("date"))
         if not day:
             frappe.throw("Which day is this about?")
+        # MONTH LOCK (4 Dec 2026): a month that went to payroll is read only (Field Expense Settings.finalised_upto)
+        fx_lock = str(frappe.db.get_single_value("Field Expense Settings", "finalised_upto") or "")[:7]
+        fx_when = [str(x or "")[:7] for x in [day] if len(str(x or "")) >= 7]
+        if fx_lock and [x for x in fx_when if x <= fx_lock]:
+            frappe.throw(frappe.utils.format_date(min(fx_when) + "-01", "MMMM yyyy") + " is finalised: it went to payroll and can no longer change. A correction goes on a later claim as a plus or minus line -- ask HR.", title="Month finalised")
         fed = frappe.db.get_value("Field Expense Day", {"employee": emp.name, "date": day}, ["name", "day_type", "kind", "other_work", "detail_json"], as_dict=True)
         paid = False
         if fed and fed.detail_json:
@@ -716,6 +793,11 @@ def main():
         rep = frappe.db.get_value("Employee", e_id, ["name", "employee_name", "user_id", "custom_role_profile", "reports_to", "department"], as_dict=True)
         if not rep or not day:
             frappe.throw("This request has no employee or day.")
+        # MONTH LOCK (4 Dec 2026): a month that went to payroll is read only (Field Expense Settings.finalised_upto)
+        fx_lock = str(frappe.db.get_single_value("Field Expense Settings", "finalised_upto") or "")[:7]
+        fx_when = [str(x or "")[:7] for x in [day] if len(str(x or "")) >= 7]
+        if fx_lock and [x for x in fx_when if x <= fx_lock]:
+            frappe.throw(frappe.utils.format_date(min(fx_when) + "-01", "MMMM yyyy") + " is finalised: it went to payroll and can no longer change. A correction goes on a later claim as a plus or minus line -- ask HR.", title="Month finalised")
         rt = NR["route"](e_id)
         who = NR["can"](user, rep.user_id, rt, r.creation, today)
         if not who:
@@ -814,19 +896,19 @@ def main():
         if note:
             frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Task", "reference_name": r.name,
                             "content": ("Approved: " if decision == "Approve" else "Rejected (LOP): ") + esc(note)}).insert(ignore_permissions=True)
-        # re-run the month on the engine service: only days whose figures changed are saved
+        # re-price this rep's month with the ERP's day engine (4 Dec 2026, was the Cloud Run engine service):
+        # a background Field Expense Engine Run, mode Save, for this employee only; only changed days are written
         recalc = None
         if decision == "Approve":
             try:
-                st = frappe.get_doc("API Settings")
-                url = st.get("fx_engine_url")
-                key = st.get_password("fx_engine_key", raise_exception=False)
-                if url and key:
-                    recalc = frappe.make_post_request(url.rstrip("/") + "/recalc", headers={"x-fx-key": key, "Content-Type": "application/json"},
-                                                      data=json.dumps({"month": day[:7], "reason": "non-reported day " + r.name + " approved"}))
+                run = frappe.get_doc({"doctype": "Field Expense Engine Run", "month": day[:7], "mode": "Save", "status": "Queued", "employees": rep.name,
+                                      "triggered_by": user + " (non-reported day " + r.name + ")", "message": "Waiting for a worker"})
+                run.insert(ignore_permissions=True)
+                frappe.enqueue("fx_engine_run", queue="long", timeout=3600, job_name="fx_engine_run " + run.name, enqueue_after_commit=True, action="work", run=run.name)
+                recalc = {"run": run.name}
             except Exception as ex:
-                frappe.log_error("Field Non-Reported Day: engine call failed for " + r.name + ": " + str(ex)[:300], "Field Non-Reported Day API")
-                recalc = {"error": "engine not reached — the nightly run will pick it up"}
+                frappe.log_error("Field Non-Reported Day: engine run not queued for " + r.name + ": " + str(ex)[:300], "Field Non-Reported Day API")
+                recalc = {"error": "engine run not queued — the nightly run will pick it up"}
         r2 = frappe.db.get_value("Task", r.name, TASK_FIELDS, as_dict=True)
         frappe.response["message"] = {"ok": 1, "task": shape(r2, replies_of([r.name]), user), "events": made, "recalc": recalc}
 
