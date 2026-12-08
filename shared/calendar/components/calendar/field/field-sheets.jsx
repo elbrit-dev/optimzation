@@ -18,18 +18,18 @@ import { FUEL_PRICE, MILEAGE_KM_PER_L, fuelCost } from "@calendar/lib/field-expe
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { ownLineTotals } from "@calendar/lib/field-expenses/erp-claim";
 
-// the month summary's trip rows (8 Dec 2026): tag · date · place · TA · DA · chevron
-const ROW_GRID = "grid grid-cols-[46px_46px_minmax(0,1fr)_52px_52px_12px] items-center gap-x-1 px-3";
+// the month summary's trip rows (8 Dec 2026): date · place + its tag · TA · DA · chevron
+const ROW_GRID = "grid grid-cols-[54px_minmax(0,1fr)_52px_52px_12px] items-center gap-x-2 px-3";
 /* the row's split tag (8 Dec 2026, the user): left = where the trip went (OS, or HQ for a day from home),
-   right = the work there from its days' own types -- HQ (in town), EQ (ex-HQ), H·E (both); empty on a
+   right = the work there from its days' own types -- HQ (in town), EQ (ex-HQ), both as OS | HQ | EQ; none on a
    plain HQ day. A day's type: HQ | EQ (the ERP's HQ-EQ) | OS | OS-HQ | OS-EQ */
 function tripTag(trip) {
   const types = new Set((trip.days || []).filter((d) => d.payable && d.dayType).map((d) => d.dayType));
   if (trip.kind === "tour") {
     const work = ["HQ", "EQ"].filter((s) => types.has(`OS-${s}`));
-    return { where: "OS", work: work.length === 2 ? "H·E" : work[0] || "", full: `Outstation${work.length ? ` · ${work.join(" and ")}` : ""}` };
+    return { where: "OS", work, full: `Outstation${work.length ? ` · ${work.join(" and ")}` : ""}` };
   }
-  return types.has("EQ") || trip.kind === "day" ? { where: "HQ", work: "EQ", full: "From HQ · ex-HQ" } : { where: "HQ", work: "", full: "HQ day" };
+  return types.has("EQ") || trip.kind === "day" ? { where: "HQ", work: ["EQ"], full: "From HQ · ex-HQ" } : { where: "HQ", work: [], full: "HQ day" };
 }
 const TAG_TONE = {
   OS: ["bg-indigo-600 text-white", "bg-indigo-50 text-indigo-700"],
@@ -207,12 +207,30 @@ export function KpiSheet() {
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-blue-600">
             <Car className="h-5 w-5" aria-hidden />
           </span>
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="text-[16px] font-extrabold text-gray-900">{m} summary</h3>
             <p className="text-[13px] leading-snug text-gray-600">
               {daysWorked} days worked · {f.stats.km} km
             </p>
           </div>
+          {/* the claim's status (8 Dec 2026: one card, no separate claim card) */}
+          {mc || f.monthClaim?.status === "loading" ? (
+            <Pill ok={claimState === "approved" || claimState === "final"}>
+              {f.monthClaim?.status === "loading"
+                ? "loading…"
+                : claimState === "none"
+                  ? "nothing added yet"
+                  : claimState === "open"
+                    ? "not sent yet"
+                    : claimState === "rejected"
+                      ? "sent back · fix and send again"
+                      : claimState === "sent"
+                        ? `waiting for ${f.manager}`
+                        : claimState === "final"
+                          ? "finalised"
+                          : "approved · final check pending"}
+            </Pill>
+          ) : null}
         </div>
         {/* one card: the month's TA + DA, one bar split between them, and
             where the money stands */}
@@ -268,51 +286,16 @@ export function KpiSheet() {
               {noBill} night{noBill > 1 ? "s" : ""} at 50 % of DA — upload the bill to be paid in full once approved
             </span>
           )}
-          <div className="grid grid-cols-3 gap-2 border-t border-gray-100 pt-3">
-            <Stand label="Approved" value={ta.payroll + da.payroll} />
-            <Stand label="In approval" value={ta.submitted + da.submitted} />
-            <Stand label="To claim" value={ta.toClaim + da.toClaim} hi />
-          </div>
-        </div>
-      </div>
-      {/* the month's claim: what is in it, and where it stands */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-gray-200 bg-white px-3.5 py-3">
-        <span className="flex items-center justify-between gap-2">
-          <b className="text-[14.5px] font-extrabold text-gray-900">{m} claim</b>
-          <Pill ok={claimState === "approved" || claimState === "final"}>
-            {f.monthClaim?.status === "loading"
-              ? "loading…"
-              : claimState === "none"
-                ? "nothing added yet"
-                : claimState === "open"
-                  ? "not sent yet"
-                  : claimState === "rejected"
-                    ? "sent back · fix and send again"
-                    : claimState === "sent"
-                      ? `waiting for ${f.manager}`
-                      : claimState === "final"
-                        ? "finalised"
-                        : "approved · final check pending"}
-          </Pill>
-        </span>
-        {/* the month in three figures (30 Nov 2026): it showed one of the month's claims, struck
-            through against another's total (₹72,279 → ₹6,244) */}
-        {mc ? (
-          <div className="grid grid-cols-3 gap-2">
-            <Stand label="TA / DA" value={ta.total + da.total} />
-            <Stand label="Approved" value={ta.payroll + da.payroll} />
-            <Stand label="In approval" value={ta.submitted + da.submitted} hi />
-          </div>
-        ) : null}
+          {/* 8 Dec 2026 (the user): the claim card merged in -- a gap, then the trips day by day,
+              a Total row, and where the money stands under it (was its own card + 3 figures) */}
         {/* 7 Dec 2026 (the user): the claim's trips day by day at what they are
             paid -- no "changed on the final check", no old amounts, no reasons
             (was: each change with who and why, 13/20 Nov); a row opens its trip card */}
         {/* 8 Dec 2026 (the user): one line a trip -- day numbers, the tag, one place (as the strip
             cards name a trip), TA and DA in columns under one header; the icon row below */}
         {mc && inClaim.length > 0 && (
-          <div className="overflow-hidden rounded-xl border border-gray-100">
+          <div className="mt-2 overflow-hidden rounded-xl border border-gray-100">
             <div className={cn(ROW_GRID, "bg-gray-50 py-1.5 text-[10px] font-bold uppercase tracking-wide text-gray-500")}>
-              <span />
               <span>Date</span>
               <span>Place</span>
               <span className="text-right">TA</span>
@@ -332,19 +315,17 @@ export function KpiSheet() {
                   className="flex w-full flex-col border-t border-gray-100 py-2 text-left hover:bg-gray-50 active:bg-gray-50"
                 >
                   <span className={cn(ROW_GRID, "w-full")}>
-                    {tag.work ? (
-                      <span title={tag.full} className="flex h-[18px] w-[46px] overflow-hidden rounded text-[9.5px] font-extrabold leading-[18px]">
-                        <span className={cn("w-[21px] text-center", TAG_TONE[tag.where][0])}>{tag.where}</span>
-                        <span className={cn("flex-1 text-center tracking-tight", TAG_TONE[tag.where][1])}>{tag.work}</span>
-                      </span>
-                    ) : (
-                      // a plain HQ day (or an OS trip with no in-town / ex-HQ day): one whole pill, same width
-                      <span title={tag.full} className={cn("h-[18px] w-[46px] rounded text-center text-[9.5px] font-extrabold leading-[18px]", tag.where === "HQ" ? "bg-slate-100 text-slate-600" : TAG_TONE.OS[0])}>
-                        {tag.where}
-                      </span>
-                    )}
                     <b className="whitespace-nowrap text-[13.5px] font-bold tabular-nums text-gray-900">{dayRange(x.trip)}</b>
-                    <span className="truncate text-[13px] text-gray-700">{place}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-[13px] text-gray-700">{place}</span>
+                      {/* the tag after the city: where (solid) | the work there (light), e.g. OS | HQ | EQ */}
+                      <span title={tag.full} className="flex h-[17px] shrink-0 overflow-hidden rounded text-[9px] font-extrabold leading-[17px]">
+                        <span className={cn("px-1", tag.work.length ? TAG_TONE[tag.where][0] : tag.where === "HQ" ? "bg-slate-100 text-slate-600" : TAG_TONE.OS[0])}>{tag.where}</span>
+                        {tag.work.map((w) => (
+                          <span key={w} className={cn("border-l border-white px-1", TAG_TONE[tag.where][1])}>{w}</span>
+                        ))}
+                      </span>
+                    </span>
                     <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(taOf(x))}</b>
                     <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(daOf(x))}</b>
                     <ChevronRight className="h-3.5 w-3.5 justify-self-end text-gray-300" aria-hidden />
@@ -364,8 +345,31 @@ export function KpiSheet() {
                 </button>
               );
             })}
+            {/* the claim's own car / cab lines (in no trip), so the rows add up to the Total */}
+            {[["Own car", own.total], ["Cab bills", cab.total]].filter(([, v]) => v > 0).map(([label, v]) => (
+              <div key={label} className={cn(ROW_GRID, "border-t border-gray-100 py-2")}>
+                <span />
+                <span className="truncate text-[13px] text-gray-700">{label}</span>
+                <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(v)}</b>
+                <b className="text-right text-[12.5px] font-bold tabular-nums text-gray-900">{inr(0)}</b>
+                <span />
+              </div>
+            ))}
+            <div className={cn(ROW_GRID, "border-t border-gray-200 bg-gray-50 py-2")}>
+              <b className="col-span-2 text-[12px] font-extrabold uppercase tracking-wide text-gray-700">Total</b>
+              <b className="text-right text-[13px] font-extrabold tabular-nums text-gray-900">{inr(inClaim.reduce((s, x) => s + taOf(x), 0) + own.total + cab.total)}</b>
+              <b className="text-right text-[13px] font-extrabold tabular-nums text-gray-900">{inr(inClaim.reduce((s, x) => s + daOf(x), 0))}</b>
+              <span />
+            </div>
           </div>
         )}
+          <div className="grid grid-cols-3 gap-2 px-1">
+            <Stand label="Approved" value={ta.payroll + da.payroll} />
+            <Stand label="In approval" value={ta.submitted + da.submitted} />
+            <Stand label="To claim" value={ta.toClaim + da.toClaim} hi />
+          </div>
+        </div>
+        <div className="mt-2.5 flex flex-col gap-2 px-1">
         <Note>
           {claimState === "sent"
             ? `With ${f.manager} for approval — every ${m} trip you submit joins this one claim. Recall a trip to change it.`
@@ -404,8 +408,8 @@ export function KpiSheet() {
             </span>
           </div>
         )}
+        </div>
       </div>
-
       {/* 7 Dec 2026 (the user): no "Going by car? Request it" here -- the car is
           asked for on its own Car card */}
       <SheetFoot label="To claim" value={inr(ta.toClaim + da.toClaim)}>
