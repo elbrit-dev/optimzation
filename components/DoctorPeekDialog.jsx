@@ -1,140 +1,367 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown, Copy, Loader2, MapPin, Plus, X } from "lucide-react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Drawer } from "@/design-system";
 
 import useDoctorDetail from "./DoctorDetail/lib/useDoctorDetail";
-import { parseDepartment, shortDivision } from "./DoctorDetail/lib/erp";
+import { DOCTOR_FONT, stripHqPrefix, titleCase } from "./doctorRow";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
  *
  * WHY THIS EXISTS: the card used to navigate on its own click, which put a
- * page change one stray tap away from the Add POB button sitting inside it. A
- * mis-tap cost the reader their place in a long list, their scroll position
- * and their filters. Navigation is now something you ASK for: the card opens
- * this preview, and leaving the list takes a deliberate second press. A
- * mis-tap now costs one dismiss.
+ * page change one stray tap away. A mis-tap cost the reader their place in a
+ * long list, their scroll position and their filters. Navigation is now
+ * something you ASK for: the card opens this preview, and leaving the list
+ * takes a deliberate second press.
  *
- * It is a PRESENTER — every value arrives already derived by the card, so the
- * two can never disagree about what a doctor's speciality or HQ is, and the
- * popup costs no ERP read. It shows what the card shows plus what the card has
- * no room for: the division x HQ pairings, the categories, and the full name
- * and code untruncated.
+ * It is a PRESENTER for the doctor it is handed. Every value arrives already
+ * derived (components/doctorRow.js, the same rules the card uses), so the two
+ * can never disagree about a doctor's speciality or HQ. What it adds is the
+ * history, read once it is open.
+ *
+ * THE LOOK IS THE DESIGN'S (main.dc.html, the `.ds-sheet` doctor sheet), value
+ * for value: a bottom sheet on a phone and a centred 460px dialog from 768px;
+ * a header fading down from the speciality's colour; a City | HQ | Code strip;
+ * the five history sections in one card, all closed; and one full-width
+ * "Doctor detail" button. The design's sheet has no Add POB button, no
+ * department tabs and no coverage rows, so neither does this. It shows ONE
+ * doctor: stepping to the previous / next doctor belongs to the design's map
+ * view, not to this sheet. A history title is an icon, the title and an arrow,
+ * with no count beside it.
  *
  * Loaded lazily by DoctorCard, so a list of 200 cards pays for it once,
  * the first time somebody opens one.
  */
+
+/*
+ * What Tailwind classes cannot say: the keyframes, and the open / closed
+ * transitions of a history section, which the design staggers row by row
+ * (`--dl` on each row). React hoists this into <head> once.
+ *
+ * A section is `.dpk-hx[data-open]`. Everything inside it rests in its CLOSED
+ * pose and moves to its open one when the attribute flips, so opening and
+ * closing are the same rules run in both directions.
+ */
+const EASE = "cubic-bezier(.2,0,0,1)";
+const PEEK_CSS = `
+@keyframes dpkRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes dpkFade{from{opacity:0}to{opacity:1}}
+@keyframes dpkPop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+@keyframes dpkToast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes dpkSpin{to{transform:rotate(360deg)}}
+.dpk-rise{animation:dpkRise .5s cubic-bezier(.22,1,.36,1) backwards}
+.dpk-fade{animation:dpkFade .25s ease both}
+.dpk-pop{animation:dpkPop .35s cubic-bezier(.22,1,.36,1) both}
+.dpk-toast{transform:translateX(-50%);animation:dpkToast .3s cubic-bezier(.22,1,.36,1) both}
+.dpk-spin{animation:dpkSpin .7s linear infinite}
+.dpk-press:active{transform:scale(.97)}
+.dpk-ghost:hover{background:#f3f4f6}
+.dpk-primary:hover{background:#3727b5}
+.dpk-press:focus-visible,.dpk-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dpk-body{scrollbar-width:none}
+.dpk-body::-webkit-scrollbar{display:none}
+.dpk-hx{box-shadow:0 -1px 0 #eef0f5;background:#fff;transition:background .24s ${EASE}}
+.dpk-hx[data-open="true"]{background:#f8f8ff}
+.dpk-hx-btn{transition:background .16s ${EASE};-webkit-tap-highlight-color:transparent}
+.dpk-hx-btn:hover{background:rgba(67,45,215,.04)}
+.dpk-hx-btn:active{background:rgba(67,45,215,.08)}
+.dpk-hx-btn:focus-visible{outline:2px solid #432dd7;outline-offset:-2px}
+.dpk-tile{background:#eef2ff;color:#432dd7;box-shadow:0 0 0 0 rgba(67,45,215,0);transition:background .24s ${EASE},color .24s ${EASE},box-shadow .24s ${EASE},transform .24s cubic-bezier(.34,1.56,.64,1)}
+.dpk-hx[data-open="true"] .dpk-tile{background:linear-gradient(145deg,#6d5df6,#432dd7);color:#fff;box-shadow:0 6px 12px -6px rgba(67,45,215,.7);transform:scale(1.06)}
+.dpk-chev{background:#f4f5f9;color:#6a7282;transition:transform .28s ${EASE},background .24s ${EASE},color .24s ${EASE}}
+.dpk-hx[data-open="true"] .dpk-chev{background:#e0e7ff;color:#432dd7;transform:rotate(180deg)}
+.dpk-panel{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ${EASE}}
+.dpk-hx[data-open="true"] .dpk-panel{grid-template-rows:1fr}
+.dpk-box{opacity:0;transform:translateY(-6px);transition:opacity .24s ${EASE},transform .28s ${EASE}}
+.dpk-hx[data-open="true"] .dpk-box{opacity:1;transform:none;transition-delay:.06s}
+.dpk-rail{transform:scaleY(0);transform-origin:top;transition:transform .32s ${EASE}}
+.dpk-dot{transform:scale(0);transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
+.dpk-txt{opacity:0;transform:translateX(-8px);transition:opacity .24s ${EASE},transform .28s ${EASE}}
+.dpk-val{opacity:0;transition:opacity .24s ${EASE}}
+.dpk-hx[data-open="true"] .dpk-rail{transform:scaleY(1);transition-delay:var(--dl,90ms)}
+.dpk-hx[data-open="true"] .dpk-dot{transform:scale(1);transition-delay:var(--dl,90ms)}
+.dpk-hx[data-open="true"] .dpk-txt{opacity:1;transform:none;transition-delay:var(--dl,90ms)}
+.dpk-hx[data-open="true"] .dpk-val{opacity:1;transition-delay:var(--dl,90ms)}
+@media (prefers-reduced-motion:reduce){
+.dpk-rise,.dpk-fade,.dpk-pop,.dpk-toast{animation:none!important}
+.dpk-hx,.dpk-hx *{transition:none!important}
+.dpk-press:active{transform:none}
+}
+`;
+
+function PeekStyles() {
+  return <style href="elbrit-doctor-peek" precedence="default">{PEEK_CSS}</style>;
+}
+
+/* ------------------------------------------------------------- icons */
+
+/* The design's own icon paths, at its stroke widths. */
+const ICON = {
+  pin: <><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></>,
+  hq: <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3" />,
+  code: <path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16" />,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></>,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  down: <path d="m6 9 6 6 6-6" />,
+  arrow: <path d="M7 17 17 7M9 7h8v8" />,
+  visits: <><path d="M8 2v4M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></>,
+  support: <><path d="M6 3h12" /><path d="M6 8h12" /><path d="m6 13 8.5 8" /><path d="M6 13h3" /><path d="M9 13c6.667 0 6.667-10 0-10" /></>,
+  products: <><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" /></>,
+  gifts: <><rect x="3" y="8" width="18" height="4" rx="1" /><path d="M12 8v13" /><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" /><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5" /></>,
+  pob: <><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="M12 11h4M12 16h4M8 11h.01M8 16h.01" /></>,
+};
+
+function Icon({ name, size = 16, stroke = 2, className = "" }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={stroke}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`block flex-none ${className}`}
+    >
+      {ICON[name]}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------- dates */
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-09-03" -> a LOCAL date; `new Date("2026-09-03")` would be UTC midnight. */
+function parseDay(value) {
+  if (!value) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+  const t = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+  return Number.isNaN(t.getTime()) ? null : t;
+}
+
+/** "2026-09-03" -> "3 Sep 2026", the design's date form. */
+function fday(value) {
+  const t = parseDay(value);
+  if (!t) return value ? String(value) : "";
+  return t.getDate() + " " + MON[t.getMonth()] + " " + t.getFullYear();
+}
+
+/** "12 days ago" -- or "Today", "Yesterday", "In 3 days" for a planned call. */
+function agoText(value) {
+  const t = parseDay(value);
+  if (!t) return "";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((today - t) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days === -1) return "Tomorrow";
+  if (days < 0) return `In ${-days} days`;
+  return `${days} days ago`;
+}
+
 /**
+ * True from 768px up -- the design's own line between "phone" and "desktop".
+ *
+ * Read on the FIRST render (this file only ever loads in the browser), so the
+ * popup opens in the right shape straight away instead of starting as a
+ * bottom sheet and jumping to the middle of a wide screen.
+ */
+const WIDE_QUERY = "(min-width: 768px)";
+function useIsWide() {
+  const [wide, setWide] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(WIDE_QUERY).matches
+  );
+  useEffect(() => {
+    const query = window.matchMedia(WIDE_QUERY);
+    const sync = () => setWide(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  return wide;
+}
+
+/**
+ * True when the City | HQ | Code strip is wider than the popup.
+ *
+ * The design's columns never break a word: a long city simply takes room from
+ * the HQ beside it. That is right for almost every doctor, but ERP has names
+ * the design's sample does not ("Thiruvananthapuram" next to "Tiruchirappalli
+ * East"), and on a 360px phone the two together pushed the Code box off the
+ * side of the sheet. CSS alone cannot say "keep words whole unless they do not
+ * fit", so the strip is measured: it is laid out the design's way first, and
+ * only if that overflows is it told to squeeze (see STRIP_SQUEEZED).
+ *
+ * `contentKey` changes with the doctor, and the width with the phone being
+ * turned; either one starts again from the design's columns.
+ */
+function useOverflows(ref, contentKey) {
+  const [over, setOver] = useState(false);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref]);
+  useLayoutEffect(() => { setOver(false); }, [contentKey, width]);
+  // Measures only the design's layout, and squeezing does not change the
+  // strip's own width, so the two effects cannot chase each other.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !over && el.scrollWidth > el.clientWidth + 1) setOver(true);
+  }, [ref, over, contentKey, width]);
+  return over;
+}
+
+// The design's columns: City and HQ share the room, neither narrower than its
+// longest word; Code takes what it needs.
+const STRIP_DESIGN = "grid-cols-[minmax(min-content,1fr)_minmax(min-content,1fr)_auto]";
+// When that does not fit: City and HQ may go narrower than a word (the word
+// then breaks), and whichever has more to say gets more of the room.
+const STRIP_SQUEEZED = "grid-cols-[minmax(0,auto)_minmax(0,auto)_auto]";
+
+/* ------------------------------------------------------ history parts */
+
+/*
  * The history the legacy "Dr. Information" screen showed, inside this popup.
  *
- * It reads through useDoctorDetail -- the SAME reads and derivations
- * the doctor detail page uses -- so a figure here can never disagree with the
- * figure on that page, and a reader who opens the popup and then the page sees
- * one story. The read only happens once a card is actually opened: this file is
- * itself lazily imported, and the hook is not mounted until then.
+ * It reads through useDoctorDetail -- the SAME reads and derivations the
+ * doctor detail page uses -- so a figure here can never disagree with the
+ * figure on that page. The read only happens once a card is actually opened.
+ *
+ * ROLE SCOPING lives in that read (loadDoctor.js -> scopeRawRows): the rows
+ * arriving here are already only the ones this reader may see. That is why
+ * the department tabs could go without widening anything -- they only ever
+ * chose AMONG rows the reader was already allowed.
  *
  * WHAT THE LEGACY SCREEN HAD THAT ERP DOES NOT: "Last 5 Visit Remarks" has no
- * source. Event carries no remarks field of its own (its 19 custom fields are
- * all links, coordinates and flags), `description` is empty on every
- * doctor-linked event, and so is `custom_force_visit_reason`. Rather than
- * invent one, the section is left out; when a field exists it drops straight in
- * beside the others. "Sample" is the same story, so that section shows what ERP
- * does hold -- the service rows that record gifts, gadgets and cards.
+ * source (Event carries no remarks field of its own), so the section is left
+ * out. "Sample" is the same story, so that section shows what ERP does hold --
+ * the service rows that record gifts, gadgets and cards.
  */
-function Section({ title, count, children, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen);
+
+/**
+ * One collapsible history section, as the design draws it: icon tile, title,
+ * arrow. Nothing else sits on the title -- what a section holds, or that it is
+ * not shown at the reader's level, is said inside it once it is opened.
+ *
+ * Open / closed is kept by the dialog, in one place, not by each section.
+ *
+ * The body stays mounted and collapses to zero height (grid 0fr -> 1fr), which
+ * is what lets it open and close smoothly; `inert` keeps a closed body out of
+ * the tab order and away from screen readers.
+ */
+function Section({ id, index, icon, title, open, onToggle, children }) {
+  const panelId = useId();
   return (
-    <div className="overflow-hidden rounded-xl border border-gray-100">
+    <div
+      role="listitem"
+      data-open={open ? "true" : "false"}
+      className="dpk-hx dpk-rise"
+      style={{ animationDelay: `${40 + index * 45}ms` }}
+    >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => onToggle(id)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 bg-gray-50/60 px-3 py-2 text-left transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+        aria-controls={panelId}
+        className="dpk-hx-btn box-border flex min-h-[58px] w-full cursor-pointer items-center gap-3 border-0 bg-transparent py-2.5 pl-3.5 pr-3 text-left"
       >
-        <span className="text-sm font-semibold text-gray-800">{title}</span>
-        <span className="flex shrink-0 items-center gap-2">
-          {count ? <span className="text-xs font-medium text-gray-500">{count}</span> : null}
-          <ChevronDown size={15} className={"text-gray-400 transition-transform " + (open ? "rotate-180" : "")} />
+        <span aria-hidden="true" className="dpk-tile grid h-9 w-9 flex-none place-items-center rounded-[11px]">
+          <Icon name={icon} size={17} stroke={1.9} />
+        </span>
+        <span className="min-w-0 flex-1 text-[14.5px] font-bold leading-5 tracking-[-.005em] text-[#1e2a5a] [text-wrap:pretty]">
+          {title}
+        </span>
+        <span aria-hidden="true" className="dpk-chev grid h-7 w-7 flex-none place-items-center rounded-full">
+          <Icon name="down" size={15} stroke={2.3} />
         </span>
       </button>
-      {open ? <div className="divide-y divide-gray-100">{children}</div> : null}
+      <div id={panelId} inert={!open} className="dpk-panel">
+        <div className="min-h-0 overflow-hidden">
+          {/* Indented to line up with the title, not the icon tile. */}
+          <div className="dpk-box mb-4 ml-[62px] mr-3.5 mt-1.5 flex flex-col overflow-hidden rounded-[14px] border border-[#e3e6f5] bg-white py-1 pl-3.5 pr-3 shadow-[0_1px_2px_rgba(16,24,40,.04),0_8px_16px_-14px_rgba(67,45,215,.45)]">
+            {children}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
-function Row({ left, sub, right }) {
+/**
+ * One row of a timeline: a dot on a vertical rail, a main line, an optional
+ * second line, and a value on the right. The first dot is filled -- it is the
+ * latest entry. `j` is the row's place, which staggers its entrance.
+ */
+function Step({ as: Tag = "div", j, first, last, main, sub, right }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 px-3 py-2">
-      <span className="min-w-0">
-        <span className="block truncate text-sm text-gray-800">{left}</span>
-        {sub ? <span className="block truncate text-[11px] text-gray-500">{sub}</span> : null}
+    <Tag
+      className="relative box-border flex min-h-[50px] items-center gap-3 py-[7px] pl-[26px]"
+      style={{ "--dl": `${90 + j * 60}ms` }}
+    >
+      {/* The rail runs dot to dot: from the middle on the first row, to the middle on the last. */}
+      <span
+        aria-hidden="true"
+        className="dpk-rail absolute left-[5px] w-0.5 rounded-[1px] bg-[#dcd7fe]"
+        style={{ top: first ? "50%" : 0, bottom: last ? "50%" : 0 }}
+      />
+      <span
+        aria-hidden="true"
+        className="dpk-dot absolute left-0 top-1/2 -mt-1.5 box-border h-3 w-3 rounded-full border-[2.5px] border-[#432dd7]"
+        style={{ background: first ? "#432dd7" : "#fff", boxShadow: first ? "0 0 0 4px #e0e7ff" : "none" }}
+      />
+      <span className="dpk-txt flex min-w-0 flex-1 flex-col gap-px">
+        <span className="text-[14px] font-semibold leading-5 text-[#1e2a5a]">{main}</span>
+        {sub ? <span className="text-[12px] leading-4 text-[#6a7282]">{sub}</span> : null}
       </span>
-      {right ? <span className="shrink-0 text-xs font-semibold text-gray-700">{right}</span> : null}
-    </div>
+      {right ? (
+        <span className="dpk-val flex-none whitespace-nowrap text-[14.5px] font-bold leading-5 tabular-nums text-[#1e2a5a]">
+          {right}
+        </span>
+      ) : null}
+    </Tag>
   );
 }
 
-const Empty = ({ what }) => <div className="px-3 py-2 text-[12px] text-gray-500">{what}</div>;
+const Empty = ({ what }) => <span className="block py-1.5 text-[13.5px] leading-5 text-[#5b6577]">{what}</span>;
 
-/** "2026-09-03" -> "03-Sep-2026", the form the screen this replaces used. */
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function fday(value) {
-  if (!value) return "";
-  const t = new Date(value);
-  if (Number.isNaN(t.getTime())) return String(value);
-  return String(t.getDate()).padStart(2, "0") + "-" + MON[t.getMonth()] + "-" + t.getFullYear();
-}
+const RESTRICTED_TEXT = "Not shown at your level.";
 
-export function PeekHistory({ doctor, erpUrl, authToken, employee, visibleDepartments = null }) {
+export function PeekHistory({ doctor, erpUrl, authToken, employee, openSections, onToggleSection }) {
   const c = useDoctorDetail({ doctor, erpUrl, authToken, employee, period: "all" });
-  /*
-   * Both pieces of state are declared BEFORE the early returns below. React
-   * counts hooks by call order, so a useState sitting after `if (!c) return`
-   * would be skipped on the first render and shift every later hook by one.
-   */
-  const [dept, setDept] = useState("all");
+  // Declared BEFORE the early returns below: React counts hooks by call order.
   const [openItem, setOpenItem] = useState(null);
 
   if (!c) return null;
-  if (c.loading && !c.ready) return <p className="text-[12px] text-gray-500">Loading history…</p>;
+  if (c.loading && !c.ready) {
+    return (
+      <p className="m-0 rounded-[18px] border border-[#e3e6f0] bg-white px-4 py-3.5 text-[13.5px] leading-5 text-[#5b6577]">
+        Loading history…
+      </p>
+    );
+  }
 
   const money = c.money;
   const mine = c.viewer?.employee ?? null;
+  // ERP itself refused one of the reads (a permission error on that doctype).
+  const denied = c.denied ?? {};
 
-  /*
-   * ONE department picker for the whole history.
-   *
-   * A doctor worked by three divisions has three separate stories -- Elbrit
-   * Coimbatore's support has nothing to do with CND's visits -- and stacking
-   * them into one list reads as a single larger story that is true of nobody.
-   * The tabs are the doctor's OWN divisions, the same list the detail page's
-   * filter offers, so the two never disagree about which departments exist.
-   *
-   * Every section below answers to this, which is why the filter is applied
-   * once here rather than per section.
-   */
-  /* Only the reader's OWN divisions (`visibleDepartments`, from the card's
-     scoped Coverage). The rows are already narrowed to them, so a tab for a
-     division outside the team would only ever open onto nothing. */
-  const ownDivs = visibleDepartments
-    ? new Set(visibleDepartments.map((d) => shortDivision(parseDepartment(d).division)))
-    : null;
-  const divisions = (c.doctor?.divisions ?? []).filter((d) => !ownDivs || ownDivs.has(d.key));
-  const tabs = divisions.length > 1
-    ? [{ key: "all", label: "All" }, ...divisions.map((d) => ({ key: d.key, label: d.label ?? d.key }))]
-    : [];
-  const pick = tabs.length && tabs.some((t) => t.key === dept) ? dept : "all";
-  const inDept = (r) => pick === "all" || r.div === pick;
-
-  const visitsIn = (c.visits ?? []).filter(inDept);
-  const supportIn = (c.support ?? []).filter(inDept);
-  const pobsIn = (c.pobs ?? []).filter(inDept);
-  const serviceIn = (c.service ?? []).filter(inDept);
+  // Already narrowed to what this reader may see (see ROLE SCOPING above).
+  const visitsIn = c.visits ?? [];
+  const supportIn = c.support ?? [];
+  const pobsIn = c.pobs ?? [];
+  const serviceIn = c.service ?? [];
 
   /*
    * Grouped by WHO, three dates each, the way the screen this replaces did it:
-   *   Self   22-Apr-2026, 06-Jun-2026, 08-Aug-2026
-   *   BE     20-May-2026, 06-Jun-2026, 08-Aug-2026
+   *   Self   22 Apr 2026, 6 Jun 2026, 8 Aug 2026
+   *   BE     20 May 2026, 6 Jun 2026, 8 Aug 2026
    * "Self" is the reader's own calls; everyone else groups under their seat, so
    * a manager sees their own line and their team's separately rather than three
    * rows that happen to be whoever went most recently.
@@ -204,77 +431,87 @@ export function PeekHistory({ doctor, erpUrl, authToken, employee, visibleDepart
     return [...m.entries()];
   };
 
-  return (
-    <div className="space-y-2">
-      {/* Only when there is a choice to make: a doctor with one division would
-          get a single tab that does nothing but take up a row. */}
-      {tabs.length ? (
-        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5" role="tablist" aria-label="Department">
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={pick === t.key}
-              onClick={() => { setDept(t.key); setOpenItem(null); }}
-              className={"shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors "
-                + (pick === t.key
-                  ? "border-[#1e2a5a] bg-[#1e2a5a] text-white"
-                  : "border-gray-200 bg-white text-gray-600 hover:border-indigo-200 hover:bg-indigo-50")}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+  const giftsRestricted = !c.canSeeService || !!denied.service;
+  const sectionProps = (id, index) => ({ id, index, open: openSections.has(id), onToggle: onToggleSection });
 
-      <Section title="Last 3 Visit" count={visitsIn.length || null} defaultOpen>
-        {visitGroups.length ? visitGroups.map((g) => (
-          <div key={g.who} className="flex items-start justify-between gap-3 px-3 py-2">
-            <span className="shrink-0 text-sm font-medium text-gray-800">{g.who}</span>
-            <span className="min-w-0 text-right text-[12px] leading-5 text-gray-600">
-              {g.rows.map((v) => (
-                <span key={v.id} className="block whitespace-nowrap">
-                  {fday(v.d)}{v.made === false ? " · planned" : ""}
-                </span>
-              ))}
-            </span>
+  // One running count per section, so a row's entrance follows the row above
+  // it even when the rows sit in separate groups.
+  let visitTurn = 0;
+
+  return (
+    <div
+      role="list"
+      aria-label="Doctor history"
+      className="overflow-hidden rounded-[18px] border border-[#e3e6f0] bg-white shadow-[0_1px_2px_rgba(16,24,40,.05),0_4px_10px_-4px_rgba(30,42,90,.08),0_18px_28px_-24px_rgba(30,42,90,.5)]"
+    >
+      <Section icon="visits" title="Last 3 Visit" {...sectionProps("visits", 0)}>
+        {denied.visits ? <Empty what={RESTRICTED_TEXT} /> : visitGroups.length ? visitGroups.map((g) => (
+          <div key={g.who} className="flex flex-col">
+            {/* Named only when there is more than one line of calls to tell
+                apart; a rep who sees only their own gets the plain list. */}
+            {visitGroups.length > 1 ? (
+              <span className="pt-1.5 text-[11px] font-semibold uppercase leading-4 tracking-[.04em] text-[#6a7282]">{g.who}</span>
+            ) : null}
+            {g.rows.map((v, i) => {
+              const j = visitTurn;
+              visitTurn += 1;
+              return (
+                <Step
+                  key={v.id}
+                  j={j}
+                  first={i === 0}
+                  last={i === g.rows.length - 1}
+                  main={fday(v.d)}
+                  sub={[agoText(v.d), v.made === false ? "planned" : ""].filter(Boolean).join(" · ")}
+                />
+              );
+            })}
           </div>
         )) : <Empty what="No visits recorded." />}
       </Section>
 
-      <Section title="Last 6 Month Support" count={months.length ? c.money(months.reduce((a, [, v]) => a + v, 0)) : null}>
-        {months.length ? months.map(([label, amt]) => (
-          <Row key={label} left={label} right={money(amt)} />
+      <Section icon="support" title="Last 6 Month Support" {...sectionProps("support", 1)}>
+        {denied.support ? <Empty what={RESTRICTED_TEXT} /> : months.length ? months.map(([label, amt], i) => (
+          <Step key={label} j={i} first={i === 0} last={i === months.length - 1} main={label} right={money(amt)} />
         )) : <Empty what="No support booked." />}
       </Section>
 
-      <Section title="Last 6 Month Product Wise Support" count={products.length ? products.length + " products" : null}>
-        {products.length ? products.map(([item, amt]) => {
+      <Section icon="products" title="Last 6 Month Product Wise Support" {...sectionProps("products", 2)}>
+        {denied.support ? <Empty what={RESTRICTED_TEXT} /> : products.length ? products.map(([item, amt], i) => {
           const open = openItem === item;
           const rows = open ? monthsFor(item) : [];
           return (
-            <div key={item}>
+            <div key={item} className="flex flex-col">
+              {/* A product row opens onto its own months. The design's rows are
+                  not pressable; this keeps a breakdown the popup already had. */}
               <button
                 type="button"
                 onClick={() => setOpenItem(open ? null : item)}
                 aria-expanded={open}
-                className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+                className="dpk-press dpk-ghost -mx-1 block cursor-pointer rounded-lg border-0 bg-transparent px-1 text-left"
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <ChevronDown size={13} className={"shrink-0 text-gray-400 transition-transform " + (open ? "rotate-180" : "-rotate-90")} />
-                  <span className="truncate text-sm text-gray-800">{item}</span>
-                </span>
-                <span className="shrink-0 text-xs font-semibold text-gray-700">{money(amt)}</span>
+                <Step
+                  as="span"
+                  j={i}
+                  first={i === 0}
+                  last={i === products.length - 1}
+                  main={
+                    <span className="inline-flex max-w-full items-center gap-1">
+                      <span className="min-w-0">{item}</span>
+                      <Icon name="down" size={13} stroke={2.3} className={`text-[#8a93a3] transition-transform ${open ? "rotate-180" : ""}`} />
+                    </span>
+                  }
+                  right={money(amt)}
+                />
               </button>
               {open ? (
-                <div className="bg-gray-50/70 pb-1">
+                <div className="mb-1.5 ml-[26px] flex flex-col gap-1 rounded-[10px] bg-[#f7f8fb] px-2.5 py-2">
                   {rows.length ? rows.map(([label, v]) => (
-                    <div key={label} className="flex items-baseline justify-between gap-3 py-1 pl-9 pr-3">
-                      <span className="truncate text-[12px] text-gray-600">{label}</span>
-                      <span className="shrink-0 text-[12px] font-medium text-gray-700">{money(v)}</span>
-                    </div>
-                  )) : <div className="py-1 pl-9 pr-3 text-[12px] text-gray-500">No months recorded.</div>}
+                    <span key={label} className="flex items-baseline justify-between gap-3 text-[12px] leading-4 text-[#6a7282]">
+                      <span className="min-w-0">{label}</span>
+                      <span className="flex-none font-semibold tabular-nums text-[#364153]">{money(v)}</span>
+                    </span>
+                  )) : <span className="text-[12px] leading-4 text-[#6a7282]">No months recorded.</span>}
                 </div>
               ) : null}
             </div>
@@ -282,68 +519,98 @@ export function PeekHistory({ doctor, erpUrl, authToken, employee, visibleDepart
         }) : <Empty what="No product lines recorded." />}
       </Section>
 
-      <Section title="Last Product, Gift & Sample" count={gifts.length ? gifts.length : null}>
-        {gifts.length ? gifts.map((g, i) => (
-          <Row
+      <Section icon="gifts" title="Last Product, Gift & Sample" {...sectionProps("gifts", 3)}>
+        {giftsRestricted ? <Empty what={RESTRICTED_TEXT} /> : gifts.length ? gifts.map((g, i) => (
+          <Step
             key={g.id ?? i}
+            j={i}
+            first={i === 0}
+            last={i === gifts.length - 1}
             /* `kind` is Doctor Service's own service_name -- Cash, GIFT CARD,
                EMI TAKEOVER, Dinner, Travel, gold. It reads as the thing that
-               was actually given, which is the point of the section; the
-               earlier code asked for fields the row does not have and every
-               line came back as the word "Service". */
-            left={g.kind || "Service"}
-            /* Date and division only. The row's `ref` (remarks) was in here
-               and came straight back out: ERP's remarks are whole sentences --
-               "NEED INNOVA CAB FROM CROWN RESIDENCE (BASHYAM APARTMENT)
-               KOYAMBEDU ON 31-10-2025 @ 3AM TO DROP CHENNAI AIRPORT" -- which
-               is three wrapped lines inside a popup that is meant to be
-               skimmed. */
+               was actually given, which is the point of the section. */
+            main={g.kind || "Service"}
+            /* Date and division only. The row's remarks stay out: ERP's are
+               whole sentences, three wrapped lines in a popup meant to be skimmed. */
             sub={[fday(g.d), g.div].filter(Boolean).join(" · ")}
             right={g.amt != null ? money(g.amt) : ""}
           />
-        )) : <Empty what={c.canSeeService ? "Nothing recorded." : "Not shown at your level."} />}
+        )) : <Empty what="Nothing recorded." />}
       </Section>
 
-      <Section title="Last 3 POB" count={pobs.length ? pobs.length : null}>
-        {pobs.length ? pobs.map((q, i) => (
-          <Row key={i} left={q.chemist || "Chemist not named"} sub={[fday(q.d), q.lines + (q.lines === 1 ? " line" : " lines")].filter(Boolean).join(" · ")} right={money(q.amt)} />
+      <Section icon="pob" title="Last 3 POB" {...sectionProps("pob", 4)}>
+        {denied.pobs ? <Empty what={RESTRICTED_TEXT} /> : pobs.length ? pobs.map((q, i) => (
+          <Step
+            key={i}
+            j={i}
+            first={i === 0}
+            last={i === pobs.length - 1}
+            /* The design's row, exactly: date, how long ago, amount. The
+               chemist's name and the line count used to ride on the second
+               line, but on a 360px phone that line wrapped to three and the
+               row stopped looking like the design's. Both are on the doctor
+               detail page, one press away. */
+            main={fday(q.d)}
+            sub={agoText(q.d)}
+            right={money(q.amt)}
+          />
         )) : <Empty what="No POB tagged." />}
       </Section>
     </div>
   );
 }
 
+/* ------------------------------------------------------------ header */
+
+const CELL = "flex min-w-0 flex-col gap-1 px-3 py-2.5";
+const CELL_LABEL = "inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold leading-[1.2] text-[#6a7282]";
+const CELL_VALUE = "text-[14px] font-semibold leading-[1.3] text-[#1e2a5a]";
+
+function InfoCell({ icon, label, value, divided = false }) {
+  return (
+    <div className={`${CELL} ${divided ? "border-l border-[#eef0f5]" : ""}`}>
+      <span className={CELL_LABEL}>
+        <Icon name={icon} size={12} className="text-[#432dd7]" />
+        {label}
+      </span>
+      <span className={`${CELL_VALUE} [overflow-wrap:break-word]`}>{value || "Not set"}</span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ dialog */
+
 export default function DoctorPeekDialog({
   open,
   onOpenChange,
-  name,
-  code,
-  speciality,
-  hq,
-  city,
-  tags = [],
-  categories = [],
-  roleRows = [],
-  initials,
-  tone,
-  copied,
+  // The doctor on screen, as components/doctorRow.js derives it.
+  doctor,
+  // True for a moment after the code was copied; undefined handler = no copying.
+  copied = false,
   onCopyCode,
-  showCopyCode = true,
-  showAddPob = false,
-  addPobLabel = "Add POB",
-  // Passed straight through from DoctorCard, which already has all three. No
-  // new Studio prop is introduced for this.
-  doctorRow,
+  // Passed straight through from DoctorCard, which already has all three.
   erpUrl,
   authToken,
   employee,
-  visibleDepartments = null,
   detailLabel = "Doctor detail",
-  onAddPob,
   onOpenDetail,
 }) {
   const panelRef = useRef(null);
   const titleId = useId();
+
+  const {
+    code = "",
+    name = "",
+    shownName,
+    speciality = "",
+    hq = "",
+    city = "",
+    categories = [],
+    initials = "?",
+    tone,
+    row,
+  } = doctor ?? {};
+  const hex = tone?.hex ?? { avatar: "#d0fae5", chip: "#ecfdf5", text: "#007a55" };
 
   /*
    * Opening the detail page is a ROUTE CHANGE, and a route change on this app
@@ -364,78 +631,117 @@ export default function DoctorPeekDialog({
     return () => clearTimeout(t);
   }, [open, opening]);
 
+  // Every section starts closed, as the design has it.
+  const [openSections, setOpenSections] = useState(() => new Set());
+  const toggleSection = useCallback((id) => {
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const close = useCallback(() => onOpenChange?.(false), [onOpenChange]);
 
-  /* Escape, the scrim, a swipe down and back all close it, focus stays
-     inside and returns where it came from, and the list behind does not
-     scroll: the design system's Drawer does all of that. */
+  const wide = useIsWide();
+  const stripRef = useRef(null);
+  const stripSqueezed = useOverflows(stripRef, `${city}|${hq}|${code}`);
+  const cityL = titleCase(city);
+  // "HQ-CHENNAI" -> "Chennai", the same words the card shows.
+  const hqL = titleCase(stripHqPrefix(hq));
+  const title = shownName || name || "Unnamed doctor";
 
-  const avatarTone = tone?.avatar ?? "bg-indigo-100 text-indigo-700";
-  const chipTone = tone?.chip ?? "bg-indigo-50 text-indigo-700";
-
-  // Speciality is deliberately absent: the chip under the name already says it,
-  // and repeating it as a row made the reader check whether the two agreed.
-  const facts = [
-    { label: "HQ", value: hq },
-    { label: "City", value: city && city.toLowerCase() !== String(hq ?? "").toLowerCase() ? city : "" },
-  ].filter((fact) => fact.value);
-
-  /* The design system's Drawer: a bottom sheet on a phone that swipes
-     down to close, a side drawer from 768px; back closes it. */
+  /* The design system's Drawer, on the design's own rule: a bottom sheet that
+     swipes down to close on a phone, a centred dialog from 768px. Escape, the
+     scrim and back all close it, focus stays inside and returns where it came
+     from, and the list behind does not scroll. Its slide / fade is the design
+     system's; the sizes, corners, shadow and scrim below are the design's. */
   return (
-    <Drawer.Root open={Boolean(open)} onOpenChange={(next) => { if (!next) close(); }} backName="doctor-peek">
+    <Drawer.Root
+      open={Boolean(open)}
+      onOpenChange={(next) => { if (!next) close(); }}
+      side={wide ? "center" : "bottom"}
+      backName="doctor-peek"
+    >
+      <PeekStyles />
       <Drawer.Portal>
-        <Drawer.Backdrop />
+        <Drawer.Backdrop className="bg-[rgba(17,24,39,.45)]" />
         <Drawer.Viewport>
       <Drawer.Popup
         ref={panelRef}
         aria-labelledby={titleId}
         initialFocus={panelRef}
-        className="max-h-[90dvh] w-full overflow-hidden rounded-t-2xl bg-white shadow-2xl outline-none sm:max-w-lg md:h-[min(52rem,calc(100dvh_-_48px))]"
+        style={{ ...DOCTOR_FONT, color: "#1d293d" }}
+        /* Clipped to its corners on desktop only. On a phone the Drawer paints a
+           strip of the same white just BELOW the sheet (so pulling it up never
+           shows the page through a gap); clipping would cut that off, so there
+           the top strip rounds its own corners instead. */
+        className="box-border flex max-h-[94dvh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(30,42,90,.45)] outline-none md:max-h-[min(720px,calc(100dvh-48px))] md:w-[min(460px,calc(100vw-32px))] md:overflow-hidden md:rounded-2xl"
       >
-        <Drawer.Handle />
+        {/* The grab bar sits on the speciality's colour, so the header reads as
+            one block from the very top edge. Phone only. */}
+        <div aria-hidden="true" className="flex flex-none justify-center rounded-t-[20px] pt-2 md:hidden" style={{ background: hex.chip }}>
+          <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[rgba(30,42,90,.22)]" />
+        </div>
 
-        <div className="flex shrink-0 items-start gap-3 border-b border-gray-100 p-4">
-          <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold ${avatarTone}`}>
-            {initials}
-          </div>
+        {/* HEADER — fades down from the speciality's colour. The design's own
+            row: avatar, then the name over its pills, with the close button
+            pinned to the top-right corner. */}
+        <div
+          className="relative flex-none pb-3.5 pl-5 pr-14 pt-3"
+          style={{ background: `linear-gradient(180deg, ${hex.chip}, #fff)` }}
+        >
+          <div className="flex items-start gap-3.5">
+            <div
+              aria-hidden="true"
+              className="dpk-pop grid h-14 w-14 flex-none place-items-center rounded-[18px] text-[18px] font-bold tracking-[.02em] shadow-[0_10px_20px_-12px_rgba(30,42,90,.5),inset_0_0_0_1px_rgba(30,42,90,.06)]"
+              style={{ background: `linear-gradient(145deg, ${hex.avatar}, #fff)`, color: hex.text }}
+            >
+              {initials}
+            </div>
 
-          <div className="min-w-0 flex-1">
-            {/* Not truncated — room to read the whole name is half the point
-                of opening this. */}
-            <Drawer.Title render={<h2 id={titleId} className="text-[17px] font-bold leading-snug text-[#1e2a5a]" />}>
-              {name || "Unnamed doctor"}
-            </Drawer.Title>
-            {speciality ? (
-              <span className={`mt-1.5 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${chipTone}`}>
-                {speciality}
-              </span>
-            ) : null}
-            {code && code !== name ? (
-              <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-500">
-                <span>{code}</span>
-                {showCopyCode && onCopyCode ? (
-                  <button
-                    type="button"
-                    onClick={onCopyCode}
-                    title={copied ? "Copied" : "Copy code"}
-                    aria-label={copied ? "Code copied" : `Copy code ${code}`}
-                    className={`transition-colors ${copied ? "text-emerald-600" : "text-gray-400 hover:text-indigo-600"}`}
-                  >
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            <div className="flex min-w-0 flex-1 flex-col gap-[9px] pt-0.5">
+              {/* Not truncated — room to read the whole name is half the point
+                  of opening this. */}
+              <Drawer.Title
+                render={<h2 id={titleId} className="m-0 text-[18px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
+              >
+                {title}
+              </Drawer.Title>
+
+              {speciality || categories.length ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {speciality ? (
+                    <span
+                      className="box-border inline-flex h-6 items-center gap-[5px] whitespace-nowrap rounded-full bg-white pl-2 pr-2.5 text-[11.5px] font-bold leading-none tracking-[.04em] shadow-[inset_0_0_0_1px_rgba(30,42,90,.08)]"
+                      style={{ color: hex.text }}
+                    >
+                      <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                      {speciality}
+                    </span>
+                  ) : null}
+                  {categories.map((c) => (
+                    <span
+                      key={c.key}
+                      title={`Category ${c.index}`}
+                      className="box-border inline-flex h-6 items-center whitespace-nowrap rounded-full border border-[#d9dee8] bg-white px-[9px] text-[11.5px] font-bold leading-none tracking-[.03em] text-[#364153]"
+                    >
+                      {c.value}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <button
             type="button"
             onClick={close}
             aria-label="Close"
-            className="-m-1 shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+            className="dpk-press dpk-ghost absolute right-2 top-2 grid h-11 w-11 cursor-pointer place-items-center rounded-xl border-0 bg-transparent text-[#4a5565]"
           >
-            <X size={18} />
+            <Icon name="close" size={20} />
           </button>
         </div>
 
@@ -444,103 +750,103 @@ export default function DoctorPeekDialog({
             itself therefore never worked on a phone. This is Sheet.Body's
             pattern: Content scrolls and hands the finger back to the browser;
             a drag starting with it at the top still moves the drawer. */}
-        <Drawer.Content className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 [touch-action:auto]">
-          {facts.length ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              {facts.map((fact) => (
-                <React.Fragment key={fact.label}>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">{fact.label}</dt>
-                  <dd className="flex items-center gap-1.5 font-medium text-gray-800">
-                    {fact.label === "HQ" ? <MapPin size={13} className="shrink-0 text-gray-400" /> : null}
-                    {fact.value}
-                  </dd>
-                </React.Fragment>
-              ))}
-            </dl>
-          ) : null}
-
-          {categories.length ? (
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Categories</p>
-              <p className="mt-1 text-sm text-gray-700">{categories.join("  |  ")}</p>
-            </div>
-          ) : null}
-
-          {/* The division x HQ pairing the card has no room for. It is a real
-              pairing, not two independent lists, so it stays as rows. */}
-          {roleRows.length ? (
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Coverage</p>
-              <div className="mt-1.5 divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-100">
-                {roleRows.map((role) => (
-                  <div key={`${role.department}|${role.hq}`} className="flex items-baseline justify-between gap-3 px-3 py-2">
-                    <span className="min-w-0 text-sm font-medium text-gray-800">
-                      {role.department || "Division not specified"}
-                    </span>
-                    <span className="shrink-0 text-xs text-gray-500">{role.hq || "HQ not specified"}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : roleRows.length === 0 && tags.length ? (
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Divisions</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {tags.map((tag) => (
-                  <span key={tag} className="whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                    {tag}
+        <Drawer.Content
+          className="dpk-body min-h-0 flex-auto overflow-y-auto overscroll-contain [touch-action:auto]"
+        >
+          {/* City | HQ | Code. The code cell copies. */}
+          <div className="dpk-fade px-5 pb-3.5 pt-0.5">
+            <div
+              ref={stripRef}
+              className={`grid ${stripSqueezed ? STRIP_SQUEEZED : STRIP_DESIGN} rounded-[14px] border border-[#eef0f5] bg-[#f7f8fb]`}
+            >
+              <InfoCell icon="pin" label="City" value={cityL} />
+              <InfoCell icon="hq" label="HQ" value={hqL} divided />
+              {onCopyCode && code ? (
+                <button
+                  type="button"
+                  onClick={onCopyCode}
+                  aria-label={`Copy code ${code}`}
+                  title="Copy code"
+                  className={`dpk-press dpk-ghost ${CELL} cursor-pointer rounded-r-[13px] border-y-0 border-l border-r-0 border-solid border-[#eef0f5] bg-transparent text-left`}
+                >
+                  <span className={CELL_LABEL}>
+                    <Icon name="code" size={12} className="text-[#432dd7]" />
+                    Code
                   </span>
-                ))}
-              </div>
+                  <span className={`${CELL_VALUE} inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums`}>
+                    {code}
+                    <Icon name="copy" size={13} className="text-[#432dd7]" />
+                  </span>
+                </button>
+              ) : (
+                <InfoCell icon="code" label="Code" value={code} divided />
+              )}
             </div>
-          ) : null}
+          </div>
 
           {/* The history the legacy Dr. Information screen carried. Only
               mounted when the popup is open, and only when the card was given
               an ERP credential to read with. */}
-          {doctorRow && erpUrl && authToken ? (
-            <PeekHistory doctor={doctorRow} erpUrl={erpUrl} authToken={authToken} employee={employee} visibleDepartments={visibleDepartments} />
+          {row && erpUrl && authToken ? (
+            <div className="px-5 pb-4 pt-3">
+              <PeekHistory
+                doctor={row}
+                erpUrl={erpUrl}
+                authToken={authToken}
+                employee={employee}
+                openSections={openSections}
+                onToggleSection={toggleSection}
+              />
+            </div>
           ) : null}
+
+          {/* A short white fade, so rows scrolling under the footer do not stop
+              on a hard edge. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none sticky bottom-0 z-[2] -mt-4 h-4 bg-[linear-gradient(180deg,rgba(255,255,255,0),#fff)]"
+          />
         </Drawer.Content>
 
-        {/* Both actions are explicit and named. Opening the full record is the
-            secondary one: it costs the reader their place in the list, so it
-            should never be the thing a stray press does. With neither wired the
-            bar is dropped rather than left as an empty ruled strip. */}
-        {(showAddPob && onAddPob) || onOpenDetail ? (
-        <div className="flex shrink-0 flex-wrap gap-2 border-t border-gray-100 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
-          {showAddPob && onAddPob ? (
-            <button
-              type="button"
-              onClick={onAddPob}
-              className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
-            >
-              <Plus size={16} />
-              {addPobLabel}
-            </button>
-          ) : null}
-          {onOpenDetail ? (
+        {/* One action, full width. Opening the full record costs the reader
+            their place in the list, so it is named and deliberate. With no
+            handler wired the bar is dropped rather than left as an empty strip. */}
+        {onOpenDetail ? (
+          <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
             <button
               type="button"
               onClick={() => { setOpening(true); onOpenDetail(); }}
               disabled={opening}
               aria-busy={opening || undefined}
-              className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#1e2a5a] transition-colors hover:border-indigo-200 hover:bg-indigo-50 active:bg-indigo-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-wait disabled:opacity-70 disabled:hover:border-gray-200 disabled:hover:bg-white"
+              className="dpk-press dpk-primary box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#432dd7] px-3.5 text-[15px] font-semibold text-white shadow-[0_10px_20px_-12px_rgba(67,45,215,.8)] disabled:cursor-wait disabled:opacity-70"
             >
               {opening ? (
                 <>
-                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  <span aria-hidden="true" className="dpk-spin block h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" />
                   Opening…
                 </>
               ) : (
                 <>
                   {detailLabel}
-                  <ArrowUpRight size={16} />
+                  <Icon name="arrow" size={16} />
                 </>
               )}
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
+
+        {/* The design's toast, for the code copied from the strip above. */}
+        {copied ? (
+          <div
+            role="status"
+            className="dpk-toast absolute bottom-6 left-1/2 z-50 box-border flex max-w-[calc(100%-32px)] items-center gap-2.5 whitespace-nowrap rounded-[10px] bg-[#1e2a5a] px-4 py-[11px] text-[14px] font-medium text-white shadow-[0_16px_36px_-12px_rgba(30,42,90,.6)]"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="flex-none">
+              <circle cx="12" cy="12" r="10" fill="#34d399" />
+              <path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="#1e2a5a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {code} copied
+          </div>
         ) : null}
       </Drawer.Popup>
         </Drawer.Viewport>

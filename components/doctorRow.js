@@ -1,0 +1,365 @@
+/**
+ * doctorRow — how ONE ERP Lead row becomes the values a doctor card shows.
+ *
+ * Shared by DoctorCard and its preview popup. They used to be one file's
+ * private helpers, which was fine while the popup only ever showed the card's
+ * own doctor. The popup can now step to the previous / next doctor in the list,
+ * so it has to work out a neighbour's name, speciality, HQ and coverage the
+ * SAME way the card does -- otherwise a doctor would read one way on its card
+ * and another in the popup. Keeping the rules in one place makes that
+ * impossible.
+ *
+ * Pure functions only: no React, no ERP reads.
+ *
+ * ROLE SCOPING is not done here. Which visits, support, POB and service rows a
+ * reader may see is decided where the history is read (DoctorDetail/lib/
+ * loadDoctor.js -> scopeRawRows), so nothing these helpers return can widen it.
+ */
+
+/* ------------------------------------------------------------------ rows */
+
+/** Unwrap edge/connection/array wrappers down to the ONE row inside. */
+export function normalizeRow(data) {
+  if (data == null) return null;
+  if (Array.isArray(data)) return normalizeRow(data[0]);
+  if (typeof data !== "object") return null;
+  if (data.node && typeof data.node === "object") return normalizeRow(data.node);
+  if (Array.isArray(data.edges)) return normalizeRow(data.edges[0]);
+  if (Array.isArray(data.nodes)) return normalizeRow(data.nodes[0]);
+  return data;
+}
+
+/**
+ * Read a field whether the row is flattened ("territory__name") or nested
+ * ({ territory: { name } }), tolerating a scalar Link value at the parent.
+ */
+export function readField(row, key) {
+  if (!row || !key) return undefined;
+  if (row[key] != null) return row[key];
+  const parts = String(key).includes("__") ? String(key).split("__") : String(key).split(".");
+  let cursor = row;
+  for (const part of parts) {
+    if (cursor == null) return undefined;
+    if (typeof cursor !== "object") return cursor;
+    cursor = cursor[part];
+  }
+  return cursor;
+}
+
+/** First non-empty value among the configured field and its known aliases. */
+export function pick(row, field, aliases) {
+  const keys = [field, ...(aliases ?? [])].filter(Boolean);
+  for (const key of keys) {
+    const value = readField(row, key);
+    if (value == null) continue;
+    // A Link field can arrive as the linked document ({ name, territory_name })
+    // instead of a scalar — take its label rather than stringifying the object.
+    const text =
+      typeof value === "object"
+        ? (value.name ?? value.territory_name ?? value.label ?? value.value ?? "")
+        : value;
+    const trimmed = String(text).trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
+}
+
+/* ---------------------------------------------------------------- labels */
+
+export const SALUTATIONS = new Set(["dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "prof", "prof."]);
+
+/** "Dr Meenakshi R" -> "MR", "Dr Shanmugam" -> "S" (the salutation never counts). */
+export function initialsOf(name) {
+  const words = String(name ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && !SALUTATIONS.has(w.toLowerCase()));
+  if (words.length === 0) return "?";
+  return words
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join("");
+}
+
+/** "Elbrit Trichy - ELPL" -> "Elbrit Trichy" (drop the trailing company abbr). */
+export function stripCompanySuffix(text) {
+  return String(text ?? "")
+    .trim()
+    .replace(/\s+-\s+[A-Za-z]{2,8}$/, "")
+    .trim();
+}
+
+/**
+ * "TRICHY" -> "Trichy", "navi-mumbai" -> "Navi-Mumbai": lower-cased, then a
+ * capital after every space or hyphen. The design's own rule for City and HQ.
+ */
+export function titleCase(text) {
+  return String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/(^|[\s-])\S/g, (m) => m.toUpperCase());
+}
+
+/**
+ * The name as the card and the popup show it -- the design's rule:
+ *   "DR. SHANMUGAM K" -> "Dr Shanmugam K"
+ *   "SHANMUGAM K"     -> "Shanmugam K"     ("Dr" is never ADDED)
+ * Any leading salutation is dropped, "Dr" is put back only when ERP's name
+ * had it, and whole-word capitals of three letters or more are softened, so
+ * initials ("RK", "K.S.") stay exactly as ERP has them. Display only: the raw
+ * name still travels to onDoctorClick.
+ */
+export function displayName(name) {
+  const raw = String(name ?? "").trim();
+  if (!raw) return "";
+  // A salutation only counts when a dot or a space follows it, so a name that
+  // merely STARTS with those letters ("Dravid", "Mrinal") is left whole, and
+  // "Dr.Shanmugam" (no space, common in ERP) is still recognised.
+  const hasDr = /^dr(\.|\s)/i.test(raw);
+  const core = raw
+    .replace(/^((dr|prof|mrs|mr|ms)(\.\s*|\s+))+/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (/^[A-Z]{3,}$/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w))
+    .join(" ");
+  return ((hasDr ? "Dr " : "") + core).trim();
+}
+
+/** "HQ-Trichy" -> "Trichy": wherever it is shown, it is already labelled HQ. */
+export function stripHqPrefix(text) {
+  return String(text ?? "").trim().replace(/^HQ[\s-]+/i, "").trim();
+}
+
+// Inter is loaded for the Plasmic pages in pages/_document.jsx, but a code
+// component otherwise inherits the app's Roboto, so the doctor views name it
+// themselves. An object, because the popup renders in a portal outside the card.
+export const DOCTOR_FONT = { fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" };
+
+/* ----------------------------------------------------------------- tones */
+
+/**
+ * Speciality tones: three colours per speciality, as plain values rather than
+ * class names, because the avatar is a GRADIENT from the avatar shade to the
+ * chip shade and the popup's header fades from the chip shade -- neither of
+ * which a Tailwind class can say. Applied through inline styles.
+ *
+ * The five specialities the design names keep the design's own colours. Any
+ * other speciality is picked deterministically off its text, so the same
+ * speciality always keeps the same colour across cards, pages and re-renders.
+ */
+const SPECIALITY_TONES = [
+  { match: /^GYN/i, hex: { avatar: "#e9d5ff", chip: "#f3e8ff", text: "#7e22ce" } },
+  { match: /^ORTHO/i, hex: { avatar: "#fde9a8", chip: "#fef3c6", text: "#a34400" } },
+  { match: /^GP$/i, hex: { avatar: "#bae6fd", chip: "#e0f2fe", text: "#0369a1" } },
+  { match: /^CP$/i, hex: { avatar: "#d0fae5", chip: "#ecfdf5", text: "#007a55" } },
+  { match: /^SURG/i, hex: { avatar: "#d5dcec", chip: "#e8ecf5", text: "#1e2a5a" } },
+];
+
+// Tailwind's violet / emerald / sky / amber / rose / teal / indigo at 100 / 50 / 700.
+const TONES = [
+  { hex: { avatar: "#ede9fe", chip: "#f5f3ff", text: "#6d28d9" } },
+  { hex: { avatar: "#d1fae5", chip: "#ecfdf5", text: "#047857" } },
+  { hex: { avatar: "#e0f2fe", chip: "#f0f9ff", text: "#0369a1" } },
+  { hex: { avatar: "#fef3c7", chip: "#fffbeb", text: "#b45309" } },
+  { hex: { avatar: "#ffe4e6", chip: "#fff1f2", text: "#be123c" } },
+  { hex: { avatar: "#ccfbf1", chip: "#f0fdfa", text: "#0f766e" } },
+  { hex: { avatar: "#e0e7ff", chip: "#eef2ff", text: "#4338ca" } },
+];
+
+export function toneOf(speciality, fallbackText) {
+  const known = speciality ? SPECIALITY_TONES.find((t) => t.match.test(String(speciality).trim())) : null;
+  if (known) return known;
+  const s = String(speciality || fallbackText || "");
+  if (!s) return TONES[0];
+  let hash = 0;
+  for (let i = 0; i < s.length; i += 1) hash = (hash * 31 + s.charCodeAt(i)) % 100000;
+  return TONES[hash % TONES.length];
+}
+
+/* ------------------------------------------------------ chips & coverage */
+
+/**
+ * The division / team chips. Accepts the ERP child table
+ * (custom_role_profile[{ department__name, role_profile_list__name, hq__name }]),
+ * a plain array of strings, or a comma-separated string. Rows whose label is
+ * null are dropped, so a doctor with an empty child table shows no chip strip.
+ */
+export function readTags(row, tagsField, tagLabelField) {
+  const raw = readField(row, tagsField);
+  if (raw == null) return [];
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [raw];
+  const seen = new Set();
+  const out = [];
+  list.forEach((entry) => {
+    if (entry == null) return;
+    const text =
+      typeof entry === "object"
+        ? pick(entry, tagLabelField, [
+            "department__name",
+            "department",
+            "role_profile_list__name",
+            "role_profile_list",
+            "label",
+            "name",
+          ])
+        : String(entry);
+    const label = stripCompanySuffix(text);
+    if (!label || seen.has(label)) return;
+    seen.add(label);
+    out.push(label);
+  });
+  return out;
+}
+
+/**
+ * The (department, HQ) pairs behind the chips.
+ *
+ * Same `custom_role_profile` child table `readTags` reads for the labels, but
+ * kept as rows: each one is a real pairing (Aura & Proxima Kerala AT
+ * HQ-Kottayam). The card uses them for one thing: the HQ of a doctor whose own
+ * `territory` field is empty (see deriveDoctor).
+ */
+export function readRoleRows(row, tagsField) {
+  const raw = readField(row, tagsField);
+  if (!Array.isArray(raw)) return [];
+
+  const seen = new Set();
+  const out = [];
+  raw.forEach((entry) => {
+    if (!entry || typeof entry !== "object") return;
+    const department = stripCompanySuffix(
+      pick(entry, "department__name", ["department", "department_name"])
+    );
+    const hq = pick(entry, "hq__name", ["hq", "territory__name", "territory"]);
+    if (!department && !hq) return;
+    const key = `${hq}|${department}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ department, hq: hq || null });
+  });
+  return out;
+}
+
+/* ------------------------------------------------------------- one doctor */
+
+const CODE_ALIASES = ["name", "custom_doctor_code", "value", "code"];
+const NAME_ALIASES = ["lead_name", "first_name", "doctor_name", "title", "label", "name"];
+const SPECIALITY_ALIASES = [
+  "custom_specialty__name",
+  "custom_speciality",
+  "custom_specialty",
+  "fsl_speciality__name",
+  "speciality",
+];
+const HQ_ALIASES = ["territory", "territory__name", "custom_hq__name", "hq"];
+const CATEGORY_FIELDS = ["custom_category1__name", "custom_category2__name", "custom_category3__name"];
+
+/** The Studio field props, with the defaults DoctorCard registers. */
+export const DEFAULT_FIELDS = {
+  nameField: "lead_name",
+  codeField: "name",
+  specialityField: "custom_specialty__name",
+  hqField: "territory",
+  cityField: "city",
+  tagsField: "custom_role_profile",
+  tagLabelField: "department__name",
+};
+
+/** A row's doctor code, the same way deriveDoctor reads it -- for matching rows. */
+export function readCode(data, codeField = DEFAULT_FIELDS.codeField) {
+  return pick(normalizeRow(data), codeField, CODE_ALIASES);
+}
+
+/**
+ * Everything a card or the popup shows for ONE doctor, from ONE row.
+ *
+ * EVERY field is optional. Each one falls back through the usual aliases, so
+ * both the nested (`territory { name }`) and flattened (`territory__name`)
+ * GraphQL shapes work, and anything null comes back as "" / [] rather than as
+ * an empty line on screen.
+ */
+export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
+  const f = { ...DEFAULT_FIELDS, ...fields };
+  const doctor = normalizeRow(data);
+
+  const code = pick(doctor, f.codeField, CODE_ALIASES);
+  // lead_name is the display name, but it can be null — fall back to the first
+  // name, then to the code, so a row never renders as a nameless card.
+  const rawName = pick(doctor, f.nameField, NAME_ALIASES);
+  const name = rawName || code;
+  const speciality = pick(doctor, f.specialityField, SPECIALITY_ALIASES);
+  const city = pick(doctor, f.cityField, ["city"]);
+  const tags = readTags(doctor, f.tagsField, f.tagLabelField);
+  const roleRows = readRoleRows(doctor, f.tagsField);
+  // `territory` is null on thousands of Leads whose COVERAGE rows still name the
+  // HQ — the import wrote the child table and skipped the parent field. So the
+  // HQ falls back to the first HQ the doctor is actually worked from rather
+  // than going blank on data ERP already has.
+  const hq = pick(doctor, f.hqField, HQ_ALIASES) || (roleRows.find((r) => r.hq)?.hq ?? "");
+
+  // C1 / C2 / C3 grading, kept with its number so each view can label it.
+  const categories = CATEGORY_FIELDS.map((field, i) => {
+    const value = pick(doctor, field);
+    return value ? { key: field, index: i + 1, value } : null;
+  }).filter(Boolean);
+
+  return {
+    row: data,
+    doctor,
+    code,
+    rawName,
+    name,
+    speciality,
+    hq,
+    city,
+    tags,
+    roleRows,
+    categories,
+    tone: toneOf(speciality, name),
+    initials: initialsOf(name),
+    shownName: rawName ? displayName(rawName) : code || "Unnamed doctor",
+  };
+}
+
+/** What onDoctorClick receives -- unchanged in shape from before the redesign. */
+export function payloadOf(d) {
+  return {
+    doctor: d.doctor,
+    row: d.doctor,
+    name: d.name,
+    code: d.code,
+    speciality: d.speciality,
+    hq: d.hq,
+    city: d.city,
+    tags: d.tags,
+  };
+}
+
+/* ------------------------------------------------------------- clipboard */
+
+/**
+ * Copy text; resolves true when it landed. Older in-app webviews have no
+ * async clipboard, and the deprecated path is the only one they offer.
+ */
+export async function copyText(text) {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    return true;
+  } catch {
+    // Clipboard blocked (no permission / insecure origin).
+    return false;
+  }
+}
