@@ -15,6 +15,7 @@ import { RxQtyMini } from './RxScreen';
 import { rxDmy, rxIso } from '../data/rx';
 import { RxFound, RxFoundSwitch, RxQty, RxTable, rxTotalRow } from './RxTable';
 import { PeekCards } from './PeekCards';
+import { PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
 import L from '@/app/approval-layout/components/look.module.css';
 
 /* 1 Dec 2026 · SURVEY "TO APPROVE" ON THE SHARED APPROVAL LAYOUT (share/src/app/approval-layout).
@@ -884,6 +885,7 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
   const [peekMode, setPeekMode] = useState(null); // null | 'edit' | 'reject' | 'return'
   const [peekVal, setPeekVal] = useState(null);
   const [peekNote, setPeekNote] = useState('');
+  const [peekBig, setPeekBig] = useState(null); /* the card whose photo fills it */
   /* 7 Dec 2026 · Reject / Send back: the reasons are tags (pick one or more); typing only behind “Other…” */
   const [peekTags, setPeekTags] = useState([]);
   const [peekOther, setPeekOther] = useState(false);
@@ -988,53 +990,28 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
     setPeekId(next);
     await send(() => api.approval({ action: 'decide', response: id, to: 'rep', ...body }), ok);
   };
+  /* 8 Dec 2026 · the photo: tap it to fill the card and zoom (as the rep's card); a prescription's dot is green /
+     red for found / not found */
   const peekHero = (e) => {
-    const ps = photosOf(e.it);
-    const n = ps.length;
-    const k = (peekMi[e.id] || 0) % Math.max(1, n);
     const byUrl = e.it.row?.rx?.photos || [];
     return (
-      <div data-peek-photo="" className="relative h-[calc(var(--peek-h,700px)*0.46)] min-h-[220px] w-full overflow-hidden bg-[#111317]">
-        {n ? (
-          <div
-            data-peek-strip=""
-            data-n={n}
-            data-k={k}
-            className="flex h-full will-change-transform"
-            style={{ transform: `translate3d(${-k * 100}%, 0, 0)`, transition: 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-          >
-            {ps.map((p, i) => (
-              <div key={p.id} className="grid h-full w-full shrink-0 place-items-center">
-                {p.src ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.src} alt={`Photo ${i + 1} of ${n}`} draggable={false} className="max-h-full max-w-full select-none object-contain" />
-                ) : (
-                  <span className="text-12 text-white/70">Loading the photo…</span>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
+      <PeekPhoto
+        photos={photosOf(e.it).map((p, i) => {
+          const f = byUrl.find((x) => x.url === p.url);
+          return { id: p.id || String(i), src: p.src, alt: `Photo ${i + 1}`, dot: f ? (f.found ? 'ok' : 'bad') : undefined };
+        })}
+        index={peekMi[e.id] || 0}
+        grown={peekBig === e.id}
+        onGrow={(on) => setPeekBig(on ? e.id : null)}
+        onIndex={(i) => setPeekMi((m) => ({ ...m, [e.id]: i }))}
+        fallback={
           <div className="grid h-full place-items-center">
             <span className="grid size-20 place-items-center rounded-full text-[26px] font-bold text-white" style={{ background: docTone(e.it.row?.subject?.name || e.it.title) }}>
               {String(e.it.title || '?').replace(/^Dr\.?\s+/i, '').slice(0, 2).toUpperCase()}
             </span>
           </div>
-        )}
-        {n > 1 ? (
-          <span className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5" aria-hidden="true">
-            {ps.map((p, i) => {
-              const f = byUrl.find((x) => x.url === p.url);
-              return (
-                <i
-                  key={p.id}
-                  className={cx('h-1.5 rounded-full transition-all', i === k ? 'w-5' : 'w-1.5', f ? (f.found ? 'bg-success' : 'bg-danger') : 'bg-white', i === k ? 'opacity-100' : 'opacity-60')}
-                />
-              );
-            })}
-          </span>
-        ) : null}
-      </div>
+        }
+      />
     );
   };
   const peekBody = (e) => {
@@ -1299,12 +1276,16 @@ export function ApprovalQueue({ api, approvals, undoMs = 5000 }) {
         onIndex={(i) => {
           if (!peekEntries[i]) return;
           peekReset();
+          setPeekBig(null);
           setPeekId(peekEntries[i].id);
         }}
         onClose={() => {
           peekReset();
+          setPeekBig(null);
           setPeekId(null);
         }}
+        full={Boolean(peekBig) && peekEntries[peekIdx]?.id === peekBig}
+        onUnfull={() => setPeekBig(null)}
         title={(e) => e.it.title}
         hero={peekHero}
         body={peekBody}

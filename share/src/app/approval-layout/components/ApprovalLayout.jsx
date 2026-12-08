@@ -23,6 +23,7 @@ import { UndoToast } from './UndoToast';
 import { AIRead } from './AIRead';
 import { reasonGroupsFor } from '../data/reasons';
 import { QuestionView } from './questions/QuestionViews';
+import { LayoutPeek } from './LayoutPeek';
 
 /* ApprovalLayout — the shared approver screen, top to bottom:
 
@@ -194,6 +195,9 @@ export function ApprovalLayout({
   onOpenItem = null,
   /* 7 Dec 2026 · true while the screen's own card is open: the pinned Approve bar steps aside */
   barHidden = false,
+  /* 8 Dec 2026 · THE BLINKIT CARDS (the survey approval's viewer) are the layout's own: a row of what needs you
+     opens its card over the list; Cards opens the first. false: the old sheet / swipe deck. */
+  peek = true,
 }) {
   const s = useApprovalLayout({
     items,
@@ -230,6 +234,9 @@ export function ApprovalLayout({
     }
   };
   const [reasonFor, setReasonFor] = useState(null);
+  const [peekAt, setPeekAt] = useState(null); /* { id, mode } — the card open */
+  /* a screen with its own viewer (onOpenItem, e.g. the survey's) keeps it: the layout's cards stay out */
+  const cards = peek && !onOpenItem;
   /* the deck's size when Cards was opened (or the circle changed), so the line reads 2 of 12, 3 of 12 … */
   const deckStart = useRef({ key: null, n: 0 });
 
@@ -289,6 +296,14 @@ export function ApprovalLayout({
   const isEditing = Boolean(editor && editing && editing.id === sheetId && s.sheetItem);
   const canEditor = Boolean(editor && s.sheetItem && (editor.can ? editor.can(s.sheetItem) : true));
   const scopeNeed = needIds(s.inScope);
+  const peekEntries = s.inScope
+    .filter((it) => statusOf(it, s.viewerLevel) === STATUS.NEED)
+    .map((it) => ({ id: it.id, it: { ...it, amountText: showAmount && it.amount != null ? formatAmount(it.amount) : '', dayText: it.day ? dayLabel(it.day) : '' } }));
+  const peekOpen = (id, mode = null) => {
+    if (!cards || !peekEntries.some((e) => e.id === id)) return false;
+    setPeekAt({ id, mode });
+    return true;
+  };
   const barAction = bulk
     ? { label: bulk.label ?? 'Approve all', count: scopeNeed.length, onClick: () => s.approve(scopeNeed) }
     : { label: 'Review', count: scopeNeed.length, onClick: () => s.setFilter('need') };
@@ -311,9 +326,9 @@ export function ApprovalLayout({
 
       <ProgressBanner counts={s.scopeCounts} mode={banner} showAmount={showAmount} />
       <StatusChips chips={chips} counts={s.scopeCounts} value={s.filter} onChange={s.setFilter} />
-      {views.length > 1 ? <ViewSwitch value={view} onChange={setView} /> : null}
+      {views.length > 1 ? <ViewSwitch value={cards ? 'list' : view} onChange={(v) => (cards && v === 'cards' ? peekEntries[0] && peekOpen(peekEntries[0].id) : setView(v))} /> : null}
 
-      {view === 'cards' ? (
+      {view === 'cards' && !cards ? (
         (() => {
           /* the deck: what needs you in the circle picked, oldest first; approve shows the Undo toast like the list */
           const need = s.inScope.filter((it) => statusOf(it, s.viewerLevel) === STATUS.NEED);
@@ -430,9 +445,13 @@ export function ApprovalLayout({
                         showAmount={showAmount}
                         onOpen={(id) => {
                           if (onOpenItem && onOpenItem(id)) return;
+                          if (peekOpen(id)) return;
                           open(id);
                         }}
-                        onReject={(id) => open(id, 'reject')}
+                        onReject={(id) => {
+                          if (peekOpen(id, 'reject')) return;
+                          open(id, 'reject');
+                        }}
                       />
                     ))}
                   </SubGroup>
@@ -445,10 +464,10 @@ export function ApprovalLayout({
         <p className="py-10 text-center text-12 text-ds-muted">Nothing here for this status.</p>
       )}
 
-      {view === 'cards' ? null : <PinnedBarSpacer height={barHeight} bottomGap={barGap} />}
-      {view === 'cards' ? null : (
+      {view === 'cards' && !cards ? null : <PinnedBarSpacer height={barHeight} bottomGap={barGap} />}
+      {view === 'cards' && !cards ? null : (
       <ApproveBar
-        hidden={barHidden}
+        hidden={barHidden || Boolean(peekAt)}
         anchorRef={rootRef}
         bottomGap={barGap}
         onHeight={setBarHeight}
@@ -463,6 +482,28 @@ export function ApprovalLayout({
         }}
       />
       )}
+
+      {cards ? (
+        <LayoutPeek
+          frameRef={rootRef}
+          entries={peekEntries}
+          id={peekAt?.id ?? null}
+          openMode={peekAt?.mode ?? null}
+          onId={(id) => setPeekAt(id ? { id, mode: null } : null)}
+          renderBody={(it) => (renderDetail ? renderDetail(it, { card: true }) : <DefaultDetail item={it} showAmount={showAmount} compact />)}
+          editor={editor}
+          editFields={editFields}
+          canEdit={(it) => canEditItem(it)}
+          reasonGroups={(it) => reasonGroupsFor(it, typeof reasons === 'function' ? reasons(it) : reasons)}
+          onApprove={(id) => s.approve([id])}
+          onReject={(id, r, meta) => s.reject(id, r, meta)}
+          onEditApprove={(id, v) => {
+            const it = s.items.find((x) => x.id === id);
+            if (editor && editor.changed && it && !editor.changed(it, v)) s.approve([id]);
+            else s.editAndApprove(id, v);
+          }}
+        />
+      ) : null}
 
       <ReasonSheet
         open={reasonFor != null}
