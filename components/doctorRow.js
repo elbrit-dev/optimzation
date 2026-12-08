@@ -1,15 +1,12 @@
 /**
  * doctorRow — how ONE ERP Lead row becomes the values a doctor card shows.
  *
- * Shared by DoctorCard and its preview popup. They used to be one file's
- * private helpers, which was fine while the popup only ever showed the card's
- * own doctor. The popup can now step to the previous / next doctor in the list,
- * so it has to work out a neighbour's name, speciality, HQ and coverage the
- * SAME way the card does -- otherwise a doctor would read one way on its card
- * and another in the popup. Keeping the rules in one place makes that
- * impossible.
+ * Shared by DoctorCard, its preview popup and DoctorList. The card works a
+ * row out once and hands the result to the popup, and both draw from the same
+ * rules here, so a doctor can never read one way on its card and another in
+ * the popup.
  *
- * Pure functions only: no React, no ERP reads.
+ * Pure functions and plain values only: no React, no ERP reads.
  *
  * ROLE SCOPING is not done here. Which visits, support, POB and service rows a
  * reader may see is decided where the history is read (DoctorDetail/lib/
@@ -131,10 +128,64 @@ export function stripHqPrefix(text) {
   return String(text ?? "").trim().replace(/^HQ[\s-]+/i, "").trim();
 }
 
+/**
+ * The A–Z bar's filing rule (the design's azName): a doctor files under the
+ * first letter of the name once any salutation is set aside, so "Dr. Anand"
+ * is under A. The salutation is recognised the way displayName recognises it,
+ * and stray dots or spaces ERP has left in front ("Dr Dr .Ajay") are skipped.
+ */
+export function azName(name) {
+  return String(name ?? "")
+    .trim()
+    .replace(/^((dr|prof|mrs|mr|ms)(\.\s*|\s+))+/i, "")
+    .replace(/^[\s.,'"()-]+/, "")
+    .trim();
+}
+
+/** The letter a name files under, A to Z, or "#" for anything else. */
+export function azLetter(name) {
+  const first = azName(name).charAt(0).toUpperCase();
+  return /[A-Z]/.test(first) ? first : "#";
+}
+
+/**
+ * A speciality as its chip names it, the design's chip labels:
+ *   "GYNAE" -> "Gynae", "Chest Phy" -> "Chest Phy", "GP" -> "GP", "ENT" -> "ENT"
+ * (two-letter abbreviations, and ENT, stay in capitals).
+ */
+export function specialityLabel(value) {
+  return String(value ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) =>
+      w.length <= 2 || w.toUpperCase() === "ENT"
+        ? w.toUpperCase()
+        : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(),
+    )
+    .join(" ");
+}
+
 // Inter is loaded for the Plasmic pages in pages/_document.jsx, but a code
 // component otherwise inherits the app's Roboto, so the doctor views name it
 // themselves. An object, because the popup renders in a portal outside the card.
 export const DOCTOR_FONT = { fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" };
+
+/*
+ * The loading placeholders' shimmer: a soft light band sweeping over grey
+ * bars, used by DoctorList's placeholder cards and the popup's placeholder
+ * history. One copy, so the two always shimmer alike. Each renders it as
+ *   <style href={SKELETON_CSS_HREF} precedence="default">{SKELETON_CSS}</style>
+ * and React keeps a single copy in <head> whichever mounts first.
+ *
+ * With "reduce motion" switched on the bars stay plain grey and still.
+ */
+export const SKELETON_CSS_HREF = "elbrit-doctor-skeleton";
+export const SKELETON_CSS = `
+@keyframes drShimmer{from{background-position:100% 50%}to{background-position:0 50%}}
+.dr-sk{display:block;background:linear-gradient(90deg,#e6e9f0 25%,#f4f5f9 37%,#e6e9f0 63%);background-size:400% 100%;animation:drShimmer 1.4s ease infinite}
+@media (prefers-reduced-motion:reduce){.dr-sk{animation:none;background:#e6e9f0}}
+`;
 
 /* ----------------------------------------------------------------- tones */
 
@@ -177,13 +228,15 @@ export function toneOf(speciality, fallbackText) {
   return TONES[hash % TONES.length];
 }
 
-/* ------------------------------------------------------ chips & coverage */
+/* -------------------------------------------------- departments & HQ rows */
 
 /**
- * The division / team chips. Accepts the ERP child table
+ * The doctor's department labels. Not drawn on the card or in the popup (the
+ * design has no division chips); they ride in the `tags` of onDoctorClick's
+ * payload, as they always have. Accepts the ERP child table
  * (custom_role_profile[{ department__name, role_profile_list__name, hq__name }]),
  * a plain array of strings, or a comma-separated string. Rows whose label is
- * null are dropped, so a doctor with an empty child table shows no chip strip.
+ * null are dropped.
  */
 export function readTags(row, tagsField, tagLabelField) {
   const raw = readField(row, tagsField);
@@ -213,7 +266,7 @@ export function readTags(row, tagsField, tagLabelField) {
 }
 
 /**
- * The (department, HQ) pairs behind the chips.
+ * The (department, HQ) pairs behind those labels.
  *
  * Same `custom_role_profile` child table `readTags` reads for the labels, but
  * kept as rows: each one is a real pairing (Aura & Proxima Kerala AT
@@ -253,7 +306,11 @@ const SPECIALITY_ALIASES = [
   "speciality",
 ];
 const HQ_ALIASES = ["territory", "territory__name", "custom_hq__name", "hq"];
-const CATEGORY_FIELDS = ["custom_category1__name", "custom_category2__name", "custom_category3__name"];
+// The doctor's MAIN category (GY, SC, P30, OR, SM 25 ...): the one pill the
+// design shows on the card and in the popup. The same field the Excel download
+// writes as "Category". Not the C1 / C2 / C3 focus fields.
+const CATEGORY_FIELD = "custom_category__name";
+const CATEGORY_ALIASES = ["custom_category"];
 
 /** The Studio field props, with the defaults DoctorCard registers. */
 export const DEFAULT_FIELDS = {
@@ -265,11 +322,6 @@ export const DEFAULT_FIELDS = {
   tagsField: "custom_role_profile",
   tagLabelField: "department__name",
 };
-
-/** A row's doctor code, the same way deriveDoctor reads it -- for matching rows. */
-export function readCode(data, codeField = DEFAULT_FIELDS.codeField) {
-  return pick(normalizeRow(data), codeField, CODE_ALIASES);
-}
 
 /**
  * Everything a card or the popup shows for ONE doctor, from ONE row.
@@ -298,11 +350,8 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
   // than going blank on data ERP already has.
   const hq = pick(doctor, f.hqField, HQ_ALIASES) || (roleRows.find((r) => r.hq)?.hq ?? "");
 
-  // C1 / C2 / C3 grading, kept with its number so each view can label it.
-  const categories = CATEGORY_FIELDS.map((field, i) => {
-    const value = pick(doctor, field);
-    return value ? { key: field, index: i + 1, value } : null;
-  }).filter(Boolean);
+  // "" when the doctor has none, so no empty pill is drawn.
+  const category = pick(doctor, CATEGORY_FIELD, CATEGORY_ALIASES);
 
   return {
     row: data,
@@ -315,7 +364,7 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
     city,
     tags,
     roleRows,
-    categories,
+    category,
     tone: toneOf(speciality, name),
     initials: initialsOf(name),
     shownName: rawName ? displayName(rawName) : code || "Unnamed doctor",

@@ -22,8 +22,9 @@ const DoctorPeekDialog = dynamic(() => import("./DoctorPeekDialog"), { ssr: fals
  * THE LOOK IS THE DESIGN'S (main.dc.html, `.dr-mcard`), value for value:
  *   top     a 44px rounded-square initials avatar shaded in the speciality's
  *           colour, the name (up to two lines), then a row of pills: the
- *           speciality with a dot and -- when Show Categories is on -- one
- *           outlined pill per category.
+ *           speciality with a dot and -- when Show Categories is on (the
+ *           default) and the doctor has one -- the main category (GY, SC,
+ *           P30 ...) as an outlined pill.
  *   bottom  a dashed rule, then  pin City | HQ name  and the copy-code pill on
  *           the right edge.
  * The design's card has no division chips and no Add POB button, so the card
@@ -53,7 +54,11 @@ const DoctorPeekDialog = dynamic(() => import("./DoctorPeekDialog"), { ssr: fals
  *   speciality  -> custom_specialty__name   "NEURO"
  *   hq          -> territory { name }       "HQ-Trichy"
  *   city        -> city                     "Trichy"
+ *   category    -> custom_category__name    "SC"   (fixed field, no prop)
  * How a row becomes those values lives in ./doctorRow, shared with the popup.
+ *
+ * On the Doctor page the cards are drawn by DoctorList, which repeats this
+ * card over the list's rows and passes every prop below through.
  */
 
 /*
@@ -205,7 +210,7 @@ export default function DoctorCard({
   tagLabelField = "department__name",
   showAvatar = true,
   showCopyCode = true,
-  showCategories = false,
+  showCategories = true,
   clickable = true,
   cardClick = "preview",
   detailLabel = "Doctor detail",
@@ -227,8 +232,9 @@ export default function DoctorCard({
   const self = useMemo(() => deriveDoctor(data, fields), [data, fields]);
   const { doctor, code, name, speciality, hq, city, tone, shownName } = self;
 
-  // Show Categories governs only the card; the popup shows the grades either way.
-  const categoryPills = showCategories ? self.categories : [];
+  // Show Categories governs only the card; the popup shows the category either
+  // way, as the design's sheet does.
+  const category = showCategories ? self.category : "";
 
   // Display-only forms. The raw values are what the popup and onDoctorClick
   // receive, so nothing downstream sees a reformatted name.
@@ -329,7 +335,7 @@ export default function DoctorCard({
             {shownName}
           </h3>
 
-          {speciality || categoryPills.length > 0 ? (
+          {speciality || category ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {speciality ? (
                 <span
@@ -341,15 +347,14 @@ export default function DoctorCard({
                   {speciality}
                 </span>
               ) : null}
-              {categoryPills.map((c) => (
+              {category ? (
                 <span
-                  key={c.key}
-                  title={`Category ${c.index}`}
+                  title="Category"
                   className="box-border inline-flex h-[22px] items-center whitespace-nowrap rounded-full border border-[#d9dee8] bg-white px-2 text-[11px] font-bold leading-none tracking-[.03em] text-[#364153]"
                 >
-                  {c.value}
+                  {category}
                 </span>
-              ))}
+              ) : null}
             </div>
           ) : null}
         </div>

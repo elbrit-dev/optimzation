@@ -43,6 +43,7 @@ import ProductStockSheet from "./components/ProductStockSheet";
 import CatalogLetterSection from "./components/CatalogLetterSection";
 import CatalogLetterGroup from "./components/CatalogLetterGroup";
 import DoctorCard from "./components/DoctorCard";
+import DoctorList from "./components/DoctorList";
 import DoctorListDownload from "./components/DoctorListDownload";
 import DoctorDetail from "./components/DoctorDetail";
 import HomeNavRings from "./components/HomeNavRings";
@@ -1826,17 +1827,17 @@ PLASMIC.registerComponent(DoctorCard, {
   name: "DoctorCard",
   displayName: "Doctor Card",
   description:
-    "ONE doctor row card for the doctor page list view — place it and REPEAT it over the doctor rows, binding each instance its own row (currentItem). Renders the initials avatar, doctor name, coloured speciality chip, the doctor code with a copy button, the HQ territory with a pin, and the department chips (Elbrit Kanchipuram / Vasco Coimbatore …) across the card's full width — as many per row as fit, the rest wrapping onto the next line. Clicking the card opens a PREVIEW POPUP by default — the doctor's details, an Add POB button and a \"Doctor detail\" button; that last one is what fires onDoctorClick, so wire it to navigate. Navigation being a second, named press is deliberate: it used to be one stray tap away from Add POB, and a mis-tap cost the reader their place in the list. Set Card Click to \"detail\" for the old straight-to-navigation behaviour. The copy button stays independently clickable. Every field is optional: anything null is left out of the card instead of rendering an empty line. Turn on Show Add Pob for an \"Add POB\" button that opens the doctor-visit POB capture as a popup and raises the Quotation straight from the list — see that prop for exactly what it writes.",
+    "ONE doctor card, in the Doctor page design: an initials avatar in the speciality's colour, the name (up to two lines), the speciality pill and the doctor's main category pill, then a dashed line over pin City | HQ and the doctor code with a copy button. On the Doctor page use Doctor List instead, which draws one of these per doctor; this card stays available to repeat by hand elsewhere. Clicking the card opens a PREVIEW POPUP by default — the doctor's City / HQ / Code, five history sections (last visits, support, product-wise support, gifts & samples, POB) and a \"Doctor detail\" button; that button is what fires onDoctorClick, so wire it to navigate. Navigation being a second, named press is deliberate: a mis-tap costs one dismiss, not the reader's place in the list. Set Card Click to \"detail\" for straight-to-navigation. The copy button stays independently clickable. Every field is optional: anything null is left out instead of rendering an empty line. The card and the popup show no Add POB button; Add POB is on the doctor detail page.",
   props: {
     data: {
       type: "object",
       description:
-        "ONE doctor row (bind currentItem inside a repeat). Tolerant of shape — the row itself, a GraphQL edge ({ node }), or a single-row array/connection. Rows are ERP Lead nodes (lead_name, name, custom_specialty__name, territory { name }, custom_role_profile[{ department__name }]).",
+        "ONE doctor row (bind currentItem inside a repeat). Tolerant of shape — the row itself, a GraphQL edge ({ node }), or a single-row array/connection. Rows are ERP Lead nodes (lead_name, name, custom_specialty__name, custom_category__name, city, territory { name }, custom_role_profile[{ department__name, hq__name }]).",
       defaultValue: {
         name: "DR-36661",
         lead_name: "Dr Shanmugam",
         custom_specialty__name: "NEURO",
-        custom_category1__name: "C",
+        custom_category__name: "SC",
         city: "Trichy",
         territory: { name: "HQ-Trichy" },
         custom_role_profile: [
@@ -1853,32 +1854,32 @@ PLASMIC.registerComponent(DoctorCard, {
     codeField: {
       type: "string",
       defaultValue: "name",
-      description: "Column holding the doctor code shown top-right (the Lead id, e.g. DR-36661). Falls back to custom_doctor_code.",
+      description: "Column holding the doctor code shown at the bottom right with its copy button (the Lead id, e.g. DR-36661). Falls back to custom_doctor_code.",
     },
     specialityField: {
       type: "string",
       defaultValue: "custom_specialty__name",
-      description: "Column holding the speciality shown as the coloured chip. Falls back to custom_speciality / custom_specialty. The colour is derived from the text, so one speciality always keeps the same colour.",
+      description: "Column holding the speciality shown as the coloured pill. Falls back to custom_speciality / custom_specialty. GYNAE, ORTHO, GP, CP and SURGEON keep the design's colours; any other speciality gets a colour picked from its text, so it always keeps the same one.",
     },
     hqField: {
       type: "string",
       defaultValue: "territory",
-      description: "Column holding the HQ shown next to the pin. Reads the nested Link ({ territory: { name } }) or the flattened territory__name, then custom_hq__name.",
+      description: "Column holding the HQ, shown after the city as \"HQ Trichy\" (the \"HQ-\" prefix is dropped). Reads the nested Link ({ territory: { name } }) or the flattened territory__name, then custom_hq__name; when all are empty, the first HQ in custom_role_profile.",
     },
     cityField: {
       type: "string",
       defaultValue: "city",
-      description: "Column holding the city, shown as a smaller line right under the HQ. Skipped when it is the same text as the HQ; when the HQ is missing, the city takes the pin line instead.",
+      description: "Column holding the city, shown next to the pin at the bottom left.",
     },
     tagsField: {
       type: "string",
       defaultValue: "custom_role_profile",
-      description: "Child table holding the department chips. Also accepts a plain array of strings or a comma-separated string. Every department is shown — the row wraps onto the next line instead of collapsing or truncating.",
+      description: "Child table of the doctor's departments and HQs. Not drawn on the card (the design has no division chips): it supplies the HQ when the HQ column is empty, and its department names are passed as `tags` in onDoctorClick's payload. Also accepts a plain array of strings or a comma-separated string.",
     },
     tagLabelField: {
       type: "string",
       defaultValue: "department__name",
-      description: "Field inside each tag row to label the chip. Falls back to role_profile_list__name. The trailing company abbreviation is trimmed (\"Elbrit Trichy - ELPL\" → \"Elbrit Trichy\").",
+      description: "Field inside each Tags row that names the department. Falls back to role_profile_list__name. The trailing company abbreviation is trimmed (\"Elbrit Trichy - ELPL\" → \"Elbrit Trichy\").",
     },
     showAvatar: { type: "boolean", defaultValue: true, description: "Show the initials avatar." },
     showCopyCode: {
@@ -1888,8 +1889,8 @@ PLASMIC.registerComponent(DoctorCard, {
     },
     showCategories: {
       type: "boolean",
-      defaultValue: false,
-      description: "Add a muted C1 / C2 / C3 grading line under the chips, from custom_category1__name … custom_category3__name. Off by default — it isn't part of the list design.",
+      defaultValue: true,
+      description: "Show the doctor's main category (custom_category__name: GY, SC, P30, OR, SM 25 …) as an outlined pill after the speciality, whenever the doctor has one — as the design does. On by default. The popup shows it either way.",
     },
     clickable: {
       type: "boolean",
@@ -1901,7 +1902,7 @@ PLASMIC.registerComponent(DoctorCard, {
       options: ["preview", "detail", "none"],
       defaultValue: "preview",
       description:
-        "WHAT a click on the card body does. preview (default) opens a popup showing the doctor's details, with Add POB and a \"Doctor detail\" button — that button is what fires onDoctorClick, so a page already wired to navigate keeps working unchanged. detail navigates straight away (the old behaviour). none makes the card body inert, leaving only its own buttons live. Prefer preview: with detail, a stray tap beside Add POB navigates away and costs the reader their scroll position and filters.",
+        "WHAT a click on the card body does. preview (default) opens a popup showing the doctor's details and history, with a \"Doctor detail\" button — that button is what fires onDoctorClick, so a page already wired to navigate keeps working unchanged. detail navigates straight away. none makes the card body inert, leaving only the copy button live. Prefer preview: with detail, a stray tap navigates away and costs the reader their scroll position and filters.",
     },
     detailLabel: {
       type: "string",
@@ -1911,45 +1912,47 @@ PLASMIC.registerComponent(DoctorCard, {
     selected: {
       type: "boolean",
       defaultValue: false,
-      description: "Highlight this card (indigo ring) — bind e.g. currentItem.name == the open doctor to keep the list in sync with a detail sheet.",
+      description: "Highlight this card (violet ring) — bind e.g. currentItem.name == the open doctor to keep the list in sync with a detail sheet.",
     },
     showAddPob: {
       type: "boolean",
       defaultValue: false,
+      advanced: true,
       description:
-        "Add an \"Add POB\" button to the card. It opens the SAME POB capture the doctor visit uses — employee → HQ → department → customer → date/time → items — as a popup, without going through the calendar. HQ and Department come from the doctor's own custom_role_profile rows and auto-select when the doctor carries one of each, so most POBs need only a customer, a reason and the items; the Customer list then follows the chosen HQ and the item list the chosen department. Saving writes ONE ERP document: a plain Quotation. NO calendar event is created, no visit is marked, and no Link fields are set (see Link Pob To Doctor), so there is nothing for ERP to resolve. Since that leaves no links to trace it by, the popup makes a REASON mandatory and stores it — with the doctor, the chosen employee, HQ, department and the exact timestamp — in the Quotation's Terms field, led by \"DIRECT POB — raised from the Doctor page\". The button is its own hit target: a click on it never counts as a click on the card, and its hover lift is suppressed while the pointer is on it. The same button appears in the card's preview popup.",
+        "NOT USED ANY MORE. The Doctor page design has no Add POB on the card or in its popup; Add POB lives on the doctor detail page. Kept only so a page that still binds it keeps loading — it has no effect.",
     },
     addPobLabel: {
       type: "string",
       defaultValue: "Add POB",
-      description: "Text on the Add POB button. Only shown when Show Add Pob is on.",
+      advanced: true,
+      description: "NOT USED ANY MORE (see Show Add Pob). No effect.",
     },
     linkPobToDoctor: {
       type: "boolean",
       defaultValue: false,
-      description:
-        "Also write the doctor into the Quotation's DoctorVisit field (custom_doctorvisit → Lead). OFF by default, because ERP then validates the code (DR-80034) against the Lead table of whichever environment the write lands in, and a miss fails the whole save with \"Could not find DoctorVisit\" — the field is optional on the doctype (reqd = 0), so a direct POB does not need it. The doctor's name and code are written into the reason block either way, so nothing is lost from the record; what you gain by turning this on is being able to REPORT on POBs by doctor. Turn it on once you have confirmed the page's ERP endpoint holds the same Leads the doctor list is read from.",
+      advanced: true,
+      description: "NOT USED ANY MORE (see Show Add Pob). No effect.",
     },
     employee: {
       type: "object",
       description:
-        "WHO is raising the POB — bind the signed-in user's ERP Employee record (or just their Employee ID as a string). The Employee field defaults to them, and the Employee dropdown is narrowed to them plus everyone under them in the role hierarchy. (HQ and Department are driven by the DOCTOR, not by this: they come from the doctor's own custom_role_profile rows and are auto-selected when the doctor carries just one of each — which is the usual case. This employee's coverage then narrows that set, and a doctor outside their territory is flagged rather than blocked.) Leave it empty and the popup still works, but the Employee dropdown falls back to every active employee and nothing is pre-selected. Only read when Show Add Pob is on.",
+        "The signed-in user's ERP Employee record (or just their Employee ID). Handed to the popup's history read as a hint only: WHO is reading is worked out from the Auth Token, the same way the Doctor Detail page does it, so nothing bound here can widen what a reader sees. Optional.",
     },
     erpTarget: {
       type: "string",
       defaultValue: "",
-      description:
-        "WHICH ERP the POB is written to — the name of a row in /tokens (the page there prompts \"ERP / UAT / DEV\"). LEAVE EMPTY and it uses ERP, i.e. live. It deliberately does NOT follow the row marked \"default\" in /tokens: that flag is a convenience for the query playground, and following it is what once wrote a POB to an instance that did not hold the doctor Leads (\"Could not find DoctorVisit\"). Set UAT on a test page. An unknown name falls back to the default row rather than failing.",
+      advanced: true,
+      description: "NOT USED ANY MORE (it chose where Add POB wrote). No effect.",
     },
     erpUrl: {
       type: "string",
       description:
-        "Overrides Erp Target with a full GraphQL URL, e.g. https://erp.elbrit.org/api/method/graphql. LEAVE EMPTY on a normal page — Erp Target already picks the live endpoint, and its credential stays in /tokens instead of on the page. Only set this to point one card somewhere Erp Target cannot name, and then set Auth Token too.",
+        "The ERP GraphQL endpoint the popup reads the doctor's history from, e.g. https://erp.elbrit.org/api/method/graphql. Bind it together with Auth Token — the same pair the Doctor Detail page takes as URL and Token. Without BOTH, the popup still opens but shows no history. A UAT page pointed at erp.elbrit.org reads production: bind the endpoint the page actually means.",
     },
     authToken: {
       type: "string",
       description:
-        "Frappe API credential for the URL above, as <api_key>:<api_secret> (a leading \"token \" is tolerated). ⚠️ NOT A SECRET: this is a client component, so anything typed here is shipped in the page and readable in devtools by any visitor. Leave it and ERP URL empty and the credential is fetched at runtime from /tokens instead of being baked into the page — still reachable by a determined user, but not sitting in the markup. Needs read on Employee / Role Profile / Territory / Customer / Item and create on Quotation. Whatever account it belongs to is the `owner` of every Quotation raised here, so it will not show who actually created the POB.",
+        "The signed-in user's own ERP token, bound together with ERP URL (the same value the Doctor Detail page binds as Token). It is also WHO is reading: the history in the popup shows only the visits, support, POB and gifts that this user's role may see. Never type a fixed key here — anything typed is shipped in the page.",
     },
     onDoctorClick: {
       type: "eventHandler",
@@ -1958,8 +1961,8 @@ PLASMIC.registerComponent(DoctorCard, {
     },
     onPobSaved: {
       type: "eventHandler",
-      description:
-        "Fires after the POB Quotation exists in ERP, with { quotation, doctorId, doctorName, employee, hq, department, customer, visitAt, reason, items, total }. The popup already toasts and closes itself — wire this only if the page needs to refetch or show something.",
+      advanced: true,
+      description: "NOT USED ANY MORE (see Show Add Pob). Never fires.",
       argTypes: [{ name: "payload", type: "object" }],
     },
     onCopyCode: {
@@ -1970,6 +1973,118 @@ PLASMIC.registerComponent(DoctorCard, {
     className: { type: "string", description: "CSS class for the card container." },
   },
   importPath: "./components/DoctorCard",
+});
+
+PLASMIC.registerComponent(DoctorList, {
+  name: "DoctorList",
+  displayName: "Doctor List",
+  defaultStyles: { width: "stretch" },
+  description:
+    "The Doctor page's list: one Doctor Card per doctor, in the design's grid. Put it INSIDE the Doctors DataProvider (Views), in its Cards view, in place of a repeated Doctor Card — it reads the list's rows itself, so search, Filter / Sort and Load more act on it exactly as before. Above the list: the design's speciality chips (All + one per speciality, with ERP's totals for the signed-in user). On a phone: name order (A→Z) when no sort is chosen, letter headers and the A–Z bar. While the list first loads it shows grey placeholder cards shaped like the real card; when nothing matches it shows \"No doctor found\" with \"Clear search and filters\". Phones follow the design: 7px at the sides, 12px between cards, one card per row up to 640px wide, two up to 980px. Desktop: the design's 3 or 4 per row, or a fixed number (Desktop Columns). Every card setting below is passed to every card. On the provider: Content Padding none, Enable Server Filter and Enable Server Sort ON (so chips and name order cover every doctor, not just the loaded ones), and its own Show Letter Rail OFF (this list draws the design's A–Z bar itself).",
+  props: {
+    erpUrl: {
+      type: "string",
+      description:
+        "The ERP GraphQL endpoint the card popups read history from, e.g. https://erp.elbrit.org/api/method/graphql. Bind it together with Auth Token — the same pair the Doctor Detail page takes as URL and Token. Without BOTH, the popups open but show no history.",
+    },
+    authToken: {
+      type: "string",
+      description:
+        "The signed-in user's own ERP token, bound together with ERP URL (the same value the Doctor Detail page binds as Token). It is also WHO is reading: each popup's history shows only what this user's role may see. Never type a fixed key here.",
+    },
+    employee: {
+      type: "object",
+      description: "Optional. The signed-in user's ERP Employee record (or ID), passed to each card. A hint only — who is reading comes from the Auth Token.",
+    },
+    onDoctorClick: {
+      type: "eventHandler",
+      description: "Fires when the reader asks to OPEN a doctor — the popup's \"Doctor detail\" button, or a card click when Card Click is \"detail\". Payload { doctor, row, name, code, speciality, hq, city, tags } — doctor/row is the full data row. Wire it to navigate to the doctor detail page.",
+      argTypes: [{ name: "payload", type: "object" }],
+    },
+    onCopyCode: {
+      type: "eventHandler",
+      description: "Fires after a doctor code is copied, with { code, doctor }. Optional.",
+      argTypes: [{ name: "payload", type: "object" }],
+    },
+    cardClick: {
+      type: "choice",
+      options: ["preview", "detail", "none"],
+      defaultValue: "preview",
+      description: "What a click on a card does: preview (default) opens the doctor popup; detail navigates straight away (fires On Doctor Click); none makes the card body inert.",
+    },
+    detailLabel: {
+      type: "string",
+      defaultValue: "Doctor detail",
+      description: "Label on the popup's button that fires On Doctor Click.",
+    },
+    showCategories: {
+      type: "boolean",
+      defaultValue: true,
+      description: "Show each doctor's main category (custom_category__name: GY, SC, P30 …) as a pill on the card, when the doctor has one.",
+    },
+    showCopyCode: {
+      type: "boolean",
+      defaultValue: true,
+      description: "Show the copy button on the doctor code.",
+    },
+    showAvatar: { type: "boolean", defaultValue: true, description: "Show the initials avatar." },
+    clickable: {
+      type: "boolean",
+      defaultValue: true,
+      description: "Make the cards clickable. What a click does is set by Card Click.",
+    },
+    desktopColumns: {
+      type: "number",
+      defaultValue: 0,
+      description:
+        "Cards per row from 768px wide up. 0 = the design's own: 2 up to 980px, 3 up to 1500px, 4 above. Set a number (1–8) to match the page's existing desktop grid. Phones always follow the design (1 per row up to 640px, 2 up to 767px).",
+    },
+    showChips: {
+      type: "boolean",
+      defaultValue: true,
+      description:
+        "The design's speciality chips above the list: All, then one chip per speciality with ERP's total for it. Totals are read with ERP URL + Auth Token, so each user counts only the doctors they may see; without both, no chips. Tapping a chip sets the same speciality filter as the Filter / Sort panel; tapping it again, or All, removes it.",
+    },
+    sortByName: {
+      type: "boolean",
+      defaultValue: true,
+      description:
+        "On a phone, when the page opens with no sort chosen, put the list in name order (A→Z) — the design's phone default, the same as picking it in Filter / Sort. Sorts by first_name when the query's Sort Fields include it (ERP's full names nearly all start with \"Dr\"), otherwise by lead_name.",
+    },
+    showLetterBar: {
+      type: "boolean",
+      defaultValue: true,
+      description:
+        "The design's A–Z bar and sticky letter headers, on a phone, while the list is in name order and at least 20 doctors are loaded. Tap or drag along the bar to jump. It reaches only doctors already loaded; letters with none loaded yet show as dots.",
+    },
+    skeletonCount: {
+      type: "number",
+      defaultValue: 8,
+      advanced: true,
+      description: "How many placeholder cards to show while the list first loads (1–24).",
+    },
+    selectedCode: {
+      type: "string",
+      advanced: true,
+      description: "A doctor code (Lead id, e.g. DR-36661) to ring in violet — e.g. the doctor open beside the list. Empty = none.",
+    },
+    data: {
+      type: "object",
+      advanced: true,
+      description:
+        "Rows to show INSTEAD of the list's own. LEAVE EMPTY on the Doctor page: the list reads its provider's rows by itself, which is what keeps search, Filter / Sort and Load more working on it.",
+    },
+    nameField: { type: "string", defaultValue: "lead_name", advanced: true, description: "Same as Doctor Card's Name Field." },
+    codeField: { type: "string", defaultValue: "name", advanced: true, description: "Same as Doctor Card's Code Field." },
+    specialityField: { type: "string", defaultValue: "custom_specialty__name", advanced: true, description: "Same as Doctor Card's Speciality Field." },
+    hqField: { type: "string", defaultValue: "territory", advanced: true, description: "Same as Doctor Card's Hq Field." },
+    cityField: { type: "string", defaultValue: "city", advanced: true, description: "Same as Doctor Card's City Field." },
+    tagsField: { type: "string", defaultValue: "custom_role_profile", advanced: true, description: "Same as Doctor Card's Tags Field." },
+    tagLabelField: { type: "string", defaultValue: "department__name", advanced: true, description: "Same as Doctor Card's Tag Label Field." },
+    className: { type: "string", description: "CSS class for the list container." },
+  },
+  importPath: "./components/DoctorList",
+  isDefaultExport: true,
 });
 
 PLASMIC.registerComponent(SecondaryApprovalSummary, {

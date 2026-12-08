@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { Drawer } from "@/design-system";
 
 import useDoctorDetail from "./DoctorDetail/lib/useDoctorDetail";
-import { DOCTOR_FONT, stripHqPrefix, titleCase } from "./doctorRow";
+import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, stripHqPrefix, titleCase } from "./doctorRow";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -26,7 +26,8 @@ import { DOCTOR_FONT, stripHqPrefix, titleCase } from "./doctorRow";
  * department tabs and no coverage rows, so neither does this. It shows ONE
  * doctor: stepping to the previous / next doctor belongs to the design's map
  * view, not to this sheet. A history title is an icon, the title and an arrow,
- * with no count beside it.
+ * with no count beside it. While the history is being read, the five sections
+ * show as grey placeholders in the same frame (HistorySkeleton).
  *
  * Loaded lazily by DoctorCard, so a list of 200 cards pays for it once,
  * the first time somebody opens one.
@@ -333,19 +334,51 @@ const Empty = ({ what }) => <span className="block py-1.5 text-[13.5px] leading-
 
 const RESTRICTED_TEXT = "Not shown at your level.";
 
-export function PeekHistory({ doctor, erpUrl, authToken, employee, openSections, onToggleSection }) {
+// The history card's frame, shared by the real sections and their placeholder
+// so the one replaces the other without the box moving.
+const HISTORY_BOX =
+  "overflow-hidden rounded-[18px] border border-[#e3e6f0] bg-white shadow-[0_1px_2px_rgba(16,24,40,.05),0_4px_10px_-4px_rgba(30,42,90,.08),0_18px_28px_-24px_rgba(30,42,90,.5)]";
+
+// One bar per section, as long as that section's title roughly is:
+// Last 3 Visit · Last 6 Month Support · Last 6 Month Product Wise Support ·
+// Last Product, Gift & Sample · Last 3 POB.
+const SKELETON_TITLES = ["34%", "56%", "86%", "70%", "30%"];
+
+/**
+ * The history while it is being read: the five sections as they will appear,
+ * closed, with grey shimmering bars where the icon, title and arrow go. Same
+ * frame, same row height, same dividers, so when the real sections arrive
+ * nothing on the sheet jumps. The shimmer stops under "reduce motion".
+ */
+function HistorySkeleton() {
+  return (
+    <div role="status" className={HISTORY_BOX}>
+      <style href={SKELETON_CSS_HREF} precedence="default">{SKELETON_CSS}</style>
+      <span className="sr-only">Loading history…</span>
+      {SKELETON_TITLES.map((width, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="dpk-hx box-border flex min-h-[58px] items-center gap-3 py-2.5 pl-3.5 pr-3"
+        >
+          <span className="dr-sk h-9 w-9 flex-none rounded-[11px]" />
+          <span className="flex min-w-0 flex-1">
+            <span className="dr-sk h-[13px] rounded-md" style={{ width }} />
+          </span>
+          <span className="dr-sk h-7 w-7 flex-none rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PeekHistory({ doctor, erpUrl, authToken, employee, openSections, onToggleSection }) {
   const c = useDoctorDetail({ doctor, erpUrl, authToken, employee, period: "all" });
   // Declared BEFORE the early returns below: React counts hooks by call order.
   const [openItem, setOpenItem] = useState(null);
 
   if (!c) return null;
-  if (c.loading && !c.ready) {
-    return (
-      <p className="m-0 rounded-[18px] border border-[#e3e6f0] bg-white px-4 py-3.5 text-[13.5px] leading-5 text-[#5b6577]">
-        Loading history…
-      </p>
-    );
-  }
+  if (c.loading && !c.ready) return <HistorySkeleton />;
 
   const money = c.money;
   const mine = c.viewer?.employee ?? null;
@@ -439,11 +472,7 @@ export function PeekHistory({ doctor, erpUrl, authToken, employee, openSections,
   let visitTurn = 0;
 
   return (
-    <div
-      role="list"
-      aria-label="Doctor history"
-      className="overflow-hidden rounded-[18px] border border-[#e3e6f0] bg-white shadow-[0_1px_2px_rgba(16,24,40,.05),0_4px_10px_-4px_rgba(30,42,90,.08),0_18px_28px_-24px_rgba(30,42,90,.5)]"
-    >
+    <div role="list" aria-label="Doctor history" className={HISTORY_BOX}>
       <Section icon="visits" title="Last 3 Visit" {...sectionProps("visits", 0)}>
         {denied.visits ? <Empty what={RESTRICTED_TEXT} /> : visitGroups.length ? visitGroups.map((g) => (
           <div key={g.who} className="flex flex-col">
@@ -605,7 +634,7 @@ export default function DoctorPeekDialog({
     speciality = "",
     hq = "",
     city = "",
-    categories = [],
+    category = "",
     initials = "?",
     tone,
     row,
@@ -710,7 +739,7 @@ export default function DoctorPeekDialog({
                 {title}
               </Drawer.Title>
 
-              {speciality || categories.length ? (
+              {speciality || category ? (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {speciality ? (
                     <span
@@ -721,15 +750,14 @@ export default function DoctorPeekDialog({
                       {speciality}
                     </span>
                   ) : null}
-                  {categories.map((c) => (
+                  {category ? (
                     <span
-                      key={c.key}
-                      title={`Category ${c.index}`}
+                      title="Category"
                       className="box-border inline-flex h-6 items-center whitespace-nowrap rounded-full border border-[#d9dee8] bg-white px-[9px] text-[11.5px] font-bold leading-none tracking-[.03em] text-[#364153]"
                     >
-                      {c.value}
+                      {category}
                     </span>
-                  ))}
+                  ) : null}
                 </div>
               ) : null}
             </div>
