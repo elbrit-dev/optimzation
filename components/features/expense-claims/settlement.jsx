@@ -84,7 +84,7 @@ export const DupTag = ({ b, small }) => (b?.dup ? (
     <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#dc6803" }} />{b.dup.sure ? "Duplicate" : "Possible duplicate"}
   </span>
 ) : null);
-function DupCompare({ conn, b, employee, onBill }) {
+export function DupCompare({ conn, b, employee, onBill }) {
   const d = b.dup;
   const mine = billFile(b.bill), old = billFile(d.photo);
   const both = [mine, old].filter(Boolean);
@@ -884,7 +884,7 @@ export function SettleQueue({ conn, data, desk, onOpen, onDone, onError }) {
 /* A handwritten bill's reason names its payment proof ("Payment proof:
    /private/files/x.jpg", written by the bill check): show it as a photo, not
    as a path. */
-const proofOf = (reason) => {
+export const proofOf = (reason) => {
   const m = /Payment proof: (\/(?:private\/)?files\/\S+)/.exec(String(reason || ""));
   return m ? { file: billFile(m[1]), text: String(reason).replace(m[0], "Payment proof added.") } : { file: null, text: reason };
 };

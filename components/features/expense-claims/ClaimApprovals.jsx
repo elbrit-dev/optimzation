@@ -5,6 +5,7 @@ import { CAB_REMARK, addClaimComment, adjustTripTA, applyAction, approveCabClaim
 import { SettleQueue, SettleSheet } from "./settlement";
 import ApprovalView, { viewOfUrl } from "./ApprovalViews";
 import { CeoBatches } from "./ceoBatches";
+import { SettleApprovals } from "./settleApprovals";
 import { tripsOf } from "./fieldTrips";
 import { eachByGroup } from "../../../lib/limit";
 import { loggedUser } from "../support-report/data/erpClient";
@@ -262,6 +263,8 @@ function ClaimApprovalsAll({ url, token, mode = "auto", variant = "auto", verifi
   const nonrepTab = current === "nonrep";
   // the settlement / batch or car list of this tab failed to load: its error
   const failedNow = (settleTab && lists.failed?.settle) || (cars && lists.failed?.cars) || "";
+  // the redesigned settlement page (8 Dec 2026): once its lists are in
+  const newSettle = settleOnly && settleTab && lists.status === "ready" && (!!lists.settle || !!lists.ceo || !lists.failed?.settle);
   const claims = useMemo(() => (cars || settleTab || nonrepTab ? [] : lists[current] || []), [cars, settleTab, nonrepTab, lists, current]);
   useEffect(() => {
     onCountChange?.(settleOnly
@@ -367,7 +370,8 @@ function ClaimApprovalsAll({ url, token, mode = "auto", variant = "auto", verifi
       <link rel="stylesheet" href={FONT_HREF} />
       <style>{CSS}</style>
       <main style={{ padding: pad, display: "flex", flexDirection: "column", gap: 14, maxWidth: 1400, margin: "0 auto" }}>
-        <header style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        {/* the settlement page draws its own header (8 Dec 2026 redesign) */}
+        {!newSettle && <header style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ fontSize: desk ? 24 : 20, fontWeight: 700, letterSpacing: "-0.02em" }}>{mode === "auto" ? (settleOnly ? "Settlement approvals" : "Expense approvals") : MODES[mode].title}</span>
             <span style={{ fontSize: 13, color: "#5b6576" }}>
@@ -387,7 +391,7 @@ function ClaimApprovalsAll({ url, token, mode = "auto", variant = "auto", verifi
             </span>
           </div>
           <button type="button" className="ec-ghost" onClick={() => setTick((t) => t + 1)} style={{ ...btn.ghost, height: 38, display: "inline-flex", alignItems: "center", gap: 6 }}><Icon d={IC.hist} size={15} />Refresh</button>
-        </header>
+        </header>}
 
         {mode === "auto" && visible.length > 1 && (
           <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "#e9ecf1", alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto", whiteSpace: "nowrap" }}>
@@ -415,8 +419,12 @@ function ClaimApprovalsAll({ url, token, mode = "auto", variant = "auto", verifi
         )}
         {lists.status === "ready" && cars && !lists.failed?.cars && <CarQueue pending={lists.cars || []} recent={lists.carsRecent || []} desk={desk} onOpen={setOpenCar} />}
         {lists.status === "ready" && nonrepTab && <NonRepQueue pending={lists.nonrep || []} recent={lists.nonrepRecent || []} desk={desk} onOpen={setOpenNr} />}
-        {lists.status === "ready" && settleTab && lists.ceo && <CeoBatches conn={conn} data={lists.ceo} desk={desk} onDone={done} onError={(m) => say(m, "error")} onChanged={() => setTick((t) => t + 1)} />}
-        {lists.status === "ready" && settleTab && !lists.ceo && (lists.settle || !lists.failed?.settle) && <SettleQueue conn={conn} data={lists.settle} desk={desk} onOpen={(r, act) => setOpenSettle({ r, act })} onDone={done} onError={(m) => { say(m, "error"); setTick((t) => t + 1); }} />}
+        {newSettle && (
+          <SettleApprovals conn={conn} data={lists.settle || { waiting: [], team: [], decided: [], me: lists.me }} ceo={lists.ceo || null} desk={desk}
+            onBill={(file, files) => setPreview({ file, files })} onDone={done} onError={(m) => { say(m, "error"); setTick((t) => t + 1); }} onRefresh={() => setTick((t) => t + 1)} />
+        )}
+        {lists.status === "ready" && settleTab && !settleOnly && lists.ceo && <CeoBatches conn={conn} data={lists.ceo} desk={desk} onDone={done} onError={(m) => say(m, "error")} onChanged={() => setTick((t) => t + 1)} />}
+        {lists.status === "ready" && settleTab && !settleOnly && !lists.ceo && (lists.settle || !lists.failed?.settle) && <SettleQueue conn={conn} data={lists.settle} desk={desk} onOpen={(r, act) => setOpenSettle({ r, act })} onDone={done} onError={(m) => { say(m, "error"); setTick((t) => t + 1); }} />}
 
         {lists.status === "ready" && !beIdle && !cars && !settleTab && !nonrepTab && (
           <>
