@@ -9,7 +9,7 @@ import { monthShort } from '../data/format';
  *
  *   months  [{ i, month }]
  *   rows    [{ key, label, value: (i) => any, fmt?: (v) => string,
- *              strong?, tone?: (v) => className, sub? }]
+ *              strong?, tone?: (v, i) => className, sub? }]
  *   total   optional (row) => string — a last "FY" column */
 export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', total, dense = false }) {
   const pad = dense ? 'py-1' : 'py-1.5';
@@ -58,6 +58,7 @@ export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', 
                 </th>
                 {months.map((g) => {
                   const v = r.value(g.i);
+                  const tone = v == null ? null : r.tone?.(v, g.i);
                   return (
                     <td
                       key={g.month}
@@ -65,8 +66,8 @@ export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', 
                         'whitespace-nowrap px-2 text-right',
                         pad,
                         g.i === mi && 'bg-brand-tint-weak',
-                        r.strong && 'font-semibold text-heading',
-                        r.tone?.(v),
+                        r.strong && 'font-semibold',
+                        tone || (r.strong && 'text-heading'),
                       )}
                     >
                       {v == null || v === '' ? <span className="text-ds-muted">—</span> : r.fmt ? r.fmt(v) : String(v)}

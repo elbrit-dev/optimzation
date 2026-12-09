@@ -332,6 +332,105 @@ export function scorecard(ix, scope, mi) {
   };
 }
 
+/* ---- the Overview's period: Month, QTD, YTD or FY ----------------------
+ *
+ * Every period ends at the selected month. QTD starts at its FY quarter
+ * (Apr, Jul, Oct, Jan); YTD and FY at April. FY differs from YTD only in
+ * the target: the WHOLE year's (the months after the answer's last come
+ * from sales.ahead), so achievement reads "how far through the year's
+ * target", with what is left to go. Growth compares the same months a
+ * year before; PCPM is a month's average over the period. */
+export const PERIODS = [
+  { id: 'month', label: 'Month' },
+  { id: 'qtd', label: 'QTD' },
+  { id: 'ytd', label: 'YTD' },
+  { id: 'fy', label: 'FY' },
+];
+
+export function periodSpan(ix, mi, period) {
+  if (period === 'qtd') return { a: ix.fyStart + Math.floor((mi - ix.fyStart) / 3) * 3, b: mi };
+  if (period === 'ytd' || period === 'fy') return { a: ix.fyStart, b: mi };
+  return { a: mi, b: mi };
+}
+
+export function periodLabel(ix, mi, period) {
+  const { a, b } = periodSpan(ix, mi, period);
+  const fy = `FY${String(ix.raw?.fy ?? '').slice(2)}-${String(Number(ix.raw?.fy ?? 0) + 1).slice(2)}`;
+  if (period === 'fy') return fy;
+  if (a === b) return monthShort(ix.months[b]);
+  const span = `${monthShort(ix.months[a]).split(' ')[0]}–${monthShort(ix.months[b])}`;
+  return period === 'qtd' ? `Q${Math.floor((b - ix.fyStart) / 3) + 1} · ${span}` : span;
+}
+
+/* The target of the FY's months after the answer's last, this scope's
+   part: its own pairs whole, a shared pair by its share of the BEs (as
+   salesSeries splits target). */
+function aheadTarget(ix, scope) {
+  const rows = ix.raw?.sales?.ahead ?? [];
+  if (!rows.length) return 0;
+  const want = new Set(scope.pairs);
+  let t = 0;
+  for (const [p, v] of rows) {
+    if (want.has(p)) t += v;
+    else if (scope.sel?.kind !== 'dept') {
+      const seats = ix.pairs[p]?.seats ?? [];
+      if (seats.length > 1) t += v * (seats.filter((st) => scope.seats.has(st)).length / seats.length);
+    }
+  }
+  return t;
+}
+
+export function periodCard(ix, scope, mi, period) {
+  const S = salesSeries(ix, scope);
+  const X = secondarySeries(ix, scope);
+  const be = beCount(ix, scope);
+  const { a, b } = periodSpan(ix, mi, period);
+  const n = b - a + 1;
+  const lastFy = ix.fyStart + 11;
+  const fullFy = period === 'fy';
+  const target = fullFy
+    ? sum(S.target, ix.fyStart, Math.min(lastFy, ix.months.length - 1)) + aheadTarget(ix, scope)
+    : sum(S.target, a, b);
+  const primary = sum(S.primary, a, b);
+  const primaryLy = a - 12 >= 0 ? sum(S.primary, a - 12, b - 12) : null;
+  let sec = null;
+  let secLy = null;
+  for (let i = a; i <= b; i += 1) {
+    if (X.has[i]) sec = (sec ?? 0) + X.sold[i];
+    if (i - 12 >= 0 && X.has[i - 12]) secLy = (secLy ?? 0) + X.sold[i - 12];
+  }
+  const ytdT = sum(S.target, ix.fyStart, mi);
+  const ytdP = sum(S.primary, ix.fyStart, mi);
+  const fyTarget = sum(S.target, ix.fyStart, Math.min(lastFy, ix.months.length - 1)) + aheadTarget(ix, scope);
+  const left = lastFy - mi;
+  const toGo = Math.max(0, fyTarget - ytdP);
+  return {
+    period,
+    months: n,
+    hasSales: S.hasPairs,
+    allocated: S.allocated,
+    target,
+    primary,
+    ach: div(primary, target),
+    ytdTarget: ytdT,
+    ytdPrimary: ytdP,
+    ytdAch: div(ytdP, ytdT),
+    fyTarget,
+    toGo,
+    monthsLeft: left,
+    perMonthToGo: left > 0 ? toGo / left : null,
+    primaryLy,
+    growth: primaryLy ? primary / primaryLy - 1 : null,
+    be: be.all,
+    beFilled: be.filled,
+    pcpm: div(primary, be.all * n),
+    secondary: sec,
+    secondaryLy: secLy,
+    secGrowth: sec != null && secLy ? sec / secLy - 1 : null,
+    priSec: sec ? primary / sec : null,
+  };
+}
+
 /* A BE whose (department, HQ) another BE shares has no pair of its own: its
    target and primary are counted at the manager who owns the pair. */
 /* The shared HQ(s) whose target and primary this scope holds only a share
@@ -641,6 +740,35 @@ export function workingDays(month) {
   return n;
 }
 
+/* The effort colours. Call average is held to the level's own norm (set
+   near each level's median on production, Apr–Nov 2026: BE 8.9, ABM 8.6,
+   RBM 7.8, SM 6.8 visits a reporting day) — a manager's day has joint
+   work and fewer calls. Green at or above the norm, amber within one call
+   of it, red below. Reporting days: of the days that could be worked
+   (Mon–Sat less approved leave), green from 90 %, amber from 80 %. Visits:
+   of the plan, green from 90 %, amber from 75 %. */
+export const EFFORT_NORMS = {
+  call: { BE: 9, KAE: 9, KAM: 9, ABM: 8.5, RBM: 7.5, SRBM: 7.5, SM: 6.5, GM: 6.5 },
+  callBand: 1,
+  days: [0.9, 0.8],
+  plan: [0.9, 0.75],
+};
+export function callNorm(tier) {
+  return EFFORT_NORMS.call[tier] ?? EFFORT_NORMS.call.BE;
+}
+/* 'good' | 'fair' | 'poor' | null */
+export function effortTone(kind, row) {
+  if (!row) return null;
+  const band = (v, [good, fair]) => (v == null ? null : v >= good ? 'good' : v >= fair ? 'fair' : 'poor');
+  if (kind === 'days') return band(row.dayShare, EFFORT_NORMS.days);
+  if (kind === 'plan') return band(row.planShare, EFFORT_NORMS.plan);
+  if (kind === 'call') {
+    if (row.callAvg == null || row.callNorm == null) return null;
+    return row.callAvg >= row.callNorm ? 'good' : row.callAvg >= row.callNorm - EFFORT_NORMS.callBand ? 'fair' : 'poor';
+  }
+  return null;
+}
+
 /* Whose effort: `own` — the people holding the scope's own seat (the paper
    sheet is the SM's / RBM's own effort); otherwise everyone in scope. */
 function effortPeople(ix, scope, own) {
@@ -660,9 +788,10 @@ export function effortGrid(ix, scope, own) {
   const { E, want } = P;
   const n = ix.months.length;
   const z = () => Array(n).fill(0);
-  const acc = { planned: z(), visits: z(), coverage: z(), days: z(), joint: z(), newDocs: z(), leave: z(), people: z() };
+  const acc = { planned: z(), visits: z(), coverage: z(), days: z(), joint: z(), newDocs: z(), leave: z(), people: z(), normDays: z() };
   for (const [m, e, planned, visits, coverage, days, joint, newDocs, leave] of E.rows) {
     if (!want.has(e)) continue;
+    acc.normDays[m] += callNorm(ix.tree[E.employees[e][1]]?.tier) * days;
     acc.planned[m] += planned;
     acc.visits[m] += visits;
     acc.coverage[m] += coverage;
@@ -685,6 +814,12 @@ export function effortGrid(ix, scope, own) {
       planned: acc.planned[i],
       visits: acc.visits[i],
       callAvg: acc.days[i] ? acc.visits[i] / acc.days[i] : null,
+      /* For the colours (EFFORT_NORMS): the share of the days that could be
+         worked (working − leave) that were, the call norm of the people
+         who reported (weighted by their days) and the plan kept. */
+      dayShare: div(acc.days[i], workingDays(ix.months[i]) * (own ? 1 : Math.max(people, 1)) - acc.leave[i]),
+      callNorm: acc.days[i] ? acc.normDays[i] / acc.days[i] : null,
+      planShare: div(acc.visits[i], acc.planned[i]),
       coverage: acc.coverage[i],
       newDocs: acc.newDocs[i],
       joint: acc.joint[i],

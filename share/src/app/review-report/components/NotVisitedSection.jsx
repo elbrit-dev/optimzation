@@ -105,7 +105,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app" onClick={() => setKind('all')} selected={kind === 'all'}>
-          <div className="text-11 text-ds-secondary">Not visited</div>
+          <div className="text-11 text-ds-secondary">Missed calls</div>
           <div className="text-20 font-semibold text-heading tabular-nums">{S.notVisited.toLocaleString('en-IN')}</div>
           <div className="text-12 text-ds-secondary">
             of {S.listed.toLocaleString('en-IN')} listed · {pct(S.share)} covered

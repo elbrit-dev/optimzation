@@ -14,11 +14,12 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
+  periodCard,
+  periodLabel,
   resolvePicks,
   salesGrid,
   scopeOf,
   scopeOfPicks,
-  scorecard,
   sharedAt,
   stockists,
   trend,
@@ -62,12 +63,21 @@ const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'sales', label: 'Sales' },
   { id: 'effort', label: 'Effort' },
-  { id: 'doctors', label: 'Doctors' },
-  { id: 'missed', label: 'Not visited' },
+  { id: 'doctors', label: 'Doctor Support' },
+  { id: 'missed', label: 'Missed Call' },
   { id: 'stockists', label: 'Stockists' },
   { id: 'investment', label: 'Investment' },
   { id: 'products', label: 'Products' },
 ];
+/* How many of the tabs (in TABS order) each level sees: a BE the first five
+   (Overview … Missed Call), an ABM six (+ Stockists), RBM and above — and
+   IT, who holds no seat — all. KAE reads as a BE, KAM as an ABM. Decided
+   by the caller's OWN seat, not the seat being looked at. */
+const TAB_COUNT = { BE: 5, KAE: 5, ABM: 6, KAM: 6 };
+function tabsFor(tier) {
+  return TABS.slice(0, TAB_COUNT[tier] ?? TABS.length);
+}
+
 /* Institutions, Trip doctors, Default stockists: no ERP source yet. The tab
    exists on MOCK data (data/mocks.js) and shows only with showMockSheets. */
 const MOCK_TAB = { id: 'more', label: 'Other sheets · mock' };
@@ -127,6 +137,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   const [dept, setDept] = useState(null);
   const [mi, setMi] = useState(null);
   const [tab, setTab] = useState('overview');
+  const [period, setPeriod] = useState('month');
   /* The tree panel on a phone: closed shows only the current pick, so the
      numbers are not pushed below the fold. From @5xl it is always open. */
   const [treeOpen, setTreeOpen] = useState(false);
@@ -161,7 +172,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
     const scope = deptLens ? scopeOf(ix, { kind: 'dept', id: dept }) : scopeOfPicks(ix, selection);
     return {
       scope,
-      sc: scorecard(ix, scope, mi),
+      sc: periodCard(ix, scope, mi, period),
       shared: sharedAt(ix, scope),
       trend: trend(ix, scope),
       grid: salesGrid(ix, scope),
@@ -172,7 +183,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
       attention: attention(ix, scope, mi),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ix, ready, deptLens, dept, pickKey, mi, cov]);
+  }, [ix, ready, deptLens, dept, pickKey, mi, cov, period]);
 
   const seatOnly = (id) => setPicks([{ id, includeSubtree: true }]);
   const pick = (s) => {
@@ -213,6 +224,9 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   }
 
   const month = ix.months[mi];
+  const tabs = tabsFor(ix.me != null ? ix.tree[ix.me]?.tier : null);
+  const tabItems = showMockSheets && tabs.length === TABS.length ? [...tabs, MOCK_TAB] : tabs;
+  const tabNow = tabItems.some((t) => t.id === tab) ? tab : 'overview';
   const one = selection.length === 1 ? selection[0] : null;
   /* "All teams" heads the breadcrumb when the default is every branch (IT). */
   const everyone = ix.me == null && ix.roots.length > 1;
@@ -292,14 +306,14 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               <ScopeTree
                 ix={ix}
                 mi={mi}
-                tab={tab}
+                tab={tabNow}
                 lens={lens}
                 picked={selection.map((p) => p.id)}
                 dept={dept}
                 onSeat={choose(seatOnly)}
                 onDept={choose(setDept)}
                 cov={cov}
-                pending={(tab === 'doctors' && doctorsLoading) || (tab === 'missed' && !cov)}
+                pending={(tabNow === 'doctors' && doctorsLoading) || (tabNow === 'missed' && !cov)}
               />
             </div>
           </Card>
@@ -329,21 +343,24 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
 
           {/* Eight tabs do not fit a phone: the row scrolls sideways. */}
           <div className="-mx-1 overflow-x-auto px-1">
-            <Tabs items={showMockSheets ? [...TABS, MOCK_TAB] : TABS} value={tab} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
+            <Tabs items={tabItems} value={tabNow} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
           </div>
-          {docs.error && ['overview', 'doctors', 'investment'].includes(tab) ? (
+          {docs.error && ['overview', 'doctors', 'investment'].includes(tabNow) ? (
             <Notice>Doctor support and service could not be loaded: {docs.error.message ?? String(docs.error)}</Notice>
           ) : null}
-          {eff.error && tab === 'effort' ? (
+          {eff.error && tabNow === 'effort' ? (
             <Notice>Visits and leave could not be loaded: {eff.error.message ?? String(eff.error)}</Notice>
           ) : null}
-          {prod.error && tab === 'products' ? (
+          {prod.error && tabNow === 'products' ? (
             <Notice>Products could not be loaded: {prod.error.message ?? String(prod.error)}</Notice>
           ) : null}
           <div>
-            {tab === 'overview' ? (
+            {tabNow === 'overview' ? (
               <OverviewSection
                 sc={view.sc}
+                period={period}
+                onPeriod={setPeriod}
+                periodName={periodLabel(ix, mi, period)}
                 shared={view.shared}
                 doctors={view.doctors}
                 doctorsLoading={doctorsLoading}
@@ -360,10 +377,10 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 onPick={pick}
               />
             ) : null}
-            {tab === 'sales' ? (
+            {tabNow === 'sales' ? (
               <SalesSection grid={view.grid} mi={mi} open={ix.open} shared={view.shared} hqs={view.hqs} onMonth={setMi} />
             ) : null}
-            {tab === 'doctors' ? (
+            {tabNow === 'doctors' ? (
               <DoctorsSection
                 ix={ix}
                 scope={view.scope}
@@ -375,7 +392,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 loading={doctorsLoading}
               />
             ) : null}
-            {tab === 'missed' ? (
+            {tabNow === 'missed' ? (
               <NotVisitedSection
                 ix={ix}
                 cov={cov}
@@ -386,17 +403,17 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 onRetry={covCall.reload}
               />
             ) : null}
-            {tab === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
-            {tab === 'effort' ? (
+            {tabNow === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
+            {tabNow === 'effort' ? (
               <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={effortLoading} />
             ) : null}
-            {tab === 'investment' ? (
+            {tabNow === 'investment' ? (
               <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
             ) : null}
-            {tab === 'products' ? (
+            {tabNow === 'products' ? (
               <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={productsLoading} />
             ) : null}
-            {tab === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
+            {tabNow === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
           </div>
         </div>
       </div>

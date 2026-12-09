@@ -40,6 +40,8 @@
 #                          invoices not sample / internal / whg-ignored /
 #                          Draft / Cancelled / Internal Transfer
 #              rows: [pair, month, target, primary]
+#              ahead: [pair, target] — the FY's months after `upto`, summed
+#                (the Overview's FY option: achievement against the year)
 #              unmapped: pairs in the scope's departments that NO seat in the
 #              company has — their figures are in no one's total.
 #   secondary  stockist secondary per month × seat × distributor, from the
@@ -411,11 +413,14 @@ else:
 
         cells = {}      # pairIdx|monthIdx -> [target, primary]
         unmapped = {}   # dept|hq -> [target, primary] summed over the window
+        ahead = {}      # pairIdx -> target of the FY months after upto
 
         def put(d, h, m, t, p):
-            if mi.get(m) is None:
-                return
             k = (d or "") + "|" + (h or "")
+            if mi.get(m) is None:
+                if t and m > upto and m <= fy_end and pi.get(k) is not None:
+                    ahead[pi[k]] = ahead.get(pi[k], 0) + t
+                return
             if pi.get(k) is not None:
                 c = str(pi[k]) + "|" + str(mi[m])
                 if c not in cells:
@@ -431,7 +436,7 @@ else:
         if depts:
             # The child's fiscal_year is the calendar year of its own month.
             years = []
-            for m in months:
+            for m in months + [fy_end]:
                 if m[:4] not in years:
                     years.append(m[:4])
             for r in frappe.db.sql("""
@@ -476,7 +481,8 @@ else:
         for k in unmapped:
             d = k.split("|")[0]
             um.append({"dept": d, "hq": k[len(d) + 1:], "target": num(unmapped[k][0]), "primary": num(unmapped[k][1])})
-        answer["sales"] = {"pairs": pairs, "rows": rows, "unmapped": um}
+        answer["sales"] = {"pairs": pairs, "rows": rows, "unmapped": um,
+                           "ahead": [[k, num(ahead[k])] for k in ahead]}
 
     mark("sales")
 

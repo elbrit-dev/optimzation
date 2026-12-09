@@ -12,6 +12,9 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
+  effortTone,
+  periodCard,
+  periodLabel,
   scopeOf,
   scorecard,
   sharedAt,
@@ -438,5 +441,52 @@ describe('not visited', () => {
     ]);
     expect(n.rows[0]).toMatchObject({ planned: 2, missed: 1 });
     expect(n.summary).toMatchObject({ doctors: 3, planned: 1, unplanned: 1, vacant: 1, notVisited: 11 });
+  });
+});
+
+describe('overview period', () => {
+  const withAhead = indexAnswer({ ...answer, sales: { ...answer.sales, ahead: [[0, 6000], [1, 400]] } });
+  const sm = scopeOf(withAhead, { kind: 'seat', id: 'SM1' });
+  const aug = M('2026-08');
+  it('month equals the scorecard', () => {
+    expect(periodCard(withAhead, sm, aug, 'month')).toMatchObject({ target: 1900, primary: 1700, months: 1 });
+  });
+  it('QTD and YTD sum their months; growth against the same months last year', () => {
+    expect(periodCard(withAhead, sm, aug, 'qtd')).toMatchObject({ target: 2900, primary: 2700, months: 2, pcpm: 2700 / 8 });
+    const ytd = periodCard(withAhead, sm, aug, 'ytd');
+    expect(ytd).toMatchObject({ target: 2900, primary: 2700, months: 5, primaryLy: 750 });
+    expect(ytd.growth).toBeCloseTo(2.6);
+  });
+  it('FY: against the whole year, with what is left to go', () => {
+    const fy = periodCard(withAhead, sm, aug, 'fy');
+    expect(fy).toMatchObject({ target: 2900 + 6400, primary: 2700, toGo: 9300 - 2700, monthsLeft: 7 });
+    // a BE of a shared HQ takes its share of the year ahead too
+    const be3 = periodCard(withAhead, scopeOf(withAhead, { kind: 'seat', id: 'BE3' }), aug, 'fy');
+    expect(be3.fyTarget).toBe(250 + 200);
+  });
+  it('labels', () => {
+    expect(periodLabel(withAhead, aug, 'month')).toBe('Aug 26');
+    expect(periodLabel(withAhead, aug, 'qtd')).toBe('Q2 · Jul–Aug 26');
+    expect(periodLabel(withAhead, aug, 'ytd')).toBe('Apr–Aug 26');
+    expect(periodLabel(withAhead, aug, 'fy')).toBe('FY26-27');
+  });
+});
+
+describe('effort colours', () => {
+  it('days of the workable days, calls against the level norm, visits of the plan', () => {
+    expect(effortTone('days', { dayShare: 0.92 })).toBe('good');
+    expect(effortTone('days', { dayShare: 0.85 })).toBe('fair');
+    expect(effortTone('days', { dayShare: 0.5 })).toBe('poor');
+    expect(effortTone('call', { callAvg: 9, callNorm: 9 })).toBe('good');
+    expect(effortTone('call', { callAvg: 8.2, callNorm: 9 })).toBe('fair');
+    expect(effortTone('call', { callAvg: 6.6, callNorm: 6.5 })).toBe('good');
+    expect(effortTone('call', { callAvg: 7, callNorm: 9 })).toBe('poor');
+    expect(effortTone('plan', { planShare: 0.7 })).toBe('poor');
+    expect(effortTone('plan', { planShare: null })).toBe(null);
+  });
+  it('the grid carries the share of workable days and the call norm', () => {
+    const own = effortGrid(rich, SM, true).rows.find((r) => r.month === '2026-08');
+    expect(own.dayShare).toBeCloseTo(9 / 25);
+    expect(own.callNorm).toBe(6.5);
   });
 });
