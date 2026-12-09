@@ -1241,3 +1241,18 @@ body {
     margin-bottom: 1rem;
     padding: 0;
 }
+
+/* Touch phones and tablets: no scrollbars anywhere (swiping still scrolls).
+   The Plasmic layout's content box under the header scrolls, and its thin
+   bar showed squashed in the top-right corner. Desktop keeps its scrollbars.
+   !important so the thin bars styled for tables, scrollers and the calendar
+   above (class rules, which outrank `*`) are hidden too. */
+@media (hover: none) and (pointer: coarse) {
+  * {
+    scrollbar-width: none !important;
+  }
+  *::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+  }
+}

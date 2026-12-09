@@ -56,6 +56,8 @@ const DoctorPeekDialog = dynamic(() => import("./DoctorPeekDialog"), { ssr: fals
  *   hq          -> territory { name }       "HQ-Trichy"
  *   city        -> city                     "Trichy"
  *   category    -> custom_category__name    "SC"   (fixed field, no prop)
+ *   degree      -> custom_qualification__name "MS.ORTHO" (fixed field, no
+ *                  prop; a grey pill between speciality and category)
  * How a row becomes those values lives in ./doctorRow, shared with the popup.
  *
  * On the Doctor page the cards are drawn by DoctorList, which repeats this
@@ -296,7 +298,7 @@ export default function DoctorCard({
     [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
   );
   const self = useMemo(() => deriveDoctor(data, fields), [data, fields]);
-  const { doctor, code, name, speciality, hq, city, tone, shownName } = self;
+  const { doctor, code, name, speciality, hq, city, tone, shownName, qualification } = self;
 
   // Show Categories governs only the card; the popup shows the category either
   // way, as the design's sheet does.
@@ -481,7 +483,7 @@ export default function DoctorCard({
             {shownName}
           </h3>
 
-          {speciality || category ? (
+          {speciality || qualification || category ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {speciality ? (
                 <span
@@ -491,6 +493,17 @@ export default function DoctorCard({
                 >
                   <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
                   {specialityLabel(speciality)}
+                </span>
+              ) : null}
+              {/* The degree, as ERP stores it: a quiet grey pill, cut with "…"
+                  past 120px and whole in the tooltip. */}
+              {qualification ? (
+                <span
+                  title={qualification}
+                  className="box-border inline-block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-full px-2 text-[11px] font-bold tracking-[.03em]"
+                  style={{ height: 22, lineHeight: "22px", maxWidth: 120, background: "#f1f3f7", color: "#4a5565" }}
+                >
+                  {qualification}
                 </span>
               ) : null}
               {category ? (

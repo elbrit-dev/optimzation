@@ -41,6 +41,12 @@ import { cached, gql, makeConn } from "./features/support-report/data/erpClient"
  * Bhatt" and "Dr K Harini" are all K. Only odd names (three spaces after
  * "Dr", a line break, a sign first) file under "#".
  *
+ * "#" COMES LAST, like a phone's contacts, though ERP sorts most of those
+ * names (a space, sign or digit first) before "A". So the five streams start
+ * at "A" ("Dr A", "Dr  A", "Dr. A", "Dr.A", "A"), and once all of them have
+ * nothing more, the same five are read again from the top, each keeping only
+ * its names before "A" and stopping at its first name with a letter.
+ *
  * PAGING, per stream: ERP refuses a page cursor (after) together with a filter
  * ("Filter must be a tuple or list"; checked 2026-12-08), and every stream
  * carries one. So the next page asks for names AFTER the last one loaded
@@ -68,7 +74,8 @@ import { cached, gql, makeConn } from "./features/support-report/data/erpClient"
  *
  * JUMPING to a letter that is not loaded restarts every stream at it
  * (lead_name >= "Dr K", "Dr  K", "Dr. K", "Dr.K", "K"): K is at the top, and
- * scrolling carries on into L, M ...
+ * scrolling carries on into L, M ... Z, then "#". Jumping to "#" reads only
+ * the "#" names.
  *
  * LETTER COUNTS come from ONE batched ERP request with the list's own filters,
  * split the same five ways: for each letter X, "Dr X%" + "Dr  X%" + "Dr. X%"
@@ -128,6 +135,13 @@ export function erpCompare(a, b) {
   }
   return a.length - b.length;
 }
+
+/**
+ * True for a folded key filed under "#" that ERP puts BEFORE the letters (a
+ * space, sign or digit first, or nothing after the prefix). The list shows
+ * those last, after Z, like a phone's contacts.
+ */
+const beforeLetters = (key) => erpCompare(key, "a") < 0;
 
 /** The letter a folded key files under: A to Z, or "#". */
 function letterOf(key) {
@@ -235,6 +249,17 @@ function visibleOf(streams) {
   return out;
 }
 
+/**
+ * Every row that can be shown, in the list's order: A to Z first (the letter
+ * streams, read from "A"), then -- once they have nothing more -- the "#"
+ * names ERP keeps before the letters (the "#" streams, read from the top).
+ */
+function visibleAll(s) {
+  const letters = visibleOf(s.streams);
+  return s.streams.every((x) => x.done) ? letters.concat(visibleOf(s.hash)) : letters;
+}
+const allDone = (s) => s.streams.every((x) => x.done) && s.hash.every((x) => x.done);
+
 /** Counts per letter worked out from rows that are all loaded. */
 function countLocally(entries) {
   const by = { "#": 0 };
@@ -256,9 +281,20 @@ function countLocally(entries) {
  * for every request -- used for the rows too, so an answer that comes back
  * under any other name is known to belong to another request.
  */
-function prepareRowsQuery(body, rootAlias) {
+function prepareRowsQuery(body, rootAlias, extra = []) {
   const trimmed = visit(parse(body), {
     Field(node, key, parent, path, ancestors) {
+      // `extra` fields (the card's qualification) added to each doctor, once.
+      if (node.name.value === "node" && node.selectionSet && extra.length) {
+        const owners = ancestors.filter((a) => a && !Array.isArray(a) && a.kind === Kind.FIELD);
+        const top = owners[0];
+        if (owners.length === 2 && owners[1].name.value === "edges" && (top.alias?.value ?? top.name.value) === rootAlias) {
+          const have = new Set(node.selectionSet.selections.filter((s) => s.kind === Kind.FIELD).map((s) => s.name.value));
+          const add = extra.filter((f) => !have.has(f)).map((f) => ({ kind: Kind.FIELD, name: { kind: Kind.NAME, value: f } }));
+          if (add.length) return { ...node, selectionSet: { ...node.selectionSet, selections: [...node.selectionSet.selections, ...add] } };
+        }
+        return undefined;
+      }
       if (node.name.value !== "status" || node.selectionSet) return undefined;
       const owner = [...ancestors].reverse().find((a) => a && a.kind === Kind.FIELD);
       return owner?.name?.value === "node" ? null : undefined;
@@ -289,6 +325,17 @@ function prepareRowsQuery(body, rootAlias) {
   return (name) => print(named(name));
 }
 
+/**
+ * Fields the list's cards need beyond the saved Doctors query: the doctor's
+ * degree ("MS.ORTHO"). A Link field on the Lead, so its text is `__name`
+ * (as the Doctor detail page reads it). Added in code, never to the saved
+ * query; the map's reads do not take it.
+ */
+const LIST_EXTRA_FIELDS = ["custom_qualification__name"];
+// Set once ERP refuses the field: every later read goes without it.
+let extraRefused = false;
+const refusesExtra = (e) => /qualification|cannot query field/i.test(String(e?.message ?? e));
+
 /** The Doctors query, read once: its text and what the engine reads from it. */
 const QUERIES = new Map();
 function loadQuery(queryId) {
@@ -304,7 +351,14 @@ function loadQuery(queryId) {
           shape.sortDirectionVariable &&
           shape.pagingVariable;
         if (!usable) throw new Error("The Doctors query cannot be read in name order.");
-        return { doc, shape, rowsText: prepareRowsQuery(doc.body, shape.rootAlias) };
+        return {
+          doc,
+          shape,
+          // The list's reads ask for the card's qualification too; the plain
+          // text is the fallback for an ERP that does not know the field.
+          rowsText: prepareRowsQuery(doc.body, shape.rootAlias, LIST_EXTRA_FIELDS),
+          rowsPlain: prepareRowsQuery(doc.body, shape.rootAlias),
+        };
       }),
     );
     QUERIES.get(queryId).catch(() => QUERIES.delete(queryId));
@@ -353,19 +407,34 @@ let requestNo = 0;
 
 /** Rows of the Doctors query in name order, and ERP's count of all that match. */
 async function readRows(ctx, stream, filter, first) {
-  const { shape, rowsText } = ctx.query;
+  const { shape, rowsText, rowsPlain } = ctx.query;
   requestNo += 1;
   const name = `DoctorAz_${stream.id}_${requestNo}`;
-  const data = await limited(
-    () =>
-      gql(ctx.conn, rowsText(name), {
-        [shape.filterVariable]: filter,
-        [shape.sortFieldVariable]: "LEAD_NAME",
-        [shape.sortDirectionVariable]: "ASC",
-        [shape.pagingVariable]: first,
-      }),
-    ctx.alive,
-  );
+  const ask = (text) =>
+    limited(
+      () =>
+        gql(ctx.conn, text(name), {
+          [shape.filterVariable]: filter,
+          [shape.sortFieldVariable]: "LEAD_NAME",
+          [shape.sortDirectionVariable]: "ASC",
+          [shape.pagingVariable]: first,
+        }),
+      ctx.alive,
+    );
+  let data;
+  if (extraRefused) {
+    data = await ask(rowsPlain);
+  } else {
+    try {
+      data = await ask(rowsText);
+    } catch (e) {
+      // An ERP without the qualification field: the cards go without it.
+      if (!refusesExtra(e)) throw e;
+      extraRefused = true;
+      console.warn(`[DoctorList] Qualification left out: ${String(e?.message ?? e).slice(0, 200)}`);
+      data = await ask(rowsPlain);
+    }
+  }
   // The rows come back under this request's own name, with ERP's count.
   const root = data?.[name];
   const total = Number(root?.totalCount);
@@ -860,8 +929,8 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
       key: s.key,
       session: s.id,
       status: s.ready ? "ready" : "loading",
-      entries: s.ready ? visibleOf(s.streams) : [],
-      done: s.streams.every((x) => x.done),
+      entries: s.ready ? visibleAll(s) : [],
+      done: allDone(s),
       busy: s.busy,
       failed: s.failed,
       start: s.start,
@@ -878,7 +947,7 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
       s.failed = false;
       publish(s);
       try {
-        await fillTo(s, want, () => live.current === s);
+        await fillAll(s, want, () => live.current === s);
       } catch (e) {
         s.failed = true;
         warn(e);
@@ -924,14 +993,28 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
       // Per stream: rows kept, codes seen, the last name read (the next page
       // starts past it), how far that is in list order, where a restarted
       // stream begins, and whether it has nothing more.
+      // The letter streams start at "A" (or the letter jumped to), so the list
+      // opens on A; a jump to "#" skips them.
       streams: STREAMS.map((def) => ({
         def,
         entries: [],
         seen: new Set(),
         after: null,
         upTo: null,
-        from: start && start !== "#" ? def.from(start) : null,
+        from: def.from(start && start !== "#" ? start : "A"),
+        done: start === "#",
+      })),
+      // The same five streams read again from the top for the "#" names ERP
+      // keeps before "A": each stops at its first name with a letter.
+      hash: STREAMS.map((def) => ({
+        def,
+        entries: [],
+        seen: new Set(),
+        after: null,
+        upTo: null,
+        from: null,
         done: false,
+        hashOnly: true,
       })),
     };
     live.current = s;
@@ -972,18 +1055,20 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
             .catch(warn);
         }
         const size = search.ids ? MATCH_LIMIT : PAGE;
-        const pages = await Promise.all(s.streams.map((x) => readPage(s.ctx, x.def, { after: null, from: x.from, size })));
+        // A search on several fields: every match at once, letters and "#".
+        const first = search.ids ? [...s.streams.filter((x) => !x.done), ...s.hash] : s.streams.some((x) => !x.done) ? s.streams : s.hash;
+        const pages = await Promise.all(first.map((x) => readPage(s.ctx, x.def, { after: null, from: x.from, size })));
         if (!isLive()) return;
-        s.streams.forEach((x, i) => add(s, x, pages[i]));
+        first.forEach((x, i) => add(s, x, pages[i]));
         if (search.ids) {
-          s.streams.forEach((x) => {
+          [...s.streams, ...s.hash].forEach((x) => {
             x.done = true;
           });
-          s.counts = countLocally(visibleOf(s.streams));
+          s.counts = countLocally(visibleAll(s));
         }
         // Topped up to a first page before anything is shown, so the list
         // never flashes empty while one stream catches up with the others.
-        await fillTo(s, PAGE, isLive);
+        await fillAll(s, PAGE, isLive);
         if (!isLive()) return;
         s.ready = true;
         s.busy = false;
@@ -1007,8 +1092,8 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
 
   const loadMore = useCallback(() => {
     const s = live.current;
-    if (!s || s.busy || !s.ready || s.failed || s.streams.every((x) => x.done)) return;
-    pageOn(s, visibleOf(s.streams).length + PAGE);
+    if (!s || s.busy || !s.ready || s.failed || allDone(s)) return;
+    pageOn(s, visibleAll(s).length + PAGE);
   }, [pageOn]);
 
   const restartAt = useCallback((letter) => {
@@ -1019,7 +1104,7 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
   // starts over.
   const retry = useCallback(() => {
     const s = live.current;
-    if (s && s.ready && !s.broken && s.failed && !s.busy) pageOn(s, visibleOf(s.streams).length + PAGE);
+    if (s && s.ready && !s.broken && s.failed && !s.busy) pageOn(s, visibleAll(s).length + PAGE);
     else setAttempt((n) => n + 1);
   }, [pageOn]);
 
@@ -1031,18 +1116,30 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
 }
 
 /**
- * Page the stream(s) that hold the list back -- the ones loaded the least far
- * -- until `want` doctors can be shown or nothing is left. Every round moves
- * at least one stream on; the cap only stops a runaway. Stops quietly once
- * `isLive()` says the list has moved on.
+ * Page the letter streams, and once they have nothing more the "#" streams,
+ * until `want` doctors can be shown or nothing is left.
  */
-async function fillTo(s, want, isLive) {
+async function fillAll(s, want, isLive) {
+  if (!s.streams.every((x) => x.done)) {
+    await fillTo(s, s.streams, want, isLive);
+    if (!isLive() || visibleAll(s).length >= want || !s.streams.every((x) => x.done)) return;
+  }
+  await fillTo(s, s.hash, want, isLive);
+}
+
+/**
+ * Page the stream(s) of `list` that hold the list back -- the ones loaded the
+ * least far -- until `want` doctors can be shown or nothing is left. Every
+ * round moves at least one stream on; the cap only stops a runaway. Stops
+ * quietly once `isLive()` says the list has moved on.
+ */
+async function fillTo(s, list, want, isLive) {
   for (let round = 0; round < 12; round += 1) {
-    const open = s.streams.filter((x) => !x.done);
+    const open = list.filter((x) => !x.done);
     if (open.length === 0) return;
     // The streams read the least far. One never read yet (none should be,
     // but if so) is read first, from where its list begins.
-    const { none, limit } = readTo(s.streams);
+    const { none, limit } = readTo(list);
     const behind = none
       ? open.filter((x) => x.upTo == null)
       : open.filter((x) => erpCompare(x.upTo, limit) === 0);
@@ -1051,7 +1148,7 @@ async function fillTo(s, want, isLive) {
     );
     if (!isLive()) return;
     behind.forEach((x, i) => add(s, x, pages[i]));
-    if (visibleOf(s.streams).length >= want) return;
+    if (visibleAll(s).length >= want) return;
   }
 }
 
@@ -1060,13 +1157,21 @@ async function fillTo(s, want, isLive) {
  * even when every row on it was shown already, so the stream still moves on.
  */
 function add(s, stream, page) {
-  page.rows.forEach((row) => {
+  const every = [...s.streams, ...s.hash];
+  let cut = false;
+  for (const row of page.rows) {
     const e = entryOf(row, stream.def, stream.entries.length);
-    if (stream.seen.has(e.code) || s.streams.some((x) => x !== stream && x.seen.has(e.code))) return;
+    // A "#" stream ends at its first name with a letter: the letter streams
+    // already have it and the rest.
+    if (stream.hashOnly && !beforeLetters(e.key)) {
+      cut = true;
+      break;
+    }
+    if (stream.seen.has(e.code) || every.some((x) => x !== stream && x.seen.has(e.code))) continue;
     stream.seen.add(e.code);
     stream.entries.push(e);
-  });
+  }
   stream.after = page.last;
   stream.upTo = upToOf(stream.def, page);
-  stream.done = page.done;
+  stream.done = page.done || cut;
 }
