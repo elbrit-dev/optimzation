@@ -28,6 +28,8 @@ import { ProfileAvatar, ProfilePictureEditor, useProfilePicture } from "./profil
 import { usePayslipPrint } from "./erp-print";
 import ClaimHistory from "../expense-claims/ClaimHistory";
 import { useClaimsAccess } from "../expense-claims/data/useClaims";
+import { useMyProfile } from "./data/useEmployeeData";
+import { envEndpoint } from "./data/employeeApi";
 
 const TABS = [
   { id: "personal", label: "Personal info" },
@@ -1130,8 +1132,22 @@ function MobileProfileExperience({ data, helpDeskLink, picture, payslipPrint, cl
   );
 }
 
+/** A prop counts as bound when it holds something: a non-empty object or JSON text. */
+function isBound(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  return typeof value === "object" && Object.keys(value).length > 0;
+}
+
+function syncedAt(date = new Date()) {
+  const time = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return `Synced from ERP - ${day}, ${time}`;
+}
+
 /**
- * Everything rendered here comes from the four props. This only fills in keys
+ * Everything rendered here comes from the four props (or, with a token, the
+ * same four shapes read from the ERP). This only fills in keys
  * the caller left out so the render is safe while a query is still loading -
  * it holds no values of its own and reads no file. A `null` from GraphQL counts
  * as "not set", so `overview: null` stays an empty array instead of crashing.
@@ -1201,10 +1217,25 @@ export default function MyProfileExperience({
   onOpenClaims,
   className = "",
 }) {
-  const data = useMemo(
-    () => fromProps({ profile, leaveBalance, payslips, documents }),
-    [profile, leaveBalance, payslips, documents]
-  );
+  // Token mode: the page reads the signed-in person's own record itself. A
+  // section still bound in Studio wins over its fetched version.
+  const erpUrl = String(url || "").trim() || envEndpoint();
+  const allBound = [profile, leaveBalance, payslips, documents].every(isBound);
+  const live = useMyProfile({ url: erpUrl, token, enabled: !allBound });
+  const got = live.data;
+
+  const data = useMemo(() => {
+    const merged = fromProps({
+      profile: isBound(profile) ? profile : got?.profile,
+      leaveBalance: isBound(leaveBalance) ? leaveBalance : got?.leaveBalance,
+      payslips: isBound(payslips) ? payslips : got?.payslips,
+      documents: isBound(documents) ? documents : got?.documents,
+    });
+    if (!isBound(profile) && String(token || "").trim()) {
+      merged.syncText = live.loading ? "Loading from ERP…" : live.error ? live.error : got ? syncedAt() : "";
+    }
+    return merged;
+  }, [profile, leaveBalance, payslips, documents, got, live.loading, live.error, token]);
 
   // `?tab=claims` (the Claims page's "Past claims") wins over defaultTab.
   // Read after mount, so the server render and the first client render agree.
@@ -1221,7 +1252,7 @@ export default function MyProfileExperience({
   }, []);
 
   const claims = {
-    url,
+    url: erpUrl,
     token,
     // The profile's own Employee docname, when bound; otherwise the claims
     // read works out who the token belongs to.

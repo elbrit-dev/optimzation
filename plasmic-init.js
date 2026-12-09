@@ -2523,18 +2523,62 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
   name: "EmployeeProfileCard",
   displayName: "Employee Profile Card",
   description:
-    "Identity card for ONE employee — built for the home-page profile drawer (tap the header avatar): one card for the logged-in user, another for their manager. Deliberately SHORT — a few fields, not the whole employee record: avatar (image or initial) + name + designation + a status line ('● Active · HQ-Chennai'), then three labelled rows (company email, employee code, reports-to) each with a COPY button, and a 'View profile' button. Every field is its OWN prop — there is NO single data object to bind, so wire each one straight off the employee record: name <- employee_name, designation <- designation__name, status <- status, hq <- fsl_hq__name, email <- company_email, employeeCode <- employee, reportsTo <- reports_to.employee_name, avatarUrl <- userAvatar, initial <- Initial. The seat code (role_id / custom_role_profile__name) is deliberately NOT shown — it duplicates the HQ in the header; bind `territory` only if you want the raw code instead. Any row whose value is empty hides itself — that's how you drop a row you don't want.",
+    "Identity card for ONE employee — avatar, name, designation, '● Active · HQ', then company email, employee code, territory and reports-to rows with COPY buttons, and a 'View profile' button. DATA: bind only `token` (the signed-in user's ERP token). The card works out who the token belongs to and fetches everything itself. Set `show` to 'Manager' for the person they report to. The per-field props (under advanced) are optional OVERRIDES — a bound value wins over the fetched one. Any row whose value is empty hides itself.",
   props: {
+    token: {
+      type: "string",
+      displayName: "Auth token",
+      description: "The signed-in user's ERP token (key:secret). This is all the card needs — it finds the user's Employee record and fills every field. Reads go through the ERP's own permissions.",
+    },
+    show: {
+      type: "choice",
+      displayName: "Show",
+      options: [
+        { value: "self", label: "Signed-in user" },
+        { value: "manager", label: "Their manager (reports to)" },
+      ],
+      defaultValue: "self",
+      description: "Whose card this is. 'Their manager' shows the Employee the signed-in user reports to.",
+    },
+    showTeam: {
+      type: "boolean",
+      displayName: "Show team",
+      defaultValue: true,
+      description: "A 'Team · N' row under the details. Tap to see who reports to this employee; anyone with their own team opens the same way (ABM → BEs, RBM → ABMs → BEs…). Nobody reports to them (a BE) = the row is not shown.",
+    },
+    teamLabel: { type: "string", displayName: "Team label", defaultValue: "Team", advanced: true, description: "Text of the team row." },
+    teamOpen: { type: "boolean", displayName: "Team open at start", defaultValue: false, advanced: true, description: "Show the first level of the team already opened." },
+    onTeamMemberClick: {
+      type: "eventHandler",
+      displayName: "On team member click",
+      argTypes: [{ name: "employeeId", type: "string" }],
+      description: "Optional. Fires when a person in the team tree is tapped, with their Employee id (E00123).",
+    },
+    url: {
+      type: "string",
+      displayName: "GraphQL URL",
+      advanced: true,
+      description: "Optional. ERP GraphQL URL, e.g. https://erp.elbrit.org/api/method/graphql. Empty = the app's configured ERP.",
+    },
+    employee: {
+      type: "string",
+      displayName: "Employee (override)",
+      advanced: true,
+      description: "Optional Employee docname (E00004). Empty works it out from the token's login.",
+    },
     name: {
       type: "string",
-      description: "Employee name — the card heading. Bind to employee_name.",
+      advanced: true,
+      description: "OVERRIDE — leave empty; fetched from the token. Employee name (employee_name).",
     },
     designation: {
       type: "string",
+      advanced: true,
       description: "Job title shown under the name. Bind to designation__name. Leave empty to hide.",
     },
     status: {
       type: "string",
+      advanced: true,
       description: "Employment status. Bind to `status` — ERP stores it upper-cased ('ACTIVE') and the card displays it title-cased ('Active'). Leave empty to hide the status line.",
     },
     statusTone: {
@@ -2550,14 +2594,17 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
     },
     hq: {
       type: "string",
+      advanced: true,
       description: "Headquarters shown after the status, separated by '·'. Bind to fsl_hq__name. Leave empty to show the status alone.",
     },
     avatarUrl: {
       type: "string",
+      advanced: true,
       description: "Avatar image URL — bind to `userAvatar` (the data:image/svg+xml avatar works as-is). Leave EMPTY to show the initial on a tinted circle instead.",
     },
     initial: {
       type: "string",
+      advanced: true,
       description: "Single letter shown when there's no avatarUrl. Bind to `Initial`, or leave empty and the card takes the first letter of `name`.",
     },
     avatarBg: {
@@ -2572,21 +2619,25 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
     },
     email: {
       type: "string",
+      advanced: true,
       description: "Bind to company_email. Row hides itself when empty. NOTE: many BE employees have an EMPTY company_email — fall back to the User login (user_id) if you need one that's always filled.",
     },
     emailLabel: { type: "string", defaultValue: "Company email", description: "Label of the email row." },
     employeeCode: {
       type: "string",
+      advanced: true,
       description: "Bind to `employee` (same as the record's `name`, e.g. 'E00004'). Shown in a monospace font. Row hides itself when empty.",
     },
     employeeCodeLabel: { type: "string", defaultValue: "Employee code", description: "Label of the employee-code row." },
     territory: {
       type: "string",
+      advanced: true,
       description: "OPT-IN, normally leave EMPTY. The seat code — role_id / custom_role_profile__name ('SM-Aura_CHN_CBE_MDU_KER'). It says the same thing as `hq` in the header, and 'HQ-Chennai' reads better, so the row is hidden by default. Bind it only if you want the raw code, and then clear `hq` so the two don't repeat each other. Shown in a monospace font.",
     },
     territoryLabel: { type: "string", defaultValue: "Territory", description: "Label of the territory row (change to 'Role profile' if that reads better)." },
     reportsTo: {
       type: "string",
+      advanced: true,
       description: "Who this employee reports to — bind to reports_to.employee_name (or the manager's designation). Row hides itself when empty.",
     },
     reportsToLabel: { type: "string", defaultValue: "Reports to", description: "Label of the reports-to row." },
@@ -2960,29 +3011,38 @@ PLASMIC.registerComponent(MyProfile, {
   description:
     "Employee profile: personal info, role details, account details, documents and payslips, with PDF export. Every field is read-only except the profile picture, which writes back to the ERP.",
   props: {
+    token: {
+      type: "string",
+      displayName: "Auth token",
+      description: "The signed-in user's ERP token (key:secret). This is all the page needs: it finds the user's Employee record and loads profile, role, account, leave balance, payslips, documents and claims as this user.",
+    },
     profile: {
       type: "object",
       displayName: "Profile",
+      advanced: true,
       description:
-        "Company, employee identity and the read-only field sections. Shape: { company, employee, syncText, personalInfo: { overviewNote, overview[], contactNote, contact[] }, roleDetails: { reportingNote, reporting[] }, accountDetails: { salaryNote, salary[], statutoryNote, statutory[], insuranceNote, insuranceCoverage, insurance[] } }. Every field list is an array of { label, value, copy?, reveal?, maskedValue? }. `employee` also drives the avatar: { imageUrl, userId, id } - `imageUrl` is the current picture (User.user_image, absolute or /files/…), `userId` is the ERP User id that a new picture is saved onto (Employee.user_id; falls back to the Company email row, then the button disables), and `id` is the Employee docname the picture is mirrored to (falls back to employeeCode).",
+        "OVERRIDE — leave empty: with a token the page reads all of this itself. Company, employee identity and the read-only field sections. Shape: { company, employee, syncText, personalInfo: { overviewNote, overview[], contactNote, contact[] }, roleDetails: { reportingNote, reporting[] }, accountDetails: { salaryNote, salary[], statutoryNote, statutory[], insuranceNote, insuranceCoverage, insurance[] } }. Every field list is an array of { label, value, copy?, reveal?, maskedValue? }. `employee` also drives the avatar: { imageUrl, userId, id } - `imageUrl` is the current picture (User.user_image, absolute or /files/…), `userId` is the ERP User id that a new picture is saved onto (Employee.user_id; falls back to the Company email row, then the button disables), and `id` is the Employee docname the picture is mirrored to (falls back to employeeCode).",
     },
     leaveBalance: {
       type: "object",
       displayName: "Leave balance",
+      advanced: true,
       description:
-        "Leave balance card. Shape: { note, items: [{ label, value, caption, strong? }] }.",
+        "OVERRIDE — leave empty: fetched from the token. Leave balance card. Shape: { note, items: [{ label, value, caption, strong? }] }.",
     },
     payslips: {
       type: "object",
       displayName: "Payslips",
+      advanced: true,
       description:
-        "Salary Slip data. Shape: { summary[], fiscalYears[], slips: [{ month, period, gross, deductions, netPay, status }], selectedSlip: { title, subtitle, netPay, creditText, earnings[], grossPay, deductions[], totalDeductions, meta[], incomeTaxSlab?, taxSummary?[], incomeTaxSummary?[] } }. Earnings/deductions rows accept an optional `ytd` for the Year To Date column.",
+        "OVERRIDE — leave empty: fetched from the token. Salary Slip data. Shape: { summary[], fiscalYears[], slips: [{ month, period, gross, deductions, netPay, status }], selectedSlip: { title, subtitle, netPay, creditText, earnings[], grossPay, deductions[], totalDeductions, meta[], incomeTaxSlab?, taxSummary?[], incomeTaxSummary?[] } }. Earnings/deductions rows accept an optional `ytd` for the Year To Date column.",
     },
     documents: {
       type: "object",
       displayName: "Documents",
+      advanced: true,
       description:
-        "Documents tab. Shape: { note, items: [{ name, issued, format, size, url? }] }. Give an item a `url` and its download serves that file instead of a generated record sheet.",
+        "OVERRIDE — leave empty: fetched from the token. Documents tab. Shape: { note, items: [{ name, issued, format, size, url? }] }. Give an item a `url` and its download serves that file instead of a generated record sheet.",
     },
     defaultTab: {
       type: "choice",
@@ -2994,12 +3054,8 @@ PLASMIC.registerComponent(MyProfile, {
     url: {
       type: "string",
       displayName: "GraphQL URL",
-      description: "Expense & claims tab: the ERP GraphQL URL, e.g. https://erp.elbrit.org/api/method/graphql. The tab reads the person's Expense Claims and their attached bills from here.",
-    },
-    token: {
-      type: "string",
-      displayName: "Auth token",
-      description: "Expense & claims tab: the signed-in user's ERP token (key:secret). Claims are read and edited as this user, so the ERP's own permissions apply. Without URL and token the tab says so.",
+      advanced: true,
+      description: "Optional. ERP GraphQL URL, e.g. https://erp.elbrit.org/api/method/graphql. Empty = the app's configured ERP.",
     },
     claimsPath: {
       type: "string",
