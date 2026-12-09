@@ -90,6 +90,8 @@ let ROOT = "";
 let BY_ID = new Map();
 let REPS = [];
 let ROWS = {};
+/* prescriptions: photos a rep took (the AI checked them) but has not sent — WAITING[survey][rep] = { photos, last } */
+let WAITING = {};
 const KIDS = (id) => TEAM.filter((m) => m.reportsTo === id);
 const LEAVES = (id) =>
   BY_ID.get(id)?.rep ? [id] : KIDS(id).flatMap((k) => LEAVES(k.id));
@@ -127,6 +129,7 @@ function setModel(list, teams) {
     "";
   REPS = TEAM.filter((m) => m.rep);
   ROWS = {};
+  WAITING = {};
   SURVEYS = list.map((sv, i) => {
     const t = teams[i] || {};
     const rx = sv.rx || t.survey?.rx || null;
@@ -177,6 +180,7 @@ function setModel(list, teams) {
       });
     });
     ROWS[sv.campaign] = rowsBy;
+    WAITING[sv.campaign] = t.waiting || {};
     party = party || "record";
     const hasPhotos =
       !rx && Object.values(rowsBy).some((rs) => rs.some((r) => r.photos));
@@ -217,7 +221,42 @@ function statsOf(sid, id) {
   if (!STATS.has(key)) STATS.set(key, statsOfRaw(sid, id));
   return STATS.get(key);
 }
+/* 9 Dec 2026 (user) · A PRESCRIPTIONS SURVEY: the doctors come from the photos — a rep's rows are only the doctors they
+   sent for. A rep is Done (sent, nothing waiting), Part-way (photos taken but not sent) or Not started (nothing taken);
+   a team's % is its reps who are done. */
+function rxStats(sid, id) {
+  const reps = LEAVES(id);
+  const rows = reps.flatMap((r) => ROWS[sid][r] || []);
+  const pres = rows.flatMap((r) => r.rx || []);
+  const found = pres.filter((p) => p.found);
+  const wait = (r) => WAITING[sid]?.[r]?.photos || 0;
+  const states = reps.map((r) =>
+    wait(r) ? "progress" : (ROWS[sid][r] || []).length ? "done" : "todo",
+  );
+  const done = states.filter((v) => v === "done").length;
+  return {
+    rx: true,
+    rows,
+    sent: done,
+    total: reps.length,
+    p: pct(done, reps.length),
+    docs: rows.length,
+    waiting: reps.reduce((t, r) => t + wait(r), 0),
+    pres: pres.length,
+    found: found.length,
+    qty: found.reduce((t, q) => t + (q.qty || 0), 0),
+    noDate: pres.filter((q) => !q.date).length,
+    photos: 0,
+    last: rows.length ? Math.max(...rows.map((r) => r.day)) : null,
+    done,
+    progress: states.filter((v) => v === "progress").length,
+    todo: states.filter((v) => v === "todo").length,
+    reps: reps.length,
+    state: reps.length === 1 ? states[0] : undefined,
+  };
+}
 function statsOfRaw(sid, id) {
+  if (SURVEYS.find((v) => v.id === sid)?.kind === "rx") return rxStats(sid, id);
   const reps = LEAVES(id);
   const rows = reps.flatMap((r) => ROWS[sid][r]);
   const sent = rows.filter((r) => r.status === "sent");
@@ -251,7 +290,7 @@ const STATE = {
   todo: ["Not started", "danger"],
 };
 const repStateOf = (s) =>
-  s.sent >= s.total ? "done" : s.sent ? "progress" : "todo";
+  s.state || (s.sent >= s.total ? "done" : s.sent ? "progress" : "todo");
 
 /* a doctor's square / mark: submitted with the product (green), without it (amber), not submitted (empty) */
 const squareTone = (x, r) =>
@@ -267,6 +306,10 @@ const squareTone = (x, r) =>
 const hqName = (m) => m.hq.replace(/^HQ-/, "");
 const WARN = "text-[#b45309]";
 function statsOfReps(sid, repIds) {
+  if (SURVEYS.find((v) => v.id === sid)?.kind === "rx") {
+    const done = repIds.filter((r) => statsOf(sid, r).state === "done").length;
+    return { sent: done, total: repIds.length, p: pct(done, repIds.length) };
+  }
   const rows = repIds.flatMap((r) => ROWS[sid][r]);
   const sent = rows.filter((r) => r.status === "sent").length;
   return { sent, total: rows.length, p: pct(sent, rows.length) };
@@ -290,13 +333,11 @@ function MiniRing({ sent, total, size = 32, children }) {
 function SurveyPicker({ value, onChange }) {
   const strip = useRef(null);
   useEffect(() => {
-    strip.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({
-        block: "nearest",
-        inline: "nearest",
-        behavior: "smooth",
-      });
+    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "smooth",
+    });
   }, [value]);
   const move = (e) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -621,8 +662,25 @@ const initials = (n) =>
     .slice(0, 2)
     .join("")
     .toUpperCase();
+const rxLine = (s) =>
+  [
+    s.docs
+      ? `${s.docs} ${s.docs === 1 ? "doctor" : "doctors"} · ${s.pres} Rx`
+      : "",
+    s.waiting
+      ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ") || "nothing taken yet";
 const repState = (rs) =>
-  !rs.sent ? "never" : rs.sent >= rs.total ? "done" : "part";
+  rs.state
+    ? { done: "done", progress: "part", todo: "never" }[rs.state]
+    : !rs.sent
+      ? "never"
+      : rs.sent >= rs.total
+        ? "done"
+        : "part";
 function RepRing({ name, rs, size = 28 }) {
   const st = repState(rs);
   const ini = (
@@ -698,7 +756,7 @@ function LeftPill({ rs }) {
         WARN,
       )}
     >
-      {rs.total - rs.sent} left
+      {rs.rx ? `${rs.waiting} not sent` : `${rs.total - rs.sent} left`}
     </span>
   );
 }
@@ -726,9 +784,11 @@ function LeftBox({ head, people, onScope }) {
                     {r.name}
                   </span>
                   <span className="truncate text-10 text-ds-muted">
-                    {r.s.sent
-                      ? `${r.s.sent} of ${r.s.total} in · last ${dayLabel(r.s.last)}`
-                      : `0 of ${r.s.total} in · nothing yet`}
+                    {r.s.rx
+                      ? rxLine(r.s)
+                      : r.s.sent
+                        ? `${r.s.sent} of ${r.s.total} in · last ${dayLabel(r.s.last)}`
+                        : `0 of ${r.s.total} in · nothing yet`}
                   </span>
                 </span>
                 <LeftPill rs={r.s} />
@@ -815,6 +875,21 @@ function RepDoctors({ x, id, why, onScope }) {
               </b>{" "}
               {closed ? "not submitted" : "still to do"}
             </>
+          ) : x.kind === "rx" ? (
+            <>
+              <b className="text-heading">
+                {rows.length
+                  ? `${rows.length} ${word(rows.length)} · ${rows.reduce((t, r) => t + (r.rx || []).length, 0)} prescriptions sent`
+                  : "Nothing sent yet"}
+              </b>
+              {WAITING[x.id]?.[id]?.photos ? (
+                <span className={cx("ml-2 font-semibold", WARN)}>
+                  · {WAITING[x.id][id].photos}{" "}
+                  {WAITING[x.id][id].photos === 1 ? "photo" : "photos"} taken,
+                  not sent
+                </span>
+              ) : null}
+            </>
           ) : (
             <b className="text-success">
               All {rows.length} {word(rows.length)} submitted
@@ -834,7 +909,10 @@ function RepDoctors({ x, id, why, onScope }) {
           <span
             role="tablist"
             aria-label="Show"
-            className="inline-flex rounded-full bg-sunken p-0.5"
+            className={cx(
+              "inline-flex rounded-full bg-sunken p-0.5",
+              x.kind === "rx" && "hidden",
+            )}
           >
             {tabs.map(([k, label, n]) => (
               <button
@@ -1135,7 +1213,9 @@ function TeamRows({ x, id, why, onScope }) {
                 : "done";
           const label =
             k.rep && st === "progress"
-              ? `${k.s.total - k.s.sent} left`
+              ? k.s.rx
+                ? `${k.s.waiting} not sent`
+                : `${k.s.total - k.s.sent} left`
               : STATE[st][0];
           return (
             <li key={k.id} className="min-w-0">
@@ -1185,7 +1265,9 @@ function TeamRows({ x, id, why, onScope }) {
                     />
                   </span>
                   <span className="text-11 tabular-nums text-ds-muted">
-                    {k.s.sent}/{k.s.total}
+                    {k.s.rx
+                      ? `${k.s.docs} dr · ${k.s.pres} Rx`
+                      : `${k.s.sent}/${k.s.total}`}
                   </span>
                   <b
                     className={cx(
@@ -1312,7 +1394,7 @@ function TeamList({ x, id, why, onScope }) {
                   <button
                     type="button"
                     onClick={() => onScope(k.id)}
-                    aria-label={`Go to ${k.name}: ${done} of ${people.length} ${people.length === 1 ? 'rep' : 'reps'} done`}
+                    aria-label={`Go to ${k.name}: ${done} of ${people.length} ${people.length === 1 ? "rep" : "reps"} done`}
                     className="group flex min-h-11 w-full min-w-0 items-center gap-2.5 border-b border-line-subtle bg-sunken/50 px-3 py-1.5 text-left outline-none transition-colors duration-150 hover:bg-sunken focus-visible:bg-sunken"
                   >
                     <Face name={k.name} brand />
@@ -1385,7 +1467,8 @@ function Insight({ x, id, onScope, flat }) {
   const withIt =
     x.kind === "rx" ? sentRows.filter(hasIt).length : sentRows.length;
   const without = sentRows.length - withIt;
-  const notSent = s.total - s.sent;
+  const notSent = x.kind === "rx" ? 0 : s.total - s.sent;
+  const base = x.kind === "rx" ? sentRows.length : s.total;
   const reps = LEAVES(id).map((r) => BY_ID.get(r));
   const hqs = [...new Set(reps.map((r) => r.hq))]
     .map((hq) => ({
@@ -1420,13 +1503,17 @@ function Insight({ x, id, onScope, flat }) {
           },
         ]
       : []),
-    {
-      key: "not",
-      n: notSent,
-      tone: "neutral",
-      label: "Not submitted",
-      short: "Not submitted",
-    },
+    ...(x.kind === "rx"
+      ? []
+      : [
+          {
+            key: "not",
+            n: notSent,
+            tone: "neutral",
+            label: "Not submitted",
+            short: "Not submitted",
+          },
+        ]),
   ];
   /* follow up: who never started, who is part-way (slowest first) — and, for one rep, the doctors still to do */
   const closed = x.left < 0;
@@ -1512,7 +1599,13 @@ function Insight({ x, id, onScope, flat }) {
           dense={flat}
           label="Submitted"
           value={`${s.p}%`}
-          sub={`${s.sent} of ${s.total} ${party}`}
+          sub={
+            x.kind === "rx"
+              ? isRep
+                ? rxLine(s)
+                : `${s.sent} of ${s.total} reps done`
+              : `${s.sent} of ${s.total} ${party}`
+          }
           tone={s.p}
           className={cells % 2 ? "col-span-2 @xl/sv:col-span-1" : undefined}
         >
@@ -1579,7 +1672,11 @@ function Insight({ x, id, onScope, flat }) {
           >
             <Mini
               title={`Every ${x.party === "self" ? "check-in" : x.party}`}
-              aside={`${s.sent} of ${s.total} in`}
+              aside={
+                x.kind === "rx"
+                  ? `${sentRows.length} ${sentRows.length === 1 ? "doctor" : "doctors"} · ${s.pres} Rx`
+                  : `${s.sent} of ${s.total} in`
+              }
             >
               {/* one bar, then the three parts as small numbers you can read at a glance */}
               <span
@@ -1593,7 +1690,7 @@ function Insight({ x, id, onScope, flat }) {
                       key={o.key}
                       className="h-full first:rounded-l-full last:rounded-r-full"
                       style={{
-                        width: `${(o.n / Math.max(1, s.total)) * 100}%`,
+                        width: `${(o.n / Math.max(1, base)) * 100}%`,
                         backgroundColor: toneFill(o.tone),
                       }}
                     />
@@ -1616,7 +1713,7 @@ function Insight({ x, id, onScope, flat }) {
                         {o.n}
                       </b>
                       <span className="text-10 tabular-nums text-ds-muted">
-                        {pct(o.n, s.total)}%
+                        {pct(o.n, base)}%
                       </span>
                     </span>
                     <span className="flex min-w-0 items-start gap-1 text-10 leading-tight text-ds-muted">
@@ -1708,7 +1805,7 @@ function Insight({ x, id, onScope, flat }) {
                           ? "check-in"
                           : x.party
                         : party}{" "}
-                      left
+                      {x.kind === "rx" ? "reps not done" : "left"}
                     </span>
                   </span>
                 ) : null}
@@ -1801,6 +1898,16 @@ const LI_D =
 
 /* how far someone is: the % (coloured) over sent / total — the same on every row */
 function Pct({ s }) {
+  if (s.rx)
+    return (
+      <span
+        className="flex w-12 shrink-0 flex-col items-end gap-0.5 leading-tight"
+        title={rxLine(s)}
+      >
+        <b className="text-[14px] tabular-nums text-heading">{s.pres}</b>
+        <span className="text-10 text-ds-muted">Rx</span>
+      </span>
+    );
   return (
     <span className="flex w-12 shrink-0 flex-col items-end gap-0.5 leading-tight">
       <b className={cx("text-[14px] tabular-nums", pctText(s.p))}>{s.p}%</b>
@@ -2062,7 +2169,9 @@ function PersonHead({ x, id, you, status, compact }) {
   const s = statsOf(x.id, id);
   const isRep = m.rep;
   const sub = isRep
-    ? `${hqName(m)} · ${s.total} ${x.party === "self" ? "check-in" : `${x.party}s`}`
+    ? s.rx
+      ? `${hqName(m)} · ${rxLine(s)}`
+      : `${hqName(m)} · ${s.total} ${x.party === "self" ? "check-in" : `${x.party}s`}`
     : `${hqName(m)} · ${s.reps} ${s.reps === 1 ? "rep" : "reps"}`;
   const st = isRep
     ? repStateOf(s)
@@ -2393,7 +2502,8 @@ function TreeSelect({
             <span className="flex min-w-0 flex-1 items-baseline gap-2 pl-2">
               <Eyebrow as="h2">Your team</Eyebrow>
               <span className="truncate text-11 text-ds-muted">
-                {KIDS(ROOT).length} reporting to you · {REPS.length} {REPS.length === 1 ? 'rep' : 'reps'}
+                {KIDS(ROOT).length} reporting to you · {REPS.length}{" "}
+                {REPS.length === 1 ? "rep" : "reps"}
               </span>
             </span>
           ) : (
