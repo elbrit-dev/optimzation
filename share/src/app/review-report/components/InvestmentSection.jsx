@@ -11,7 +11,8 @@ import { MonthGrid } from './MonthGrid';
 
 /* The Tot. Invest. sheet and the investment side of SERVICE DETAILS, from
  * ERP Doctor Service: ₹ by month against last year, by service, and per
- * doctor against the support that doctor gave (support ÷ service).
+ * doctor against the support that doctor gave (support ÷ service). The
+ * headline is the scope's primary ÷ service, FY to the month.
  *
  * Every FY 26-27 service on production is still Draft, so Drafts count here
  * (the script drops only Rejected). Recurring / Regular is by how often the
@@ -123,7 +124,8 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
   const months = inv.months.map((m) => ({ i: m.i, month: m.month }));
   useEffect(() => setShown(PAGE), [q, inv]);
   const at = (i) => inv.months.find((m) => m.i === i);
-  const roi = inv.ytd ? inv.supportYtd / inv.ytd : null;
+  const roi = inv.ytd ? inv.primaryYtd / inv.ytd : null;
+  const supportRoi = inv.ytd ? inv.supportYtd / inv.ytd : null;
   const dv = useWantVisits([...doctors.slice(0, shown).map((d) => d.doctor), ...(shownPick ? [shownPick.doctor] : [])]);
 
   if (loading) return <Empty>Loading doctor service…</Empty>;
@@ -138,7 +140,12 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
           <Metric label={`Service · ${monthShort(ix.months[mi])}`} value={at(mi)?.amount ? rupees(at(mi).amount) : 'Not entered'} caption={at(mi)?.count ? count(at(mi).count, 'service') : ''} tone="neutral" />
         </Card>
         <Card padding="app">
-          <Metric label="Support ÷ service" value={ratio(roi)} caption={`${rupees(inv.supportYtd)} support from serviced doctors`} tone="neutral" />
+          <Metric
+            label="Primary ÷ service"
+            value={ratio(roi)}
+            caption={`${rupees(inv.primaryYtd)} primary YTD · support ÷ service ${ratio(supportRoi)}`}
+            tone="neutral"
+          />
         </Card>
         <Card padding="app">
           <Metric label="Doctors serviced" value={String(inv.doctors.length)} caption="this FY to the month" tone="neutral" />

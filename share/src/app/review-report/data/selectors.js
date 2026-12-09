@@ -1071,6 +1071,9 @@ export function investment(ix, scope, mi) {
     })).sort((a, b) => b.value - a.value),
     doctors,
     supportYtd: doctors.reduce((t, r) => t + r.support, 0),
+    /* The scope's primary (INC_PRIMARY, as the Sales tab) over the same
+       months: the Investment headline is primary ÷ service. */
+    primaryYtd: ytd(salesSeries(ix, scope).primary, ix.fyStart, mi),
     split: {
       recurring: ytd(recurring, ix.fyStart, mi),
       regular: ytd(amount, ix.fyStart, mi) - ytd(recurring, ix.fyStart, mi),

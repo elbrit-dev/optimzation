@@ -274,6 +274,7 @@ describe('investment', () => {
     const up = inv.doctors.find((d) => d.doctor === 'DR-up');
     expect(up).toMatchObject({ service: 8000, support: 40000, months: ['2026-07', '2026-08'] });
     expect(up.roi).toBe(5);
+    expect(inv.primaryYtd).toBe(scorecard(rich, SM, M('2026-09')).ytdPrimary);
   });
 });
 
