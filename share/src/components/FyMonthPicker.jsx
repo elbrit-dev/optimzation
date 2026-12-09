@@ -29,8 +29,11 @@ import { Drawer, Popover } from '@/design-system';
  * `periods` (with `single`): a row of period chips in the popover —
  * [{ id, label }], e.g. Month · QTD · YTD · FY — and `period` / `onPeriod`.
  * The picked month is where the period ENDS; the trigger reads as the
- * period (Q3 · Oct–Nov 2026, Apr–Nov 2026, FY 2026-27). The emitted pair
- * is still the one month: the page works out the period's start. */
+ * period (Q3 · Oct–Nov 2026, Apr–Nov 2026, FY 2026-27). The grid follows
+ * the period: QTD shows the quarters (Q1 … Q4), FY the years, Month and YTD
+ * the months. A quarter or year runs to its last month, or to the latest
+ * one while it is still going. The emitted pair ends at that month: the
+ * page works out the period's start. */
 
 const MN = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const CAL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -231,15 +234,18 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
   };
   const cst = (on, ok) => ({ tick: on ? '✓' : '', bg: on ? '#101828' : ok ? '#fff' : '#F9FAFB', fg: on ? '#fff' : ok ? '#101828' : '#98A2B3', bd: on ? '#101828' : ok ? '#EAECF0' : '#F2F4F7', sfg: on ? '#D0D5DD' : '#98A2B3', cur: ok ? 'pointer' : 'default' });
   // While a start is pending only it is highlighted; otherwise the applied range.
-  const inSel = (x, y) => x <= y && (from ? x >= from[0] && y <= from[1] : x >= pStart && y <= b);
+  const inSel = (x, y) => x <= y && (from ? x >= from[0] && y <= from[1]
+    : withPeriods ? x >= pStart && x <= b : x >= pStart && y <= b);
+  // With periods, the grid is the period's: quarters for QTD, years for FY.
+  const gmode = withPeriods ? (period === 'qtd' ? 'quarter' : period === 'fy' ? 'fy' : 'month') : pmode;
 
   let cells;
-  if (pmode === 'quarter') {
+  if (gmode === 'quarter') {
     cells = [0, 1, 2, 3].map((k) => {
       const [x, y] = qRun(pfy, k), ok = x <= y;
       return { key: k, label: `Q${k + 1} · ${MN[k * 3]}–${MN[k * 3 + 2]}`, sub: ok ? (y < x + 2 ? 'to date' : '') : x > TODAY ? 'not yet' : 'locked', onClick: ok ? tap(x, y) : undefined, ...cst(ok && inSel(x, y), ok) };
     });
-  } else if (pmode === 'fy') {
+  } else if (gmode === 'fy') {
     cells = [];
     for (let f = fyMin; f <= fyMax; f++) {
       const [x, y] = fyRun(f);
@@ -254,11 +260,11 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
 
   const modes = [['month', 'Month'], ['quarter', 'Quarter'], ['fy', 'Financial year']];
   const unit = pmode === 'month' ? 'month' : pmode === 'quarter' ? 'quarter' : 'year';
-  const hint = single ? (withPeriods && period !== 'month' ? 'Tap the month it runs to' : 'Tap a month') : from
+  const hint = single ? (!withPeriods || period === 'month' ? 'Tap a month' : period === 'qtd' ? 'Tap a quarter' : period === 'fy' ? 'Tap a year' : 'Tap the month it runs to') : from
     ? `From ${ml(from[0])} · now tap the end ${unit} (same one for just it)`
     : `Tap the start ${unit}, then the end ${unit}`;
-  const cols = pmode === 'month' ? 4 : pmode === 'quarter' ? 2 : 1;
-  const cellH = pmode === 'month' ? 46 : 54;
+  const cols = gmode === 'month' ? 4 : gmode === 'quarter' ? 2 : 1;
+  const cellH = gmode === 'month' ? 46 : 54;
 
   return (
     <div ref={rootRef} className={`fymp ${className ?? ''}`} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'stretch', minWidth: 0, color: '#101828' }}>
@@ -302,7 +308,7 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
             ))}
           </div>}
 
-          {pmode !== 'fy' ? (
+          {gmode !== 'fy' ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <button type="button" onClick={() => pfy > fyMin && setPfy(pfy - 1)} aria-label="Previous year" style={yrBtn(pfy > fyMin ? 1 : 0.35)}>‹</button>
               <span style={{ fontSize: 14, fontWeight: 600 }}>{fyL(pfy)}</span>
