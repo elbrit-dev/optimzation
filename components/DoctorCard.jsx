@@ -86,7 +86,11 @@ const CARD_CSS = `
 .dr-rise{animation:drRise .55s cubic-bezier(.22,1,.36,1) var(--dr-delay,0ms) backwards}
 .dr-rule{transform-origin:left center;animation:drRule .7s .25s cubic-bezier(.22,1,.36,1) both}
 .dr-pop{animation:drPop .35s cubic-bezier(.22,1,.36,1) both}
-@media (prefers-reduced-motion:reduce){.dr-mcard,.dr-rise,.dr-rule,.dr-pop,.dr-copy{animation:none!important;transition:none!important}.dr-mcard[role="button"]:active,.dr-mcard[role="button"]:hover{transform:none}}
+@keyframes drDraw{from{stroke-dashoffset:30}}
+@keyframes drFade{from{opacity:0}}
+.dr-draw{stroke-dasharray:30;animation:drDraw .45s .2s cubic-bezier(.22,1,.36,1) both}
+.dr-fade{animation:drFade .25s ease both}
+@media (prefers-reduced-motion:reduce){.dr-mcard,.dr-rise,.dr-rule,.dr-pop,.dr-draw,.dr-fade,.dr-copy{animation:none!important;transition:none!important}.dr-mcard[role="button"]:active,.dr-mcard[role="button"]:hover{transform:none}}
 `;
 
 function CardStyles() {
@@ -159,6 +163,7 @@ function PeekHost({
   erpUrl,
   authToken,
   employee,
+  saveToErp,
 }) {
   // The popup's own "DR-12345 copied" toast, shown for a moment.
   const [copied, setCopied] = useState(false);
@@ -185,6 +190,7 @@ function PeekHost({
       copied={copied}
       onCopyCode={showCopyCode ? copy : undefined}
       detailLabel={detailLabel}
+      saveToErp={saveToErp}
       /*
        * The popup is deliberately LEFT OPEN on this press. It used to close and
        * then nothing happened for as long as the route took to change and the
@@ -196,6 +202,53 @@ function PeekHost({
        * state on a timer, so the button comes back rather than sitting disabled.
        */
       onOpenDetail={onDoctorClick ? () => onDoctorClick(payloadOf(own)) : undefined}
+    />
+  );
+}
+
+/**
+ * The same popup a card opens, for a doctor row with no card on screen (the
+ * Doctor list's Map view, "View details"). Takes the card's field props, so
+ * the popup reads the row exactly as a card would. onClose() when it closes.
+ */
+export function DoctorPopup({
+  data,
+  nameField = "lead_name",
+  codeField = "name",
+  specialityField = "custom_specialty__name",
+  hqField = "territory",
+  cityField = "city",
+  tagsField = "custom_role_profile",
+  tagLabelField = "department__name",
+  showCopyCode = true,
+  detailLabel = "Doctor detail",
+  saveToErp = false,
+  employee,
+  erpUrl,
+  authToken,
+  onDoctorClick,
+  onCopyCode,
+  onClose,
+}) {
+  const own = useMemo(
+    () => deriveDoctor(data, { nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
+    [data, nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
+  );
+  const change = useCallback((open) => {
+    if (!open) onClose?.();
+  }, [onClose]);
+  return (
+    <PeekHost
+      own={own}
+      onOpenChange={change}
+      onDoctorClick={onDoctorClick}
+      onCopyCode={onCopyCode}
+      showCopyCode={showCopyCode}
+      detailLabel={detailLabel}
+      erpUrl={erpUrl}
+      authToken={authToken}
+      employee={employee}
+      saveToErp={saveToErp}
     />
   );
 }
@@ -216,6 +269,18 @@ export default function DoctorCard({
   cardClick = "preview",
   detailLabel = "Doctor detail",
   selected = false,
+  // --- the Doctor list's Select mode (DoctorList draws these; off alone) ---
+  // On: tapping the card ticks it (onPick) instead of opening it.
+  selecting = false,
+  picked = false,
+  // A doctor already on the Inactivation list can't be ticked; it shows `statusTag`.
+  pickable = true,
+  statusTag = "",
+  onPick,
+  // A 500ms press while Select mode is off: DoctorList turns it on with this card ticked.
+  onLongPress,
+  // The popup's extras (DoctorList passes them through).
+  saveToErp = false,
   employee,
   erpUrl,
   authToken,
@@ -261,11 +326,35 @@ export default function DoctorCard({
   // "preview" opens the popup; "detail" is straight-to-navigation; anything
   // else makes the card inert. A card that previews stays pressable even with
   // no onDoctorClick wired — the preview is worth opening on its own.
+  // A long press already did its work; the click that ends it does nothing.
+  const pressTimer = useRef(null);
+  const pressFired = useRef(false);
+  const pressTouch = useRef(false);
+  useEffect(() => () => clearTimeout(pressTimer.current), []);
+  const pressStart = (e) => {
+    pressTouch.current = e.pointerType === "touch";
+    if (selecting || !pickable || !onLongPress) return;
+    clearTimeout(pressTimer.current);
+    pressTimer.current = setTimeout(() => {
+      pressFired.current = true;
+      onLongPress();
+    }, 500);
+  };
+  const pressEnd = () => clearTimeout(pressTimer.current);
+
   const fire = useCallback(() => {
+    if (pressFired.current) {
+      pressFired.current = false;
+      return;
+    }
+    if (selecting) {
+      if (pickable) onPick?.();
+      return;
+    }
     if (!clickable) return;
     if (cardClick === "preview") setPeekOpen(true);
     else if (cardClick === "detail") onDoctorClick?.(payloadOf(self));
-  }, [clickable, cardClick, onDoctorClick, self]);
+  }, [selecting, pickable, onPick, clickable, cardClick, onDoctorClick, self]);
 
   const copyTimer = useRef(null);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
@@ -282,7 +371,18 @@ export default function DoctorCard({
     [code, onCopyCode, doctor],
   );
 
-  const actsOnClick = clickable && (cardClick === "preview" || (cardClick === "detail" && !!onDoctorClick));
+  const actsOnClick = selecting
+    ? pickable
+    : clickable && (cardClick === "preview" || (cardClick === "detail" && !!onDoctorClick));
+  const showPicked = selecting && pickable && picked;
+  const openLabel = `Open ${name || "doctor"}${code && code !== name ? ` (${code})` : ""}`;
+  const label = selecting
+    ? pickable
+      ? `${picked ? "Deselect" : "Select"} ${name || "doctor"}`
+      : `${name || "doctor"}${statusTag ? `, ${statusTag}` : ""}`
+    : actsOnClick
+      ? openLabel
+      : undefined;
 
   return (
     <>
@@ -290,8 +390,15 @@ export default function DoctorCard({
     <div
       role={actsOnClick ? "button" : undefined}
       tabIndex={actsOnClick ? 0 : undefined}
-      aria-label={actsOnClick ? `Open ${name || "doctor"}${code && code !== name ? ` (${code})` : ""}` : undefined}
+      aria-label={label}
+      aria-pressed={selecting && pickable ? picked : undefined}
       onClick={fire}
+      onPointerDown={onLongPress ? pressStart : undefined}
+      onPointerUp={onLongPress ? pressEnd : undefined}
+      onPointerLeave={onLongPress ? pressEnd : undefined}
+      onPointerCancel={onLongPress ? pressEnd : undefined}
+      // A finger held down must not open the phone's own menu over the card.
+      onContextMenu={onLongPress ? (e) => { if (pressTouch.current) e.preventDefault(); } : undefined}
       onKeyDown={
         actsOnClick
           ? (e) => {
@@ -306,8 +413,9 @@ export default function DoctorCard({
       }
       style={{
         ...DOCTOR_FONT,
-        outline: selected ? "2px solid #432dd7" : "2px solid transparent",
+        outline: showPicked ? "2px solid #155dfc" : selected ? "2px solid #432dd7" : "2px solid transparent",
         outlineOffset: -1,
+        opacity: selecting && !pickable ? 0.62 : undefined,
         ...(rise >= 0 ? { "--dr-delay": `${80 + rise * 55}ms` } : null),
       }}
       className={`dr-mcard relative box-border flex h-full select-none flex-col gap-3 rounded-2xl border border-[#edf0f5] bg-white px-3.5 pb-3 pt-3.5 shadow-[0_1px_2px_rgba(16,24,40,.04),0_8px_18px_-12px_rgba(30,42,90,.24)] ${
@@ -319,13 +427,50 @@ export default function DoctorCard({
         {showAvatar ? (
           <div
             aria-hidden="true"
-            className="grid h-11 w-11 flex-none place-items-center rounded-[14px] text-[14.5px] font-bold tracking-[.02em] shadow-[inset_0_0_0_1px_rgba(30,42,90,.05)]"
+            className="relative grid h-11 w-11 flex-none place-items-center rounded-[14px] text-[14.5px] font-bold tracking-[.02em] shadow-[inset_0_0_0_1px_rgba(30,42,90,.05)]"
             style={{
+              position: "relative",
               background: `linear-gradient(145deg, ${tone.hex.avatar}, ${tone.hex.chip})`,
               color: tone.hex.text,
             }}
           >
             {self.initials}
+            {/* Select mode (the design's): ticked, the avatar turns into a blue
+                tick; every card that can be ticked has a circle at its corner. */}
+            {showPicked ? (
+              <span
+                className="dr-pop"
+                style={{ position: "absolute", inset: 0, borderRadius: 14, background: "#155dfc", display: "grid", placeItems: "center", boxShadow: "0 8px 16px -8px rgba(21,93,252,.75)" }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block" }}>
+                  <path className="dr-draw" d="m5 12.5 4.5 4.5L19 7.5" />
+                </svg>
+              </span>
+            ) : null}
+            {selecting && pickable ? (
+              <span
+                className="dr-pop"
+                style={{
+                  position: "absolute",
+                  right: -5,
+                  bottom: -5,
+                  width: 20,
+                  height: 20,
+                  boxSizing: "border-box",
+                  borderRadius: "50%",
+                  border: `2px solid ${picked ? "#155dfc" : "#c5cadb"}`,
+                  background: picked ? "#155dfc" : "#fff",
+                  boxShadow: "0 0 0 2px #fff,0 2px 4px rgba(16,24,40,.18)",
+                  display: "grid",
+                  placeItems: "center",
+                  transition: "background .15s,border-color .15s",
+                }}
+              >
+                <svg width="10" height="10" viewBox="0 0 24 24" style={{ display: "block", opacity: picked ? 1 : 0, transition: "opacity .15s" }}>
+                  <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -360,6 +505,15 @@ export default function DoctorCard({
           ) : null}
         </div>
       </div>
+
+      {selecting && statusTag ? (
+        <span
+          className="dr-fade"
+          style={{ alignSelf: "flex-start", display: "inline-flex", marginTop: -2, padding: "3px 9px", borderRadius: 999, background: "#eef2ff", color: "#432dd7", fontSize: 11, fontWeight: 600 }}
+        >
+          {statusTag}
+        </span>
+      ) : null}
 
       {/* BOTTOM — the rule takes mt-auto: in a grid row the cards are stretched
           to one height, and a footer that simply followed the content would
@@ -423,6 +577,7 @@ export default function DoctorCard({
         erpUrl={erpUrl}
         authToken={authToken}
         employee={employee}
+        saveToErp={saveToErp}
       />
     ) : null}
     </>

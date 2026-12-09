@@ -9,37 +9,27 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import { usePlasmicCanvasContext } from "@plasmicapp/loader-nextjs";
 import { TableOperationsContext } from "@/app/datatable/contexts/TableOperationsContext";
 import { useSlotId } from "@/app/datatable/components/DataSlot";
+import { EndOfListDetector } from "@/app/datatable/components/views/InfiniteScroll";
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
-import { FILTER_INPUT_TYPE, toFilterFieldname, valueInClause } from "@/app/datatable/utils/serverQueryOps";
+import { FILTER_INPUT_TYPE, readQueryShape, toFilterFieldname } from "@/app/datatable/utils/serverQueryOps";
+import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
 
-import DoctorCard from "./DoctorCard";
-import {
-  FilterSheet,
-  SORTS,
-  TopBar,
-  TopStyles,
-  applyLabelFor,
-  normValue,
-  readListBase,
-  useFilterOptions,
-  useShowCount,
-} from "./DoctorListTop";
-import {
-  DOCTOR_FONT,
-  SKELETON_CSS,
-  SKELETON_CSS_HREF,
-  azLetter,
-  azName,
-  normalizeRow,
-  pick,
-  readField,
-  specialityLabel,
-  titleCase,
-} from "./doctorRow";
+import DoctorCard, { DoctorPopup } from "./DoctorCard";
+import { MapCapNote, MapStatus, ProgressTiles, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
+import { ALPHABET, CLINIC_MISSING, useAzList, useMapDoctors } from "./doctorAzList";
+import { useToast } from "./doctorToast";
+import { useSelection } from "./DoctorInactivate";
+import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, normalizeRow, specialityLabel } from "./doctorRow";
 import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
+
+// Loaded only when first needed: the wizard when "Add doctor" is pressed, the
+// map (with Leaflet) when Map is picked.
+const AddDoctorWizard = dynamic(() => import("./AddDoctorWizard"), { ssr: false });
+const DoctorMapView = dynamic(() => import("./DoctorMapView"), { ssr: false, loading: () => <MapStatus kind="loading" /> });
 
 /**
  * DoctorList — the Doctor page's list: one DoctorCard per doctor, in the
@@ -48,33 +38,41 @@ import { cached, gql, makeConn } from "./features/support-report/data/erpClient"
  * WHERE IT GOES: inside the Doctors "DataProvider (Views)", in its Cards view,
  * in place of a Doctor Card repeated by Studio. It reads the rows straight
  * from that list -- the same rows search, Filter / Sort and Load more already
- * act on. Load more and the "Loading more" placeholders under the list stay
- * the list engine's own.
+ * act on -- except in A to Z order on a phone (below). Set the provider's
+ * Load More Mode to "Button" with Show Load More off: Doctor List then loads
+ * the next page itself as the reader scrolls, with grey cards under the list
+ * while it comes.
  *
  * WHAT IT ADDS over a repeated card:
  *   - THE TOP AREA (Show Top Bar, off unless switched on): the design's
- *     "Search Doctor..." box, the square filter button beside it, and the
- *     "Filter and sort" sheet (Sort by, Speciality, HQ, City, Category;
- *     Clear and "Show N doctors"). See DoctorListTop.jsx. It drives the list
- *     engine's own search, filters and order -- the engine's Filter / Sort
- *     header can then be switched off in Studio.
+ *     "Search Doctor..." box and, beside it, the square filter button with a
+ *     badge counting what is applied. See DoctorListTop.jsx. The box drives
+ *     the list engine's own search; the button opens the list engine's OWN
+ *     Filter / Sort panel, the same one the app's "Filter / Sort" button
+ *     opens, so the engine's header can be switched off in Studio.
  *   - SPECIALITY CHIPS above the list: "All", then one chip per speciality
  *     with ERP's own total for it, read with the reader's own login (so each
  *     reader counts only the doctors they may see). Tapping a chip sets the
- *     same speciality filter the sheet (or the Filter / Sort panel) sets, so
- *     they always agree; tapping it again, or "All", takes it off.
- *   - NAME ORDER on a phone: when the page opens with no sort chosen, the list
- *     is put in name order (A to Z) by the FULL name, lead_name -- the
- *     design's phone default. Any other order can still be picked.
- *   - THE A–Z BAR, phone only, while the list is in name order and at least
- *     20 doctors are loaded: sticky letter headers, and a bar on the right
- *     edge to tap or drag along. It only reaches doctors already loaded; a
- *     letter with none loaded yet shows as a dot. A letter's header shows
- *     "N doctors" once no later page can add to it.
+ *     same speciality filter the Filter / Sort panel sets, so they always
+ *     agree; tapping it again, or "All", takes it off.
+ *   - TRUE A TO Z on a phone (the design's phone default): with no order
+ *     chosen, or name A to Z, the doctors are read straight from ERP in true
+ *     A to Z order, "Dr Ajay" beside a bare "Ajay" (doctorAzList.js), with
+ *     the same search, chip and Filter / Sort choices. Any other order picked
+ *     in the panel shows the list engine's rows as they come. (The engine
+ *     still reads its own first page, which the Filter / Sort panel takes its
+ *     options from.)
+ *   - THE A–Z BAR, phone only, in that order, with 20 doctors or more:
+ *     sticky letter headers saying "N doctors" (ERP's count for the letter),
+ *     and a bar on the right edge to tap or drag along. A letter with doctors
+ *     is a letter, the rest are dots. A letter not loaded yet restarts the
+ *     list at it: its doctors come in at the top and scrolling carries on
+ *     into the next letters.
  *   - while the list loads for the first time: grey placeholder cards shaped
  *     like the real card, so the page is never blank;
- *   - when nothing matches: the design's "No doctor found", with "Clear search
- *     and filters" whenever there is something to clear;
+ *   - when nothing matches: the design's "No doctor found" -- only once a
+ *     read has finished with none -- with "Clear search and filters"
+ *     whenever there is something to clear;
  *   - the design's spacing: 7px at the sides and 12px between cards on a
  *     phone, one card per row up to 640px wide, two up to 980px, then three,
  *     then four -- or a fixed number of columns from 768px up (Desktop
@@ -157,13 +155,14 @@ function ListStyles() {
 }
 
 /*
- * How long to keep the placeholders up if the list never starts loading at
- * all. The list engine reports "not loading" for the moment before its first
- * read begins, so an empty list is only believed once a read has been seen;
- * this is the backstop for a page where no read ever comes (a misconfigured
- * query), which then shows the honest empty state instead of loading forever.
+ * How long to keep the placeholders up if the list's first read never
+ * finishes. The list engine reports "not loading" for the moment before its
+ * first read begins, so an empty list is only believed once a read has been
+ * seen to end; this is only the backstop for a page where none ever comes (a
+ * misconfigured query), which then shows the honest empty state instead of
+ * loading forever. Long, because a cold first read takes about 15 seconds.
  */
-const FIRST_LOAD_GRACE_MS = 10000;
+const FIRST_LOAD_GRACE_MS = 60000;
 
 // The design's own breakpoint for the phone layout, and the A–Z bar's rule.
 const PHONE = "(max-width: 767px)";
@@ -267,76 +266,39 @@ function sameSort(a, b) {
   return a.field === b.field && dir(a) === dir(b);
 }
 
-/** Filter values in one spelling, so two sets of choices compare as equal. */
-function filterSignature(values) {
-  const out = {};
-  Object.keys(values ?? {})
-    .sort()
-    .forEach((k) => {
-      const raw = values[k];
-      const list = (Array.isArray(raw) ? raw : [raw]).filter(hasValue).map(String).sort();
-      if (list.length) out[k] = list;
-    });
-  return JSON.stringify(out);
-}
-
-/**
- * What the list engine holds for each of the sheet's groups, as the sheet
- * keeps it: per group, each chosen value (in ERP's way of comparing, see
- * normValue) with the exact spellings sent for it.
- */
-function picksFrom(values, groups) {
-  const out = {};
-  groups.forEach((g) => {
-    const raw = values?.[g.key];
-    const list = (Array.isArray(raw) ? raw : raw == null ? [] : [raw]).filter(hasValue);
-    const picks = {};
-    list.forEach((v) => {
-      const k = normValue(v);
-      if (!picks[k]) picks[k] = [];
-      picks[k].push(String(v));
-    });
-    out[g.id] = picks;
-  });
-  return out;
-}
-
-// Where the loaded doctors are counted instead of asking ERP: the fields a
-// search looks in.
-const LOADED_SEARCH_FIELDS = ["lead_name", "name", "custom_specialty__name", "city", "territory__name", "custom_category__name"];
-
-/** How many of the loaded doctors match these filters and this search. */
-function countLoaded(rows, values, term) {
-  const keys = Object.keys(values);
-  const sets = keys.map((k) => new Set(values[k].map(String)));
-  const q = String(term ?? "").trim().toLowerCase();
-  let n = 0;
-  rows.forEach((r0) => {
-    const r = normalizeRow(r0);
-    if (!r) return;
-    for (let i = 0; i < keys.length; i += 1) {
-      const v = readField(r, keys[i]);
-      if (v == null || typeof v === "object" || !sets[i].has(String(v))) return;
-    }
-    if (q && !LOADED_SEARCH_FIELDS.some((k) => String(readField(r, k) ?? "").toLowerCase().includes(q))) return;
-    n += 1;
-  });
-  return n;
-}
-
-/*
- * The HQ filter goes to ERP as `territory` (the Lead's HQ field), stored by
- * the list under "territory__name". The list engine also re-checks every
- * loaded row against a filter, by that same name; so HQ is only offered once
- * the Doctors query brings `territory__name` back on its rows -- otherwise
- * that re-check would empty the list.
- */
-const HQ_KEY = "territory__name";
-const CITY_KEY = "city";
-const CATEGORY_KEY = "custom_category__name";
 const EMPTY = [];
 
 /* --------------------------------------------------- speciality counts */
+
+// The Doctors query's own base filter, used if its definition can't be read.
+const DEFAULT_BASE_FILTER = [{ fieldname: "status", value: "ACTIVE", operator: "EQ" }];
+const BASES = new Map();
+
+/**
+ * Which doctors the list means: the root field and the base filter written
+ * into the Doctors query itself (status = ACTIVE today). Read once per query.
+ */
+function readListBase(queryId) {
+  const id = String(queryId ?? "");
+  if (!BASES.has(id)) {
+    BASES.set(
+      id,
+      (async () => {
+        try {
+          const doc = id ? await queryRegistry.loadQuery(id) : null;
+          const shape = doc?.body ? readQueryShape(doc.body) : null;
+          if (shape?.ok && shape.rootField) {
+            return { root: shape.rootField, base: Array.isArray(shape.baseFilter) ? shape.baseFilter : [] };
+          }
+        } catch {
+          // Fall back to today's base filter below.
+        }
+        return { root: "Leads", base: DEFAULT_BASE_FILTER };
+      })(),
+    );
+  }
+  return BASES.get(id);
+}
 
 const SPECIALITIES_QUERY = `query DoctorSpecialities { Specialtys(first: 500) { edges { node { name } } } }`;
 
@@ -421,7 +383,9 @@ const formatCount = (n) => Number(n).toLocaleString("en-IN");
 /**
  * The design's speciality chips (`.sp-row` / `.sp-chip`): a row that scrolls
  * sideways on a phone, with its edges fading while there is more to see, and
- * wraps on wider screens. The selected chip is dark; selecting one scrolls it
+ * wraps on wider screens. Every chip is the design's plain white one with
+ * navy text, and the selected chip is dark, "All" included -- the speciality
+ * colours belong to the card and the popup only. Selecting a chip scrolls it
  * into view. The design's "/plan" numbers are left out: there is no plan.
  */
 function SpecialityChips({ status, total, items, selected, onPick }) {
@@ -515,9 +479,6 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
 
 /* ------------------------------------------------------------- A–Z bar */
 
-const AZ_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
-const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-
 /** The element the list scrolls in: the nearest scrolling ancestor, or null for the page. */
 function scrollParentOf(el) {
   for (let n = el?.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
@@ -547,12 +508,77 @@ function bottomBarTop(rail) {
   return h;
 }
 
+/** Scroll so `el`'s top sits at the top of whatever the list scrolls in. */
+function scrollToTop(el) {
+  if (!el) return;
+  const sp = scrollParentOf(el);
+  if (sp) sp.scrollTop += el.getBoundingClientRect().top - sp.getBoundingClientRect().top - 2;
+  else window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 2, behavior: "auto" });
+}
+
+/*
+ * Loading the A to Z list as it is read. The next page is asked for whenever
+ * the end of the list is on screen or within END_NEAR_PX of it -- checked on
+ * every scroll (the page or any box the list scrolls in), on resize, right
+ * after each page lands, and every END_CHECK_MS as a backstop. So a short
+ * list (a letter with a few doctors, a jump near the end of the alphabet)
+ * fills the screen by itself, and a page that lands while the reader sits at
+ * the bottom is followed by the next one without another scroll. Asking
+ * while a page is on its way, after a failure or once everything is loaded
+ * does nothing (the list keeps that rule itself).
+ */
+const END_NEAR_PX = 600;
+const END_CHECK_MS = 1200;
+
+/** Is `el` on screen, or within END_NEAR_PX below it (or below the box the list scrolls in)? */
+function endIsNear(el) {
+  if (!el || !el.isConnected) return false;
+  let bottom = window.innerHeight;
+  const sp = scrollParentOf(el);
+  if (sp) bottom = Math.min(bottom, sp.getBoundingClientRect().bottom);
+  return el.getBoundingClientRect().top - bottom < END_NEAR_PX;
+}
+
+function useLoadWhileEndShows(on, endRef, load, progress) {
+  const loadRef = useRef(load);
+  useLayoutEffect(() => {
+    loadRef.current = load;
+  });
+  useEffect(() => {
+    if (!on || typeof window === "undefined") return undefined;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      if (endIsNear(endRef.current)) loadRef.current?.();
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    soon();
+    document.addEventListener("scroll", soon, { capture: true, passive: true });
+    window.addEventListener("resize", soon);
+    const timer = setInterval(soon, END_CHECK_MS);
+    return () => {
+      document.removeEventListener("scroll", soon, { capture: true });
+      window.removeEventListener("resize", soon);
+      clearInterval(timer);
+      if (frame) cancelAnimationFrame(frame);
+    };
+    // `progress` changes when a page lands or the list starts again: check at once.
+  }, [on, endRef, progress]);
+}
+
 /**
  * The design's A–Z bar behaviour (azPos / azAt / azJump / azFlash): which
  * letter is current as the list scrolls, where the bar sits, tapping and
  * dragging along it, the letter bubble, and the flash on the letter reached.
+ *
+ * A letter whose doctors are not loaded yet is handed to `onMissing` (the
+ * list then restarts at that letter): at once for a tap, and for a drag when
+ * the finger lifts, so dragging across the bar does not start a load per
+ * letter passed.
  */
-function useLetterBar(on) {
+function useLetterBar(on, onMissing) {
   const wrapRef = useRef(null);
   const railRef = useRef(null);
   const reduced = useMedia(REDUCED_MOTION);
@@ -562,7 +588,20 @@ function useLetterBar(on) {
   const [bubble, setBubble] = useState({ ch: "", y: 0, hold: false });
   // Values the scroll and pointer handlers need right now, not as of the
   // last render.
-  const live = useRef({ letters: [], idx: -1, drag: false, freeze: false, last: "", raf: 0, timers: new Set() });
+  const live = useRef({
+    letters: [],
+    idx: -1,
+    drag: false,
+    freeze: false,
+    last: "",
+    pending: "",
+    raf: 0,
+    timers: new Set(),
+  });
+  const onMissingRef = useRef(onMissing);
+  useLayoutEffect(() => {
+    onMissingRef.current = onMissing;
+  });
 
   const later = useCallback((fn, ms) => {
     const t = setTimeout(() => {
@@ -653,20 +692,13 @@ function useLetterBar(on) {
     [later],
   );
 
-  // Scroll so the group for `ch` (or the next letter that has one) sits at
-  // the top, its header just stuck.
+  // Scroll so the group for `ch` sits at the top, its header just stuck.
+  // False when that letter's doctors are not loaded.
   const jump = useCallback((ch) => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    const ls = live.current.letters;
-    let g = wrap.querySelector(`[data-az="${ch}"]`);
-    for (let k = ls.findIndex((x) => x.ch === ch) + 1; !g && k > 0 && k < ls.length; k += 1) {
-      g = wrap.querySelector(`[data-az="${ls[k].ch}"]`);
-    }
-    if (!g) return;
-    const sp = scrollParentOf(wrap);
-    if (sp) sp.scrollTop += g.getBoundingClientRect().top - sp.getBoundingClientRect().top - 2;
-    else window.scrollTo({ top: g.getBoundingClientRect().top + window.scrollY - 2, behavior: "auto" });
+    const g = wrapRef.current?.querySelector(`[data-az="${ch}"]`);
+    if (!g) return false;
+    scrollToTop(g);
+    return true;
   }, []);
 
   // The letter under the finger, or the nearest one that has doctors.
@@ -695,7 +727,9 @@ function useLetterBar(on) {
       if (ch === live.current.last) return;
       const first = !live.current.last;
       live.current.last = ch;
-      jump(ch);
+      const reached = jump(ch);
+      // Not loaded: the list restarts there once the finger lifts.
+      live.current.pending = reached ? "" : ch;
       if (!first && navigator.vibrate) {
         try {
           navigator.vibrate(4);
@@ -705,6 +739,17 @@ function useLetterBar(on) {
       }
       const br = bs[j] ? bs[j].getBoundingClientRect() : null;
       setBubble({ ch, y: br ? br.top - r.top + br.height / 2 : 0, hold: true });
+      setCur(ch);
+      if (reached) flashLetter(ch);
+    },
+    [jump, flashLetter],
+  );
+
+  // After the list restarted at a letter: bring its first group to the top
+  // and flash it, as a jump to a loaded letter does.
+  const land = useCallback(
+    (ch) => {
+      if (!jump(ch)) return;
       setCur(ch);
       flashLetter(ch);
     },
@@ -736,6 +781,9 @@ function useLetterBar(on) {
   const onPointerUp = useCallback(() => {
     if (!live.current.drag) return;
     live.current.drag = false;
+    const missing = live.current.pending;
+    live.current.pending = "";
+    if (missing) onMissingRef.current?.(missing);
     cancel(releaseTimer.current);
     releaseTimer.current = later(() => {
       setBubble((b) => ({ ...b, hold: false }));
@@ -758,9 +806,9 @@ function useLetterBar(on) {
   const onLetter = useCallback(
     (e, ch, has) => {
       if (!has || (e && e.detail)) return;
-      jump(ch);
       setCur(ch);
-      flashLetter(ch);
+      if (jump(ch)) flashLetter(ch);
+      else onMissingRef.current?.(ch);
     },
     [jump, flashLetter],
   );
@@ -801,6 +849,7 @@ function useLetterBar(on) {
     placeMarker,
     handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: onPointerUp },
     onLetter,
+    land,
   };
 }
 
@@ -966,7 +1015,8 @@ export default function DoctorList({
   // screen widens). Phones always follow the design.
   desktopColumns = 0,
   skeletonCount = 8,
-  // The design's top area: search box, filter button, "Filter and sort" sheet.
+  // The design's top area: the search box, and the filter button that opens
+  // the list engine's own Filter / Sort panel.
   showTopBar = false,
   // The design's speciality chips above the list.
   showChips = true,
@@ -995,6 +1045,21 @@ export default function DoctorList({
   authToken,
   onDoctorClick,
   onCopyCode,
+  // The design's violet "Add doctor" button beside the filter button. It opens
+  // the Add new doctor wizard (AddDoctorWizard.jsx); onAddDoctor() is also
+  // called when it is pressed.
+  showAddDoctor = true,
+  onAddDoctor,
+  // The design's "Clinics & hospitals" / "Visiting card" tiles (phone A to Z list).
+  showTiles = true,
+  // The design's Select button: tick doctors to inactivate them.
+  showSelect = true,
+  // The design's List | Map switch.
+  showMapView = true,
+  // Off (the default): Save / Inactivate / Upload show their success state
+  // with "Demo – not saved" and write nothing. On: Inactivate writes an MSL
+  // Delete Request, and a new clinic or hospital is saved as an ERP Address.
+  saveToErp = false,
   className,
 }) {
   const list = useListSlot();
@@ -1010,31 +1075,41 @@ export default function DoctorList({
   }, [ownRows, data, list?.sortedData]);
   const keys = useMemo(() => rowKeys(rows), [rows]);
 
-  // Loading: the list's own read, its filter / sort pass, or (with server
-  // search on) a search round still out.
-  const busy = fromList && (Boolean(list.isLoading) || Boolean(views?.serverOps?.searching));
+  // Loading: the list's own read (the engine reports it three ways: a query
+  // running, a load, a refresh), or (with server search on) a search round
+  // still out. The same test the engine's own "Loading more" uses.
+  const engineBusy =
+    fromList &&
+    (list.executingQuery === true ||
+      Boolean(list.isLoading) ||
+      list.isRevalidating === true ||
+      Boolean(views?.serverOps?.searching));
 
-  // Has the list ever started? Before its first read it says "not loading"
-  // with no rows, which is not the same as "nothing matched". Remembered in
-  // state, updated during render -- React's pattern for a value that follows
-  // the props it was given.
-  const [started, setStarted] = useState(false);
-  if (fromList && !started && (busy || rows.length > 0)) setStarted(true);
+  // Has the list's first read finished? Before it starts the engine says
+  // "not loading" with no rows, which is not the same as "nothing matched":
+  // an empty list is only believed once a read has been seen to start AND
+  // end. Remembered in state, updated during render -- React's pattern for a
+  // value that follows the props it was given. `round` counts reads that
+  // ended, so a load that was dropped can be asked for again.
+  const [reads, setReads] = useState({ busy: false, round: 0 });
+  if (fromList && reads.busy !== engineBusy) {
+    setReads({ busy: engineBusy, round: reads.round + (engineBusy ? 0 : 1) });
+  }
+  const firstReadDone = reads.round > 0 || rows.length > 0;
   const [gaveUp, setGaveUp] = useState(false);
   useEffect(() => {
-    if (!fromList || started) return undefined;
+    if (!fromList || firstReadDone) return undefined;
     const t = setTimeout(() => setGaveUp(true), FIRST_LOAD_GRACE_MS);
     return () => clearTimeout(t);
-  }, [fromList, started]);
-  const waiting = fromList && !started && !gaveUp;
+  }, [fromList, firstReadDone]);
+  const waiting = fromList && !firstReadDone && !gaveUp;
 
   // --- the query's fields: the name and the code to sort by, and which the
   // speciality filter is stored under ---
   // Names are ordered by the FULL name, lead_name -- never the first name.
-  // The letter headers below still file "Dr Ajay" under A: they set the
-  // salutation aside when grouping the doctors loaded.
+  // The phone's A to Z list still files "Dr Ajay" under A: it reads the
+  // "Dr " names by what follows the "Dr " (doctorAzList.js).
   const nameSort = useMemo(() => findExact(list?.sortFields, "lead_name"), [list?.sortFields]);
-  const codeSort = useMemo(() => findExact(list?.sortFields, "name"), [list?.sortFields]);
   const specLeaf = leafOf(specialityField || "custom_specialty__name");
   const specKey = useMemo(
     () => findField(list?.searchFields, [specLeaf, "custom_specialty__name", "custom_specialty"])?.key ?? specLeaf,
@@ -1100,18 +1175,10 @@ export default function DoctorList({
     }
   };
 
-  // --- the top area: search box, filter button and the Filter and sort sheet ---
+  // --- the top area: the search box and the filter button ---
   const ops = views?.serverOps ?? null;
-  const topOn = Boolean(showTopBar) && fromList && typeof applyFilterValues === "function";
+  const topOn = Boolean(showTopBar) && fromList;
   const rawRows = fromList && Array.isArray(list?.rawData) ? list.rawData : EMPTY;
-  const conn = useMemo(() => {
-    if (!hasValue(erpUrl) || !hasValue(authToken)) return null;
-    try {
-      return makeConn({ url: erpUrl, token: authToken });
-    } catch {
-      return null;
-    }
-  }, [erpUrl, authToken]);
 
   // The search box. Inside a DataProvider (Views) the term is kept there, and
   // with its Server search on, ERP searches every doctor. With Server search
@@ -1130,226 +1197,263 @@ export default function DoctorList({
     if (clientTerm !== want) setClientTerm(want);
   }, [topOn, viewsOwnsTerm, serverSearchOn, boxTerm, clientTerm, setClientTerm]);
 
-  // The orders on offer: the design's four, each only if the query can sort
-  // by its field.
-  const sorts = useMemo(
-    () =>
-      SORTS.map((s) => {
-        const f = s.path === "lead_name" ? nameSort : codeSort;
-        return f ? { ...s, cfg: { field: f.full, direction: s.direction } } : null;
-      }).filter(Boolean),
-    [nameSort, codeSort],
-  );
-  // The order the list falls back to when none is picked: A to Z on a phone
-  // (see above), the query's own otherwise.
+  // The filter button opens the list engine's OWN Filter / Sort panel: the
+  // one the app's "Filter / Sort" button opens today, with its own groups,
+  // options and buttons. The engine keeps that panel even with its header
+  // hidden, and hands out the call that opens it. Like the engine's own
+  // button, it exists only for a query saved for the client with Search or
+  // Sort Fields; without it there is no filter button.
+  const panelOn =
+    fromList &&
+    (typeof list?.openFilterSortSidebar === "function" || typeof list?.setFilterSortSidebarVisible === "function") &&
+    list?.clientSave === true &&
+    (Object.keys(list?.searchFields ?? {}).length > 0 || Boolean(list?.sortFields));
+  const openPanel = () => {
+    if (typeof list?.openFilterSortSidebar === "function") list.openFilterSortSidebar({ sortOnly: false });
+    else list?.setFilterSortSidebarVisible?.(true);
+  };
+
+  // The badge counts as the engine's own button does: one for a sort, one for
+  // every value picked (a speciality chip included). The phone's A to Z order,
+  // which the list takes by itself when nothing is chosen, is not counted.
   const defaultSort = sortByName && isPhone && nameSort ? { field: nameSort.full, direction: "asc" } : null;
-  const sortIdOf = (cfg) =>
-    cfg?.field
-      ? (sorts.find((s) => s.cfg.field === cfg.field && s.direction === String(cfg.direction ?? "asc").toLowerCase())?.id ?? "")
-      : "";
-  // Which order the reader PICKED. As in the design, the phone's own A to Z
-  // is not a pick (no radio on, nothing counted) until the reader picks it.
-  const [sortChoice, setSortChoice] = useState(null);
-  const isDefaultSort = !sortConfig?.field || (defaultSort != null && sameSort(sortConfig, defaultSort));
-  const choiceHolds = sortChoice != null && (sortChoice === "" ? isDefaultSort : sortIdOf(sortConfig) === sortChoice);
-  const appliedSort = choiceHolds ? sortChoice : isDefaultSort ? "" : sortIdOf(sortConfig);
-
-  // HQ is offered once the query's rows carry territory__name (see HQ_KEY).
-  const [hqReady, setHqReady] = useState(false);
-  if (!hqReady && rawRows.slice(0, 5).some((r) => {
-    const n = normalizeRow(r);
-    return n != null && Object.prototype.hasOwnProperty.call(n, HQ_KEY);
-  })) {
-    setHqReady(true);
-  }
-  const filterGroups = useMemo(
-    () =>
-      [
-        { id: "spec", name: "Speciality", key: specKey, show: specialityLabel },
-        hqReady ? { id: "hq", name: "HQ", key: HQ_KEY, show: (v) => v } : null,
-        { id: "city", name: "City", key: CITY_KEY, show: titleCase },
-        { id: "cat", name: "Category", key: CATEGORY_KEY, show: (v) => v },
-      ].filter(Boolean),
-    [specKey, hqReady],
-  );
-  const appliedPicks = useMemo(() => picksFrom(filterValues, filterGroups), [filterValues, filterGroups]);
+  const sortCounts = Boolean(sortConfig?.field) && !(defaultSort && sameSort(sortConfig, defaultSort));
   const appliedCount =
-    (appliedSort ? 1 : 0) + filterGroups.reduce((n, g) => n + Object.keys(appliedPicks[g.id]).length, 0);
+    (sortCounts ? 1 : 0) +
+    Object.values(filterValues ?? {}).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
 
-  // The sheet: its choices are a draft, copied from what is applied each
-  // time it opens, on Sort by, as in the design.
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetWanted, setSheetWanted] = useState(false);
-  const [sheetTab, setSheetTab] = useState("sort");
-  const [draft, setDraft] = useState({ sort: "", picks: {} });
-  const openSheet = () => {
-    setDraft({ sort: appliedSort, picks: appliedPicks });
-    setSheetTab("sort");
-    setSheetWanted(true);
-    setSheetOpen(true);
-  };
-  const pickSort = (id) => setDraft((d) => ({ ...d, sort: id }));
-  const pickOption = (groupId, option) =>
-    setDraft((d) => {
-      const picks = { ...(d.picks[groupId] ?? {}) };
-      if (picks[option.key]) delete picks[option.key];
-      else picks[option.key] = option.values;
-      return { ...d, picks: { ...d.picks, [groupId]: picks } };
-    });
-  const clearDraft = () => setDraft({ sort: "", picks: {} });
-
-  const { options } = useFilterOptions({
-    wanted: topOn && sheetWanted,
-    conn,
-    queryId,
-    groups: filterGroups,
-    loaded: topOn && sheetWanted ? rawRows : null,
-  });
-
-  // What "Show N doctors" will hand the engine: per group, every spelling of
-  // every value picked.
-  const draftValues = useMemo(() => {
-    const out = {};
-    filterGroups.forEach((g) => {
-      const picks = draft.picks[g.id] ?? {};
-      const values = [];
-      Object.keys(picks).forEach((k) => {
-        const option = options?.[g.id]?.find((o) => o.key === k);
-        (option ? option.values : picks[k]).forEach((v) => {
-          if (!values.includes(v)) values.push(v);
-        });
-      });
-      if (values.length) out[g.key] = values;
-    });
-    return out;
-  }, [draft, filterGroups, options]);
-  const draftClauses = useMemo(
-    () => Object.keys(draftValues).map((k) => valueInClause(toFilterFieldname(k), draftValues[k])).filter(Boolean),
-    [draftValues],
-  );
-
-  // The search the count has to include, as the engine runs it.
-  const searchFor = boxTerm.trim();
-  let countSearch = { mode: "none" };
-  if (searchFor && serverSearchOn) {
-    if (ops.searching) countSearch = { mode: "server", pending: true, term: searchFor, fields: [] };
-    else if (Array.isArray(ops.matchedFields) && ops.matchCount != null) {
-      countSearch = { mode: "server", pending: false, term: searchFor, fields: ops.matchedFields };
-    }
-    // Otherwise the search failed, and the engine shows the list unsearched.
-  } else if (searchFor) {
-    countSearch = { mode: "client", term: searchFor };
-  }
-  const countHere = topOn && sheetOpen && (!conn || countSearch.mode === "client");
-  const loadedCount = useMemo(
-    () => (countHere ? countLoaded(rawRows, draftValues, countSearch.term) : null),
-    // countSearch.term is the only part of the search this needs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [countHere, rawRows, draftValues, countSearch.term],
-  );
-  const showCount = useShowCount({
-    enabled: topOn && sheetOpen,
-    conn,
-    queryId,
-    clauses: draftClauses,
-    search: countSearch,
-    fallback: loadedCount,
-  });
-
-  const applySheet = () => {
-    if (filterSignature(draftValues) !== filterSignature(filterValues)) applyFilterValues(draftValues);
-    const cfg = draft.sort ? (sorts.find((s) => s.id === draft.sort)?.cfg ?? null) : defaultSort;
-    if (!sameSort(cfg, sortConfig)) setSortConfig?.(cfg);
-    setSortChoice(draft.sort);
-    setSheetOpen(false);
-  };
-
-  const sheetTabs = [
-    { id: "sort", name: "Sort by", n: draft.sort ? 1 : 0 },
-    ...filterGroups.map((g) => ({ id: g.id, name: g.name, n: Object.keys(draft.picks[g.id] ?? {}).length })),
-  ];
-
-  // --- letter groups and the A–Z bar ---
+  // --- true A to Z order on a phone (doctorAzList.js) ---
+  // In the phone's name order (A to Z, or no order chosen yet) the doctors are
+  // read straight from ERP in TRUE A to Z order -- "Dr Ajay" and a bare
+  // "Ajay" side by side -- with the same search, chip and Filter / Sort
+  // choices, and ERP's own count per letter. Any other order, a wider screen
+  // or Studio's canvas shows the list engine's rows as they come.
   const sortLeaf = leafOf(sortConfig?.field);
-  const nameOrder = fromList && sortLeaf === "lead_name";
   const descending = String(sortConfig?.direction ?? "asc").toLowerCase() === "desc";
-  const azOn = showLetterBar && isPhone && nameOrder && rows.length >= AZ_MIN_ROWS;
+  const nameAscending = !sortConfig?.field || (sortLeaf === "lead_name" && !descending);
+  const azMode =
+    fromList &&
+    !inCanvas &&
+    isPhone &&
+    Boolean(sortByName) &&
+    nameAscending &&
+    hasValue(erpUrl) &&
+    hasValue(authToken) &&
+    queryId !== "";
 
-  // Which letters are COMPLETE, so their header can say "N doctors": every
-  // doctor is loaded, or ERP's order guarantees no later page can add one.
-  //
-  // ERP orders by the full name, so "Dr Ajay", "Dr. Ajay" and a bare "Ajay"
-  // arrive far apart -- "Dr Z..." comes before "Dr. A...". A later letter
-  // having loaded is therefore not enough. What is safe: the furthest
-  // first letter ERP has reached in the full names. Past "p" every salutation
-  // ("Dr", "Mr", "Mrs", "Ms", "Prof") is behind it, so a letter up to P is
-  // complete; a later letter is complete once ERP is past it.
-  const paging = views?.paging;
-  const serverTotal = ops?.available ? (ops.term ? ops.matchCount : ops.totalCount) : null;
-  const allLoaded =
-    !fromList ||
-    (paging?.enabled === true && Number.isFinite(paging.fetchSize) && rawRows.length < paging.fetchSize) ||
-    (!panelFiltersOn && !tableFiltersOn && Number.isFinite(serverTotal) && rawRows.length >= serverTotal);
-  const serverByName = ops?.sortField === "LEAD_NAME" && ops?.sortDirection === "ASC";
-  const reach = useMemo(() => {
-    if (!azOn || !serverByName) return "";
-    let top = "";
-    rawRows.forEach((r) => {
-      const c = pick(normalizeRow(r), "lead_name", []).charAt(0).toLowerCase();
-      if (c >= "a" && c <= "z" && c > top) top = c;
-    });
-    return top;
-  }, [azOn, serverByName, rawRows]);
-  const letterDone = (letter) => {
-    if (allLoaded) return true;
-    if (!reach || descending) return false;
-    const l = letter.toLowerCase();
-    return letter === "#" || l <= "p" ? reach > "p" : reach > l;
+  // --- the design's tiles under the search (A to Z list only: they count
+  // and filter straight from ERP) ---
+  // A tile tapped on shows only the doctors missing it. Clinics: ERP's
+  // "address created" flag is 0. Visiting card: ERP has no field for it yet,
+  // so every doctor is missing one and the list stays as it is.
+  const [gap, setGap] = useState("");
+  const tilesOn = topOn && azMode && Boolean(showTiles);
+  const gapNow = tilesOn ? gap : "";
+  const [toastNode, flash] = useToast();
+
+  const az = useAzList({
+    enabled: azMode,
+    erpUrl,
+    authToken,
+    queryId,
+    filterValues,
+    term: boxTerm,
+    searchFields: ops?.searchableFields,
+    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+  });
+  const azSession = az.session ?? 0;
+
+  const tileRows = useMemo(() => {
+    const t = az.tiles;
+    return [
+      { k: "pl", title: "Clinics & hospitals", have: t ? t.clinics : null, n: t ? t.total : null, what: "a clinic or hospital" },
+      { k: "vc", title: "Visiting card", have: t ? 0 : null, n: t ? t.total : null, what: "a visiting card" },
+    ];
+  }, [az.tiles]);
+  const tapTile = (r) => {
+    const on = gap === r.k;
+    if (!on && r.n > 0 && r.have === r.n) {
+      flash(`Every doctor has ${r.what}`);
+      return;
+    }
+    setGap(on ? "" : r.k);
   };
+
+  // --- List | Map (DoctorMapView.jsx) ---
+  const [view, setView] = useState("list");
+  const mapAllowed = topOn && Boolean(showMapView);
+  const mapOn = mapAllowed && view === "map";
+  // The doctor whose popup the map's "View details" opened.
+  const [mapPeek, setMapPeek] = useState(null);
+
+  // The design's letter headers and A–Z bar: once there are 20 doctors or
+  // more (ERP's count for the search and filters, when it has come).
+  const lettersOn = showLetterBar && azMode && !mapOn && (az.counts?.total ?? az.entries.length) >= AZ_MIN_ROWS;
 
   const groups = useMemo(() => {
-    const entries = rows.map((row, i) => ({ row, key: keys[i] }));
-    if (!azOn) return [{ letter: "", entries }];
-    // The design's own order: by name with the salutation set aside, so the
-    // letters run A to Z even where ERP's order puts "Dr ..." names together.
-    const named = entries.map((e) => {
-      const name = azName(pick(normalizeRow(e.row), nameField || "lead_name", ["lead_name"]));
-      return { ...e, name, letter: azLetter(name) };
-    });
-    const sign = descending ? -1 : 1;
-    named.sort((a, b) => sign * AZ_COLLATOR.compare(a.name, b.name));
+    if (!azMode) return [{ letter: "", entries: rows.map((row, i) => ({ row, key: keys[i] })) }];
+    const entries = az.entries.map((e) => ({ row: e.row, key: e.code, letter: e.letter }));
+    if (!lettersOn) return [{ letter: "", entries }];
     const out = [];
-    named.forEach((e) => {
+    entries.forEach((e) => {
       const last = out[out.length - 1];
       if (last && last.letter === e.letter) last.entries.push(e);
       else out.push({ letter: e.letter, entries: [e] });
     });
     return out;
-  }, [rows, keys, azOn, descending, nameField]);
+  }, [azMode, lettersOn, az.entries, rows, keys]);
+  const shownCount = groups.reduce((n, g) => n + g.entries.length, 0);
 
+  // --- Select & Inactivate (the design's Select mode; DoctorInactivate.jsx) ---
+  const shownEntries = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
+  const selFields = useMemo(
+    () => ({ nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
+    [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
+  );
+  const sel = useSelection({ shown: shownEntries, fields: selFields, erpUrl, authToken, saveToErp, flash });
+  const selectAllowed = topOn && Boolean(showSelect);
+  const selectOn = selectAllowed && !mapOn;
+  const pickView = (v) => {
+    if (v === "map") sel.stop();
+    else setMapPeek(null);
+    setView(v);
+  };
+
+  // The map's doctors. The list loads 20 at a time, so the map reads its own
+  // from ERP: the same search, chip, filters and tile, only doctors with a
+  // location, only the fields it needs, up to 1,000. Without ERP (Studio's
+  // canvas, rows handed in) it places the list's own rows.
+  const mapFromErp = !inCanvas && !ownRows && hasValue(erpUrl) && hasValue(authToken) && queryId !== "";
+  const mapData = useMapDoctors({
+    enabled: mapOn && mapFromErp,
+    erpUrl,
+    authToken,
+    queryId,
+    filterValues,
+    term: boxTerm,
+    searchFields: ops?.searchableFields,
+    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    fields: selFields,
+  });
+  const mapRows = mapFromErp ? mapData.rows : rows;
+
+  // --- Add doctor (AddDoctorWizard.jsx) ---
+  // The design's "… added to your list" message shows on the list once the
+  // wizard closes after a save. With Save to ERP on, the doctor joins the list
+  // only after the ABM approves, so it says the request was sent instead.
+  const addOn = topOn && Boolean(showAddDoctor);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const addedRef = useRef([]);
+  const openWizard = () => {
+    addedRef.current = [];
+    setWizardOpen(true);
+    if (typeof onAddDoctor === "function") onAddDoctor();
+  };
+  const doctorSaved = useCallback((r) => {
+    addedRef.current.push({ name: String(r?.doctorName ?? "").trim(), demo: Boolean(r?.demo) });
+  }, []);
+  const closeWizard = useCallback(() => {
+    setWizardOpen(false);
+    const got = addedRef.current;
+    addedRef.current = [];
+    if (got.length === 0) return;
+    const demo = got.every((x) => x.demo);
+    const who = got.length === 1 ? got[0].name || "The doctor" : `${got.length} doctors`;
+    flash(demo ? `${who} added to your list` : `${who} sent for approval`, demo);
+  }, [flash]);
+
+  // A letter is a letter on the bar when ERP counts doctors under it (the
+  // ones loaded, until the counts come); the rest are dots. ERP puts names
+  // starting with a digit or a sign before the letters, and so does the bar.
   const letters = useMemo(() => {
-    if (!azOn) return [];
-    const has = new Set(groups.map((g) => g.letter));
-    const order = descending ? [...ALPHABET].reverse() : [...ALPHABET];
-    if (has.has("#")) {
-      if (groups[0]?.letter === "#") order.unshift("#");
-      else order.push("#");
-    }
-    return order.map((ch) => ({ ch, has: has.has(ch) }));
-  }, [azOn, groups, descending]);
+    if (!lettersOn) return [];
+    const by = az.counts?.by;
+    const loaded = new Set(groups.map((g) => g.letter));
+    const has = (ch) => (by ? by[ch] > 0 : loaded.has(ch));
+    return (has("#") ? ["#", ...ALPHABET] : ALPHABET).map((ch) => ({ ch, has: has(ch) }));
+  }, [lettersOn, az.counts, groups]);
 
-  const bar = useLetterBar(azOn);
-  const current = groups.some((g) => g.letter === bar.cur) ? bar.cur : (groups[0]?.letter ?? "");
+  // "N doctors" under each header: ERP's count, or the doctors loaded once
+  // every one of them is.
+  const countOf = (g) => {
+    const n = az.counts?.by?.[g.letter];
+    if (Number.isFinite(n) && n > 0) return n;
+    return az.done ? g.entries.length : null;
+  };
+
+  // A letter not loaded yet: the list restarts at it (the first letter there
+  // is: from the very top), back at the top of the list where its doctors
+  // will come in.
+  const bodyRef = useRef(null);
+  const landPending = useRef(false);
+  const firstLetter = letters.find((l) => l.has)?.ch ?? "";
+  const restartAt = (ch) => {
+    landPending.current = true;
+    az.restartAt(ch === firstLetter ? null : ch);
+    const body = bodyRef.current;
+    if (!body) return;
+    const sp = scrollParentOf(body);
+    if (body.getBoundingClientRect().top < (sp ? sp.getBoundingClientRect().top : 0)) scrollToTop(body);
+  };
+
+  const bar = useLetterBar(lettersOn, restartAt);
+  const current = letters.some((l) => l.has && l.ch === bar.cur) ? bar.cur : (groups[0]?.letter ?? "");
 
   // Hand the bar's handlers the letters and the current one, then place it.
+  // After a restart, the letter reached comes to the top and flashes once
+  // its doctors are in.
   useLayoutEffect(() => {
     bar.live.current.letters = letters;
     bar.live.current.idx = letters.findIndex((x) => x.ch === current);
-    if (azOn) {
+    if (lettersOn) {
       bar.placeMarker();
       bar.sync();
     }
+    if (landPending.current && az.status === "ready" && groups[0]?.letter) {
+      landPending.current = false;
+      bar.land(groups[0].letter);
+    }
   });
+
+  // --- loading more as the reader scrolls ---
+  // A–Z order loads its own next page. Otherwise the list engine's Load more
+  // is asked, when the engine is set to leave that to the page (Load More
+  // Mode "Button") -- with "Scroll" the engine's own loader does it.
+  const paging = views?.paging;
+  const engineLoads =
+    fromList && !azMode && paging?.enabled === true && paging?.mode === "button" && typeof paging?.loadMore === "function";
+  const inHand = rawRows.length;
+  const serverTotal = ops?.available ? (ops.term ? ops.matchCount : ops.totalCount) : null;
+  const narrowed = clientTerm.trim() !== "" || Object.keys(list?.filters ?? {}).length > 0;
+  // The engine's own rule for "there may be more" (its paginator's).
+  const engineMore = Number.isFinite(serverTotal)
+    ? inHand < serverTotal
+    : narrowed || inHand >= (Number(paging?.fetchSize) || 0);
+  const endRef = useRef(null);
+  const endInView = () => {
+    const el = endRef.current;
+    return Boolean(el) && el.getBoundingClientRect().top < window.innerHeight;
+  };
+  // With nothing to scroll (a short list on a tall screen), the next page is
+  // asked for while the end of the list is on screen -- once per page that
+  // added doctors, so a list that cannot grow does not ask again and again.
+  const askedAt = useRef(-1);
+  const onNoScroller = () => {
+    if (!endInView()) return;
+    if (engineLoads && askedAt.current !== inHand) {
+      askedAt.current = inHand;
+      paging.loadMore();
+    }
+  };
+
+  // A to Z: the next page whenever the end of the list is on screen (or near).
+  const azShown = azMode ? az.entries.length : 0;
+  useLoadWhileEndShows(
+    azMode && !mapOn && az.status === "ready" && azShown > 0 && !az.done && !az.failed,
+    endRef,
+    az.loadMore,
+    `${azSession}|${azShown}|${az.busy ? 1 : 0}`,
+  );
 
   const cols = Math.floor(Number(desktopColumns));
   const fixedCols = Number.isFinite(cols) && cols > 0 ? Math.min(cols, 8) : 0;
@@ -1370,8 +1474,17 @@ export default function DoctorList({
     );
   }
 
-  const showSkeleton = rows.length === 0 && (busy || waiting);
-  const showEmpty = rows.length === 0 && !showSkeleton;
+  // The grey cards until the first doctors are in; "No doctor found" only
+  // once a read has finished with none.
+  const azLoading = az.status === "loading" || az.busy;
+  const busy = azMode ? azLoading : engineBusy || waiting;
+  const showSkeleton = shownCount === 0 && busy;
+  const showError = azMode && !showSkeleton && (az.status === "error" || (az.failed && shownCount === 0));
+  const showEmpty = shownCount === 0 && !showSkeleton && !showError;
+  // Grey cards under the list while its next page is on its way.
+  const loadingMore =
+    shownCount > 0 &&
+    (azMode ? az.busy : engineLoads && engineBusy && Number(paging?.fetchSize) > inHand);
 
   const chips = chipsOn ? (
     <SpecialityChips
@@ -1402,6 +1515,7 @@ export default function DoctorList({
     authToken,
     onDoctorClick,
     onCopyCode,
+    saveToErp: saveToErp ? true : undefined,
   };
   // An unset field prop must stay unset, so the card's own default applies.
   Object.keys(cardProps).forEach((k) => { if (cardProps[k] === undefined) delete cardProps[k]; });
@@ -1417,13 +1531,23 @@ export default function DoctorList({
       data={e.row}
       {...cardProps}
       selected={selectedCode != null && selectedCode !== "" && e.key === String(selectedCode)}
+      {...(selectOn
+        ? {
+            selecting: sel.selecting,
+            picked: sel.isPicked(e.key),
+            pickable: sel.canPick(e.key),
+            statusTag: sel.tagOf(e.key),
+            onPick: () => sel.toggle(e.key, e.row),
+            onLongPress: () => sel.longPress(e.key, e.row),
+          }
+        : null)}
     />
   );
 
   return (
     <section
       aria-label="Doctors"
-      aria-busy={busy || waiting || undefined}
+      aria-busy={busy || loadingMore || undefined}
       style={DOCTOR_FONT}
       className={`dl-list ${className ?? ""}`}
     >
@@ -1432,18 +1556,69 @@ export default function DoctorList({
 
       {topOn ? (
         // The design puts the chips in the white top area, under the search.
-        <TopBar term={boxTerm} onTerm={setBoxTerm} applied={appliedCount} sheetOpen={sheetOpen} onOpenSheet={openSheet}>
+        <TopBar
+          term={boxTerm}
+          onTerm={setBoxTerm}
+          applied={appliedCount}
+          onOpenFilter={panelOn ? openPanel : null}
+          onAddDoctor={addOn ? openWizard : null}
+          tiles={tilesOn ? <ProgressTiles rows={tileRows} gap={gapNow} onTap={tapTile} /> : null}
+        >
           {chips}
         </TopBar>
       ) : (
         chips
       )}
+      {mapAllowed || selectAllowed ? (
+        <ViewRow
+          view={mapOn ? "map" : "list"}
+          onView={mapAllowed ? pickView : null}
+          selecting={sel.selecting}
+          onToggleSelect={selectAllowed ? sel.toggleSelecting : null}
+        />
+      ) : null}
+      {toastNode}
+      {wizardOpen ? (
+        <AddDoctorWizard open onClose={closeWizard} saveToErp={Boolean(saveToErp)} erpUrl={erpUrl} authToken={authToken} onSaved={doctorSaved} />
+      ) : null}
+      {mapOn && mapPeek ? <DoctorPopup data={mapPeek} {...cardProps} onClose={() => setMapPeek(null)} /> : null}
 
+      {mapOn ? (
+        <div style={{ margin: "0 5px" }}>
+          {mapFromErp && mapData.status !== "ready" ? (
+            <MapStatus kind={mapData.status === "error" ? "error" : "loading"} onRetry={mapData.retry} />
+          ) : mapRows.length === 0 ? (
+            <MapStatus kind="empty" />
+          ) : (
+            <>
+              {mapFromErp && mapData.total > mapRows.length ? <MapCapNote shown={mapRows.length} total={mapData.total} /> : null}
+              <DoctorMapView doctors={mapRows} onOpenDoctor={setMapPeek} />
+            </>
+          )}
+        </div>
+      ) : (
+      <div ref={bodyRef}>
       {showSkeleton ? (
         <div role="status">
           <span className="sr-only">Loading doctors…</span>
           <div {...gridProps}>
             {Array.from({ length: skeletons }, (_, i) => <CardSkeleton key={i} index={i} />)}
+          </div>
+        </div>
+      ) : showError ? (
+        <div role="alert" className="mx-auto my-10 flex max-w-[360px] flex-col items-center gap-3.5 text-center">
+          <p className="m-0 text-[15px] font-semibold text-[#1e2a5a]">Couldn&apos;t load doctors</p>
+          <p className="m-0 -mt-2 text-[13.5px] leading-[1.5] text-[#6a7282] [text-wrap:pretty]">
+            Check the connection and try again.
+          </p>
+          <div className="flex w-full flex-col gap-2">
+            <button
+              type="button"
+              onClick={az.retry}
+              className="dl-ghost min-h-11 cursor-pointer rounded-[10px] border border-solid border-[#e5e7eb] bg-white px-3.5 text-[14px] font-semibold text-[#1d293d]"
+            >
+              Try again
+            </button>
           </div>
         </div>
       ) : showEmpty ? (
@@ -1469,13 +1644,22 @@ export default function DoctorList({
             </>
           ) : null}
         </div>
-      ) : azOn ? (
-        <>
-          <div ref={bar.wrapRef} className="dl-groups" style={{ paddingRight: 26 }}>
-            {groups.map((g) => {
+      ) : lettersOn ? (
+          // Started again at a letter, the list holds nothing above it: kept a
+          // screen tall so the bar always fits and a letter higher up can be
+          // tapped, even when the letter reached has only a doctor or two.
+          <div
+            ref={bar.wrapRef}
+            className="dl-groups"
+            style={{ paddingRight: 26, minHeight: az.start ? "100dvh" : undefined }}
+          >
+            {groups.map((g, gi) => {
               const flashing = bar.flash.ch === g.letter;
+              const n = countOf(g);
               return (
-                <div key={g.letter} data-az={g.letter} style={{ minWidth: 0 }}>
+                // Letter and place: a "#" can open the list and, for a name in
+                // another script, also close it.
+                <div key={`${g.letter}${gi}`} data-az={g.letter} style={{ minWidth: 0 }}>
                   <div
                     // A new key restarts the flash when the same letter is reached again.
                     key={flashing ? `f${bar.flash.n}` : "h"}
@@ -1492,10 +1676,10 @@ export default function DoctorList({
                   >
                     <span aria-hidden="true" className="dl-azl">{g.letter}</span>
                     <span aria-hidden="true" className="dl-azline" />
-                    {/* The design's count, only once the letter cannot grow. */}
-                    {letterDone(g.letter) ? (
+                    {/* The design's count: every doctor under the letter, loaded or not. */}
+                    {n != null ? (
                       <span aria-hidden="true" className="dl-azn">
-                        {formatCount(g.entries.length)} {g.entries.length === 1 ? "doctor" : "doctors"}
+                        {formatCount(n)} {n === 1 ? "doctor" : "doctors"}
                       </span>
                     ) : null}
                   </div>
@@ -1504,42 +1688,70 @@ export default function DoctorList({
               );
             })}
           </div>
-          {typeof document !== "undefined"
-            ? createPortal(
-                <LetterRail
-                  railRef={bar.railRef}
-                  letters={letters}
-                  current={current}
-                  bubble={bar.bubble}
-                  handlers={bar.handlers}
-                  onLetter={bar.onLetter}
-                />,
-                document.body,
-              )
-            : null}
-        </>
       ) : (
         <div {...gridProps}>{groups[0].entries.map(card)}</div>
       )}
 
-      {topOn ? (
-        <FilterSheet
-          open={sheetOpen}
-          wide={!isPhone}
-          onClose={() => setSheetOpen(false)}
-          tabs={sheetTabs}
-          tab={sheetTab}
-          onTab={setSheetTab}
-          sorts={sorts}
-          draft={draft}
-          onPickSort={pickSort}
-          onPickOption={pickOption}
-          options={options}
-          onClear={clearDraft}
-          onApply={applySheet}
-          applyLabel={applyLabelFor(showCount)}
+      {loadingMore ? (
+        <div role="status" style={{ marginTop: 12, paddingRight: lettersOn ? 26 : 0 }}>
+          <span className="sr-only">Loading more doctors…</span>
+          <div {...gridProps}>
+            {[0, 1].map((i) => <CardSkeleton key={i} index={shownCount + i} />)}
+          </div>
+        </div>
+      ) : null}
+      {azMode && az.failed && shownCount > 0 && !az.busy ? (
+        <div className="flex justify-center py-3" style={{ paddingRight: lettersOn ? 26 : 0 }}>
+          <button
+            type="button"
+            onClick={az.retry}
+            className="dl-ghost min-h-11 cursor-pointer rounded-[10px] border border-solid border-[#e5e7eb] bg-white px-3.5 text-[14px] font-semibold text-[#1d293d]"
+          >
+            Couldn&apos;t load more doctors. Try again
+          </button>
+        </div>
+      ) : null}
+
+      {/* The list engine's next page when the end of the list comes near:
+          one page per stretch of scrolling, never while one is on its way.
+          (A to Z loads its own: useLoadWhileEndShows above.) */}
+      {engineLoads ? (
+        <EndOfListDetector
+          enabled={shownCount > 0}
+          hasMore={engineMore}
+          busy={engineBusy}
+          // A read that ended without new rows (one the engine dropped) can
+          // be asked for again.
+          progressKey={`${inHand}|${reads.round}`}
+          rootMargin="400px"
+          onReachEnd={paging.loadMore}
+          onScrollerMissing={onNoScroller}
         />
       ) : null}
+      <span ref={endRef} aria-hidden="true" />
+      </div>
+      )}
+      {selectOn && sel.selecting ? (
+        <>
+          {/* Room under the last cards, so the bar never covers them. */}
+          <div aria-hidden="true" style={{ height: 150 }} />
+          {sel.bar}
+        </>
+      ) : null}
+
+      {lettersOn && typeof document !== "undefined"
+        ? createPortal(
+            <LetterRail
+              railRef={bar.railRef}
+              letters={letters}
+              current={current}
+              bubble={bar.bubble}
+              handlers={bar.handlers}
+              onLetter={bar.onLetter}
+            />,
+            document.body,
+          )
+        : null}
     </section>
   );
 }

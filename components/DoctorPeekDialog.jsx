@@ -9,7 +9,11 @@ import {
   specialityLabel,
   stripHqPrefix,
   titleCase,
+  toneOf,
 } from "./doctorRow";
+import { useToast } from "./doctorToast";
+import { useClinics } from "./DoctorLocationsSheet";
+import { VisitingCardButton, VisitingCardRow, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -632,6 +636,9 @@ export default function DoctorPeekDialog({
   employee,
   detailLabel = "Doctor detail",
   onOpenDetail,
+  // Off: Save / Upload show their success state with "Demo – not saved" and
+  // write nothing. On: a new clinic or hospital is saved as an ERP Address.
+  saveToErp = false,
 }) {
   const panelRef = useRef(null);
   const titleId = useId();
@@ -648,7 +655,9 @@ export default function DoctorPeekDialog({
     tone,
     row,
   } = doctor ?? {};
-  const hex = tone?.hex ?? { avatar: "#d0fae5", chip: "#ecfdf5", text: "#007a55" };
+  // The card hands its colours over; otherwise they come from the speciality,
+  // by the same table, so the popup always matches the card.
+  const hex = (tone ?? toneOf(speciality)).hex;
 
   /*
    * Opening the detail page is a ROUTE CHANGE, and a route change on this app
@@ -681,6 +690,20 @@ export default function DoctorPeekDialog({
   }, []);
 
   const close = useCallback(() => onOpenChange?.(false), [onOpenChange]);
+
+  // The design's toast for Save / Upload, drawn inside the popup.
+  const [toastNode, flash] = useToast(panelRef.current);
+
+  // The "Clinic" section and its Add locations form (DoctorLocationsSheet).
+  // A new address is titled with the doctor's own name, as ERP's are.
+  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveToErp, flash });
+
+  // The visiting card (DoctorVisitingCard): ERP has no field for it yet, so
+  // it is never written -- the toast always says "Demo – not saved".
+  const [vcard, keepVcard] = useVisitingCard({ erpUrl, authToken }, code);
+  const pickVcard = (file) => {
+    if (keepVcard(file)) flash("Visiting card uploaded", true);
+  };
 
   const wide = useIsWide();
   const stripRef = useRef(null);
@@ -826,12 +849,15 @@ export default function DoctorPeekDialog({
                 <InfoCell icon="code" label="Code" value={code} divided />
               )}
             </div>
+            {vcard ? <VisitingCardRow card={vcard} container={panelRef.current} /> : null}
           </div>
+
+          {code ? clinics.section : null}
 
           {/* The history the legacy Dr. Information screen carried. Only
               mounted when the popup is open, and only when the card was given
               an ERP credential to read with. */}
-          {row && erpUrl && authToken ? (
+          {row && erpUrl && authToken && !clinics.editing ? (
             <div className="px-5 pb-4 pt-3">
               <PeekHistory
                 doctor={row}
@@ -855,8 +881,19 @@ export default function DoctorPeekDialog({
         {/* One action, full width. Opening the full record costs the reader
             their place in the list, so it is named and deliberate. With no
             handler wired the bar is dropped rather than left as an empty strip. */}
-        {onOpenDetail ? (
+        {clinics.editing ? (
           <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+            {clinics.footer}
+          </div>
+        ) : onOpenDetail || (code && !vcard) ? (
+          <div
+            className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"
+            // The design's footer: Visiting card beside Doctor detail while the
+            // doctor has no card; Doctor detail alone once there is one.
+            style={{ display: "grid", gridTemplateColumns: code && !vcard && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
+          >
+            {code && !vcard ? <VisitingCardButton onPick={pickVcard} /> : null}
+            {onOpenDetail ? (
             <button
               type="button"
               onClick={() => { setOpening(true); onOpenDetail(); }}
@@ -876,8 +913,10 @@ export default function DoctorPeekDialog({
                 </>
               )}
             </button>
+            ) : null}
           </div>
         ) : null}
+        {toastNode}
 
         {/* The design's toast, for the code copied from the strip above. */}
         {copied ? (

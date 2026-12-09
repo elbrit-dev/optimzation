@@ -1,0 +1,726 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createClinicAddress } from "./doctorSave";
+import { locateMe, mapsLink, readClinics, rememberClinics, searchPlaces } from "./doctorLocations";
+
+/**
+ * DoctorLocationsSheet -- the doctor popup's "Clinic" section and its "Add
+ * locations" form, the design's (main.dc.html, `cl.*`), value for value:
+ *
+ *   - the heading ("Clinic", "Clinics", "Hospital", "Hospitals" or "Clinics &
+ *     hospitals") with its count;
+ *   - the cards, side by side: type pill, name, address, Directions and Edit;
+ *     then the dashed "+ Add" tile. None yet: the dashed empty card and an
+ *     "Add" pill in the heading;
+ *   - Add: the form takes the section's place (and the history's), with the
+ *     search box, the results (Hospital / Clinic tag, distance), the places
+ *     picked, and Cancel / Save in the popup's footer.
+ *
+ * Saving: with "Save to ERP" OFF nothing is written; the places show on the
+ * popup until the page reloads and the toast says "Demo – not saved". ON, each
+ * new place becomes one ERP Address typed "Doctor" (as live ERP keeps doctors'
+ * addresses) linked to the doctor (doctorSave.js). Editing a place that is already there never writes: the
+ * design's Edit form is shown, and its Save says "Demo – not saved".
+ *
+ * Left out of the design here: its map pin (an ERP Address has no location
+ * fields to place one with) and the card's "more" pop-up.
+ */
+
+const HOSP_ICON = "M5 21V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15M3 21h18M12 7.5v5M9.5 10h5M10 21v-4h4v4";
+const CLINIC_ICON = "M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3";
+const PIN_ICON = (
+  <>
+    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+    <circle cx="12" cy="10" r="3" />
+  </>
+);
+
+const SHEET_CSS = `
+.dcl-list{scrollbar-width:none}
+.dcl-list::-webkit-scrollbar{display:none}
+.dcl-act{position:relative;transition:background .16s,border-color .16s,transform .12s}
+.dcl-act::after{content:"";position:absolute;inset:-6px;min-height:44px;top:50%;bottom:auto;transform:translateY(-50%)}
+.dcl-act:active{transform:scale(.97)}
+.dcl-act:focus-visible,.dcl-dash:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dcl-dash{transition:border-color .16s cubic-bezier(.2,0,0,1),background .16s cubic-bezier(.2,0,0,1),transform .12s}
+.dcl-dash:active{transform:scale(.97)}
+.dcl-in::placeholder{color:#99a1af}
+.dcl-in:focus{border-color:#432dd7!important;box-shadow:0 0 0 3px rgba(67,45,215,.15);background:#fff!important}
+@media (hover:hover){.dcl-go:hover{background:#f4f3ff!important;border-color:#d6d2fb!important}.dcl-ed:hover{background:#f6f7fb!important;border-color:#d9dde8!important}.dcl-dash:hover{border-color:#432dd7!important;background:#f5f4ff!important}}
+@media (prefers-reduced-motion:reduce){.dcl-act,.dcl-dash{transition:none}.dcl-act:active,.dcl-dash:active{transform:none}}
+`;
+
+function Svg({ d, size = 16, stroke = 2, fill, children, style }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flex: "none", ...style }}>
+      {d ? <path d={d} fill={fill} /> : children}
+    </svg>
+  );
+}
+
+const tone = (kind) =>
+  kind === "Hospital"
+    ? { tint: "#eef2ff", ink: "#432dd7", bd: "#dcd7fe", grad: "linear-gradient(145deg,#6d5df6,#432dd7)" }
+    : kind === "Clinic"
+      ? { tint: "#eef7fd", ink: "#0369a1", bd: "#c5e2f6", grad: "linear-gradient(145deg,#2f9be8,#0369a1)" }
+      : { tint: "#f1f3f8", ink: "#6a7282", bd: "#e0e3ec", grad: "" };
+
+const segStyle = (on, h = 36, r = 9, fs = 13.5) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  height: h,
+  border: 0,
+  borderRadius: r,
+  background: on ? "#1e2a5a" : "transparent",
+  color: on ? "#fff" : "#4a5565",
+  font: "inherit",
+  fontSize: fs,
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "background .2s,color .2s",
+});
+
+const lc = (v) => String(v ?? "").trim().toLowerCase();
+const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
+
+/**
+ * The section's state and pieces for DoctorPeekDialog.
+ * -> { section, footer (only while the form is open), editing }
+ */
+export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash }) {
+  const creds = useRef({ erpUrl, authToken });
+  creds.current = { erpUrl, authToken };
+  const [load, setLoad] = useState({ status: "loading", list: [] });
+  const [attempt, setAttempt] = useState(0);
+  const [edit, setEdit] = useState(null); // null | { i: -1, picks } | { i, place, addr, kind, kindAuto }
+  const [search, setSearch] = useState({ q: "", busy: false, failed: false, results: null });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const seq = useRef(0);
+  const timer = useRef(null);
+  const here = useRef(null);
+  const asked = useRef(false);
+  const qNow = useRef("");
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let on = true;
+    setLoad((l) => ({ ...l, status: "loading" }));
+    readClinics(creds.current, code).then(
+      (list) => on && setLoad({ status: "ready", list }),
+      (e) => {
+        console.warn(`[DoctorPeek] Clinics: ${String(e?.message ?? e).slice(0, 200)}`);
+        if (on) setLoad({ status: "error", list: [] });
+      },
+    );
+    return () => {
+      on = false;
+    };
+  }, [code, erpUrl, authToken, attempt]);
+
+  const list = load.list;
+  const isNew = !!edit && edit.i < 0;
+  const picks = isNew ? edit.picks : [];
+
+  // The design's search: 3 letters, 350ms after the last key, newest answer wins.
+  const runSearch = useCallback((value) => {
+    clearTimeout(timer.current);
+    const s = String(value ?? "").trim();
+    const mine = ++seq.current;
+    if (s.length < 3) {
+      setSearch((x) => ({ ...x, busy: false, failed: false, results: null }));
+      return;
+    }
+    setSearch((x) => ({ ...x, busy: true, failed: false }));
+    timer.current = setTimeout(async () => {
+      const r = await searchPlaces(s, here.current);
+      if (!live.current || mine !== seq.current) return;
+      setSearch((x) => ({ ...x, busy: false, failed: !!r.failed, results: r.failed ? null : r.results }));
+    }, 350);
+  }, []);
+
+  const onQ = (value) => {
+    qNow.current = value;
+    setSearch((x) => ({ ...x, q: value }));
+    // The phone's location, asked once, the first time the rep searches; the
+    // search runs at once and again when the location comes.
+    if (!asked.current && String(value).trim().length >= 3) {
+      asked.current = true;
+      locateMe().then((ll) => {
+        if (!ll || !live.current) return;
+        here.current = ll;
+        if (String(qNow.current).trim().length >= 3) runSearch(qNow.current);
+      });
+    }
+    runSearch(value);
+  };
+  const clearQ = () => {
+    qNow.current = "";
+    seq.current += 1;
+    clearTimeout(timer.current);
+    setSearch({ q: "", busy: false, failed: false, results: null });
+  };
+
+  const takenOf = (r) => {
+    if (!isNew) return "";
+    if (picks.some((p) => lc(p.place) === lc(r.name) && (near(p.ll, r.ll) || lc(p.addr) === lc(r.addr)))) return "Picked";
+    if (list.some((c) => lc(c.name) === lc(r.name))) return "Already added";
+    return "";
+  };
+
+  const pick = (r) => {
+    qNow.current = "";
+    seq.current += 1;
+    clearTimeout(timer.current);
+    setSearch({ q: "", busy: false, failed: false, results: null });
+    setError("");
+    try {
+      document.activeElement?.blur?.();
+    } catch {
+      /* nothing focused */
+    }
+    if (isNew) {
+      setEdit((e) => ({
+        ...e,
+        picks: [...e.picks, { place: r.name, addr: r.addr || r.name, ll: r.ll, kind: r.kind || "", kindAuto: !!r.kind, street: r.street, city: r.city, state: r.state, pin: r.pin }],
+      }));
+    } else {
+      setEdit((e) => ({ ...e, place: r.name, addr: r.addr || r.name, kind: r.kind || e.kind, kindAuto: !!r.kind }));
+    }
+  };
+
+  const openAdd = () => {
+    clearQ();
+    setError("");
+    setEdit({ i: -1, picks: [] });
+  };
+  const openEdit = (i) => {
+    const c = list[i];
+    clearQ();
+    setError("");
+    setEdit({ i, place: c.name, addr: c.addr, kind: c.kind, kindAuto: false });
+  };
+  const cancel = () => {
+    clearQ();
+    setError("");
+    setEdit(null);
+  };
+
+  const ok = isNew ? picks.length > 0 && picks.every((p) => !!p.kind) : !!edit && String(edit.addr || edit.place || "").trim().length >= 4;
+
+  const save = async () => {
+    if (saving || !edit) return;
+    if (!ok) {
+      if (isNew) flash(picks.length ? "Pick hospital or clinic for each place" : "Search and pick a location");
+      return;
+    }
+    setError("");
+    if (!isNew) {
+      // Never written: ERP keeps the place as it was.
+      const i = edit.i;
+      setLoad((l) => ({
+        ...l,
+        list: l.list.map((c, k) => (k === i ? { ...c, name: edit.place || c.name, addr: edit.addr, kind: edit.kind || c.kind, map: mapsLink(edit.place || c.name, edit.addr) } : c)),
+      }));
+      setEdit(null);
+      flash("Location updated", true);
+      return;
+    }
+    const asCard = (p, id) => ({ id: id || `new-${Date.now()}-${p.place}`, name: p.place, kind: p.kind, addr: p.addr, map: mapsLink(p.place, p.addr) });
+    let added = [];
+    let left = [];
+    let failMsg = "";
+    if (!saveToErp) {
+      added = picks.map((p) => asCard(p));
+    } else {
+      setSaving(true);
+      for (const p of picks) {
+        try {
+          const doc = await createClinicAddress(creds.current, code, { name: p.place, kind: p.kind, street: p.street, city: p.city, state: p.state, pin: p.pin }, doctorName);
+          added.push(asCard(p, doc?.name));
+        } catch (e) {
+          left.push(p);
+          if (!failMsg) failMsg = e?.message || "ERP couldn't save it.";
+        }
+      }
+      if (!live.current) return;
+      setSaving(false);
+    }
+    if (added.length) {
+      rememberClinics(creds.current, code, added);
+      setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
+      flash(added.length === 1 ? "Location added" : `${added.length} locations added`, !saveToErp);
+    }
+    if (left.length) {
+      // What ERP did not take stays picked, with ERP's reason.
+      setEdit((e) => ({ ...e, picks: left }));
+      setError(failMsg);
+      return;
+    }
+    setEdit(null);
+  };
+
+  const setPickKind = (j, kind) => setEdit((e) => ({ ...e, picks: e.picks.map((p, q) => (q === j ? { ...p, kind } : p)) }));
+  const dropPick = (j) => setEdit((e) => ({ ...e, picks: e.picks.filter((_, q) => q !== j) }));
+
+  const hosp = list.filter((c) => c.kind === "Hospital").length;
+  const clin = list.length - hosp;
+  const heading = edit
+    ? isNew
+      ? "Add locations"
+      : "Edit location"
+    : !hosp && !clin
+      ? "Clinics & hospitals"
+      : !hosp
+        ? clin === 1
+          ? "Clinic"
+          : "Clinics"
+        : !clin
+          ? hosp === 1
+            ? "Hospital"
+            : "Hospitals"
+          : "Clinics & hospitals";
+  const countOn = load.status === "ready" && (!edit || (isNew && picks.length > 0));
+  const count = edit ? picks.length : list.length;
+  const countLbl = edit ? (picks.length ? `${picks.length} picked` : "") : list.length ? `${list.length} ${list.length === 1 ? "location" : "locations"}` : "";
+
+  const section = (
+    <section
+      aria-labelledby="dcl-t"
+      style={{ padding: "10px 0 4px", borderTop: "1px solid #f1f2f6", display: "flex", flexDirection: "column", gap: 6 }}
+    >
+      <style href="elbrit-doctor-clinics" precedence="default">{SHEET_CSS}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px" }}>
+        <h3 id="dcl-t" style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 800, lineHeight: "22px", letterSpacing: "-.01em", color: "#1e2a5a" }}>
+          <span aria-hidden="true" style={{ width: 4, height: 16, borderRadius: 2, background: "#432dd7", flex: "none" }} />
+          {heading}
+        </h3>
+        {countOn ? (
+          <span
+            aria-label={countLbl || undefined}
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 22, height: 22, padding: "0 7px", boxSizing: "border-box", borderRadius: 999, background: "#eef2ff", color: "#432dd7", fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
+          >
+            {count}
+          </span>
+        ) : null}
+        <span style={{ flex: 1 }} />
+        {!edit && load.status === "ready" && !list.length ? (
+          <button type="button" onClick={openAdd} aria-label="Add clinic or hospital" className="dpk-press" style={{ display: "inline-flex", alignItems: "center", height: 44, padding: 0, marginRight: -2, border: 0, background: "transparent", font: "inherit", cursor: "pointer" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 30, padding: "0 11px 0 9px", boxSizing: "border-box", borderRadius: 999, background: "#eef2ff", border: "1px solid #e0e7ff", color: "#432dd7", fontSize: 13, fontWeight: 600, lineHeight: 1 }}>
+              <Svg d="M12 5v14M5 12h14" size={13} stroke={2.6} />
+              Add
+            </span>
+          </button>
+        ) : null}
+      </div>
+
+      {!edit && load.status === "loading" ? (
+        <div aria-busy="true" style={{ margin: "2px 20px 10px", height: 118, borderRadius: 18, background: "#f4f5f9" }}>
+          <span className="sr-only">Loading clinics and hospitals…</span>
+        </div>
+      ) : null}
+
+      {!edit && load.status === "error" ? (
+        <div role="alert" style={{ margin: "0 20px 6px", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "#f7f8fb", border: "1px solid #eef0f5", fontSize: 13.5, lineHeight: 1.4, color: "#4a5565" }}>
+          <span style={{ flex: 1 }}>Couldn&apos;t load clinics and hospitals.</span>
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className="dpk-press" style={{ flex: "none", height: 32, padding: "0 12px", border: "1px solid #e0e3ec", borderRadius: 999, background: "#fff", font: "inherit", fontSize: 13, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+
+      {!edit && load.status === "ready" && !list.length ? (
+        <div className="dpk-fade" style={{ margin: "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "22px 16px", border: "1.5px dashed #c6cbe0", borderRadius: 16, background: "#fafbff", textAlign: "center" }}>
+          <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", color: "#432dd7" }}>
+            <Svg size={18}>{PIN_ICON}</Svg>
+          </span>
+          <span style={{ fontSize: 14.5, fontWeight: 700, color: "#1e2a5a" }}>No clinic or hospital yet</span>
+          <span style={{ fontSize: 13, lineHeight: 1.4, color: "#6a7282" }}>Add the hospital or clinic where this doctor sits.</span>
+        </div>
+      ) : null}
+
+      {!edit && load.status === "ready" && list.length ? (
+        <div
+          role="list"
+          className="dcl-list"
+          style={{
+            display: "flex",
+            alignItems: "stretch",
+            gap: 10,
+            overflowX: "auto",
+            scrollSnapType: "x mandatory",
+            scrollPaddingLeft: 20,
+            scrollPaddingRight: 20,
+            padding: "2px 20px 10px",
+            overscrollBehaviorX: "contain",
+            WebkitMaskImage: "linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 20px),transparent)",
+            maskImage: "linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 20px),transparent)",
+          }}
+        >
+          {list.map((c, i) => (
+            <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
+          ))}
+          <div role="listitem" className="dpk-rise" style={{ animationDelay: "200ms", flex: "0 0 96px", display: "flex", scrollSnapAlign: "end" }}>
+            <button
+              type="button"
+              onClick={openAdd}
+              aria-label="Add another clinic or hospital"
+              className="dcl-dash"
+              style={{ flex: 1, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: "16px 12px", border: "1.5px dashed #c6cbe0", borderRadius: 18, background: "#fafbff", font: "inherit", color: "#432dd7", textAlign: "center", cursor: "pointer" }}
+            >
+              <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", boxShadow: "inset 0 0 0 1px #e0e7ff,0 6px 14px -8px rgba(67,45,215,.55)", color: "#432dd7" }}>
+                <Svg d="M12 5v14M5 12h14" size={18} stroke={2.4} />
+              </span>
+              <span style={{ fontSize: 14, fontWeight: 700, lineHeight: "18px", letterSpacing: "-.005em", color: "#432dd7" }}>Add</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {edit ? (
+        <LocationForm
+          isNew={isNew}
+          edit={edit}
+          search={search}
+          onQ={onQ}
+          clearQ={clearQ}
+          takenOf={takenOf}
+          onPick={pick}
+          onKind={setPickKind}
+          onDrop={dropPick}
+          onEditKind={(kind) => setEdit((e) => ({ ...e, kind }))}
+          onSubmit={save}
+          error={error}
+        />
+      ) : null}
+    </section>
+  );
+
+  const footer = edit ? (
+    <div className="dpk-fade" style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 8 }}>
+      <button type="button" onClick={cancel} className="dpk-press dpk-ghost" style={{ height: 48, border: "1px solid #e0e3ec", borderRadius: 12, background: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={save}
+        aria-disabled={!ok || saving}
+        aria-busy={saving || undefined}
+        className="dpk-press"
+        style={{ height: 48, border: 0, borderRadius: 12, background: ok ? "#432dd7" : "#b9bfd0", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: saving ? "wait" : "pointer", transition: "background .2s", fontVariantNumeric: "tabular-nums", opacity: saving ? 0.75 : 1 }}
+      >
+        {saving ? "Saving…" : isNew ? (picks.length > 1 ? `Save ${picks.length} locations` : picks.length ? "Save location" : "Save locations") : "Save location"}
+      </button>
+    </div>
+  ) : null;
+
+  return { section, footer, editing: !!edit };
+}
+
+function ClinicCard({ c, i, wide, onEdit }) {
+  const t = tone(c.kind);
+  const hosp = c.kind === "Hospital";
+  return (
+    <article
+      role="listitem"
+      className="dpk-rise"
+      style={{
+        animationDelay: `${60 + i * 70}ms`,
+        flex: `0 0 ${wide ? "86%" : "calc(100% - 106px)"}`,
+        boxSizing: "border-box",
+        minWidth: 0,
+        scrollSnapAlign: "start",
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+        padding: 16,
+        borderRadius: 18,
+        background: `linear-gradient(180deg,${t.tint} 0,#fff 60px) #fff`,
+        border: "1px solid #e3e6f0",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 1px 2px rgba(16,24,40,.05),0 4px 10px -4px rgba(30,42,90,.08),0 18px 28px -22px rgba(30,42,90,.5)",
+      }}
+    >
+      <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 32 }}>
+          <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 7, height: 30, padding: "0 12px 0 4px", boxSizing: "border-box", borderRadius: 999, background: "#fff", color: t.ink, border: "1px solid color-mix(in srgb,currentColor 24%,transparent)", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", fontSize: 12.5, fontWeight: 700, lineHeight: 1, letterSpacing: ".01em" }}>
+            <span aria-hidden="true" style={{ flex: "none", width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", background: t.grad, color: "#fff", boxShadow: `inset 0 1px 0 rgba(255,255,255,.35),0 2px 5px -2px ${t.ink}` }}>
+              {hosp ? (
+                <Svg size={13} stroke={2.2}>
+                  <path d="M12 6v4" />
+                  <path d="M14 8h-4" />
+                  <path d="M14 14h-4" />
+                  <path d="M14 18h-4" />
+                  <path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2" />
+                  <path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18" />
+                </Svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style={{ display: "block", flex: "none" }}>
+                  <path fill="currentColor" d="M9.75 3h4.5a1.25 1.25 0 0 1 1.25 1.25V8.5h4.25A1.25 1.25 0 0 1 21 9.75v4.5a1.25 1.25 0 0 1-1.25 1.25H15.5v4.25A1.25 1.25 0 0 1 14.25 21h-4.5a1.25 1.25 0 0 1-1.25-1.25V15.5H4.25A1.25 1.25 0 0 1 3 14.25v-4.5A1.25 1.25 0 0 1 4.25 8.5H8.5V4.25A1.25 1.25 0 0 1 9.75 3Z" />
+                </svg>
+              )}
+            </span>
+            {c.kind}
+          </span>
+          <span style={{ flex: 1 }} />
+          <a
+            href={c.map}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Directions"
+            title="Directions"
+            className="dcl-act dcl-go"
+            style={{ flex: "none", width: 32, height: 32, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 10, background: "#fff", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", cursor: "pointer", textDecoration: "none", color: "#432dd7" }}
+          >
+            <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={14} style={{ transform: "translate(-.5px,.5px)" }} />
+          </a>
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Edit ${c.name || c.kind} location`}
+            title="Edit"
+            className="dcl-act dcl-ed"
+            style={{ flex: "none", width: 32, height: 32, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 10, background: "#fff", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", cursor: "pointer", color: "#4a5565" }}
+          >
+            <Svg size={13} stroke={2.1}>
+              <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+              <path d="m13.5 6.5 4 4" />
+            </Svg>
+          </button>
+        </div>
+        <div style={{ minWidth: 0, maxHeight: 70, overflow: "hidden" }}>
+          <h4 title={c.name} style={{ margin: 0, fontSize: 17, fontWeight: 700, lineHeight: "23px", letterSpacing: "-.015em", color: "#1e2a5a", overflowWrap: "anywhere", textWrap: "pretty", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>
+            {c.name}
+          </h4>
+          {c.addr ? (
+            <p title={c.addr} style={{ margin: "4px 0 0", fontSize: 14, lineHeight: "20px", color: "#5b6577", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>
+              {c.addr}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function KindIcon({ kind, size }) {
+  return <Svg d={kind === "Hospital" ? HOSP_ICON : CLINIC_ICON} size={size} />;
+}
+
+function KindPill({ kind, h = 24 }) {
+  const t = tone(kind);
+  return (
+    <span className="dpk-pop" style={{ display: "inline-flex", alignItems: "center", gap: 5, height: h, boxSizing: "border-box", padding: "0 9px 0 7px", borderRadius: 999, background: t.tint, color: t.ink, border: `1px solid ${t.bd}`, fontSize: 11.5, fontWeight: 700, lineHeight: 1, letterSpacing: ".01em", whiteSpace: "nowrap" }}>
+      <Svg d={kind === "Hospital" ? HOSP_ICON : CLINIC_ICON} size={13} stroke={2.2} />
+      {kind}
+    </span>
+  );
+}
+
+function Spinner() {
+  return <span className="dpk-spin" style={{ display: "inline-block", width: 14, height: 14, boxSizing: "border-box", borderRadius: "50%", border: "2px solid #d9dee8", borderTopColor: "#432dd7" }} />;
+}
+
+const MSG = { display: "flex", alignItems: "center", gap: 10, minHeight: 48, padding: "10px 14px", boxSizing: "border-box", fontSize: 13.5, lineHeight: 1.4, color: "#4a5565" };
+
+function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKind, onDrop, onEditKind, onSubmit, error }) {
+  const q = search.q;
+  const res = search.results ?? [];
+  const showRes = q.trim().length >= 3 && (search.busy || !!search.results || search.failed);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      className="dpk-fade"
+      style={{ margin: 0, padding: "0 20px", display: "flex", flexDirection: "column", gap: 18 }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 22 }}>
+          <span id="dcl-loc" style={{ fontSize: 13, fontWeight: 600, color: "#364153" }}>Location</span>
+        </div>
+        <div style={{ position: "relative" }}>
+          <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "#6a7282", pointerEvents: "none" }}>
+            <Svg size={18}>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </Svg>
+          </span>
+          <input
+            className="dcl-in"
+            type="text"
+            enterKeyHint="search"
+            autoComplete="off"
+            value={q}
+            onChange={(e) => onQ(e.target.value)}
+            placeholder="Search hospital or clinic"
+            aria-label="Search hospital or clinic"
+            style={{ width: "100%", boxSizing: "border-box", height: 48, padding: "0 46px 0 42px", border: "1px solid #e0e3ec", borderRadius: 14, background: "#fff", font: "inherit", fontSize: 16, color: "#1e2a5a", outline: "none", transition: "border-color .15s,box-shadow .15s" }}
+          />
+          {q ? (
+            <button type="button" onClick={clearQ} aria-label="Clear search" className="dpk-press" style={{ position: "absolute", right: 2, top: 2, width: 44, height: 44, display: "grid", placeItems: "center", border: 0, borderRadius: 12, background: "transparent", color: "#6a7282", cursor: "pointer" }}>
+              <Svg d="M6 6l12 12M18 6 6 18" />
+            </button>
+          ) : null}
+        </div>
+
+        {showRes ? (
+          <div className="dpk-fade" role="listbox" aria-label="Search results" style={{ display: "flex", flexDirection: "column", border: "1px solid #e0e3ec", borderRadius: 14, background: "#fff", overflow: "hidden", boxShadow: "0 14px 26px -20px rgba(30,42,90,.55)" }}>
+            {search.busy ? (
+              <div style={MSG}>
+                <Spinner />
+                Searching…
+              </div>
+            ) : null}
+            {!search.busy
+              ? res.map((r, i) => {
+                  const taken = takenOf(r);
+                  const t = tone(r.kind);
+                  return (
+                    <button
+                      key={`${r.name}|${r.ll.join(",")}`}
+                      type="button"
+                      role="option"
+                      aria-selected={!!taken}
+                      aria-disabled={!!taken}
+                      onClick={taken ? undefined : () => onPick(r)}
+                      className="dpk-press dpk-ghost dpk-rise"
+                      style={{ animationDelay: `${i * 40}ms`, cursor: taken ? "default" : "pointer", flex: "none", display: "flex", alignItems: "center", gap: 12, minHeight: 60, padding: "8px 12px", border: 0, borderBottom: "1px solid #f1f2f6", background: "transparent", font: "inherit", textAlign: "left" }}
+                    >
+                      <span style={{ flex: "none", width: 36, height: 36, borderRadius: 11, display: "grid", placeItems: "center", background: t.tint, color: t.ink }}>
+                        <KindIcon kind={r.kind} size={18} />
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3, color: "#1e2a5a", overflowWrap: "anywhere" }}>{r.name}</span>
+                        <span style={{ fontSize: 12.5, lineHeight: 1.35, color: "#6a7282", overflowWrap: "anywhere" }}>{r.addr || "Address not listed"}</span>
+                      </span>
+                      <span style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                        {r.kind ? <KindPill kind={r.kind} /> : null}
+                        {taken ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 8px", borderRadius: 999, background: "#ecfdf5", color: "#007a55", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>
+                            <Svg d="M5 12.5 10 17 19 7" size={12} />
+                            {taken}
+                          </span>
+                        ) : null}
+                        {r.dist ? <span style={{ fontSize: 11.5, color: "#6a7282", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.dist}</span> : null}
+                      </span>
+                    </button>
+                  );
+                })
+              : null}
+            {!search.busy && !search.failed && search.results && !res.length ? (
+              <div style={MSG}>
+                <span>No hospital or clinic found for “{q}”. Try another name or check the spelling.</span>
+              </div>
+            ) : null}
+            {!search.busy && search.failed ? (
+              <div style={MSG}>
+                <span>Search isn’t available right now. Please try again.</span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {isNew && edit.picks.length ? (
+          <div role="list" aria-label="Picked locations" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 2 }}>
+            {edit.picks.map((p, j) => {
+              const H = p.kind === "Hospital";
+              const C = p.kind === "Clinic";
+              const t = tone(p.kind);
+              return (
+                <div key={`${p.place}|${j}`} role="listitem" className="dpk-rise" style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 4px 12px 12px", border: "1px solid #e6e8f0", borderRadius: 16, background: "#fff", boxShadow: "0 10px 22px -20px rgba(30,42,90,.6)" }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                    <span aria-hidden="true" style={{ flex: "none", width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", background: t.tint, color: t.ink, transition: "background .2s,color .2s" }}>
+                      {H || C ? <KindIcon kind={p.kind} size={19} /> : <Svg size={19}>{PIN_ICON}</Svg>}
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3, paddingTop: 1 }}>
+                      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
+                        <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.3, color: "#1e2a5a", overflowWrap: "anywhere" }}>{p.place}</span>
+                        {p.kindAuto && p.kind ? (
+                          <span className="dpk-pop" style={{ display: "inline-flex", alignItems: "center", height: 22, boxSizing: "border-box", padding: "0 8px", borderRadius: 999, background: t.tint, color: t.ink, border: `1px solid ${t.bd}`, fontSize: 11.5, fontWeight: 700, lineHeight: 1, letterSpacing: ".01em", whiteSpace: "nowrap" }}>
+                            {p.kind}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span style={{ fontSize: 12.5, lineHeight: 1.4, color: "#6a7282", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.addr}</span>
+                    </span>
+                    <button type="button" onClick={() => onDrop(j)} aria-label={`Remove ${p.place}`} className="dpk-press dpk-ghost" style={{ flex: "none", width: 44, height: 44, margin: "-8px 0", display: "grid", placeItems: "center", border: 0, borderRadius: 12, background: "transparent", color: "#6a7282", cursor: "pointer" }}>
+                      <Svg d="M6 6l12 12M18 6 6 18" />
+                    </button>
+                  </div>
+                  {!p.kindAuto ? (
+                    <div className="dpk-fade" style={{ display: "flex", flexDirection: "column", gap: 6, paddingRight: 8 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: p.kind ? "#6a7282" : "#8a4b00" }}>{p.kind ? "Place type" : "Hospital or clinic?"}</span>
+                      <div role="group" aria-label={`Type for ${p.place}`} style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 4, padding: 4, borderRadius: 12, background: "#f1f3f8" }}>
+                        <button type="button" aria-pressed={H} onClick={() => onKind(j, "Hospital")} className="dpk-press" style={segStyle(H)}>
+                          <Svg d={HOSP_ICON} size={15} />
+                          Hospital
+                        </button>
+                        <button type="button" aria-pressed={C} onClick={() => onKind(j, "Clinic")} className="dpk-press" style={segStyle(C)}>
+                          <Svg d={CLINIC_ICON} size={15} />
+                          Clinic
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {!isNew && (edit.place || edit.addr) ? (
+          <div aria-live="polite" style={{ display: "flex", alignItems: "flex-start", gap: 10, minHeight: 44, boxSizing: "border-box", padding: "11px 12px", borderRadius: 12, background: "#f7f8fb", border: "1px solid #eef0f5" }}>
+            <span style={{ flex: "none", marginTop: 1, color: "#432dd7" }}>
+              <Svg size={17}>{PIN_ICON}</Svg>
+            </span>
+            <span className="dpk-fade" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+              {edit.place ? (
+                <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.3, color: "#1e2a5a", overflowWrap: "anywhere" }}>{edit.place}</span>
+                  {edit.kindAuto && edit.kind ? <KindPill kind={edit.kind} /> : null}
+                </span>
+              ) : null}
+              <span style={{ fontSize: 13.5, fontWeight: edit.place ? 400 : 600, lineHeight: 1.4, color: edit.place ? "#4a5565" : "#1e2a5a", overflowWrap: "anywhere" }}>{edit.addr}</span>
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {!isNew && !edit.kindAuto ? (
+        <div className="dpk-fade" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: "#364153" }}>Place type</span>
+            <span style={{ fontSize: 12, lineHeight: 1.35, color: "#6a7282" }}>Pick whether this is a hospital or a clinic.</span>
+          </div>
+          <div role="group" aria-label="Place type" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 4, padding: 4, borderRadius: 14, background: "#f1f3f8" }}>
+            <button type="button" aria-pressed={edit.kind === "Hospital"} onClick={() => onEditKind("Hospital")} className="dpk-press" style={{ ...segStyle(edit.kind === "Hospital", 44, 10, 14), gap: 7 }}>
+              <Svg d={HOSP_ICON} size={16} />
+              Hospital
+            </button>
+            <button type="button" aria-pressed={edit.kind === "Clinic"} onClick={() => onEditKind("Clinic")} className="dpk-press" style={{ ...segStyle(edit.kind === "Clinic", 44, 10, 14), gap: 7 }}>
+              <Svg d={CLINIC_ICON} size={16} />
+              Clinic
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" style={{ margin: "-6px 0 0", fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: "#b42318" }}>
+          {error}
+        </p>
+      ) : null}
+      {/* Enter in the search box searches; it never saves. */}
+      <button type="submit" hidden aria-hidden="true" tabIndex={-1} disabled />
+    </form>
+  );
+}

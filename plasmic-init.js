@@ -1859,7 +1859,7 @@ PLASMIC.registerComponent(DoctorCard, {
     specialityField: {
       type: "string",
       defaultValue: "custom_specialty__name",
-      description: "Column holding the speciality shown as the coloured pill. Falls back to custom_speciality / custom_specialty. GYNAE, ORTHO, GP, CP and SURGEON keep the design's colours; any other speciality gets a colour picked from its text, so it always keeps the same one.",
+      description: "Column holding the speciality shown as the coloured pill; it also colours the avatar and the popup's header. Falls back to custom_speciality / custom_specialty. Each of ERP's 19 specialities has its own colour, matched whatever its capitals or spacing: GYNAE, ORTHO, GP, CP and SURGEON keep the design's colours, and the other 14 have their own in the same soft style (RHEUMATO and Rheumatology share one). A speciality not in that table, or none, is grey. The Doctor List's speciality chips stay plain, as the design has them.",
     },
     hqField: {
       type: "string",
@@ -1980,7 +1980,7 @@ PLASMIC.registerComponent(DoctorList, {
   displayName: "Doctor List",
   defaultStyles: { width: "stretch" },
   description:
-    "The Doctor page's list: one Doctor Card per doctor, in the design's grid. Put it INSIDE the Doctors DataProvider (Views), in its Cards view, in place of a repeated Doctor Card — it reads the list's rows itself, so search, Filter / Sort and Load more act on it exactly as before. Show Top Bar adds the design's search box, filter button and \"Filter and sort\" sheet. Above the list: the design's speciality chips (All + one per speciality, with ERP's totals for the signed-in user). On a phone: name order (A→Z) when no sort is chosen, letter headers and the A–Z bar. While the list first loads it shows grey placeholder cards shaped like the real card; when nothing matches it shows \"No doctor found\" with \"Clear search and filters\". Phones follow the design: 7px at the sides, 12px between cards, one card per row up to 640px wide, two up to 980px. Desktop: the design's 3 or 4 per row, or a fixed number (Desktop Columns). Every card setting below is passed to every card. On the provider: Content Padding none, Enable Server Filter and Enable Server Sort ON (so chips and name order cover every doctor, not just the loaded ones), and its own Show Letter Rail OFF (this list draws the design's A–Z bar itself).",
+    "The Doctor page's list: one Doctor Card per doctor, in the design's grid. Put it INSIDE the Doctors DataProvider (Views), in its Cards view, in place of a repeated Doctor Card — it reads the list's rows itself, so search, Filter / Sort and Load more act on it exactly as before. Show Top Bar adds the design's search box and, beside it, the square filter button, which opens the provider's own Filter / Sort panel. Above the list: the design's speciality chips (All + one per speciality, with ERP's totals for the signed-in user). On a phone: name order (A→Z) when no sort is chosen, letter headers and the A–Z bar. While the list first loads it shows grey placeholder cards shaped like the real card; when nothing matches it shows \"No doctor found\" with \"Clear search and filters\". Phones follow the design: 7px at the sides, 12px between cards, one card per row up to 640px wide, two up to 980px. Desktop: the design's 3 or 4 per row, or a fixed number (Desktop Columns). Every card setting below is passed to every card. On the provider: Content Padding none, Enable Server Filter and Enable Server Sort ON (so chips and name order cover every doctor, not just the loaded ones), and its own Show Letter Rail OFF (this list draws the design's A–Z bar itself).",
   props: {
     erpUrl: {
       type: "string",
@@ -2044,13 +2044,13 @@ PLASMIC.registerComponent(DoctorList, {
       defaultValue: false,
       displayName: "Show Top Bar",
       description:
-        "The design's top area: the \"Search Doctor...\" box, the square filter button beside it, and the \"Filter and sort\" sheet (Sort by, Speciality, HQ, City, Category; Clear and \"Show N doctors\" with a live count). It drives the provider's own search, filters and order. With it ON, turn the provider's own header off (Hide Provider Header ON) and keep Enable Server Search, Enable Server Sort, Enable Server Filter and Enable Server Paging ON. Option numbers and Show N are read with ERP URL + Auth Token, as the signed-in user. HQ appears once the Doctors query returns territory__name on each row.",
+        "The design's top area: the \"Search Doctor...\" box and, beside it, the square filter button with a badge counting the sorts and filters applied. The box drives the provider's own search. The button opens the provider's OWN Filter / Sort panel — the same panel, groups, options and buttons as its \"Filter / Sort\" button — so nothing about filtering changes, only where the button sits. The button appears only when that panel exists (the query is saved for the client and has Search or Sort Fields). With it ON, turn the provider's own header off (Hide Provider Header ON) and keep Enable Server Search, Enable Server Sort, Enable Server Filter and Enable Server Paging ON.",
     },
     showChips: {
       type: "boolean",
       defaultValue: true,
       description:
-        "The design's speciality chips above the list: All, then one chip per speciality with ERP's total for it. Totals are read with ERP URL + Auth Token, so each user counts only the doctors they may see; without both, no chips. Tapping a chip sets the same speciality filter as the Filter and sort sheet; tapping it again, or All, removes it. With Show Top Bar on, the chips sit in the top area under the search box.",
+        "The design's speciality chips above the list: All, then one chip per speciality with ERP's total for it. Totals are read with ERP URL + Auth Token, so each user counts only the doctors they may see; without both, no chips. Tapping a chip sets the same speciality filter as the Filter / Sort panel; tapping it again, or All, removes it. The chips are the design's plain white ones (dark when selected), without speciality colours. With Show Top Bar on, the chips sit in the top area under the search box.",
     },
     sortByName: {
       type: "boolean",
@@ -2063,6 +2063,46 @@ PLASMIC.registerComponent(DoctorList, {
       defaultValue: true,
       description:
         "The design's A–Z bar and sticky letter headers, on a phone, while the list is in name order and at least 20 doctors are loaded. Tap or drag along the bar to jump. It reaches only doctors already loaded; letters with none loaded yet show as dots. A letter's header shows \"N doctors\" once no later page can add to it.",
+    },
+    saveToErp: {
+      type: "boolean",
+      defaultValue: false,
+      displayName: "Save to ERP",
+      description:
+        "OFF (default): Add doctor, Inactivate, a new clinic or hospital, and a visiting card upload all show their success with \"Demo – not saved\" and write nothing. ON: Add doctor creates an ERP \"MSL Add Request\", Inactivate creates one \"MSL Delete Request\" per doctor, and a new clinic or hospital is saved as an ERP Address (Clinic / Hospital) linked to the doctor. Visiting card photos and edits to an existing clinic are never written. Both request doctypes exist on UAT only for now.",
+    },
+    showAddDoctor: {
+      type: "boolean",
+      defaultValue: true,
+      displayName: "Show Add Doctor",
+      description:
+        "With Show Top Bar on: the design's violet \"Add doctor\" button right of the filter button. It opens the Add new doctor wizard (visiting card, doctor, practice, review) with this list's ERP URL, Auth Token and Save to ERP. When the wizard closes after a save, the list shows \"… added to your list\" (with \"Demo – not saved\" while Save to ERP is off; \"… sent for approval\" when it is on).",
+    },
+    onAddDoctor: {
+      type: "eventHandler",
+      description: "Optional. Fires when the Add doctor button is pressed, as the wizard opens.",
+      argTypes: [],
+    },
+    showTiles: {
+      type: "boolean",
+      defaultValue: true,
+      displayName: "Show Tiles",
+      description:
+        "With Show Top Bar on, on a phone in name order: the design's two tiles under the search — \"Clinics & hospitals\" (doctors with a clinic or hospital address made, ERP's custom_address_created) and \"Visiting card\" (no ERP field yet, so 0) — as done/total for the current search, chip and filters. Tapping a tile shows only the doctors missing it; tapping again clears.",
+    },
+    showSelect: {
+      type: "boolean",
+      defaultValue: true,
+      displayName: "Show Select",
+      description:
+        "With Show Top Bar on: the design's \"Select\" button under the chips (a long press on a card does the same). Tick doctors, add a remark, then Inactivate — or Force inactivate when every ticked doctor had Doctor Support in the last 6 months. See Save to ERP for what is written.",
+    },
+    showMapView: {
+      type: "boolean",
+      defaultValue: true,
+      displayName: "Show List | Map",
+      description:
+        "With Show Top Bar on: the design's List | Map switch under the chips. Map shows the doctors with a location (custom_latitude / custom_longitude) for the current search, chip, filters and tile, read straight from ERP — up to 1,000, with \"Showing 1,000 of N, use filters to narrow\" when there are more. View details on the map opens the same doctor popup as a card.",
     },
     skeletonCount: {
       type: "number",

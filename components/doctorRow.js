@@ -89,13 +89,22 @@ function stripLead(name) {
   }
 }
 
+// A dot between two letters ends an initial: "A.RAMESH" is "A. RAMESH",
+// "R.K.KUMAR" is "R. K. KUMAR".
+const JOINED_INITIAL = /(\p{L})\.(?=\p{L})/gu;
+
+/** The words of a name, salutations in front set aside and initials apart. */
+function nameWords(name) {
+  return stripLead(name).replace(JOINED_INITIAL, "$1. ").split(/\s+/);
+}
+
 /**
- * "Dr Meenakshi R" -> "MR", "Dr Shanmugam" -> "S", "Dr Dr .Ajay" -> "A":
- * salutations and punctuation never count, only the letters of the name.
+ * "Dr Meenakshi R" -> "MR", "Dr Shanmugam" -> "S", "Dr Dr .Ajay" -> "A",
+ * "A.RAMESH" -> "AR": salutations and punctuation never count, only the
+ * letters of the name.
  */
 export function initialsOf(name) {
-  const words = stripLead(name)
-    .split(/\s+/)
+  const words = nameWords(name)
     .map((w) => w.replace(LEADING_PUNCTUATION, ""))
     .filter((w) => w && !SALUTATIONS.has(w.toLowerCase()));
   if (words.length === 0) return "?";
@@ -135,9 +144,11 @@ const WORD_TAIL = /[,;:!?·•*_~`'"\-–—/\\|]+$/u;
  *   "DR. SHANMUGAM K" -> "Dr Shanmugam K"
  *   "SHANMUGAM K"     -> "Shanmugam K"     ("Dr" is never ADDED)
  *   "Dr .Ajay Kumar"  -> "Dr Ajay Kumar"   (stray punctuation dropped)
+ *   "A.RAMESH"        -> "A. Ramesh"       (an initial stuck to the name)
  * Any leading salutation is dropped, "Dr" is put back only when ERP's name
- * had it, and whole-word capitals of three letters or more are softened, so
- * initials ("RK", "K.S.") stay exactly as ERP has them.
+ * had it, a dot between two letters gets a space after it ("R.K.KUMAR" ->
+ * "R. K. Kumar"), and whole-word capitals of three letters or more are
+ * softened, so initials ("RK", "K. S.") keep their capitals.
  *
  * Stray punctuation goes too: whatever stands in front of the real name
  * ("Dr Dr .Ajay"), words that are nothing but punctuation ("Ajay . Kumar"),
@@ -153,8 +164,7 @@ export function displayName(name) {
   // name that merely STARTS with those letters ("Dravid") is left whole, and
   // "Dr.Shanmugam" (no space, common in ERP) is still recognised.
   const hasDr = /^[^\p{L}\p{N}]*dr(?=[^\p{L}\p{N}])/iu.test(raw);
-  const words = stripLead(raw)
-    .split(/\s+/)
+  const words = nameWords(raw)
     .map((w) => w.replace(WORD_LEAD, "").replace(WORD_TAIL, ""))
     .filter((w) => /[\p{L}\p{N}]/u.test(w))
     // A full stop after a whole word ("Vandhana. M", "Kumar.") is stray; one
@@ -226,42 +236,65 @@ export const SKELETON_CSS = `
 /* ----------------------------------------------------------------- tones */
 
 /**
- * Speciality tones: three colours per speciality, as plain values rather than
- * class names, because the avatar is a GRADIENT from the avatar shade to the
- * chip shade and the popup's header fades from the chip shade -- neither of
- * which a Tailwind class can say. Applied through inline styles.
+ * Speciality colours. ONE speciality, ONE colour, everywhere it is shown: the
+ * card's avatar and pill, and the popup's header, avatar and pill. (The Doctor
+ * List's speciality chips stay plain white, as the design has them.)
  *
- * The five specialities the design names keep the design's own colours. Any
- * other speciality is picked deterministically off its text, so the same
- * speciality always keeps the same colour across cards, pages and re-renders.
+ * Three colours each, as plain values rather than class names, because the
+ * avatar is a GRADIENT from the avatar tint to the pill background and the
+ * popup's header fades from the pill background -- neither of which a
+ * Tailwind class can say. Applied through inline styles.
+ *   avatar -- the avatar's tint
+ *   chip   -- the pill's light background (and the popup header's)
+ *   text   -- the pill's text and dot, and the avatar's initials
+ *
+ * GYNAE, ORTHO, GP, CP and SURGEON are the design's own (main.dc.html, MTONE),
+ * unchanged. The other ERP specialities follow the same recipe, each in a
+ * colour of its own, kept apart from the design's five and from the app's
+ * violet as far as eighteen soft colours allow. Related specialities sit next
+ * to each other (GASTRO / Gastro Surgeon, NEPHRO / URO / ANDRO, PHYSICIAN /
+ * Chest Phy). Every new text colour is at least 5:1 on its pill (WCAG asks
+ * 4.5:1) and on white, so the popup's white pill passes too.
+ *
+ * Names match whatever their capitals or spacing: "Diabeto", "DIABETO" and
+ * " diabeto" are one speciality. RHEUMATO and Rheumatology are the same
+ * speciality and share a colour. A speciality not listed here, or none at all,
+ * is a neutral grey, so it never looks like one it is not.
  */
-const SPECIALITY_TONES = [
-  { match: /^GYN/i, hex: { avatar: "#e9d5ff", chip: "#f3e8ff", text: "#7e22ce" } },
-  { match: /^ORTHO/i, hex: { avatar: "#fde9a8", chip: "#fef3c6", text: "#a34400" } },
-  { match: /^GP$/i, hex: { avatar: "#bae6fd", chip: "#e0f2fe", text: "#0369a1" } },
-  { match: /^CP$/i, hex: { avatar: "#d0fae5", chip: "#ecfdf5", text: "#007a55" } },
-  { match: /^SURG/i, hex: { avatar: "#d5dcec", chip: "#e8ecf5", text: "#1e2a5a" } },
-];
+const SPECIALITY_COLOURS = {
+  // The design's five.
+  gynae: ["#e9d5ff", "#f3e8ff", "#7e22ce"], // violet
+  ortho: ["#fde9a8", "#fef3c6", "#a34400"], // orange
+  gp: ["#bae6fd", "#e0f2fe", "#0369a1"], // blue
+  cp: ["#d0fae5", "#ecfdf5", "#007a55"], // green
+  surgeon: ["#d5dcec", "#e8ecf5", "#1e2a5a"], // grey-navy
+  // The rest of ERP's specialities.
+  cardio: ["#ffd9d4", "#ffeeec", "#c2181d"], // red
+  rheumato: ["#ffd6e4", "#feedf3", "#b8196f"], // raspberry pink
+  rheumatology: ["#ffd6e4", "#feedf3", "#b8196f"], // = RHEUMATO
+  ent: ["#ffd3fa", "#ffecfc", "#a32b9e"], // orchid
+  endo: ["#fcd4d6", "#ffe9ea", "#7f1e30"], // maroon
+  neuro: ["#edd7f4", "#f6eafa", "#642b74"], // plum
+  gastro: ["#e7e7ad", "#f4f5d9", "#6b6902"], // olive
+  "gastro surgeon": ["#f7d9c3", "#fcece0", "#6c3803"], // brown
+  physician: ["#ceefbd", "#e8f8e0", "#3a7400"], // leaf green
+  "chest phy": ["#cbe9d1", "#e4f4e7", "#02572a"], // forest green
+  nephro: ["#b8efe0", "#ddf8f0", "#006756"], // teal
+  uro: ["#a6f3f7", "#d8fafc", "#057176"], // aqua
+  andro: ["#bee8f1", "#def4f9", "#05515d"], // petrol
+  diabeto: ["#d5e4fe", "#edf3fe", "#1e5cd8"], // royal blue
+};
+const NO_SPECIALITY = ["#e5e7eb", "#f3f4f6", "#4a5565"]; // grey
 
-// Tailwind's violet / emerald / sky / amber / rose / teal / indigo at 100 / 50 / 700.
-const TONES = [
-  { hex: { avatar: "#ede9fe", chip: "#f5f3ff", text: "#6d28d9" } },
-  { hex: { avatar: "#d1fae5", chip: "#ecfdf5", text: "#047857" } },
-  { hex: { avatar: "#e0f2fe", chip: "#f0f9ff", text: "#0369a1" } },
-  { hex: { avatar: "#fef3c7", chip: "#fffbeb", text: "#b45309" } },
-  { hex: { avatar: "#ffe4e6", chip: "#fff1f2", text: "#be123c" } },
-  { hex: { avatar: "#ccfbf1", chip: "#f0fdfa", text: "#0f766e" } },
-  { hex: { avatar: "#e0e7ff", chip: "#eef2ff", text: "#4338ca" } },
-];
+const TONES = new Map(
+  Object.entries(SPECIALITY_COLOURS).map(([name, [avatar, chip, text]]) => [name, { hex: { avatar, chip, text } }]),
+);
+const NO_TONE = { hex: { avatar: NO_SPECIALITY[0], chip: NO_SPECIALITY[1], text: NO_SPECIALITY[2] } };
 
-export function toneOf(speciality, fallbackText) {
-  const known = speciality ? SPECIALITY_TONES.find((t) => t.match.test(String(speciality).trim())) : null;
-  if (known) return known;
-  const s = String(speciality || fallbackText || "");
-  if (!s) return TONES[0];
-  let hash = 0;
-  for (let i = 0; i < s.length; i += 1) hash = (hash * 31 + s.charCodeAt(i)) % 100000;
-  return TONES[hash % TONES.length];
+/** A speciality's colours, as { hex: { avatar, chip, text } }. */
+export function toneOf(speciality) {
+  const key = String(speciality ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return TONES.get(key) ?? NO_TONE;
 }
 
 /* -------------------------------------------------- departments & HQ rows */
@@ -401,7 +434,7 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
     tags,
     roleRows,
     category,
-    tone: toneOf(speciality, name),
+    tone: toneOf(speciality),
     initials: initialsOf(name),
     shownName: rawName ? displayName(rawName) : code || "Unnamed doctor",
   };

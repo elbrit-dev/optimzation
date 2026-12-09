@@ -1,0 +1,302 @@
+/**
+ * doctorSave — the only two things the Doctor page writes to ERP, and the
+ * reads they need. Everything runs as the SIGNED-IN USER (the bound Erp Url +
+ * Auth Token), never a service account, so ERP's own permissions decide.
+ *
+ *   resolveRequester      READ   The reader's BE seat, team and ABM / RBM seats
+ *                                (the same org read the doctor detail makes).
+ *   readSupportCounts     READ   How many Doctor Support rows each doctor has in
+ *                                the last 6 months (a "supporting" doctor is
+ *                                force-inactivated, as the design shows).
+ *   sendInactivation      WRITE  One "MSL Delete Request" per doctor.
+ *   createClinicAddress   WRITE  One new Address (Clinic / Hospital) linked to
+ *                                the doctor.
+ *
+ * The two writes are called ONLY when the page's "Save to ERP" setting is on;
+ * with it off the callers show their success state with "Demo – not saved".
+ *
+ * Nothing in the app sent an "MSL Delete Request" before this file (checked
+ * 9 Dec 2026), so there was no older code to reuse. The pattern (REST POST,
+ * plain-words errors, the requester from the org read) copies the Add doctor
+ * wizard's addDoctorErp.js, which another piece of work owns; this file keeps
+ * its own copy so a change there cannot break Inactivate. On that day the
+ * doctype existed on UAT only (not production) and only System Manager could
+ * create one: on production ERP refuses and the reader is told so.
+ */
+
+import { makeConn } from "./features/support-report/data/erpClient";
+// Reads are checked and asked again when ERP answers wrongly (erpChecked.js); saves are sent once.
+import { askChecked } from "./erpChecked";
+
+export const DELETE_DOCTYPE = "MSL Delete Request";
+
+export function isBound({ erpUrl, authToken } = {}) {
+  return !!(String(erpUrl ?? "").trim() && String(authToken ?? "").trim());
+}
+
+/** An ERP answer that was not OK, with the words shown for it. */
+export class SaveError extends Error {
+  constructor(message, status = 0) {
+    super(message);
+    this.name = "SaveError";
+    this.status = status;
+  }
+}
+
+function serverMessage(json) {
+  try {
+    const first = JSON.parse(json?._server_messages ?? "[]")[0];
+    const msg = first ? JSON.parse(first).message : null;
+    if (msg) return String(msg);
+  } catch {
+    /* not in that shape */
+  }
+  return json?.exception ? String(json.exception).replace(/^[\w.]+Error:\s*/, "") : "";
+}
+const plain = (s) => String(s ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+
+function connOf({ erpUrl, authToken }) {
+  try {
+    return makeConn({ url: erpUrl, token: authToken });
+  } catch {
+    throw new SaveError("The ERP address on this page is not right, so nothing can be saved.");
+  }
+}
+
+async function rest(conn, path, init, what) {
+  let res;
+  try {
+    res = await fetch(conn.origin + path, {
+      ...init,
+      headers: { Accept: "application/json", Authorization: conn.authToken, ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new SaveError("Couldn't reach ERP. Check the internet and try again.");
+  }
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* an empty or HTML answer */
+  }
+  if (!res.ok) {
+    const said = plain(serverMessage(json));
+    if (res.status === 401 || res.status === 403) {
+      throw new SaveError(`ERP doesn't let your login save ${what} yet. Ask the ERP team to allow it.`, res.status);
+    }
+    if (res.status === 404 && /DoesNotExist/i.test(String(json?.exc_type ?? json?.exception ?? ""))) {
+      throw new SaveError(`This ERP doesn't have ${what} yet.`, 404);
+    }
+    throw new SaveError(said ? "ERP said: " + said : `ERP couldn't save it (error ${res.status}). Try again.`, res.status);
+  }
+  return json;
+}
+
+function post(creds, doctype, doc, what) {
+  return rest(
+    connOf(creds),
+    "/api/resource/" + encodeURIComponent(doctype),
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(doc) },
+    what,
+  ).then((json) => json?.data ?? { ...doc });
+}
+
+/** ERP's date-time form, in the reader's own clock: "2026-12-09 14:05:00". */
+function erpNow(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/* -------------------------------------------------------------- requester */
+
+const requesters = new Map();
+
+/**
+ * The reader as a requester:
+ *   { seat, name, email, department, abm: { seat, name } | null, rbm: … | null }
+ * or null when ERP has no Employee row for this login. The ABM and RBM are the
+ * first seats of those kinds up the reader's reports_to chain. Kept per login;
+ * a failed or empty answer is not kept, so the next try asks again.
+ */
+export function resolveRequester(creds) {
+  const key = String(creds.erpUrl ?? "") + "|" + String(creds.authToken ?? "");
+  if (requesters.has(key)) return requesters.get(key);
+  const promise = (async () => {
+    const [{ fetchOrg }, { viewerFromOrg }, { rolePrefix }] = await Promise.all([
+      import("./DoctorDetail/lib/source"),
+      import("./DoctorDetail/lib/loadDoctor"),
+      import("./DoctorDetail/lib/erp"),
+    ]);
+    const org = await fetchOrg(connOf(creds));
+    const me = viewerFromOrg(org);
+    const row = me.row;
+    if (!row) return null;
+    const seatOf = (r) => r?.custom_role_profile || r?.role_id || "";
+    const byId = new Map((org.rows ?? []).map((r) => [r.name, r]));
+    let abm = null;
+    let rbm = null;
+    let cur = row;
+    const seen = new Set([row.name]);
+    while (cur?.reports_to && !seen.has(cur.reports_to)) {
+      const boss = byId.get(cur.reports_to);
+      if (!boss) break;
+      seen.add(boss.name);
+      const kind = rolePrefix(seatOf(boss));
+      if (kind === "ABM" && !abm) abm = boss;
+      if (kind === "RBM" && !rbm) rbm = boss;
+      cur = boss;
+    }
+    const pick = (r) => (r ? { seat: seatOf(r), name: r.employee_name || "" } : null);
+    return {
+      seat: seatOf(row),
+      name: row.employee_name || "",
+      email: me.email || "",
+      department: row.department || "",
+      abm: pick(abm),
+      rbm: pick(rbm),
+    };
+  })();
+  requesters.set(key, promise);
+  promise.then(
+    (r) => { if (!r?.seat && requesters.get(key) === promise) requesters.delete(key); },
+    () => { if (requesters.get(key) === promise) requesters.delete(key); },
+  );
+  return promise;
+}
+
+/* ---------------------------------------------------------------- support */
+
+export const SUPPORT_MONTHS = 6;
+
+/** The first day of the month SUPPORT_MONTHS back, "2026-06-01". */
+function supportSince(now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth() - SUPPORT_MONTHS, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+const supportKnown = new Map();
+
+/**
+ * Doctor code -> how many Doctor Support rows it has in the last 6 months, in
+ * one request for every code not asked before. A code ERP could not answer
+ * for is left out (the caller treats it as "not supporting").
+ */
+export async function readSupportCounts(creds, codes) {
+  const key = String(creds.erpUrl ?? "") + "|" + String(creds.authToken ?? "") + "|";
+  const want = [...new Set(codes.map(String))].filter((c) => c && !supportKnown.has(key + c));
+  if (want.length && isBound(creds)) {
+    const since = supportSince();
+    const head = want.map((_, i) => `$f${i}: [DBFilterInput]`).join(", ");
+    const body = want.map((_, i) => `  s${i}: DoctorSupports(first: 1, filter: $f${i}) { totalCount }`).join("\n");
+    const vars = Object.fromEntries(
+      want.map((c, i) => [`f${i}`, [{ fieldname: "doctor", operator: "EQ", value: c }, { fieldname: "date", operator: "GTE", value: since }]]),
+    );
+    try {
+      const data = await askChecked(connOf(creds), `query DoctorSupportCounts(${head}) {\n${body}\n}`, vars);
+      want.forEach((c, i) => {
+        const n = Number(data?.[`s${i}`]?.totalCount);
+        if (Number.isFinite(n)) supportKnown.set(key + c, n);
+      });
+    } catch (e) {
+      console.warn(`[DoctorList] Support check: ${String(e?.message ?? e).slice(0, 200)}`);
+    }
+  }
+  const out = new Map();
+  codes.forEach((c) => {
+    if (supportKnown.has(key + c)) out.set(String(c), supportKnown.get(key + c));
+  });
+  return out;
+}
+
+/* ------------------------------------------------------------ inactivate */
+
+/**
+ * One "MSL Delete Request" per doctor, one after another.
+ * `doctors`: [{ code, name, speciality, category, forced }].
+ * -> { sent: [code], failed: [{ code, message }] }. A refusal that would
+ * refuse every one (no rights, no doctype, no seat) stops at the first.
+ */
+export async function sendInactivation(creds, doctors, remarks) {
+  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
+  let me;
+  try {
+    me = await resolveRequester(creds);
+  } catch {
+    throw new SaveError("Couldn't read your details from ERP. Try again.");
+  }
+  if (!me?.seat) throw new SaveError("Your seat wasn't found in ERP, so the request can't be sent.");
+  const sent = [];
+  const failed = [];
+  const note = String(remarks ?? "").trim();
+  for (const d of doctors) {
+    const doc = {
+      doctor: d.code,
+      doctor_name: d.name || "",
+      speciality: d.speciality || "",
+      category: d.category || "",
+      be_seat: me.seat,
+      be_name: me.name,
+      be_user: me.email,
+      dept: me.department,
+      abm_seat: me.abm?.seat || "",
+      abm_name: me.abm?.name || "",
+      rbm_seat: me.rbm?.seat || "",
+      rbm_name: me.rbm?.name || "",
+      // The doctype has no "forced" field: a supporting doctor's request
+      // says so here, where the approver reads the rules matched.
+      reasons: d.forced ? `Force inactivate: Doctor Support in the last ${SUPPORT_MONTHS} months` : "",
+      be_remarks: note,
+      status: "Pending",
+      requested_by: me.email,
+      requested_on: erpNow(),
+    };
+    try {
+      await post(creds, DELETE_DOCTYPE, doc, "Inactivation requests");
+      sent.push(d.code);
+    } catch (e) {
+      failed.push({ code: d.code, message: e?.message || "ERP couldn't save it." });
+      if (e instanceof SaveError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+        doctors.slice(doctors.indexOf(d) + 1).forEach((x) => failed.push({ code: x.code, message: e.message }));
+        break;
+      }
+    }
+  }
+  return { sent, failed };
+}
+
+/* ---------------------------------------------------------------- clinic */
+
+/**
+ * A new clinic or hospital for the doctor: one ERP Address linked to the
+ * doctor (Lead) in its links table, written the way live ERP's own doctor
+ * addresses are (e.g. "Paul Sudhakar.M-Doctor"): typed "Doctor" (GraphQL
+ * shows it as DOCTOR), the DOCTOR's name as title, the place's name on the
+ * first line and the rest of the address under it. A "Doctor" address has no
+ * place for Hospital / Clinic: the popup tells them apart by the doctor's
+ * Clinic Type or by "hospital" in the name (doctorLocations.js). ERP's Address
+ * has no map position, so none is sent. GST Category is required on this
+ * ERP; a doctor is "Unregistered".
+ * `place`: { name, kind, street, city, state, pin }; `doctorName` the Lead's name.
+ */
+export async function createClinicAddress(creds, code, place, doctorName) {
+  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
+  const name = String(place?.name ?? "").trim();
+  if (!code || !name) throw new SaveError("The place has no name, so it can't be saved.");
+  const city = String(place.city || "").trim();
+  // ERP needs a city on every Address; a made-up one would be worse than none.
+  if (!city) throw new SaveError(`"${name}" has no town or city on the map, so it can't be saved. Pick another result.`);
+  const title = String(doctorName ?? "").trim() || name;
+  const doc = {
+    address_title: title.slice(0, 140),
+    address_type: "Doctor",
+    address_line1: name.slice(0, 240),
+    address_line2: String(place.street || city).slice(0, 240),
+    city,
+    state: String(place.state || ""),
+    pincode: String(place.pin || ""),
+    country: "India",
+    gst_category: "Unregistered",
+    links: [{ link_doctype: "Lead", link_name: code }],
+  };
+  return post(creds, "Address", doc, "clinic addresses");
+}

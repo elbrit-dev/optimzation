@@ -1,46 +1,21 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Drawer } from "@/design-system";
-import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
-import {
-  FILTER_INPUT_TYPE,
-  buildCountQuery,
-  buildProbeQuery,
-  idInClause,
-  likeClause,
-  noMatchClause,
-  readProbeResult,
-  readQueryShape,
-} from "@/app/datatable/utils/serverQueryOps";
-
-import { DOCTOR_FONT, readField } from "./doctorRow";
-import { cached, gql } from "./features/support-report/data/erpClient";
+import React from "react";
 
 /**
- * DoctorListTop -- the design's top area for the Doctor List on a phone
- * (main.dc.html, `.app-search` and the "Filter and sort" sheet `.fs-drawer`):
+ * DoctorListTop -- the design's search row for the Doctor List on a phone
+ * (main.dc.html, `.app-search`):
  *
  *   - the "Search Doctor..." box,
- *   - the square filter button beside it, with a badge counting what is
- *     applied,
- *   - the "Filter and sort" sheet: Sort by, Speciality, HQ, City and
- *     Category down the left, their options on the right, and a footer with
- *     Clear and "Show N doctors".
+ *   - the square filter button beside it, with a badge counting the sorts and
+ *     filters applied.
  *
- * None of it keeps its own list. The search box, the filters and the order
- * all go to the list engine that DoctorList sits in, through the same calls
- * the engine's own Filter / Sort panel makes, so the engine still does the
- * reading, the paging and the caching. DoctorList owns the state and passes
- * it in; this file draws it, and reads from ERP only what the sheet itself
- * needs: each option's number, and the live "Show N doctors".
- *
- * Every read here uses the reader's own ERP login, so ERP's permissions
- * decide what is counted. Nothing is written anywhere.
+ * Neither keeps any state of its own. DoctorList hands the box the list
+ * engine's search term, and the button the call that opens the list engine's
+ * OWN Filter / Sort panel -- the same panel, groups, options and buttons the
+ * app's "Filter / Sort" button opens. Only the button looks different.
  */
 
-/* ------------------------------------------------------------------ CSS */
-
 /*
- * In @layer components, like the list's own sheet, so a class set from
+ * In @layer components, like the list's own styles, so a class set from
  * Studio (a Tailwind utility) still wins. The first line repeats Tailwind's
  * layer order for the same reason DoctorList's does.
  *
@@ -63,7 +38,57 @@ const TOP_CSS = `
 .dlt-f:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
 .dlt-n{position:absolute;top:-5px;right:-5px;display:inline-grid;place-items:center;box-sizing:border-box;min-width:17px;height:17px;padding:0 4px;border-radius:999px;border:2px solid #fff;background:#432dd7;color:#fff;font-size:10px;font-weight:700;line-height:1}
 .dlt>.dl-chips{margin:12px 0 0}
+.dlt-add{position:relative;flex:none;display:grid;place-items:center;box-sizing:border-box;width:38px;height:38px;padding:0;border:0;border-radius:10px;background:#432dd7;color:#fff;font:inherit;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.14),0 4px 10px -6px rgba(16,24,40,.35);-webkit-tap-highlight-color:transparent;transition:background .18s,box-shadow .18s,transform .12s}
+.dlt-add>svg{display:block;transform:translate(-2px,1px)}
+.dlt-add:active{transform:scale(.97)}
+.dlt-add:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dlt-add::after{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
+.dlt-addp,.dlt-addl{display:none}
+.dlt-addb{position:absolute;top:4px;right:4px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #432dd7;display:grid;place-items:center}
+.dlt-addb>svg{display:block}
+.dlt-pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.dlt-tile{position:relative;min-width:0;display:flex;align-items:center;gap:7px;padding:5px 9px 5px 5px;box-sizing:border-box;border-radius:10px;border:1px solid #e4e6f1;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s cubic-bezier(.2,0,0,1),background .2s,border-color .2s,box-shadow .2s;animation:dltPgIn .42s cubic-bezier(.05,.7,.1,1) backwards}
+.dlt-tile:active{transform:scale(.97)}
+.dlt-tile:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dlt-tic{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;animation:dltPop .4s .22s cubic-bezier(.34,1.56,.64,1) both}
+.dlt-tic>svg{display:block}
+.dlt-ttl{font-size:11.5px;font-weight:600;line-height:1.2;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlt-trk{flex:1;min-width:0;height:5px;border-radius:999px;overflow:hidden}
+.dlt-fill{position:relative;overflow:hidden;display:block;width:100%;height:100%;border-radius:999px;transition:transform 1.1s cubic-bezier(.22,1,.36,1)}
+.dlt-fill::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);transform:translateX(-100%);animation:dltShine 1.1s 1.25s cubic-bezier(.4,0,.2,1) both}
+.dlt-fill[data-live="1"]::after{animation:dltLoop 3.4s 1.25s cubic-bezier(.4,0,.2,1) infinite}
+.dlt-num{flex:none;display:inline-flex;align-items:center;gap:4px;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;animation:dltNum .4s .55s cubic-bezier(.05,.7,.1,1) both}
+.dlt-ok{flex:none;width:13px;height:13px;border-radius:50%;background:#15803d;color:#fff;display:grid;place-items:center;animation:dltPop .36s 1.1s cubic-bezier(.34,1.56,.64,1) both}
+.dlt-miss{display:inline-flex;align-items:center;gap:3px;color:#3525b8;animation:dltNum .24s cubic-bezier(.05,.7,.1,1) both}
+.dlt-x{position:absolute;top:-7px;right:-7px;width:18px;height:18px;box-sizing:border-box;border-radius:50%;background:#432dd7;border:2px solid #fff;color:#fff;display:grid;place-items:center;box-shadow:0 2px 6px -2px rgba(67,45,215,.7);animation:dltPop .3s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes dltPgIn{from{opacity:0;transform:translateY(10px)}}
+@keyframes dltPop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.15);opacity:1}100%{transform:none}}
+@keyframes dltNum{from{opacity:0;transform:translateY(4px)}}
+@keyframes dltShine{to{transform:translateX(100%)}}
+@keyframes dltLoop{0%{transform:translateX(-100%)}32%,100%{transform:translateX(100%)}}
+.dlt-vrow{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:8px;margin:-2px 5px 8px}
+.dlt-vrow>.dlt-sel:only-child{margin-right:auto}
+.dlt-seg{display:inline-flex;align-items:center;gap:0;height:30px;box-sizing:border-box;padding:0;border-radius:999px;background:#fff;border:1px solid #e5e7eb}
+.dlt-segb{position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px 0 9px;border:0;border-radius:999px;font:inherit;font-size:12px;font-weight:600;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s,color .2s,box-shadow .2s,transform .12s}
+.dlt-segb::after{content:"";position:absolute;left:0;right:0;top:-5px;bottom:-13px}
+.dlt-sel{position:relative;flex:none;display:inline-flex;align-items:center;gap:5px;height:30px;box-sizing:border-box;padding:0 12px 0 10px;border:1px solid #e0e7ff;border-radius:999px;background:#eef2ff;font:inherit;font-size:12px;font-weight:600;line-height:1;color:#432dd7;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s,color .2s,border-color .2s,transform .12s}
+.dlt-sel::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}
+.dlt-sel[aria-pressed="true"]{background:#432dd7;border-color:#432dd7;color:#fff}
+.dlt-segb:active,.dlt-sel:active{transform:scale(.97)}
+.dlt-segb:focus-visible,.dlt-sel:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dlt-segb>svg,.dlt-sel>svg{display:block;flex:none}
+@media (hover:hover){.dlt-tile:hover{border-color:#c7d2fe!important;background:#fafaff!important;transform:translateY(-1px);box-shadow:0 8px 16px -10px rgba(30,42,90,.35)!important}.dlt-tile:hover:active{transform:scale(.97)}}
 @media (hover:hover) and (min-width:768px){.dlt-f:hover{border-color:#c7d2fe;background:#f8f9ff}}
+@media (min-width:768px){
+.dlt-add{width:auto;height:40px;padding:0 16px 0 10px;display:inline-flex;align-items:center;gap:9px;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 1px 2px rgba(16,24,40,.12)}
+.dlt-add>svg,.dlt-addb{display:none}
+.dlt-addp{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.18);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.dlt-addl{display:inline;font-size:14px;font-weight:600;line-height:1;letter-spacing:-.005em;white-space:nowrap}
+.dlt-add:active{transform:scale(.98)}
+.dlt-pg{max-width:640px;margin-top:12px}
+.dlt-vrow{margin:12px 0 8px}
+}
+@media (hover:hover) and (min-width:768px){.dlt-add:hover{background:#3b27c4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 14px -6px rgba(67,45,215,.55)}.dlt-add:hover .dlt-addp{transform:rotate(90deg)}}
 @media (max-width:767px){
 .dlt{margin:-7px -7px 7px;padding:10px 12px 8px;border-bottom:0}
 .dlt-box{height:44px;margin:-3px 0;padding:0 12px;gap:8px;border-top:3px solid transparent;border-bottom:3px solid transparent;border-radius:10px / 13px;background-clip:padding-box}
@@ -73,36 +98,11 @@ const TOP_CSS = `
 .dlt-f::after{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
 .dlt>.dl-chips{margin:16px 0 0}
 }
-
-.dfs-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 12px 10px 20px;border-bottom:1px solid #f1f2f6}
-.dfs-title{margin:0;font-size:18px;font-weight:700;line-height:normal;color:#1e2a5a}
-.dfs-x{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:#6a7282;cursor:pointer;transition:background .15s}
-.dfs-x>svg{display:block}
-.dfs-body{flex:1;min-height:0;display:grid;grid-template-columns:136px minmax(0,1fr)}
-.dfs-tabs{display:flex;flex-direction:column;gap:2px;min-height:0;padding:8px;overflow:auto;overscroll-behavior:contain;touch-action:auto;background:#f9fafb;border-right:1px solid #f1f2f6}
-.dfs-tab{flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;padding:0 10px;border:0;border-radius:8px;background:transparent;box-shadow:none;color:#364153;font:inherit;font-size:14px;font-weight:500;text-align:left;cursor:pointer;transition:background .15s,color .15s}
-.dfs-tab[aria-selected="true"]{background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.08);color:#432dd7;font-weight:600}
-.dfs-badge{flex:none;display:inline-grid;place-items:center;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#432dd7;color:#fff;font-size:11px;font-weight:700;line-height:1}
-.dfs-panel{min-height:0;padding:8px 10px;overflow:auto;overscroll-behavior:contain;touch-action:auto}
-.dfs-row{width:100%;display:flex;align-items:center;gap:12px;box-sizing:border-box;min-height:48px;padding:0 10px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:15px;color:#1e2a5a;text-align:left;cursor:pointer}
-.dfs-mark{flex:none;display:grid;place-items:center;box-sizing:border-box;width:20px;height:20px;border-radius:6px;border:2px solid #c5cadb;background:#fff;transition:background .15s,border-color .15s}
-.dfs-mark[data-radio="true"]{border-radius:50%}
-.dfs-mark[data-on="true"]{border-color:#432dd7;background:#432dd7}
-.dfs-mark>svg{display:block;opacity:0}
-.dfs-mark[data-on="true"]>svg{opacity:1}
-.dfs-label{flex:1;min-width:0;line-height:normal;overflow-wrap:anywhere}
-.dfs-count{flex:none;font-size:13px;color:#99a1af;font-variant-numeric:tabular-nums}
-.dfs-sk{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 10px}
-.dfs-foot{flex:none;display:grid;grid-template-columns:1fr 1.4fr;gap:10px;padding:12px 16px max(14px,env(safe-area-inset-bottom));border-top:1px solid #f1f2f6}
-.dfs-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-width:0;height:48px;padding:0 14px;border-radius:10px;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .15s,transform .1s}
-.dfs-btn:active{transform:scale(.97)}
-.dfs-clear{border:1px solid #e5e7eb;background:#fff;color:#1e2a5a}
-.dfs-apply{border:0;background:#432dd7;color:#fff;box-shadow:0 8px 18px -10px rgba(67,45,215,.8)}
-.dfs-x:hover,.dfs-clear:hover{background:#f3f4f6}
-.dfs-apply:hover{background:#3727b5}
-@media (hover:hover){.dfs-row:hover{background:#fafafd}}
-.dfs-x:focus-visible,.dfs-tab:focus-visible,.dfs-row:focus-visible,.dfs-btn:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.dlt-f,.dfs-btn,.dfs-tab,.dfs-mark{transition:none}.dlt-f:active,.dfs-btn:active{transform:none}}
+@keyframes dltSpin{to{transform:rotate(360deg)}}
+.dlt-spin{animation:dltSpin .8s linear infinite}
+.dlt-press{transition:transform .12s}.dlt-press:active{transform:scale(.97)}.dlt-press:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.dlt-spin{animation-duration:2.4s}.dlt-press:active{transform:none}}
+@media (prefers-reduced-motion:reduce){.dlt-f,.dlt-add,.dlt-tile,.dlt-fill,.dlt-segb,.dlt-sel{transition:none}.dlt-f:active,.dlt-add:active,.dlt-tile:active,.dlt-segb:active,.dlt-sel:active,.dlt-tile:hover{transform:none}.dlt-tile,.dlt-tic,.dlt-num,.dlt-ok,.dlt-miss,.dlt-x{animation:none}.dlt-fill::after{display:none}}
 }
 `;
 
@@ -110,269 +110,16 @@ export function TopStyles() {
   return <style href="elbrit-doctor-list-top" precedence="default">{TOP_CSS}</style>;
 }
 
-/* ------------------------------------------------------- sort and filter */
-
-/**
- * The design's four orders, each an ERP field the Doctors query can sort by.
- * Names sort on the FULL name (lead_name), never the first name. DR code is
- * the Lead id (`name`); ERP sorts it as text, which is number order while
- * every code has the same number of digits ("DR-55307").
- */
-export const SORTS = [
-  { id: "az", label: "Name A to Z", path: "lead_name", direction: "asc" },
-  { id: "za", label: "Name Z to A", path: "lead_name", direction: "desc" },
-  { id: "code", label: "DR code, low to high", path: "name", direction: "asc" },
-  { id: "codeDesc", label: "DR code, high to low", path: "name", direction: "desc" },
-];
-
-/**
- * How ERP compares two values of a field: a filter on "Chennai" also finds
- * "CHENNAI" and "Chennai " (MySQL ignores case and trailing spaces). The list
- * engine then re-checks every loaded row EXACTLY, so one option has to carry
- * every spelling it stands for, or rows ERP sent would be dropped on screen.
- */
-export function normValue(value) {
-  return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-/**
- * One group's options from a set of doctors: each distinct value (spellings
- * that ERP treats as one merged into one), how many doctors have it, and every
- * spelling it stands for. Labelled with its most common spelling, put through
- * the group's own label rule. Alphabetical, as the design lists them.
- */
-const OPTION_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-
-function optionsFor(nodes, group) {
-  const byKey = new Map();
-  nodes.forEach((node) => {
-    const raw = readField(node, group.key);
-    if (raw == null || typeof raw === "object") return;
-    const text = String(raw);
-    const key = normValue(text);
-    if (!key) return;
-    let o = byKey.get(key);
-    if (!o) {
-      o = { key, count: 0, spellings: new Map() };
-      byKey.set(key, o);
-    }
-    o.count += 1;
-    o.spellings.set(text, (o.spellings.get(text) ?? 0) + 1);
-  });
-  return [...byKey.values()]
-    .map((o) => {
-      const common = [...o.spellings.entries()].sort((a, b) => b[1] - a[1])[0][0];
-      return { key: o.key, count: o.count, values: [...o.spellings.keys()], label: group.show(common.trim()) };
-    })
-    .sort((a, b) => OPTION_COLLATOR.compare(a.label, b.label));
-}
-
-/* ------------------------------------------------------------- ERP reads */
-
-// The Doctors query's own base filter, used if its definition can't be read.
-export const DEFAULT_BASE_FILTER = [{ fieldname: "status", value: "ACTIVE", operator: "EQ" }];
-const BASES = new Map();
-
-/**
- * Which doctors the list means: the root field and the base filter written
- * into the Doctors query itself (status = ACTIVE today). Read once per query.
- */
-export function readListBase(queryId) {
-  const id = String(queryId ?? "");
-  if (!BASES.has(id)) {
-    BASES.set(
-      id,
-      (async () => {
-        try {
-          const doc = id ? await queryRegistry.loadQuery(id) : null;
-          const shape = doc?.body ? readQueryShape(doc.body) : null;
-          if (shape?.ok && shape.rootField) {
-            return { root: shape.rootField, base: Array.isArray(shape.baseFilter) ? shape.baseFilter : [] };
-          }
-        } catch {
-          // Fall back to today's base filter below.
-        }
-        return { root: "Leads", base: DEFAULT_BASE_FILTER };
-      })(),
-    );
-  }
-  return BASES.get(id);
-}
-
-// Every doctor the reader may see, a few short fields each, in batches.
-const SCAN_BATCH = 2000;
-const SCAN_MAX_BATCHES = 40;
-
-function scanQuery(root) {
-  return `query DoctorFilterOptions($first: Int, $filter: [${FILTER_INPUT_TYPE}]) {
-  ${root}(first: $first, filter: $filter, sortBy: {field: NAME, direction: ASC}) {
-    edges { node { name city custom_specialty__name custom_category__name territory { name } } }
-  }
-}`;
-}
-
-/**
- * Every doctor the reader may see -- id, city, speciality, category and HQ
- * only -- so each option can show how many doctors it has, over the whole
- * list as the design counts them, not just the page loaded. Read when the
- * sheet is first opened, then kept for five minutes. Paged by id (`name >
- * last`), because this ERP refuses a cursor together with a filter.
- */
-export function readAllDoctors(conn, queryId) {
-  return readListBase(queryId).then(({ root, base }) =>
-    cached(conn, `doctor-filter-scan|${root}|${JSON.stringify(base)}`, async () => {
-      const out = [];
-      let last = null;
-      for (let i = 0; i < SCAN_MAX_BATCHES; i += 1) {
-        const filter = last == null ? base : [...base, { fieldname: "name", operator: "GT", value: last }];
-        const data = await gql(conn, scanQuery(root), { first: SCAN_BATCH, filter });
-        const nodes = (data?.[root]?.edges ?? []).map((e) => e?.node).filter(Boolean);
-        out.push(...nodes);
-        const next = nodes.length ? nodes[nodes.length - 1].name : null;
-        // A short batch is the last one; an id that does not move on means
-        // the server ignored the key, and asking again would loop.
-        if (nodes.length < SCAN_BATCH || !next || next === last) break;
-        last = next;
-      }
-      return out;
-    }),
-  );
-}
-
-// The engine's own cap on a search that matched in several fields.
-const MATCH_LIMIT = 500;
-
-/**
- * The clause the list engine itself sends for a search, rebuilt from what it
- * reports: one field matched -> that field's LIKE; several -> the ids they
- * matched (ERP cannot OR fields), capped as the engine caps them; none -> a
- * clause that matches nothing.
- */
-function searchClause(conn, root, base, term, fields) {
-  if (!fields.length) return Promise.resolve(noMatchClause());
-  if (fields.length === 1) return Promise.resolve(likeClause(fields[0], term));
-  return cached(conn, `doctor-search-ids|${root}|${term}|${fields.join(",")}|${JSON.stringify(base)}`, async () => {
-    const found = await Promise.all(
-      fields.map((field) =>
-        gql(conn, buildProbeQuery(root), { filter: [...base, likeClause(field, term)], first: MATCH_LIMIT })
-          .then((data) => readProbeResult({ data }, root))
-          .catch(() => ({ ids: [] })),
-      ),
-    );
-    const seen = new Set();
-    const ids = [];
-    found.forEach((r) => {
-      r.ids.forEach((id) => {
-        if (ids.length >= MATCH_LIMIT || seen.has(id)) return;
-        seen.add(id);
-        ids.push(id);
-      });
-    });
-    return ids.length ? idInClause(ids) : likeClause(fields[0], term);
-  });
-}
-
-/**
- * How many doctors the list would hold with these filters (and the search in
- * the box): ERP's own totalCount for exactly what the engine will send.
- */
-async function countDoctors(conn, queryId, clauses, search) {
-  const { root, base } = await readListBase(queryId);
-  const extra = search.mode === "server" ? [await searchClause(conn, root, base, search.term, search.fields)] : [];
-  const filter = [...base, ...extra, ...clauses];
-  return cached(conn, `doctor-count|${root}|${JSON.stringify(filter)}`, async () => {
-    const data = await gql(conn, buildCountQuery(root), { filter });
-    return Number(data?.[root]?.totalCount) || 0;
-  });
-}
-
-/**
- * The options of every group, with their numbers. Over every doctor the
- * reader may see once the sheet has asked for them (`wanted`); without an
- * ERP login to read with, or if that read fails, over the doctors loaded.
- */
-export function useFilterOptions({ wanted, conn, queryId, groups, loaded }) {
-  const key = wanted && conn ? `${conn.endpointUrl}|${conn.authToken}|${queryId ?? ""}` : "";
-  const [scan, setScan] = useState({ key: "", nodes: null, failed: false });
-
-  useEffect(() => {
-    if (!key) return undefined;
-    let dead = false;
-    readAllDoctors(conn, queryId)
-      .then((nodes) => {
-        if (!dead) setScan({ key, nodes, failed: false });
-      })
-      .catch(() => {
-        if (!dead) setScan({ key, nodes: null, failed: true });
-      });
-    return () => {
-      dead = true;
-    };
-  }, [key, conn, queryId]);
-
-  let source = loaded;
-  if (key) source = scan.key !== key ? null : scan.failed ? loaded : scan.nodes;
-
-  const options = useMemo(() => {
-    if (!source) return null;
-    const out = {};
-    groups.forEach((g) => {
-      out[g.id] = optionsFor(source, g);
-    });
-    return out;
-  }, [source, groups]);
-
-  return { ready: options != null, options };
-}
-
-/**
- * The number on "Show N doctors", kept live while the sheet is open: ERP's
- * count for the sheet's choices together with the search in the box. The
- * last number stays up while the next one is read, so the button does not
- * flicker; until the first arrives it reads "Show doctors". `fallback` is
- * used where ERP cannot be asked (no login to read with, or a search that
- * runs on the loaded doctors only).
- */
-export function useShowCount({ enabled, conn, queryId, clauses, search, fallback }) {
-  const viaErp = Boolean(enabled && conn && search.mode !== "client");
-  const sig = viaErp ? JSON.stringify([queryId ?? "", clauses, search]) : "";
-  const [state, setState] = useState({ sig: "", n: null });
-
-  useEffect(() => {
-    if (!sig || search.pending) return undefined;
-    let dead = false;
-    const t = setTimeout(() => {
-      countDoctors(conn, queryId, clauses, search)
-        .then((n) => {
-          if (!dead) setState({ sig, n });
-        })
-        .catch(() => {
-          if (!dead) setState({ sig, n: null });
-        });
-    }, 160);
-    return () => {
-      dead = true;
-      clearTimeout(t);
-    };
-    // `sig` stands for clauses + search + query, which are fresh arrays each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, search.pending]);
-
-  if (!enabled) return null;
-  if (!viaErp) return fallback;
-  return state.n;
-}
-
-/* ------------------------------------------------------------- top area */
-
 const FILTER_ICON = "M4 6h16M7 12h10M10 18h4";
 
 /**
  * The design's search row: the search box and, beside it, the square filter
- * button with the number of sorts and filters applied. `children` (the
- * speciality chips) follow underneath, as in the design.
+ * button with the number of sorts and filters applied. `onOpenFilter` opens
+ * the list engine's Filter / Sort panel; without it (a list with no panel)
+ * there is no button. `children` (the speciality chips) follow underneath,
+ * as in the design.
  */
-export function TopBar({ term, onTerm, applied, sheetOpen, onOpenSheet, children }) {
+export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, tiles, children }) {
   return (
     <section aria-label="Search and filters" className="dlt">
       <div className="dlt-row">
@@ -393,174 +140,310 @@ export function TopBar({ term, onTerm, applied, sheetOpen, onOpenSheet, children
             onChange={(e) => onTerm(e.target.value)}
           />
         </label>
-        <button
-          type="button"
-          onClick={onOpenSheet}
-          aria-haspopup="dialog"
-          aria-expanded={sheetOpen}
-          aria-label={applied > 0 ? `Filter and sort, ${applied} applied` : "Filter and sort"}
-          title="Filter / Sort"
-          className="dlt-f"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d={FILTER_ICON} />
-          </svg>
-          {applied > 0 ? (
-            <span aria-hidden="true" className="dlt-n">
-              {applied}
-            </span>
-          ) : null}
-        </button>
+        {onOpenFilter ? (
+          <button
+            type="button"
+            onClick={onOpenFilter}
+            aria-haspopup="dialog"
+            aria-label={applied > 0 ? `Filter and sort, ${applied} applied` : "Filter and sort"}
+            title="Filter / Sort"
+            className="dlt-f"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d={FILTER_ICON} />
+            </svg>
+            {applied > 0 ? (
+              <span aria-hidden="true" className="dlt-n">
+                {applied}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+        {onAddDoctor ? <AddDoctorButton onClick={onAddDoctor} /> : null}
       </div>
+      {tiles}
       {children}
     </section>
   );
 }
 
-/* ---------------------------------------------------------------- sheet */
-
-const CHECK = "m5 12.5 4.5 4.5L19 7.5";
-const OPTION_SKELETON_WIDTHS = ["58%", "44%", "66%", "50%", "38%", "60%"];
-const formatCount = (n) => Number(n).toLocaleString("en-IN");
-
-export function applyLabelFor(n) {
-  if (n == null) return "Show doctors";
-  return `Show ${formatCount(n)} ${n === 1 ? "doctor" : "doctors"}`;
-}
-
-function OptionRow({ radio, on, label, count, onPick }) {
+/**
+ * The design's violet "Add doctor" button (`.dr-addsq`): on a phone a square
+ * with a stethoscope and a small "+" badge; from 768px a labelled button.
+ */
+function AddDoctorButton({ onClick }) {
   return (
-    <button type="button" role={radio ? "radio" : "checkbox"} aria-checked={on} onClick={onPick} className="dfs-row">
-      <span aria-hidden="true" className="dfs-mark" data-radio={radio} data-on={on}>
-        <svg width="11" height="11" viewBox="0 0 24 24">
-          <path d={CHECK} fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    <button type="button" onClick={onClick} aria-label="Add doctor" title="Add doctor" className="dlt-add">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5 3v5a4 4 0 0 0 8 0V3M9 12v2.5a4.5 4.5 0 0 0 9 0V13" />
+        <circle cx="18" cy="11" r="2" />
+      </svg>
+      <span className="dlt-addp" aria-hidden="true">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" style={{ display: "block" }}>
+          <path d="M12 5v14M5 12h14" />
         </svg>
       </span>
-      <span className="dfs-label">{label}</span>
-      <span className="dfs-count">{count}</span>
+      <span className="dlt-addl">Add doctor</span>
+      <span aria-hidden="true" className="dlt-addb">
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#432dd7" strokeWidth="4" strokeLinecap="round">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </span>
     </button>
   );
 }
 
+const TILE_ICON = {
+  pl: "M4 21V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14M2 21h20M12 9v6M9 12h6",
+  vc: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM7 10h5M7 14h10",
+};
+
 /**
- * The design's "Filter and sort" sheet. A bottom sheet on a phone (swipe it
- * down, tap outside, Escape or Back to close without applying), the design's
- * right-hand drawer from 768px up. Choices are a DRAFT until "Show N
- * doctors": Clear empties the draft, as the design's does, and only the
- * Show button applies it.
+ * The design's "Profile progress" tiles (`.pg-tiles`), its own values.
+ * `rows`: [{ k, title, have, n, what }] -- `have` / `n` null while ERP's
+ * numbers are on their way (the tile is drawn, its bar empty, no number).
+ * `gap`: the tile tapped on ("" for none). `onTap(row)`.
  */
-export function FilterSheet({
-  open,
-  wide,
-  onClose,
-  tabs,
-  tab,
-  onTab,
-  sorts,
-  draft,
-  onPickSort,
-  onPickOption,
-  options,
-  onClear,
-  onApply,
-  applyLabel,
-}) {
-  const closeRef = useRef(null);
-  const titleId = useId();
-  const panelId = useId();
-  const current = tabs.find((t) => t.id === tab) ?? tabs[0];
-  const list = current && current.id !== "sort" ? options?.[current.id] : null;
-
+export function ProgressTiles({ rows, gap, onTap }) {
+  // The bars grow from empty once the tiles are on screen (the design's boot).
+  const [boot, setBoot] = React.useState(false);
+  React.useEffect(() => {
+    let b = 0;
+    const a = requestAnimationFrame(() => {
+      b = requestAnimationFrame(() => setBoot(true));
+    });
+    return () => {
+      cancelAnimationFrame(a);
+      cancelAnimationFrame(b);
+    };
+  }, []);
+  const on = rows.find((r) => r.k === gap);
+  const shownMiss = on && on.n != null && on.have != null ? on.n - on.have : null;
   return (
-    <Drawer.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }} side={wide ? "right" : "bottom"} backName="doctor-filter">
-      <Drawer.Portal>
-        <Drawer.Backdrop className="bg-[rgba(17,24,39,.45)]" />
-        <Drawer.Viewport>
-          <Drawer.Popup
-            aria-labelledby={titleId}
-            initialFocus={closeRef}
-            style={{ ...DOCTOR_FONT, color: "#1d293d" }}
-            className="box-border flex h-[min(620px,86vh)] max-h-[86vh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(30,42,90,.45)] outline-none md:h-full md:max-h-none md:w-[min(440px,100vw)] md:overflow-hidden md:rounded-[20px_0_0_20px] md:shadow-[-24px_0_60px_-24px_rgba(30,42,90,.45)]"
+    <div role="group" aria-label="Profile progress" className="dlt-pg">
+      {rows.map((r) => {
+        const isOn = r.k === gap;
+        const known = r.n != null && r.have != null;
+        const miss = known ? Math.max(0, r.n - r.have) : null;
+        const p = known && r.n ? (r.have / r.n) * 100 : 0;
+        const done = known && r.n > 0 && miss === 0;
+        const aria = known
+          ? `${r.title}: ${r.have} of ${r.n} doctors. ${isOn ? "Tap to show all doctors" : miss ? `Tap to show the ${miss} missing` : "All done"}`
+          : `${r.title}. ${isOn ? "Tap to show all doctors" : "Tap to show the doctors missing it"}`;
+        return (
+          <button
+            key={r.k}
+            type="button"
+            onClick={() => onTap(r)}
+            aria-pressed={isOn}
+            aria-label={aria}
+            className="dlt-tile"
+            style={{
+              animationDelay: r.k === "pl" ? "60ms" : "130ms",
+              background: isOn ? "#f1f1ff" : "linear-gradient(180deg,#ffffff,#f7f7ff)",
+              borderColor: isOn ? "#432dd7" : "#e4e6f1",
+              boxShadow: isOn ? "0 0 0 3px rgba(67,45,215,.12)" : "0 1px 2px rgba(30,42,90,.06)",
+            }}
           >
-            <div aria-hidden="true" className="flex flex-none justify-center pt-2 md:hidden">
-              <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[#d1d5db]" />
-            </div>
-
-            <div className="dfs-head">
-              <Drawer.Title render={<h2 id={titleId} className="dfs-title" />}>Filter and sort</Drawer.Title>
-              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="dfs-x">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
-                </svg>
-              </button>
-            </div>
-
-            <div className="dfs-body">
-              <Drawer.Content role="tablist" aria-orientation="vertical" aria-label="Filter by" className="dfs-tabs">
-                {tabs.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={t.id === current?.id}
-                    aria-controls={panelId}
-                    onClick={() => onTab(t.id)}
-                    className="dfs-tab"
-                  >
-                    {t.name}
-                    {t.n > 0 ? <span className="dfs-badge">{t.n}</span> : null}
-                  </button>
-                ))}
-              </Drawer.Content>
-
-              <Drawer.Content role="tabpanel" id={panelId} aria-label={current?.name} className="dfs-panel">
-                {current?.id === "sort"
-                  ? sorts.map((s) => (
-                      <OptionRow
-                        key={s.id}
-                        radio
-                        on={draft.sort === s.id}
-                        label={s.label}
-                        count=""
-                        onPick={() => onPickSort(draft.sort === s.id ? "" : s.id)}
-                      />
-                    ))
-                  : list
-                    ? list.map((o) => (
-                        <OptionRow
-                          key={o.key}
-                          radio={false}
-                          on={Boolean(draft.picks[current.id]?.[o.key])}
-                          label={o.label}
-                          count={formatCount(o.count)}
-                          onPick={() => onPickOption(current.id, o)}
-                        />
-                      ))
-                    : (
-                      <div role="status">
-                        <span className="sr-only">Loading options…</span>
-                        {OPTION_SKELETON_WIDTHS.map((w, i) => (
-                          <div key={i} aria-hidden="true" className="dfs-sk">
-                            <span className="dr-sk h-5 w-5 flex-none rounded-md" />
-                            <span className="dr-sk h-3 rounded" style={{ width: w }} />
-                          </div>
-                        ))}
-                      </div>
+            <span
+              aria-hidden="true"
+              className="dlt-tic"
+              style={{
+                background: isOn ? "linear-gradient(145deg,#6d5df6,#432dd7)" : "linear-gradient(145deg,#f3f2ff,#e4e2fd)",
+                color: isOn ? "#fff" : "#432dd7",
+                boxShadow: isOn
+                  ? "inset 0 1px 0 rgba(255,255,255,.25),0 4px 8px -4px rgba(67,45,215,.7)"
+                  : "inset 0 0 0 1px rgba(67,45,215,.08)",
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <path d={TILE_ICON[r.k]} />
+              </svg>
+            </span>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+              <span className="dlt-ttl">{r.title}</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 16 }}>
+                <span aria-hidden="true" className="dlt-trk" style={{ background: isOn ? "#dcd9fb" : "#e9ebf5" }}>
+                  {known ? (
+                    <span
+                      className="dlt-fill"
+                      data-live={miss && r.n ? "1" : "0"}
+                      style={{
+                        background: miss ? "linear-gradient(90deg,#8b7cf8,#432dd7)" : "linear-gradient(90deg,#34d399,#15803d)",
+                        transform: `translateX(-${(100 - (boot ? p : 0)).toFixed(1)}%)`,
+                      }}
+                    />
+                  ) : null}
+                </span>
+                {known || isOn ? (
+                  <span className="dlt-num">
+                    {done ? (
+                      <span aria-hidden="true" className="dlt-ok">
+                        <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="m5 12.5 4.5 4.5L19 7.5" />
+                        </svg>
+                      </span>
+                    ) : null}
+                    {!isOn ? (
+                      <span>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: miss ? "#1e2a5a" : "#15803d" }}>{formatNum(r.have)}</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: "#6a7282" }}>/{formatNum(r.n)}</span>
+                      </span>
+                    ) : (
+                      <span className="dlt-miss">
+                        {miss != null ? (
+                          <span style={{ display: "inline-grid", placeItems: "center", minWidth: 16, height: 14, padding: "0 4px", boxSizing: "border-box", borderRadius: 999, background: "#432dd7", color: "#fff", fontSize: 10.5, fontWeight: 700, lineHeight: 1 }}>
+                            {formatNum(miss)}
+                          </span>
+                        ) : null}
+                        <span style={{ fontSize: 11, fontWeight: 600, lineHeight: 1 }}>missing</span>
+                      </span>
                     )}
-              </Drawer.Content>
-            </div>
+                  </span>
+                ) : null}
+              </span>
+            </span>
+            {isOn ? (
+              <span aria-hidden="true" className="dlt-x">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+      <span aria-live="polite" className="sr-only">
+        {on ? `Showing ${shownMiss != null ? `${shownMiss} ` : ""}doctors without ${on.what}` : "Showing all doctors"}
+      </span>
+    </div>
+  );
+}
 
-            <div className="dfs-foot">
-              <button type="button" onClick={onClear} className="dfs-btn dfs-clear">
-                Clear
-              </button>
-              <button type="button" onClick={onApply} className="dfs-btn dfs-apply">
-                {applyLabel}
-              </button>
-            </div>
-          </Drawer.Popup>
-        </Drawer.Viewport>
-      </Drawer.Portal>
-    </Drawer.Root>
+/** 33109 -> "33,109", as the list's own counts are written. */
+function formatNum(n) {
+  return Number.isFinite(n) ? n.toLocaleString("en-IN") : "";
+}
+
+/**
+ * The design's row under the chips: "Select" on the left (list only), the
+ * "List | Map" switch on the right.
+ */
+// onView null: no List | Map switch. onToggleSelect null: no Select button.
+export function ViewRow({ view, onView, selecting, onToggleSelect }) {
+  const seg = (on) => ({
+    background: on ? "#1e2a5a" : "transparent",
+    color: on ? "#fff" : "#4a5565",
+    boxShadow: on ? "0 2px 6px -2px rgba(30,42,90,.55)" : "none",
+  });
+  return (
+    <div className="dlt-vrow">
+      {onView ? (
+      <div role="group" aria-label="View doctors as" className="dlt-seg">
+        <button type="button" aria-pressed={view === "list"} onClick={() => onView("list")} className="dlt-segb" style={seg(view === "list")}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+            <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+          </svg>
+          List
+        </button>
+        <button type="button" aria-pressed={view === "map"} onClick={() => onView("map")} className="dlt-segb" style={seg(view === "map")}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
+            <circle cx="12" cy="10" r="2.5" />
+          </svg>
+          Map
+        </button>
+      </div>
+      ) : null}
+      {view === "list" && onToggleSelect ? (
+        <button type="button" onClick={onToggleSelect} aria-pressed={Boolean(selecting)} className="dlt-sel">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
+            <path d="m8 12.5 3 3 5-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {selecting ? "Done" : "Select"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ map states */
+
+// The map box's own look (DoctorMapView), so the box does not jump when the
+// map arrives in it.
+const MAP_BOX = {
+  position: "relative",
+  display: "grid",
+  placeItems: "center",
+  alignContent: "center",
+  gap: 10,
+  height: "max(300px, calc(100dvh - 362px - env(safe-area-inset-bottom)))",
+  padding: 24,
+  boxSizing: "border-box",
+  borderRadius: 16,
+  border: "1px solid #e3e6ee",
+  background: "#e8ecf2",
+  textAlign: "center",
+};
+
+/**
+ * The Map view while its doctors load, when they could not be loaded, or
+ * when none of them has a location. `kind` is "loading" | "error" | "empty".
+ */
+export function MapStatus({ kind, onRetry }) {
+  if (kind === "loading") {
+    return (
+      <div role="status" aria-busy="true" style={MAP_BOX}>
+        <svg className="dlt-spin" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="#c7cbe0" strokeWidth="2.5" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke="#432dd7" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+        <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "#4a5565" }}>Loading doctors for the map…</p>
+      </div>
+    );
+  }
+  if (kind === "error") {
+    return (
+      <div role="alert" style={{ ...MAP_BOX, background: "#fff" }}>
+        <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#1e2a5a" }}>Couldn’t load the map</p>
+        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "#6a7282" }}>Check your connection and try again.</p>
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="dlt-press"
+            style={{ marginTop: 4, height: 44, padding: "0 20px", border: 0, borderRadius: 12, background: "#432dd7", color: "#fff", font: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+          >
+            Try again
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div role="status" style={{ ...MAP_BOX, background: "#fff" }}>
+      <span aria-hidden="true" style={{ display: "grid", placeItems: "center", width: 48, height: 48, borderRadius: 14, background: "#eef2ff", color: "#432dd7" }}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
+          <circle cx="12" cy="10" r="2.5" />
+        </svg>
+      </span>
+      <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#1e2a5a" }}>No doctor on the map</p>
+      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "#6a7282" }}>None of these doctors has a location saved yet.</p>
+    </div>
+  );
+}
+
+/** "Showing 1,000 of 4,210, use filters to narrow" above the map, when it holds only some. */
+export function MapCapNote({ shown, total }) {
+  return (
+    <p role="status" style={{ display: "flex", alignItems: "center", gap: 6, margin: "0 2px 8px", fontSize: 12.5, lineHeight: 1.4, color: "#4a5565" }}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6a7282" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 8v.01" />
+      </svg>
+      <span>{`Showing ${formatNum(shown)} of ${formatNum(total)}, use filters to narrow`}</span>
+    </p>
   );
 }
