@@ -17,39 +17,23 @@ import EmployeeTeamTree from "./EmployeeTeamTree";
  * reports-to.
  * Footer: a single primary action ("View profile").
  *
- * DATA: give it the signed-in user's ERP `token` and nothing else. The card works out
- * who the token belongs to (frappe.auth.get_logged_user → Employee.user_id, Active
- * record first) and fills every field itself. `show="manager"` shows the person they
- * report to instead. `url` defaults to the app's configured ERP.
+ * DATA: the signed-in user's ERP `token` is the only input ("key:secret", with or
+ * without the "token " prefix). The card works out who the token belongs to
+ * (frappe.auth.get_logged_user → Employee.user_id, Active record first) and fetches
+ * every field itself; there are no per-field props. `show="manager"` shows the person
+ * they report to instead. `url` defaults to the app's configured ERP.
  *
- * The per-field props below still work as OVERRIDES: a bound value wins over the
- * fetched one (so an old Studio binding keeps working until it is removed). The
- * fetched fields map like this:
- *   name          <- employee_name           ("Janardhanan A")
- *   designation   <- designation__name        ("Zonal Sales Manager")
- *   status        <- status                   ("ACTIVE" — cased for display)
- *   hq            <- fsl_hq__name             ("HQ-Chennai")
- *   email         <- company_email
- *   employeeCode  <- employee / name          ("E00004")
- *   reportsTo     <- reports_to.employee_name (or its designation)
- *   avatarUrl     <- userAvatar               (the data:image/svg+xml avatar)
- *   initial       <- Initial                  ("J" — auto-derived from name if empty)
+ * Fields: name, designation, status, HQ (fsl_hq), company email (user_id when empty),
+ * employee code, territory (the seat's — Role Profile.custom_territory), reports-to name, ERP profile photo
+ * (the initial on a tinted circle when there is none or it fails to load).
  *
- * The seat code (role_id / custom_role_profile__name) is NOT shown by default — it says
- * the same thing as the HQ in the header, and "HQ-Chennai" reads better than
- * "SM-Aura_CHN_CBE_MDU_KER". Bind `territory` only if you want the raw code instead
- * (then clear `hq` so the two don't repeat each other).
- *
- * There is NO demo/fallback data. Until name, employeeCode or email has a value the
- * card renders a shimmer skeleton (or force it with `loading`; `loading={false}`
- * turns the automatic skeleton off).
+ * While loading it shows a shimmer; a bad token or a refused read says so.
  *
  * TEAM: with a token, a "Team · N" row sits under the details. It opens the people
  * who report to this employee (Employee.reports_to), and anyone with their own team
  * opens the same way, level by level. Nobody under them (a BE) = no row at all.
  *
- * Rows with an empty value hide themselves, so the card never shows a blank field —
- * that's also how you drop a row you don't want (leave its prop empty).
+ * Rows with an empty value hide themselves, so the card never shows a blank field.
  *
  * Status tone (`statusTone`, default "auto") is derived from the status TEXT:
  * "active" → green, "inactive"/"suspended" → amber, "left" → grey. Pass a tone to override.
@@ -264,41 +248,27 @@ export default function EmployeeProfileCard({
   teamOpen = false,                    // start opened
   onTeamMemberClick,                   // (employeeId) => void
 
-  // ---- identity (header) ----
-  name,                               // employee_name
-  designation,                        // designation__name
-  status,                             // status — displayed title-cased
+  // ---- look ----
   statusTone = "auto",                 // "auto" | "active" | "inactive" | "left"
-  hq,                                 // fsl_hq__name
-  avatarUrl,                           // userAvatar (data URI or any image URL)
-  initial,                             // Initial — falls back to the first letter of `name`
   avatarBg = "#dbeafe",
   avatarColor = "#2563eb",
 
-  // ---- detail rows (each hides itself when its value is empty) ----
-  email,                              // company_email
+  // ---- row labels (each row hides itself when its value is empty) ----
   emailLabel = "Company email",
-  employeeCode,                       // employee / name
   employeeCodeLabel = "Employee code",
-  territory,                          // role_id / custom_role_profile__name — OPT-IN: same data as `hq`
   territoryLabel = "Territory",
-  reportsTo,                          // reports_to.employee_name (or its designation)
   reportsToLabel = "Reports to",
-
-  // ---- loading ----
-  loading,                             // true = skeleton, false = never skeleton; unset = skeleton until name/code/email arrive
 
   // ---- behaviour ----
   showCopy = true,                    // copy button on every row
   onCopy,                              // (field, value) => void
   linkEmail = true,                    // render the email as a mailto: link
-  onCardClick,                         // (value) => void — click the card body
-  value,                               // id handed back by onCardClick / used as a key
+  onCardClick,                         // (employeeId) => void — click the card body
 
   // ---- footer action ----
   showButton = true,
   buttonLabel = "View profile",
-  onViewProfile,                       // (value) => void
+  onViewProfile,                       // (employeeId) => void
   fullWidthButton = false,
   disabled = false,
 
@@ -311,20 +281,11 @@ export default function EmployeeProfileCard({
 }) {
   ensureStyles();
 
-  // Token mode: fetch, then let any bound prop win over the fetched value.
+  // Everything comes from the token.
   const live = useEmployeeCard({ url, token, employee, who: show });
   const got = live.data || {};
-  const pick = (prop, key) => (clean(prop) ? prop : got[key]);
-  name = pick(name, "name");
-  designation = pick(designation, "designation");
-  status = pick(status, "status");
-  hq = pick(hq, "hq");
-  email = pick(email, "email");
-  employeeCode = pick(employeeCode, "employeeCode");
-  territory = pick(territory, "territory");
-  reportsTo = pick(reportsTo, "reportsTo");
-  avatarUrl = pick(avatarUrl, "avatarUrl");
-  if (value === undefined || value === null || value === "") value = got.id;
+  const { name, designation, status, hq, email, employeeCode, territory, reportsTo, avatarUrl } = got;
+  const value = got.id;
 
   // A profile photo that fails to load falls back to the initial.
   const [imgFailed, setImgFailed] = React.useState(false);
@@ -367,25 +328,29 @@ export default function EmployeeProfileCard({
     ...style,
   };
 
-  const avatarInitial = clean(initial) || initialOf(name);
+  const avatarInitial = initialOf(name);
 
   // No demo fallback data: until the record arrives, show a skeleton instead of a
   // half-empty (or someone else's) card.
   const hasData = !!(clean(name) || clean(employeeCode) || clean(email));
 
-  // Token given but nothing to show: say why instead of shimmering forever.
-  const failed = !!clean(token) && !live.loading && !hasData && (live.error || got.empty);
-  if (failed && loading !== true) {
+  // Nothing to show: say why instead of shimmering forever.
+  const notice = !clean(token)
+    ? "Needs an auth token"
+    : !live.loading && !hasData && (live.error || got.empty)
+      ? got.empty ? "No manager on record" : "Couldn't load profile"
+      : "";
+  if (notice) {
     return (
       <div className={["eep-card", className || ""].filter(Boolean).join(" ")} style={cssVars}>
         <div className="eep-head" title={live.error || ""}>
-          <span className="eep-designation">{got.empty ? "No manager on record" : "Couldn't load profile"}</span>
+          <span className="eep-designation">{notice}</span>
         </div>
       </div>
     );
   }
 
-  const showSkeleton = loading === true || (loading !== false && !hasData);
+  const showSkeleton = !hasData;
 
   if (showSkeleton) {
     const bar = (w, h) => <span className="eep-sk" style={{ width: w, height: h }} />;

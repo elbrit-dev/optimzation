@@ -180,6 +180,36 @@ export function fetchEmployeeName(conn, id) {
   });
 }
 
+/* The seat's (Role Profile's) territory -- the HQ the role works, which is
+   what "Territory" means here. It can differ from the person's own HQ
+   (ABM2-ELBR-CO-ERO works HQ-Salem). null when the seat can't be read. */
+export function fetchSeatTerritory(conn, seat) {
+  if (!seat) return Promise.resolve(null);
+  return cached(conn, `seat-territory|${seat}`, async () => {
+    try {
+      return await firstAnswer([
+        async () => {
+          const rows = (await rest(conn, listPath("Role Profile", { fields: ["name", "custom_territory"], filters: [["name", "=", seat]], limit: 1 }))).data;
+          if (!rows?.[0]) throw new Error("not found");
+          return text(rows[0].custom_territory) || null;
+        },
+        async () => {
+          const rows = edges(
+            await gql(conn, `query SeatTerritory($f: [DBFilterInput]) { RoleProfiles(first: 1, filter: $f) { edges { node { name custom_territory__name } } } }`, {
+              f: [eq("name", seat)],
+            }),
+            "RoleProfiles",
+          );
+          if (!rows[0]) throw new Error("not found");
+          return text(rows[0].custom_territory__name) || null;
+        },
+      ]);
+    } catch {
+      return null;
+    }
+  });
+}
+
 /* HRMS's own leave balances (the leave form's call). */
 export function fetchLeaveDetails(conn, employee, date) {
   return cached(conn, `emp-leave|${employee}|${date}`, async () => {
@@ -422,7 +452,10 @@ export async function loadEmployeeCard(conn, { employee, who = "self" } = {}) {
     if (!id) return { empty: true };
   }
   const e = await fetchEmployee(conn, id);
-  const boss = await fetchEmployeeName(conn, e.reports_to);
+  const [boss, seatTerritory] = await Promise.all([
+    fetchEmployeeName(conn, e.reports_to),
+    fetchSeatTerritory(conn, text(e.custom_role_profile)),
+  ]);
   return {
     id: e.name,
     name: text(e.employee_name) || e.name,
@@ -431,7 +464,7 @@ export async function loadEmployeeCard(conn, { employee, who = "self" } = {}) {
     hq: text(e.fsl_hq),
     email: text(e.company_email) || (/^vacant/i.test(text(e.user_id)) ? "" : text(e.user_id)),
     employeeCode: e.name,
-    territory: text(e.custom_territory) || text(e.fsl_hq),
+    territory: seatTerritory || text(e.custom_territory) || text(e.fsl_hq),
     reportsTo: text(boss?.employee_name) || text(e.reports_to),
     avatarUrl: absoluteFileUrl(conn, e.image),
   };
@@ -439,7 +472,7 @@ export async function loadEmployeeCard(conn, { employee, who = "self" } = {}) {
 
 /* ------------------------------ profile page ----------------------------- */
 
-function shapeProfile(conn, e, boss) {
+function shapeProfile(conn, e, boss, seatTerritory) {
   const name = text(e.employee_name) || e.name;
   const emergency = text(e.person_to_be_contacted) ? `${text(e.person_to_be_contacted)}${text(e.relation) ? ` (${text(e.relation).toLowerCase()})` : ""}` : "";
   const bossText = boss ? `${text(boss.employee_name) || boss.name} (${boss.name})` : text(e.reports_to);
@@ -496,6 +529,7 @@ function shapeProfile(conn, e, boss) {
         { label: "Employment type", value: text(e.employment_type) },
         { label: "Reports to", value: bossText },
         { label: "Role profile", value: text(e.custom_role_profile), copy: true },
+        { label: "Territory", value: seatTerritory || text(e.custom_territory) },
         { label: "Branch", value: text(e.branch) },
         { label: "Work state", value: text(e.custom_work_state) },
         { label: "Leave approver", value: text(e.leave_approver) },
@@ -659,8 +693,9 @@ export async function loadMyProfile(conn, { employee } = {}) {
   const e = await fetchEmployee(conn, id);
   const today = isoToday();
 
-  const [boss, leave, slips, files] = await Promise.all([
+  const [boss, seatTerritory, leave, slips, files] = await Promise.all([
     fetchEmployeeName(conn, e.reports_to),
+    fetchSeatTerritory(conn, text(e.custom_role_profile)),
     settle(fetchLeaveDetails(conn, id, today)),
     settle(fetchSalarySlips(conn, id)),
     settle(fetchEmployeeFiles(conn, id)),
@@ -669,7 +704,7 @@ export async function loadMyProfile(conn, { employee } = {}) {
   const full = latestName ? await settle(fetchSalarySlip(conn, latestName)) : { value: null };
 
   const leaveDetails = leave.value && Object.keys(leave.value.leave_allocation || {}).length ? leave.value : full.value ? leaveFromSlip(full.value) : leave.value;
-  const profile = shapeProfile(conn, e, boss);
+  const profile = shapeProfile(conn, e, boss, seatTerritory);
 
   const errors = {};
   if (leave.error && !full.value) errors.leaveBalance = leave.error.message;
