@@ -1,0 +1,162 @@
+// pages/api/claims/upload-view.js
+//
+// GET ?month=YYYY-MM   x-erp-endpoint / x-erp-token: the rep's own
+//
+// THE UPLOAD BILLS SCREEN'S DATA (9 Dec 2026, the user: "amounts from the trip engine"). Every amount here is
+// the live trip engine's own (ERP field_trip_engine, the same numbers the claim pays -- role rules, car pools,
+// tickets against the fare, the arrival night and return day); the bill engine (ERP field_bill_trips) gives
+// only the bills to check and the bills it does not pay, with why. Nothing is priced here.
+// -> { month, hq, towns, counts, to_check, checked, sections: { car, cab, trips, other } }
+
+import { allowedErpHosts } from "../../../lib/erpServer";
+import { canClaimCabs } from "../../../shared/calendar/lib/field-expenses/claim-rules";
+
+const tokenHeader = (t) => (/^(token|bearer)\s/i.test(t) ? t : `token ${t}`);
+const KINDS = ["stays", "foods", "travels", "fuels", "tolls"];
+const r0 = (n) => Math.round(Number(n) || 0);
+
+async function erp(origin, auth, method, params) {
+  const r = await fetch(`${origin}/api/method/${method}?${new URLSearchParams(params)}`, { headers: { ...auth, Accept: "application/json" }, redirect: "manual" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    let msg = "";
+    try {
+      msg = JSON.parse(JSON.parse(j._server_messages)[0]).message;
+    } catch {
+      msg = String(j.exception || "").split(":").slice(1).join(":").trim();
+    }
+    throw Object.assign(new Error(msg || `ERP HTTP ${r.status}`), { status: r.status === 403 ? 403 : 502 });
+  }
+  return j.message;
+}
+
+export function buildSections(bv, st, { canCab }) {
+  const checked = Object.fromEntries((bv.checked || []).map((c) => [c.name, c]));
+  const item = (b, extra = {}) => {
+    const c = checked[b.fp] || {};
+    const v = c.values || {};
+    return {
+      name: b.fp,
+      file_url: b.url || c.file_url,
+      kind: v.kind || String(b.kind || "").toLowerCase(),
+      title: v.vendor || b.vendor || "Bill",
+      sub: extra.sub ?? (b.nights?.length > 1 ? `${b.nights.length} nights` : ""),
+      amount: r0(b.billed ?? b.amount),
+      date: b.date || null,
+      nights: b.nights || [],
+      ...(extra.why ? { why: extra.why, sub: extra.why } : {}),
+    };
+  };
+  const placed = new Set();
+  const other = [...(bv.sections?.other || [])];
+  const trips = [];
+  const pools = new Map();
+  for (const v of st.view || []) {
+    const t = v.trip || {};
+    const c = v.calc || {};
+    const cl = v.claim || {};
+    const bills = KINDS.flatMap((k) => (cl[k] || []).filter((b) => b.fp && checked[b.fp]).map((b) => ({ k, b })));
+    bills.forEach(({ b }) => placed.add(b.fp));
+    // own car: the request's pool (fuel billed, its cap, what is paid) -- once per request
+    if (c.carPool?.req) {
+      const key = c.carPool.req.id || `${c.carPool.from}..${c.carPool.to}`;
+      if (!pools.has(key)) pools.set(key, { used: r0(c.carPool.paid), cap: r0(c.carPool.cap), bills: [] });
+    }
+    for (const { k, b } of bills.filter((x) => x.k === "fuels")) {
+      const p = c.carPool?.req ? pools.get(c.carPool.req.id || `${c.carPool.from}..${c.carPool.to}`) : null;
+      if (p && c.carAllowed) p.bills.push(item(b));
+      else other.push(item(b, { why: c.carAllowed ? "no approved car request for this trip" : "own car is not part of your role" }));
+      void k;
+    }
+    const daBills = bills.filter((x) => x.k === "stays" || x.k === "foods");
+    const tickets = bills.filter((x) => x.k === "travels");
+    if (!c.billsAllowed) daBills.forEach(({ b }) => other.push(item(b, { why: c.fullNoBill ? "your outstation DA is already paid in full" : "stay / food bills are not part of your role" })));
+    if (!c.travelAllowed) tickets.forEach(({ b }) => other.push(item(b, { why: "tickets are not paid on this trip" })));
+    const showDa = c.billsAllowed ? daBills : [];
+    const showTk = c.travelAllowed ? tickets : [];
+    if (t.kind !== "tour" && !showDa.length && !showTk.length) continue;
+    const pool = c.pool || {};
+    const nights = (c.nights || []).map((n) => ({ ...n }));
+    const nightOf = new Map(nights.map((n) => [n.date, n]));
+    const days = new Map();
+    const day = (date) => {
+      if (!days.has(date)) {
+        const n = nightOf.get(date);
+        const own = n ? Math.min(r0(n.billSum), r0(n.paid)) : 0;
+        days.set(date, n
+          ? { date, limit: r0(n.full), da: r0(n.paid), own, base: Math.max(0, r0(n.paid) - own), moved: 0, bills: [], ...(n.eve ? { note: "arrival night" } : n.returnDay ? { note: "return day" } : {}) }
+          : { date, limit: 0, bills: [] });
+      }
+      return days.get(date);
+    };
+    nights.forEach((n) => day(n.date));
+    for (const { b } of showDa) {
+      const at = (b.nights && b.nights[0]) || b.date;
+      // a stay / food bill on a day that pays no DA (a return day with no visit there, a day off mid-trip): shown, not paid
+      day(at).bills.push(nightOf.has(at) ? item(b) : item(b, { sub: "not paid — no DA that day" }));
+    }
+    const td = new Map((c.travelDays ? Object.values(c.travelDays) : []).map((x) => [x.date, x]));
+    for (const { b } of showTk) {
+      const x = [...td.values()].find((y) => y.date === b.date) || td.get(b.date);
+      const sub = x ? (x.extra > 0 ? `₹${r0(x.extra).toLocaleString("en-IN")} over the fare` : "the fare is paid instead") : "";
+      day(b.date).bills.push(item(b, { sub }));
+    }
+    // pool.paid already holds the top-up to half (claim-rules / trip engine nightsPaid + tripTopUp)
+    const da = pool.on ? r0(pool.paid) : r0(pool.half);
+    trips.push({
+      from: t.eve && nights.some((n) => n.eve) ? t.eve : t.from,
+      to: t.to,
+      name: t.name || "Trip",
+      da,
+      limit: r0(pool.full),
+      ta: r0(c.ta),
+      days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    });
+  }
+  // cab: the bill engine's list, paid only to SM / ZSM
+  const cabBills = bv.sections?.cab?.bills || [];
+  const cab = canCab && cabBills.length ? { total: r0(cabBills.reduce((a, b) => a + (Number(b.amount) || 0), 0)), bills: cabBills } : null;
+  if (!canCab) cabBills.forEach((b) => other.push({ ...b, why: "cab bills are paid only to SM / ZSM", sub: "cab bills are paid only to SM / ZSM" }));
+  // a checked bill the bill engine pays but no card took (e.g. no trip card on its date)
+  const seenOther = new Set(other.map((o) => o.name));
+  const engPaid = [...(bv.sections?.car?.bills || []), ...(bv.sections?.trips || []).flatMap((t) => (t.days || []).flatMap((d) => d.bills || []))];
+  const noCards = !(st.cards || []).length;
+  const waitWhy = noCards ? "this month's trips aren't built yet — the bill goes on its trip once they are" : "not on a trip card yet — reload in a moment";
+  for (const b of engPaid) if (!placed.has(b.name) && !seenOther.has(b.name)) other.push({ ...b, why: waitWhy, sub: waitWhy });
+  const carList = [...pools.values()].filter((p) => p.bills.length);
+  const car = carList.length ? { used: carList.reduce((a, p) => a + p.used, 0), cap: carList.reduce((a, p) => a + p.cap, 0), bills: carList.flatMap((p) => p.bills).sort((a, b) => String(a.date).localeCompare(String(b.date))) } : null;
+  return { car, cab, trips, other };
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).json({ error: "Method not allowed." });
+  }
+  const userErp = String(req.headers["x-erp-token"] || "").trim();
+  if (!userErp) return res.status(401).json({ error: "Sign in again." });
+  const month = String(req.query.month || "");
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: "Which month?" });
+  let origin;
+  try {
+    const url = new URL(String(req.headers["x-erp-endpoint"] || ""));
+    if (!allowedErpHosts().has(url.host.toLowerCase())) throw new Error("host");
+    origin = url.origin;
+  } catch {
+    return res.status(400).json({ error: "That ERP is not one this app talks to." });
+  }
+  const auth = { Authorization: tokenHeader(userErp) };
+  try {
+    const [bv, st, fm] = await Promise.all([
+      erp(origin, auth, "field_bill_trips", { action: "view", month }),
+      erp(origin, auth, "field_trip_engine", { action: "state", month }),
+      erp(origin, auth, "field_expense_month", { month }).catch(() => null),
+    ]);
+    const emp = fm?.employee || {};
+    const sections = buildSections(bv, st, { canCab: canClaimCabs(emp.role, emp.seat) });
+    return res.status(200).json({ month, hq: bv.hq, towns: bv.towns, counts: bv.counts, to_check: bv.to_check, checked: bv.checked, sections });
+  } catch (e) {
+    console.error("upload-view:", e.message);
+    return res.status(e.status || 502).json({ error: e.message });
+  }
+}

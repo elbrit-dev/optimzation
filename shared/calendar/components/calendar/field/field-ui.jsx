@@ -88,6 +88,7 @@ import {
 } from "@calendar/lib/field-expenses/trip-help";
 import { NonReportCard, NonReportDayRow, NonReportSheet } from "@calendar/components/calendar/field/field-nonreport";
 import { CabSheet, useCabActions } from "@calendar/components/calendar/field/field-cab";
+import { UploadBillsCard } from "@calendar/components/calendar/field/field-upload";
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { BlockCard, CarCabCard, CarCabSheetV2, FieldBarSummary, HelpCard, HelpSheet, OwnCarSection, blocksOf, useCarCab, useFuelUpload } from "@calendar/components/calendar/field/field-cards";
 
@@ -167,7 +168,11 @@ export function FieldStrip() {
   let left;
   let right = null;
   if (f.status === "loading" || f.status === "idle") left = "loading…";
-  else if (f.status === "error") left = f.error?.code === "no-month" ? `${m} not built yet` : f.error?.status === 401 || f.error?.status === 403 ? "sign in again" : "TA/DA unavailable";
+  else if (f.status === "error")
+    left =
+      f.error?.code === "no-month" ? `${m} not built yet`
+      : f.error?.code === "erp-trips" ? "trips couldn't load — tap to retry"
+      : f.error?.status === 401 || f.error?.status === 403 ? "sign in again" : "TA/DA unavailable";
   else {
     left = toClaim.length
       ? `${toClaim.length} to claim`
@@ -192,8 +197,8 @@ export function FieldStrip() {
     <div className="shrink-0 bg-white px-3 pb-2 pt-1.5">
       <button
         type="button"
-        disabled={!canOpen}
-        onClick={f.toggleStrip}
+        disabled={!canOpen && f.error?.code !== "erp-trips"}
+        onClick={f.error?.code === "erp-trips" ? f.retryErp : f.toggleStrip}
         aria-expanded={!!f.stripOpen}
         className="relative flex min-h-[42px] w-full items-center gap-1.5 overflow-hidden rounded-[14px] border border-gray-200 bg-white pl-2 pr-2 text-left text-[12px] shadow-sm active:opacity-80"
       >
@@ -226,7 +231,7 @@ export function FieldStrip() {
                 (an OS card each, an HQ & EQ card per run of local days), the summary last.
                 Was: LocalCard, NonReportCard, CabCard, the OS TripCards, the rest. */}
             <HelpCard />
-            <CarCabCard />
+            {f.uploadBills ? <UploadBillsCard /> : <CarCabCard />}
             {/* the working days with nothing on record (19 Nov 2026): say what was done */}
             <NonReportCard />
             {blocksOf(f.claimed, isLocalTrip).map((b) => (
@@ -2027,7 +2032,7 @@ function TripSheet({ item }) {
                     </span>
                     <small className="truncate text-[10.5px] leading-tight text-gray-500">
                       {n.eve
-                        ? "arrival night"
+                        ? "arrival night · in the trip's limit"
                         : !calc.pool.on
                           ? "no bill · 50 %"
                           : [s.bills ? `bills ${inr(s.bills)}` : "no bill", s.moved ? `+${inr(s.moved)} from other days` : null].filter(Boolean).join(" · ")}
@@ -2211,9 +2216,8 @@ function TripSheet({ item }) {
           {calc.eveNight && (
             <p className="mt-2 flex items-start gap-1.5 text-[12.5px] leading-snug text-gray-700">
               <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              {`Arrival night ${dayLabel(calc.eveNight.date)} (travelled the day before): stay ${inr(calc.eveNight.paid)}${
-                calc.eveNight.capped ? ` — kept to the trip's full DA ${inr(calc.eveNight.full)}` : ""
-              }.`}
+              {/* 9 Dec 2026 (the user): never an extra night -- counted inside the trip's limit */}
+              {`Arrival night ${dayLabel(calc.eveNight.date)} (travelled the day before): its stay counts in this trip's DA — the limit is the outstation days only, not an extra night.`}
             </p>
           )}
         </div>
@@ -2257,7 +2261,13 @@ function TripSheet({ item }) {
             </span>
           ) : null;
         })()}
-        {editable && !confirming && (stayFood || fuelOn || travelOn) && (
+        {editable && !confirming && (stayFood || fuelOn || travelOn) && f.uploadBills && (
+          <p className="flex items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-gray-200 bg-gray-50 px-4 py-2.5 text-[13px] font-semibold text-gray-600">
+            <Camera className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+            {"Add this trip's bills on the Upload bills card — they come onto the trip by themselves."}
+          </p>
+        )}
+        {editable && !confirming && (stayFood || fuelOn || travelOn) && !f.uploadBills && (
           <button
             type="button"
             onClick={() => scan(upSlot)}

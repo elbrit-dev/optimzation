@@ -16,6 +16,7 @@ import * as store from "@calendar/lib/field-expenses/trip-claims-store";
 import * as monthErp from "@calendar/lib/field-expenses/erp-claim";
 import { listMyBills, releaseTripBill, restoreLegacyBill, saveBillCard } from "@calendar/lib/field-expenses/bill-reader";
 import { helpSummary, listMonthHelp } from "@calendar/lib/field-expenses/trip-help";
+import { fetchUploadOn } from "@calendar/lib/field-expenses/upload-bills-api";
 import { addBillErp, deviceId, fetchTripState, handOver, handedOver, impersonating, markHandedOver, recallErp, removeBillErp, submitErp } from "@calendar/lib/field-expenses/erp-trips";
 
 const FieldContext = createContext(null);
@@ -73,6 +74,8 @@ export function FieldExpensesProvider({ children }) {
   // only someone the ERP names asks it for trips (the month's data says so): nobody else costs the ERP anything
   const erpKey = emp && viewingSelf && state.data?.erpMode ? `${emp}|${month}` : null;
   const [erp, setErp] = useState({ key: null, mode: "local", data: null, handover: null });
+  // "tap to retry" when the ERP's view could not be read (9 Dec 2026)
+  const [erpTry, setErpTry] = useState(0);
   useEffect(() => {
     if (!erpKey) return undefined;
     let alive = true;
@@ -80,6 +83,9 @@ export function FieldExpensesProvider({ children }) {
       const data = await fetchTripState(month);
       if (!alive) return;
       if (!data.erp) return setErp({ key: erpKey, mode: "local", data: null, handover: null });
+      // 9 Dec 2026 (the user): the rules live on the server only -- an answer without the ERP's priced view
+      // is shown as unavailable, never priced here
+      if (!Array.isArray(data.view)) return setErp({ key: erpKey, mode: "error", data: null, handover: null, error: new Error("old engine") });
       // handed over already -- or someone else using the account here (impersonation): just the ERP's view, nothing handed over
       if (handedOver(erpKey) || impersonating()) return setErp({ key: erpKey, mode: "erp", data, handover: null });
       const r = await handOver(month, store.loadClaims(emp), deviceId(), typeof window !== "undefined" ? window.location.host : "");
@@ -87,13 +93,30 @@ export function FieldExpensesProvider({ children }) {
       if (r.handover?.ok) {
         markHandedOver(erpKey, r.handover.sync);
         setErp({ key: erpKey, mode: "erp", data: r, handover: r.handover });
-      } else setErp({ key: erpKey, mode: "local", data: null, handover: r.handover || null, enabled: true });
-    })().catch(() => alive && setErp({ key: erpKey, mode: "local", data: null, handover: null }));
+      } else if (Array.isArray(r.view)) {
+        // 9 Dec 2026: the hand-over did not match, but the rules live on the server only -- the ERP's view is
+        // shown anyway (the phone's copy was archived in Field Phone Sync for the office; tried again next open)
+        setErp({ key: erpKey, mode: "erp", data: r, handover: r.handover || null });
+      } else setErp({ key: erpKey, mode: "error", data: null, handover: r.handover || null, error: new Error("hand-over") });
+    })().catch((error) => alive && setErp({ key: erpKey, mode: "error", data: null, handover: null, error }));
     return () => {
       alive = false;
     };
-  }, [erpKey, emp, month]);
+  }, [erpKey, emp, month, erpTry]);
+  // UPLOAD BILLS (9 Dec 2026): switched on per rep in the ERP (Field Expense Settings.upload_bills_employees) --
+  // one place for every bill; the trip sheets' and the car / ride sheets' own bill buttons step aside
+  const [uploadOn, setUploadOn] = useState({ emp: null, on: false });
+  useEffect(() => {
+    if (!emp || !viewingSelf) return undefined;
+    let alive = true;
+    fetchUploadOn().then((on) => alive && setUploadOn({ emp, on })).catch(() => alive && setUploadOn({ emp, on: false }));
+    return () => {
+      alive = false;
+    };
+  }, [emp, viewingSelf]);
   const erpOn = erp.key === erpKey && erp.mode === "erp" && !!erp.data;
+  // 9 Dec 2026: while the ERP's view is wanted but not here yet (loading or failed) nothing is priced on the phone
+  const erpWaiting = !!erpKey && !erpOn && !(erp.key === erpKey && erp.mode === "local");
   // the ERP has this person (handed over or not): this device never forgets a trip on its own
   const erpEnabled = erp.key === erpKey && (erp.mode === "erp" || !!erp.enabled);
   const refreshErp = useCallback(
@@ -324,8 +347,9 @@ export function FieldExpensesProvider({ children }) {
 
     return {
       month,
-      status: state.status,
-      error: state.error,
+      status: erpWaiting && state.status === "ready" ? (erp.key === erpKey && erp.mode === "error" ? "error" : "loading") : state.status,
+      error: erpWaiting && erp.key === erpKey && erp.mode === "error" ? Object.assign(new Error("trips unavailable"), { code: "erp-trips" }) : state.error,
+      retryErp: () => setErpTry((n) => n + 1),
       data: state.data,
       emp,
       role,
@@ -347,6 +371,7 @@ export function FieldExpensesProvider({ children }) {
       claimed,
       // the ERP drives this person's trips (erp-trips.js); erpHandover: the last hand-over that did not switch
       erpMode: erpOn,
+      uploadBills: uploadOn.emp === emp && uploadOn.on,
       erpHandover: erp.key === erpKey ? erp.handover : null,
       claimFor: (id) => byTrip.get(id) || null,
       // a trip's help requests, light ({ name, status, team }), and their summary
@@ -373,7 +398,7 @@ export function FieldExpensesProvider({ children }) {
       // the month's ERP claim: { status, claim: { name, status, open, total, lines } | null }
       monthClaim: monthClaim.month === month ? monthClaim : { month, status: "loading", claim: null, error: null },
     };
-  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, stripOpen, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen, erp, erpKey, erpOn]);
+  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, stripOpen, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen, erp, erpKey, erpOn, erpWaiting, uploadOn]);
 
   // from: "local" -- opened from the HQ & EQ days list, closing goes back there
   const openTrip = useCallback((id, from) => setSheet({ kind: "trip", id, ...(from ? { from } : {}) }), []);

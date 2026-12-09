@@ -299,3 +299,29 @@ export const HELP_STATUS = {
   Completed: { label: "Done", tone: "green" },
   Cancelled: { label: "Closed", tone: "gray" },
 };
+
+/* A duplicate bill on the Upload bills screen (9 Dec 2026, the user): the rep
+   cannot pass it -- only raise a ticket for THAT DAY. One request per day: a
+   day that already has one gets this as a reply in it (with the bill photo).
+   bill: { file_url, read, duplicate }, date: yyyy-mm-dd, details: the bill +
+   the match as text -> { task, replied } */
+export async function sendBillHelp({ date, message, details, fileUrl }) {
+  const text = String(message || "").trim();
+  if (text.length < 5) throw new Error("Write why this bill is not a repeat (a few words at least).");
+  const had = (await callHelp({ action: "list", from: date, to: date }).catch(() => ({}))).tasks || [];
+  const open = had.find((t) => !/^(Completed|Cancelled)$/i.test(String(t.status || ""))) || had[0];
+  const words = `${text}\n\n${details}`;
+  if (open) {
+    await callHelp({ action: "reply", name: open.name, message: words, ...(fileUrl ? { file: fileUrl } : {}) }).catch(() =>
+      callHelp({ action: "reply", name: open.name, message: words }),
+    );
+    return { task: open.name, replied: true };
+  }
+  const base = { action: "raise", trip_id: `bill-${date}`, kind: "", from: date, to: date, title: "Duplicate bill", message: text, details };
+  // the photo goes along only when it is the rep's own unattached file (the script checks)
+  const r = await callHelp({ ...base, ...(fileUrl ? { file: fileUrl } : {}) }).catch((e) => {
+    if (fileUrl && /not yours/i.test(e.message)) return callHelp(base);
+    throw e;
+  });
+  return { task: r.task?.name || null, replied: false };
+}

@@ -284,6 +284,48 @@ export async function removeCabBill({ employee, month, lineId }) {
   return name;
 }
 
+/* UPLOAD BILLS (9 Dec 2026): the month's Cab claim kept in step with the checked cab / auto bills of the Upload bills
+   screen -- a missing one added (signed, scored), one whose upload was removed taken off. Only lines carrying an
+   Upload bill's ref (" · ref BF-…") are touched; an approved claim is never changed. -> { added, removed, warnings } */
+export async function syncUploadCabs({ employee, month, bills, gone }) {
+  const m = await api();
+  const conn = connOf(m);
+  const list = await m.fetchClaimsByRemark(conn, employee, cabRemark(month));
+  const refOf = (note) => (/ · ref (BF-[\w-]+)/.exec(String(note || "")) || [])[1] || null;
+  const have = new Set();
+  const goneSet = new Set(gone || []);
+  const toRemove = [];
+  for (const c of list) {
+    for (const l of c.lines || []) {
+      const ref = refOf(l.note);
+      if (!ref) continue;
+      have.add(ref);
+      if (goneSet.has(ref) && c.docstatus === 0 && OPEN.includes(c.status)) toRemove.push(l.id);
+    }
+  }
+  const out = { added: 0, removed: 0, warnings: [] };
+  for (const b of bills || []) {
+    if (have.has(b.fp)) continue;
+    try {
+      const r = await addCabBill({ employee, month, bill: b });
+      out.added += 1;
+      if (r.warning) out.warnings.push(r.warning);
+    } catch (e) {
+      out.warnings.push(`${b.vendor || "Cab"} ${b.date}: ${e?.message || e}`);
+    }
+  }
+  for (const id of toRemove) {
+    try {
+      await removeCabBill({ employee, month, lineId: id });
+      out.removed += 1;
+    } catch (e) {
+      out.warnings.push(e?.message || String(e));
+    }
+  }
+  if (out.added || out.removed) loadCabs(employee, month, true);
+  return out;
+}
+
 /* Send the month's cab bills to the reporting officer. -> name */
 export async function sendCabs({ employee, month }) {
   const m = await api();

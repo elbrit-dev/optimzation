@@ -285,3 +285,32 @@ export async function restoreLegacyBill(name, slot, trip) {
 /* Wakes nothing any more (the reader is a Cloudflare call); kept so callers
    need not change. */
 export function warmReader() {}
+
+/* A PDF bill's first page as a small picture (the Upload bills screen's
+   thumbnails, 9 Dec 2026). blob: the PDF -> an object URL of a JPEG | null */
+export async function pdfThumb(blob, px = 640) {
+  try {
+    if (typeof document === "undefined") return null;
+    const pdfjs = await import(/* webpackIgnore: true */ `${PDFJS}/pdf.min.mjs`);
+    pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS}/pdf.worker.min.mjs`;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+    try {
+      const page = await doc.getPage(1);
+      const one = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: px / Math.max(one.width, one.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const out = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.8));
+      return out ? URL.createObjectURL(out) : null;
+    } finally {
+      doc.destroy();
+    }
+  } catch {
+    return null;
+  }
+}

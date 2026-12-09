@@ -897,9 +897,11 @@ export function CarCabSheetV2({ cab }) {
           </div>
         ) : (
           <div className="flex gap-2.5">
-            <button type="button" onClick={addBill} disabled={!!busy} className="flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-gray-300 bg-white text-[15px] font-bold text-gray-900">
-              <Plus className="h-4 w-4" aria-hidden /> Add bill
-            </button>
+            {!f.uploadBills && (
+              <button type="button" onClick={addBill} disabled={!!busy} className="flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-gray-300 bg-white text-[15px] font-bold text-gray-900">
+                <Plus className="h-4 w-4" aria-hidden /> Add bill
+              </button>
+            )}
             {primary && (
               <button type="button" onClick={primary.go} disabled={!!busy} className={cn("flex h-[52px] flex-1 items-center justify-between rounded-2xl px-4 text-[15px] font-bold", primary.cls.includes("bg-white") ? primary.cls : `${primary.cls} text-white`)}>
                 {primary.label}
