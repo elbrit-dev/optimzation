@@ -82,7 +82,7 @@ export function useSurveyTiles({ enabled, gqlEnvironment = 'ERP', gqlToken, toda
   return useMemo(() => {
     if (!enabled || (!list && !approve && !team)) return NONE;
     const at = approveTile(approve, { hrefBase });
-    const tt = teamTile(team, { hrefBase });
+    const tt = teamTile(team, { hrefBase, today: today || list?.today || new Date().toISOString().slice(0, 10) });
     const day = today || list?.today || new Date().toISOString().slice(0, 10);
     return [...(tt ? [tt] : []), ...(list ? surveyTiles(list, day, { hrefBase }) : []), ...(at ? [at] : [])];
   }, [enabled, list, approve, team, today, hrefBase]);

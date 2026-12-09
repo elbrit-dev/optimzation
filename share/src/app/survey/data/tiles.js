@@ -134,19 +134,42 @@ export function withSurveyTiles(tiles, surveyItems) {
 }
 
 /* 9 Dec 2026 · THE TEAM VIEW's circle — for anyone with someone under them who was sent a live or closed survey
-   (survey_team, action=surveys). It opens <hrefBase>/team: their dashboard on top, their team below. */
-export function teamTile(team, { hrefBase = '/survey' } = {}) {
-  const n = team?.surveys?.length || 0;
-  if (!n) return null;
+   (survey_team, action=surveys). It opens <hrefBase>/team. The standard Elbrit colours, as the survey circles, counted in
+   REPS across those surveys: done in green, still to finish in red (and as the red count); the nearest due date as the
+   caption (red when due today or late); all green, "Done", once every rep is done. */
+export function teamTile(team, { hrefBase = '/survey', today } = {}) {
+  const list = team?.surveys || [];
+  if (!list.length) return null;
+  const reps = list.reduce((t, s) => t + (s.reps || 0), 0);
+  const done = list.reduce((t, s) => t + Math.min(s.done || 0, s.reps || 0), 0);
+  const left = reps - done;
+  const base = { id: `${SURVEY_TILE_PREFIX}team`, label: 'Survey', href: `${hrefBase}/team`, icon: 'users', statusIcon: 'chart-bar' };
+  if (left <= 0) {
+    return {
+      ...base,
+      iconTone: 'success',
+      caption: 'Done',
+      captionTone: 'success',
+      statusTone: 'success',
+      segments: [{ key: 'done', value: 1, tone: 'success', label: 'All done' }],
+      ariaLabel: `Survey · your team: all ${reps} done`,
+    };
+  }
+  const open = list.filter((s) => s.status === 'Active' && s.due_date).map((s) => s.due_date).sort();
+  const due = open[0] || null;
+  const days = due && today ? daysLeft(today, due) : null;
+  const late = days != null && days < 0;
+  const dueToday = days === 0;
   return {
-    id: `${SURVEY_TILE_PREFIX}team`,
-    label: 'Survey',
-    href: `${hrefBase}/team`,
-    icon: 'users',
-    statusIcon: 'chart-bar',
-    caption: 'Team',
-    captionTone: 'brand',
-    segments: [{ key: 'team', value: 1, tone: 'brand', label: 'Your team' }],
-    ariaLabel: `Survey · your team: ${n} survey${n === 1 ? '' : 's'}`,
+    ...base,
+    caption: due ? (late ? 'Late' : dueToday ? 'Today' : shortDate(due)) : undefined,
+    captionTone: late || dueToday ? 'danger' : 'success',
+    count: left,
+    countTone: 'danger',
+    segments: [
+      { key: 'done', value: done, tone: 'success', label: 'Done' },
+      { key: 'left', value: left, tone: 'danger', label: 'Still to finish' },
+    ],
+    ariaLabel: `Survey · your team: ${left} of ${reps} still to finish`,
   };
 }
