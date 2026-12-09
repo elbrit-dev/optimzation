@@ -424,7 +424,7 @@ function EditLine({ field, values, towns, onCancel, onSave }) {
 /* ---------- All bills ---------- */
 function BillRow({ conn, b, onOpen }) {
   return (
-    <button type="button" onClick={() => onOpen(b.name)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
+    <button type="button" onClick={() => onOpen(b.name, b.file_url)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
       <Thumb conn={conn} url={b.file_url} className="h-8 w-8 rounded-md" />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[13px] font-semibold text-gray-900">{b.title}</b>
@@ -510,7 +510,7 @@ function AllBills({ conn, s, onOpen, onCarCab }) {
         </Section>
       )}
       {(s.trips || []).map((t) => (
-        <Section key={`${t.from}|${t.name}`} Icon={MapPin} title={t.name} sub={span(t.from, t.to)} right={<Figure v={t.da} max={t.limit} />}>
+        <Section key={`${t.from}|${t.name}`} Icon={MapPin} title={t.name} sub={t.paid ? `${span(t.from, t.to)} · DA paid` : span(t.from, t.to)} right={<Figure v={t.da} max={t.paid ? null : t.limit} />}>
           {(t.days || []).map((d) => (
             <div key={d.date}>
               <div className="flex items-center gap-2 border-t border-gray-100 bg-gray-50/70 px-3 py-1.5">
@@ -613,6 +613,8 @@ function UploadSheet({ month, u, onCarCab = null }) {
   const [skip, setSkip] = useState([]); // duplicates passed over for now ("Next bill")
   const [ticketing, setTicketing] = useState(false);
   const d = u.data;
+  // 9 Dec 2026 (the user): a closed (finalised) month opens read only -- the paid claim's bills and amounts
+  const closed = !!d?.closed;
   const toCheck = d?.to_check || [];
   const counts = d?.counts || { to_check: 0, checked: 0, total: 0 };
   const towns = d?.towns || [];
@@ -620,13 +622,13 @@ function UploadSheet({ month, u, onCarCab = null }) {
   // the bill on the card: a reopened one, else the first still to check
   // duplicates come last (the ERP sorts them) and never hold up the rest
   const queue = toCheck.filter((b) => !skip.includes(b.name)).concat(toCheck.filter((b) => skip.includes(b.name)));
-  const cur = open ? checkedByName[open] && { ...checkedByName[open], read: checkedByName[open].values } : queue[0];
+  const cur = closed ? null : open ? checkedByName[open] && { ...checkedByName[open], read: checkedByName[open].values } : queue[0];
   const isDup = !open && !!cur?.duplicate;
   const nextBill = () => cur && setSkip((x) => [...x.filter((n) => n !== cur.name), cur.name]);
   const values = cur ? { ...withDates(cur.read || {}), ...(edits[cur.name] || {}) } : null;
   const mm = Number(month.slice(5, 7)) - 1;
   useEffect(() => {
-    if (d && !toCheck.length && tab === "check" && !open && counts.total) setTab("all");
+    if (d && (closed || (!toCheck.length && counts.total)) && tab === "check" && !open) setTab("all");
   }, [d, toCheck.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const looksRight = async () => {
@@ -689,13 +691,19 @@ function UploadSheet({ month, u, onCarCab = null }) {
         <ModalTitle className="flex-1 text-[19px] font-bold text-gray-900">
           Upload bills <small className="ml-1 text-[12.5px] font-normal text-gray-400">{MONTH_LONG[mm]}</small>
         </ModalTitle>
-        <Ring done={counts.checked} total={counts.total} />
-        <button type="button" onClick={() => pick.current?.click()} className="grid h-9 w-9 place-items-center rounded-full bg-slate-800 text-white" aria-label="Upload bills">
-          <Plus className="h-5 w-5" aria-hidden />
-        </button>
+        {closed ? (
+          <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11.5px] font-bold text-gray-600">Closed · view only</span>
+        ) : (
+          <>
+            <Ring done={counts.checked} total={counts.total} />
+            <button type="button" onClick={() => pick.current?.click()} className="grid h-9 w-9 place-items-center rounded-full bg-slate-800 text-white" aria-label="Upload bills">
+              <Plus className="h-5 w-5" aria-hidden />
+            </button>
+          </>
+        )}
       </div>
       <div className="flex items-center gap-5 border-b border-gray-100 px-4">
-        {[["check", "To check", counts.to_check], ["all", "All bills", counts.total]].map(([k, l, n]) => (
+        {(closed ? [["all", "All bills", counts.total]] : [["check", "To check", counts.to_check], ["all", "All bills", counts.total]]).map(([k, l, n]) => (
           <button key={k} type="button" onClick={() => { setTab(k); setOpen(null); }} className={cn("flex items-center gap-1.5 border-b-2 py-2 text-[13.5px] font-semibold", tab === k ? "border-slate-800 text-gray-900" : "border-transparent text-gray-400")}>
             {l}
             <span className={cn("rounded-full px-1.5 text-[10.5px] font-bold", tab === k ? "bg-slate-800 text-white" : "bg-gray-100 text-gray-500")}>{n}</span>
@@ -724,7 +732,13 @@ function UploadSheet({ month, u, onCarCab = null }) {
             </div>
           )
         ) : (
-          <AllBills conn={conn} s={d.sections} onOpen={(name) => checkedByName[name] && setOpen(name)} onCarCab={onCarCab} />
+          <AllBills
+            conn={conn}
+            s={d.sections}
+            // closed: a bill opens as its photo only
+            onOpen={(name, url) => (closed ? url && setPreview(billFile(url)) : checkedByName[name] && setOpen(name))}
+            onCarCab={closed ? null : onCarCab}
+          />
         ))}
       </div>
 
@@ -817,7 +831,8 @@ export function UploadBillsCard({ month: monthProp = null, emp: empProp = null }
   const s = u.data?.sections;
   const da = (s?.trips || []).reduce((a, t) => a + (Number(t.da) || 0), 0);
   const other = (Number(s?.car?.used) || 0) + (Number(s?.cab?.total) || 0);
-  const edge = c.to_check || u.reading ? "border-l-orange-400" : c.total ? "border-l-green-500" : "border-l-pink-300";
+  const closedM = !!u.data?.closed;
+  const edge = closedM ? "border-l-gray-300" : c.to_check || u.reading ? "border-l-orange-400" : c.total ? "border-l-green-500" : "border-l-pink-300";
   const close = (open) => {
     if (!open) setOn(false);
   };
@@ -826,8 +841,8 @@ export function UploadBillsCard({ month: monthProp = null, emp: empProp = null }
       <button type="button" onClick={() => setOn(true)} className={cn(CARD, edge)}>
         <span className="flex items-center gap-1.5">
           <span className="shrink-0 rounded-[5px] bg-cyan-50 px-1.5 text-[10px] font-extrabold leading-[17px] text-cyan-700">BILLS</span>
-          <span className={cn("ml-auto shrink-0 rounded-full px-2 py-px text-[9.5px] font-bold", c.to_check && c.to_check === c.duplicate ? "bg-red-50 text-red-700" : c.to_check ? "bg-orange-50 text-orange-700" : c.total ? "bg-green-50 text-green-700" : "bg-pink-50 text-pink-700")}>
-            {u.reading ? `${u.reading} reading` : c.to_check && c.to_check === c.duplicate ? `${c.duplicate} duplicate` : c.to_check ? `${c.to_check - (c.duplicate || 0)} to check${c.duplicate ? ` · ${c.duplicate} dup` : ""}` : c.total ? "All checked" : "Nothing yet"}
+          <span className={cn("ml-auto shrink-0 rounded-full px-2 py-px text-[9.5px] font-bold", closedM ? "bg-gray-100 text-gray-600" : c.to_check && c.to_check === c.duplicate ? "bg-red-50 text-red-700" : c.to_check ? "bg-orange-50 text-orange-700" : c.total ? "bg-green-50 text-green-700" : "bg-pink-50 text-pink-700")}>
+            {closedM ? "Closed · view only" : u.reading ? `${u.reading} reading` : c.to_check && c.to_check === c.duplicate ? `${c.duplicate} duplicate` : c.to_check ? `${c.to_check - (c.duplicate || 0)} to check${c.duplicate ? ` · ${c.duplicate} dup` : ""}` : c.total ? "All checked" : "Nothing yet"}
           </span>
         </span>
         <b className="mt-1.5 truncate text-[15px] font-extrabold tracking-tight text-gray-900">Upload bills</b>

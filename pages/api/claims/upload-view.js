@@ -128,6 +128,68 @@ export function buildSections(bv, st, { canCab }) {
   return { car, cab, trips, other };
 }
 
+/* A CLOSED (finalised) month, read only (9 Dec 2026, the user): every bill on each trip card -- also those added the
+   old way, they are what the paid claim holds -- with the paid amounts; the car's fuel; the rides from the month's
+   Cab claim. Nothing to check, nothing to add. */
+const SLOT_KIND = { stays: "hotel", foods: "food", travels: "train", fuels: "fuel", tolls: "toll" };
+export function buildClosedSections(st, cabLines) {
+  const item = (k, b) => ({
+    name: b.fp || b.url,
+    file_url: b.url,
+    kind: SLOT_KIND[k] || "other",
+    title: b.vendor || "Bill",
+    sub: b.nights?.length > 1 ? `${b.nights.length} nights` : "",
+    amount: r0(b.billed ?? b.amount),
+    date: b.date || null,
+    nights: b.nights || [],
+  });
+  const trips = [];
+  const pools = new Map();
+  for (const v of st.view || []) {
+    const t = v.trip || {};
+    const c = v.calc || {};
+    const cl = v.claim || {};
+    if (c.carPool?.req) {
+      const key = c.carPool.req.id || `${c.carPool.from}..${c.carPool.to}`;
+      if (!pools.has(key)) pools.set(key, { used: r0(c.carPool.paid), cap: r0(c.carPool.cap), bills: [] });
+      for (const b of cl.fuels || []) pools.get(key).bills.push(item("fuels", b));
+    }
+    const bills = ["stays", "foods", "travels"].flatMap((k) => (cl[k] || []).map((b) => ({ k, b })));
+    if (t.kind !== "tour" && !bills.length) continue;
+    const nights = c.nights || [];
+    const nightOf = new Map(nights.map((n) => [n.date, n]));
+    const days = new Map();
+    const day = (date) => {
+      if (!days.has(date)) {
+        const n = nightOf.get(date);
+        const own = n ? Math.min(r0(n.billSum), r0(n.paid)) : 0;
+        days.set(date, n ? { date, limit: r0(n.full), da: r0(n.paid), own, base: Math.max(0, r0(n.paid) - own), moved: 0, bills: [] } : { date, limit: 0, bills: [] });
+      }
+      return days.get(date);
+    };
+    nights.forEach((n) => day(n.date));
+    for (const { k, b } of bills) day((b.nights && b.nights[0]) || b.date).bills.push(item(k, b));
+    trips.push({ from: t.eve && nights.some((n) => n.eve) ? t.eve : t.from, to: t.to, name: t.name || "Trip", da: r0(c.da), limit: r0(c.pool?.full), ta: r0(c.ta), paid: true,
+      days: [...days.values()].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date)) });
+  }
+  const carList = [...pools.values()].filter((p) => p.bills.length);
+  const car = carList.length ? { used: carList.reduce((a, p) => a + p.used, 0), cap: carList.reduce((a, p) => a + p.cap, 0), bills: carList.flatMap((p) => p.bills) } : null;
+  const cabBills = (cabLines || []).filter((l) => l.custom_bill).map((l) => ({ name: l.name, file_url: l.custom_bill, kind: "cab", title: String(l.description || "Cab").split(" · ")[1] || "Cab", sub: "", amount: r0(l.sanctioned_amount || l.amount), date: l.expense_date }));
+  const cab = cabBills.length ? { total: cabBills.reduce((a, b) => a + b.amount, 0), bills: cabBills.sort((a, b) => String(a.date).localeCompare(String(b.date))) } : null;
+  return { car, cab, trips, other: [] };
+}
+
+async function cabLinesOf(origin, auth, employee, month) {
+  try {
+    const q = new URLSearchParams({ filters: JSON.stringify([["employee", "=", employee], ["remark", "=", `Field Cab · ${month}`], ["docstatus", "<", 2]]), fields: JSON.stringify(["name"]), limit_page_length: "10" });
+    const list = await fetch(`${origin}/api/resource/Expense%20Claim?${q}`, { headers: { ...auth, Accept: "application/json" } }).then((r) => (r.ok ? r.json() : { data: [] }));
+    const docs = await Promise.all((list.data || []).map((c) => fetch(`${origin}/api/resource/Expense%20Claim/${encodeURIComponent(c.name)}`, { headers: { ...auth, Accept: "application/json" } }).then((r) => (r.ok ? r.json() : null))));
+    return docs.flatMap((d) => d?.data?.expenses || []);
+  } catch {
+    return [];
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -136,6 +198,9 @@ export default async function handler(req, res) {
   const userErp = String(req.headers["x-erp-token"] || "").trim();
   if (!userErp) return res.status(401).json({ error: "Sign in again." });
   const month = String(req.query.month || "");
+  // HR / viewers may look at a rep's month; the ERP decides who may see whom
+  const employee = /^[\w-]{2,20}$/.test(String(req.query.employee || "")) ? String(req.query.employee) : null;
+  const who = employee ? { employee } : {};
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: "Which month?" });
   let origin;
   try {
@@ -148,13 +213,20 @@ export default async function handler(req, res) {
   const auth = { Authorization: tokenHeader(userErp) };
   try {
     const [bv, st, fm] = await Promise.all([
-      erp(origin, auth, "field_bill_trips", { action: "view", month }),
-      erp(origin, auth, "field_trip_engine", { action: "state", month }),
-      erp(origin, auth, "field_expense_month", { month }).catch(() => null),
+      erp(origin, auth, "field_bill_trips", { action: "view", month, ...who }),
+      erp(origin, auth, "field_trip_engine", { action: "state", month, ...who }),
+      erp(origin, auth, "field_expense_month", { month, ...who }).catch(() => null),
     ]);
     const emp = fm?.employee || {};
+    if (bv.closed) {
+      // a finalised month: read only, the paid claim's bills and amounts
+      const sections = buildClosedSections(st, await cabLinesOf(origin, auth, bv.employee, month));
+      const n = (sections.car?.bills.length || 0) + (sections.cab?.bills.length || 0) + sections.trips.reduce((a, t) => a + t.days.reduce((x, d) => x + d.bills.length, 0), 0);
+      return res.status(200).json({ month, closed: true, employee: bv.employee, employee_name: bv.employee_name, hq: bv.hq, towns: bv.towns,
+        counts: { to_check: 0, checked: n, total: n, duplicate: 0, outside: 0 }, to_check: [], checked: [], sections });
+    }
     const sections = buildSections(bv, st, { canCab: canClaimCabs(emp.role, emp.seat) });
-    return res.status(200).json({ month, hq: bv.hq, towns: bv.towns, counts: bv.counts, to_check: bv.to_check, checked: bv.checked, sections });
+    return res.status(200).json({ month, closed: false, employee: bv.employee, hq: bv.hq, towns: bv.towns, counts: bv.counts, to_check: bv.to_check, checked: bv.checked, sections });
   } catch (e) {
     console.error("upload-view:", e.message);
     return res.status(e.status || 502).json({ error: e.message });
