@@ -22,7 +22,10 @@
  * syntax error that fails the whole request — the old POB query carried one.
  */
 
-import { cached, gql, loggedUser, makeConn } from "../../features/support-report/data/erpClient";
+import { cached, loggedUser, makeConn } from "../../features/support-report/data/erpClient";
+// Every read here is checked and asked again when ERP answers wrongly, the way
+// the Doctor list's A to Z read is (erpChecked.js).
+import { askChecked as gql } from "../../erpChecked";
 
 import { loadSeatTemplates } from "@calendar/lib/boSeat";
 
@@ -39,15 +42,12 @@ const title = (v) => (v == null ? null : String(v).charAt(0) + String(v).slice(1
  * A list read that will not take "nothing" for an answer when ERP itself says
  * there is something. frappe_graphql intermittently answers a populated query
  * with `totalCount: N, edges: []`; believing it would show a doctor with no
- * history. Asked again a couple of times before the empty answer is accepted.
+ * history. erpChecked asks again (twice at most) while the rows fall short of
+ * ERP's own count, or the answer fails or belongs to another request.
  */
 async function list(conn, query, variables, pick) {
-  for (let attempt = 1; ; attempt += 1) {
-    const conn_ = pick(await gql(conn, query, variables));
-    const edges = conn_?.edges ?? [];
-    if (edges.length || !(conn_?.totalCount > 0) || attempt >= 3) return edges.map((e) => e.node);
-    await new Promise((r) => setTimeout(r, 300 * attempt));
-  }
+  const conn_ = pick(await gql(conn, query, variables));
+  return (conn_?.edges ?? []).map((e) => e.node);
 }
 
 /* ------------------------------------------------------------------- org */

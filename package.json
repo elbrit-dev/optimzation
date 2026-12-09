@@ -70,6 +70,7 @@
     "jmespath": "^0.16.0",
     "jsonata": "^2.1.0",
     "jsonc-parser": "^3.3.1",
+    "leaflet": "^1.9.4",
     "localforage": "^1.10.0",
     "lodash": "^4.17.21",
     "lucide-react": "^0.562.0",
