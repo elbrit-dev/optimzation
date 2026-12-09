@@ -315,12 +315,12 @@ function statsOfReps(sid, repIds) {
   return { sent, total: rows.length, p: pct(sent, rows.length) };
 }
 function MiniRing({ sent, total, size = 32, children }) {
-  const p = pct(sent, total);
   return (
     <ProgressRing
       segments={[
-        { value: sent, tone: p >= 100 ? "success" : "brand", label: "In" },
-        { value: total - sent, tone: "neutral", label: "To come" },
+        /* the standard Elbrit ring, as the home circles: done in green, still to come in red */
+        { value: sent, tone: "success", label: "In" },
+        { value: total - sent, tone: "danger", label: "To come" },
       ]}
       style={{ width: size, height: size }}
       aria-hidden="true"
