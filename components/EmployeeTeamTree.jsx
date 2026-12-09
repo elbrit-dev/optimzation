@@ -3,7 +3,7 @@
 import React from "react";
 import { ChevronRight, Users } from "lucide-react";
 
-import { loadTeamLevel, makeConn } from "./features/my-profile/data/employeeApi";
+import { connect, loadTeamLevel } from "./features/my-profile/data/employeeApi";
 
 /**
  * The reporting tree under one employee, for the Employee Profile Card.
@@ -79,7 +79,7 @@ function useLevel(url, token, managerId, enabled) {
     let live = true;
     (async () => {
       try {
-        const rows = await loadTeamLevel(makeConn({ url, token }), managerId);
+        const rows = await loadTeamLevel(await connect({ url, token }), managerId);
         if (live) setState({ rows, error: "" });
       } catch (e) {
         if (live) setState({ rows: [], error: e?.status === 403 ? "Not allowed to see this team" : "Couldn't load team" });

@@ -501,7 +501,7 @@ export function DaySheet({ conn, day, onClose, onEdit, onChanged, maxWidth = 640
   const [preview, setPreview] = useState(null);
   const [notes, setNotes] = useState([]);
   useEffect(() => {
-    if (!conn || c.status !== "Rejected") return undefined;
+    if (!conn || c.settlement || c.status !== "Rejected") return undefined;
     let alive = true;
     fetchClaimComments(conn, c.id).then((n) => alive && setNotes(n));
     return () => { alive = false; };
@@ -527,7 +527,7 @@ export function DaySheet({ conn, day, onClose, onEdit, onChanged, maxWidth = 640
   };
 
   const canSend = c.inFlow ? ["Draft", "Rejected"].includes(c.status) : false;
-  const canWithdraw = c.status === "Waiting for Approval";
+  const canWithdraw = !c.settlement && c.status === "Waiting for Approval";
   return (
     <Sheet
       title={`${WDL[dt.getDay()]}, ${dt.getDate()} ${MON[dt.getMonth()]} ${dt.getFullYear()}`}
@@ -545,7 +545,7 @@ export function DaySheet({ conn, day, onClose, onEdit, onChanged, maxWidth = 640
       <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
         {msg && <Note tone={msg.tone}>{msg.text}</Note>}
         {c.status === "Rejected" && (
-          <Note>{notes[0] ? <>Rejected{notes[0].by ? ` by ${notes[0].by}` : ""}: {notes[0].text}</> : "Rejected. Fix the claim and send it again."}</Note>
+          <Note>{c.settlement ? (c.remark ? `Rejected: ${c.remark}` : "Rejected.") : notes[0] ? <>Rejected{notes[0].by ? ` by ${notes[0].by}` : ""}: {notes[0].text}</> : "Rejected. Fix the claim and send it again."}</Note>
         )}
         {c.isAdvance && c.advance && c.status === "Verified" && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 1, borderRadius: 12, overflow: "hidden", background: "#eef1f5", boxShadow: "0 0 0 1px #eef1f5" }}>
@@ -583,8 +583,8 @@ export function DaySheet({ conn, day, onClose, onEdit, onChanged, maxWidth = 640
         </div>
         {c.payrollEntry && <span style={{ fontSize: 12, color: "#067647" }}>In next month&rsquo;s salary · {c.payrollEntry}</span>}
         {others > 0 && <span style={{ fontSize: 12, color: "#8a93a3" }}>This claim has {others} more {others === 1 ? "entry" : "entries"} on other days · {inr(c.claimed)} in all.</span>}
-        {c.remark && <span style={{ fontSize: 13, color: "#475467" }}><b style={{ fontWeight: 600 }}>Remark:</b> {c.remark}</span>}
-        {!c.inFlow && (
+        {c.remark && !(c.settlement && c.status === "Rejected") && <span style={{ fontSize: 13, color: "#475467" }}><b style={{ fontWeight: 600 }}>Remark:</b> {c.remark}</span>}
+        {!c.inFlow && !c.settlement && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 4 }}>
             <span style={label}>Bills & receipts · whole claim</span>
             <FileList conn={conn} claim={c} />
