@@ -132,3 +132,21 @@ export function withSurveyTiles(tiles, surveyItems) {
   const lastEntry = list.reduce((at, t, i) => (/-entry$/.test(t.id) ? i : at), -1);
   return [...list.slice(0, lastEntry + 1), ...surveyItems, ...list.slice(lastEntry + 1)];
 }
+
+/* 9 Dec 2026 · THE TEAM VIEW's circle — for anyone with someone under them who was sent a live or closed survey
+   (survey_team, action=surveys). It opens <hrefBase>/team: their dashboard on top, their team below. */
+export function teamTile(team, { hrefBase = '/survey' } = {}) {
+  const n = team?.surveys?.length || 0;
+  if (!n) return null;
+  return {
+    id: `${SURVEY_TILE_PREFIX}team`,
+    label: 'Survey',
+    href: `${hrefBase}/team`,
+    icon: 'users',
+    statusIcon: 'chart-bar',
+    caption: 'Team',
+    captionTone: 'brand',
+    segments: [{ key: 'team', value: 1, tone: 'brand', label: 'Your team' }],
+    ariaLabel: `Survey · your team: ${n} survey${n === 1 ? '' : 's'}`,
+  };
+}

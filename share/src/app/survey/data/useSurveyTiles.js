@@ -13,19 +13,22 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createSurveyApi } from '../api';
-import { surveyTiles } from './tiles';
+import { surveyTiles, teamTile } from './tiles';
 import { approveTile } from '../components/ApprovalQueue';
 import { DEFAULT_REFRESH_MS } from '@/app/ring-nav/data/useErpTiles';
 
 const MIN_WAKE_MS = 60 * 1000;
 const last = new Map();
 const lastApprove = new Map();
+const lastTeam = new Map();
 
 export function useSurveyTiles({ enabled, gqlEnvironment = 'ERP', gqlToken, today, refreshEvery, hrefBase = '/survey' }) {
   const key = `${gqlEnvironment}|${gqlToken ?? ''}`;
   const [list, setList] = useState(() => last.get(key) ?? null);
   /* 27 Nov 2026 · approvers: answers waiting for them (survey_approval) → a "To approve" circle, as the artifact's Approver */
   const [approve, setApprove] = useState(() => lastApprove.get(key) ?? null);
+  /* 9 Dec 2026 · managers: the surveys sent to their team (survey_team) → one "Survey" circle, the team view */
+  const [team, setTeam] = useState(() => lastTeam.get(key) ?? null);
   const lastFetch = useRef(0);
 
   useEffect(() => {
@@ -33,6 +36,7 @@ export function useSurveyTiles({ enabled, gqlEnvironment = 'ERP', gqlToken, toda
     let stale = false;
     setList(last.get(key) ?? null);
     setApprove(lastApprove.get(key) ?? null);
+    setTeam(lastTeam.get(key) ?? null);
     const api = createSurveyApi({ source: 'erp', gqlEnvironment, gqlToken });
     const load = async () => {
       lastFetch.current = Date.now();
@@ -50,6 +54,13 @@ export function useSurveyTiles({ enabled, gqlEnvironment = 'ERP', gqlToken, toda
         if (!stale) setApprove(ap);
       } catch (error) {
         console.warn('[RingNav] could not load the approvals.', error);
+      }
+      try {
+        const t = await api.team({ action: 'surveys' });
+        lastTeam.set(key, t);
+        if (!stale) setTeam(t);
+      } catch (error) {
+        console.warn('[RingNav] could not load the team surveys.', error);
       }
     };
     load();
@@ -69,11 +80,12 @@ export function useSurveyTiles({ enabled, gqlEnvironment = 'ERP', gqlToken, toda
   }, [enabled, key, gqlEnvironment, gqlToken, refreshEvery]);
 
   return useMemo(() => {
-    if (!enabled || (!list && !approve)) return NONE;
+    if (!enabled || (!list && !approve && !team)) return NONE;
     const at = approveTile(approve, { hrefBase });
+    const tt = teamTile(team, { hrefBase });
     const day = today || list?.today || new Date().toISOString().slice(0, 10);
-    return [...(list ? surveyTiles(list, day, { hrefBase }) : []), ...(at ? [at] : [])];
-  }, [enabled, list, approve, today, hrefBase]);
+    return [...(tt ? [tt] : []), ...(list ? surveyTiles(list, day, { hrefBase }) : []), ...(at ? [at] : [])];
+  }, [enabled, list, approve, team, today, hrefBase]);
 }
 
 const NONE = [];

@@ -118,6 +118,12 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
   return {
     source: 'mock',
 
+    /* 9 Dec 2026 · the team view (survey_team): the mock person has no team */
+    async team() {
+      await call();
+      return { me: { id: 'MOCK', name: 'Mock rep', team: 0 }, surveys: [] };
+    },
+
     async getMyList() {
       await call();
       const surveys = [];

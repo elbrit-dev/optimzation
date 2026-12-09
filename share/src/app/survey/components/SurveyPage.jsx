@@ -11,6 +11,7 @@ import { SubjectForm } from './SubjectForm';
 import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } from './parts';
 import { ApprovalQueue } from './ApprovalQueue';
 import { RxScreen } from './RxScreen';
+import { TeamView } from './TeamView';
 
 /* A survey page scrolls INSIDE the Elbrit frame (under its header, beside its menu) — not the whole browser page,
    which pushed the list of doctors out below the site. Where the frame has no set height it is as before. */
@@ -119,9 +120,24 @@ function ApprovePage({ api: apiProp, source = 'erp', gqlEnvironment = 'ERP', gql
   );
 }
 
+/* 9 Dec 2026 · /survey/team — the team view (survey_team): your dashboard on top, your team below */
+function TeamPage({ api: apiProp, source = 'erp', gqlEnvironment = 'ERP', gqlToken, onBack, className }) {
+  const api = useMemo(() => apiProp ?? createSurveyApi({ source, gqlEnvironment, gqlToken, strictEnvironment: true }), [apiProp, source, gqlEnvironment, gqlToken]);
+  const signedIn = Boolean(apiProp) || source !== 'erp' || Boolean(String(gqlToken ?? '').trim());
+  const leave = () => (onBack ? onBack() : window.history.back());
+  if (!signedIn)
+    return (
+      <section className={cx('@container/survey flex w-full flex-col px-4 pb-4 pt-3', INSIDE_FRAME, className)}>
+        <PageHeader onBack={leave} backLabel="Back" title="Survey · your team" />
+        <Notice icon="lock" title="Sign in to see your team" text="Your team's surveys are read as you — sign in to the app, then open this page again." />
+      </section>
+    );
+  return <TeamView api={api} onBack={leave} className={className} />;
+}
+
 export function SurveyPage(props) {
   const c = decodeCampaign(props.campaign);
-  return c === 'approve' ? <ApprovePage {...props} /> : <OneSurveyPage {...props} />;
+  return c === 'approve' ? <ApprovePage {...props} /> : c === 'team' ? <TeamPage {...props} /> : <OneSurveyPage {...props} />;
 }
 
 function OneSurveyPage({
