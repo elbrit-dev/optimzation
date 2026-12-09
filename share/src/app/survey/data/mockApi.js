@@ -118,6 +118,10 @@ export function createMockApi({ role = 'BE', scenario = 'normal', today = MOCK_T
   return {
     source: 'mock',
 
+    /* 10 Dec 2026 · the team view's photos: none in the mock */
+    async teamFile() {
+      return null;
+    },
     /* 9 Dec 2026 · the team view (survey_team): the mock person has no team */
     async team() {
       await call();

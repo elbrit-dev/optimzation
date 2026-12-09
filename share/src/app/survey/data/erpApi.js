@@ -376,6 +376,18 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       if (!res || !res.ok) return null;
       return res.blob();
     },
+    /* 10 Dec 2026 · a photo of an answer, for the team view (survey_team action=file — the rep's managers only) */
+    async teamFile(response, url) {
+      needAuth();
+      const base = await origin();
+      const href = new URL('/api/method/survey_team', `${base}/`);
+      href.searchParams.set('action', 'file');
+      href.searchParams.set('response', String(response || ''));
+      href.searchParams.set('url', String(url || ''));
+      const res = await doFetch(href.toString(), { headers: { Authorization: auth } }).catch(() => null);
+      if (!res || !res.ok) return null;
+      return res.blob();
+    },
     async fileBlob(url) {
       needAuth();
       const base = await origin();

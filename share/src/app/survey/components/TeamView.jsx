@@ -11,6 +11,7 @@
  * the shapes below (module-level, one team view on screen at a time); every number is worked out from it. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Avatar,
   Card,
@@ -92,6 +93,8 @@ let REPS = [];
 let ROWS = {};
 /* prescriptions: photos a rep took (the AI checked them) but has not sent — WAITING[survey][rep] = { photos, last } */
 let WAITING = {};
+/* the survey api (survey_team action=file: a photo of an answer, for its rep's managers) — set by TeamView */
+let API = null;
 const KIDS = (id) => TEAM.filter((m) => m.reportsTo === id);
 const LEAVES = (id) =>
   BY_ID.get(id)?.rep ? [id] : KIDS(id).flatMap((k) => LEAVES(k.id));
@@ -156,10 +159,13 @@ function setModel(list, teams) {
             status: response ? "sent" : "todo",
             day,
             sent: dayLabel(day),
-            rx: (photos || []).map(([found, qty, date]) => ({
+            rx: (photos || []).map(([found, qty, date, url, line, how]) => ({
               found: Boolean(found),
               qty: qty ?? undefined,
               date: date || "",
+              url: url || "",
+              line: line || "",
+              how: how || "",
             })),
           };
         }
@@ -2256,7 +2262,186 @@ function PersonHead({ x, id, you, status, compact }) {
 }
 
 /* one doctor's answer: the photos and what was read */
+/* 10 Dec 2026 · a photo of an answer, fetched as the signed-in manager (survey_team action=file), kept for the page's
+   life: url -> object URL | "err" */
+const PHOTOS = new Map();
+function usePhoto(response, url) {
+  const [src, setSrc] = useState(() => PHOTOS.get(url) || null);
+  useEffect(() => {
+    if (!url) return undefined;
+    if (PHOTOS.has(url)) {
+      setSrc(PHOTOS.get(url));
+      return undefined;
+    }
+    if (typeof API?.teamFile !== "function") {
+      setSrc("err");
+      return undefined;
+    }
+    let gone = false;
+    setSrc(null);
+    Promise.resolve(API.teamFile(response, url))
+      .then((b) => {
+        const v = b && b.size ? URL.createObjectURL(b) : "err";
+        PHOTOS.set(url, v);
+        if (!gone) setSrc(v);
+      })
+      .catch(() => {
+        if (!gone) setSrc("err");
+      });
+    return () => {
+      gone = true;
+    };
+  }, [response, url]);
+  return src;
+}
+function PhotoThumb({ response, url, label, onOpen }) {
+  const src = usePhoto(response, url);
+  const ok = src && src !== "err";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={!ok}
+      aria-label={ok ? `Open ${label}` : label}
+      className="group relative h-[112px] w-[84px] shrink-0 overflow-hidden rounded-lg border border-line bg-sunken outline-none focus-visible:ring-2 focus-visible:ring-brand-fill disabled:cursor-default"
+    >
+      {ok ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+        />
+      ) : src === "err" ? (
+        <span className="grid size-full place-items-center px-1 text-center text-10 text-ds-muted">
+          <Icon name="image" size="var(--fs-12)" />
+          No preview
+        </span>
+      ) : (
+        <span
+          className="block size-full animate-pulse bg-line-subtle"
+          aria-label="Loading the photo"
+        />
+      )}
+      {ok ? (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-1 right-1 grid size-6 place-items-center rounded-full bg-black/55 text-white"
+        >
+          <Icon name="search-plus" size="var(--fs-6)" />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+/* the full view: the photo fitted to the screen, ‹ › between the doctor's photos (← → keys), Esc / ✕ / a tap outside
+   closes; the line the AI read and the count under it */
+function PhotoViewer({ items, start, onClose }) {
+  const [i, setI] = useState(start);
+  const it = items[i];
+  const src = usePhoto(it.response, it.url);
+  const ok = src && src !== "err";
+  useEffect(() => {
+    const k = (e) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight")
+        setI((v) => Math.min(items.length - 1, v + 1));
+      if (e.key === "ArrowLeft") setI((v) => Math.max(0, v - 1));
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [items.length, onClose]);
+  const stop = (e) => e.stopPropagation();
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={it.title}
+      onClick={onClose}
+      className="fixed inset-0 z-[2000] flex flex-col bg-[rgba(10,12,16,0.92)] text-white"
+    >
+      <div
+        onClick={stop}
+        className="flex items-center justify-between gap-3 px-4 pb-2 pt-[max(12px,env(safe-area-inset-top))]"
+      >
+        <span className="flex min-w-0 flex-col">
+          <b className="truncate text-[15px] font-semibold">{it.title}</b>
+          <span className="truncate text-12 text-white/70">{it.sub}</span>
+        </span>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-white/10 transition-colors hover:bg-white/20"
+        >
+          <Icon name="times" size="var(--fs-12)" />
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-3 pb-3">
+        {ok ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={src}
+            alt={it.title}
+            onClick={stop}
+            className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
+          />
+        ) : (
+          <span className="text-13 text-white/70">
+            {src === "err"
+              ? "This photo could not be loaded."
+              : "Loading the photo…"}
+          </span>
+        )}
+        {i > 0 ? (
+          <button
+            type="button"
+            aria-label="Previous photo"
+            onClick={(e) => (stop(e), setI(i - 1))}
+            className="absolute left-3 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/15 transition-colors hover:bg-white/25"
+          >
+            <Icon name="chevron-left" size="var(--fs-12)" />
+          </button>
+        ) : null}
+        {i < items.length - 1 ? (
+          <button
+            type="button"
+            aria-label="Next photo"
+            onClick={(e) => (stop(e), setI(i + 1))}
+            className="absolute right-3 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/15 transition-colors hover:bg-white/25"
+          >
+            <Icon name="chevron-right" size="var(--fs-12)" />
+          </button>
+        ) : null}
+      </div>
+      <div
+        onClick={stop}
+        className="flex flex-wrap items-center justify-center gap-2 px-4 pb-[max(16px,env(safe-area-inset-bottom))]"
+      >
+        {it.line ? (
+          <span className="max-w-full rounded-lg bg-white/10 px-3 py-1.5 font-mono text-12">
+            {it.line}
+          </span>
+        ) : null}
+        {it.count ? (
+          <span className="rounded-full bg-white px-3 py-1 text-12 font-semibold text-[#14171c]">
+            {it.count}
+          </span>
+        ) : null}
+        {items.length > 1 ? (
+          <span className="text-12 tabular-nums text-white/70">
+            {i + 1} / {items.length}
+          </span>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function DocCard({ x, r, onPick }) {
+  const [viewer, setViewer] = useState(null);
   const t = squareTone(x, r);
   const ini = r.name
     .replace(/^Dr\.?\s+/, "")
@@ -2352,72 +2537,110 @@ function DocCard({ x, r, onPick }) {
       {/* each photo as one line: found or not, the date, how much (or the answers) */}
       <div className="p-3.5">
         {rx ? (
-          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-line-subtle p-0">
-            {r.rx.map((ph, i) => (
-              <li
-                key={i}
-                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2.5 [&+&]:border-t [&+&]:border-line-subtle @md/sv:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
-              >
-                <span
-                  className="grid size-8 place-items-center rounded-lg bg-sunken text-11 font-bold tabular-nums text-ds-secondary"
-                  aria-label={`Photo ${i + 1}`}
+          <>
+            {/* 10 Dec 2026 (user) · each photo as a card: the photo itself, found or not, the line the AI read, the count
+               and how it was worked out, the date — tap the photo for the full view */}
+            <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 @lg/sv:grid-cols-2">
+              {r.rx.map((ph, i) => (
+                <li
+                  key={i}
+                  className="flex min-w-0 gap-3 rounded-xl border border-line-subtle bg-surface p-2 shadow-[0_1px_2px_rgba(16,24,40,0.05)]"
                 >
-                  {i + 1}
-                </span>
-                <span className="flex min-w-0 flex-col leading-tight">
-                  <span
-                    className={cx(
-                      "inline-flex items-center gap-1 text-12 font-semibold",
-                      ph.found ? "text-success" : "text-danger-text",
-                    )}
-                  >
-                    <Icon
-                      name={ph.found ? "check-circle" : "times-circle"}
-                      size="var(--fs-8)"
-                    />
-                    {ph.found ? `${x.product} found` : `No ${x.product}`}
-                  </span>
-                  <span
-                    className={cx(
-                      "inline-flex items-center gap-1 text-11 @md/sv:hidden",
-                      ph.date ? "text-ds-muted" : WARN,
-                    )}
-                  >
-                    <Icon
-                      name={ph.date ? "calendar" : "calendar-times"}
-                      size="var(--fs-6)"
-                    />
-                    {ph.date || "No date on the photo"}
-                  </span>
-                </span>
-                <span
-                  className={cx(
-                    "hidden items-center gap-1 text-11 @md/sv:inline-flex",
-                    ph.date ? "text-ds-secondary" : WARN,
-                  )}
-                >
-                  <Icon
-                    name={ph.date ? "calendar" : "calendar-times"}
-                    size="var(--fs-6)"
+                  <PhotoThumb
+                    response={r.id}
+                    url={ph.url}
+                    label={`${r.name}, photo ${i + 1}`}
+                    onOpen={() => setViewer(i)}
                   />
-                  {ph.date || "No date on the photo"}
-                </span>
-                <span className="flex min-w-12 flex-col items-end leading-tight">
-                  <b
-                    className={cx(
-                      "text-[16px] tabular-nums",
-                      ph.found ? "text-heading" : "text-ds-muted",
-                    )}
-                  >
-                    {ph.found && ph.qty != null ? ph.qty : "—"}
-                  </b>
-                  <span className="text-[9px] uppercase tracking-wide text-ds-muted">
-                    {x.short}
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">
+                        Photo {i + 1}
+                      </span>
+                      <span
+                        className={cx(
+                          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-10 font-semibold",
+                          ph.found
+                            ? "bg-success-wash text-success"
+                            : "bg-danger-wash text-danger-text",
+                        )}
+                      >
+                        <Icon
+                          name={ph.found ? "check" : "times"}
+                          size="var(--fs-6)"
+                        />
+                        {ph.found ? `${x.short} found` : `No ${x.short}`}
+                      </span>
+                    </span>
+                    {ph.line ? (
+                      <span
+                        className="line-clamp-2 rounded-md bg-sunken px-2 py-1 font-mono text-[11px] leading-snug text-heading"
+                        title={`The line the AI read: ${ph.line}`}
+                      >
+                        {ph.line}
+                      </span>
+                    ) : null}
+                    <span className="mt-auto flex items-end justify-between gap-2">
+                      <span
+                        className={cx(
+                          "inline-flex items-center gap-1 text-11",
+                          ph.date ? "text-ds-secondary" : WARN,
+                        )}
+                      >
+                        <Icon
+                          name={ph.date ? "calendar" : "calendar-times"}
+                          size="var(--fs-6)"
+                        />
+                        {ph.date || "No date on it"}
+                      </span>
+                      <span className="flex flex-col items-end leading-tight">
+                        <b
+                          className={cx(
+                            "text-[18px] tabular-nums",
+                            ph.found ? "text-heading" : "text-ds-muted",
+                          )}
+                        >
+                          {ph.found && ph.qty != null ? ph.qty : "—"}
+                        </b>
+                        <span className="text-[9px] uppercase tracking-wide text-ds-muted">
+                          {ph.found && ph.qty != null
+                            ? ph.how === "dose x days"
+                              ? "dose × days"
+                              : ph.how === "written"
+                                ? "as written"
+                                : x.short
+                            : x.short}
+                        </span>
+                      </span>
+                    </span>
                   </span>
-                </span>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+            {viewer != null ? (
+              <PhotoViewer
+                start={viewer}
+                onClose={() => setViewer(null)}
+                items={r.rx.map((ph, i) => ({
+                  response: r.id,
+                  url: ph.url,
+                  title: `${r.name} · photo ${i + 1} of ${r.rx.length}`,
+                  sub: [
+                    ph.found ? `${x.product} found` : `No ${x.product}`,
+                    ph.date ? `dated ${ph.date}` : "",
+                    `by ${r.rep.name}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  line: ph.line,
+                  count:
+                    ph.found && ph.qty != null
+                      ? `${ph.qty} ${x.short}${ph.how === "dose x days" ? " · dose × days" : ph.how === "written" ? " · as written" : ""}`
+                      : "",
+                }))}
+              />
+            ) : null}
+          </>
         ) : (
           <p className="m-0 text-12 text-ds-secondary">
             {r.answers} answered
@@ -2864,6 +3087,7 @@ export function TeamView({ api, onBack, className }) {
           list.map((sv) => api.team({ action: "team", campaign: sv.campaign })),
         );
         if (gone) return;
+        API = api;
         setModel(list, teams);
         setSt({ phase: "ready", v: Date.now() });
       } catch (e) {
