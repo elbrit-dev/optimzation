@@ -184,6 +184,41 @@ function agoText(value) {
  * bottom sheet and jumping to the middle of a wide screen.
  */
 const WIDE_QUERY = "(min-width: 768px)";
+/**
+ * A steady height for the centred popup on a computer -- the design system's
+ * own rule for its sheets ("a steady height, so switching lists inside it or
+ * a row expanding does not resize the box under the pointer"). The popup sits
+ * in the middle of the window, so every change in its height moved the
+ * header: "+ Add" swapping the history for the short Add locations form
+ * dropped it ~170px, and the search results pushed it back up. Here the popup
+ * never gets shorter while it is open: its tallest height so far becomes its
+ * min-height (never more than the window allows). Content that is shorter
+ * leaves room at the bottom; the footer stays pinned there. Reset on close and
+ * for another doctor. A phone's bottom sheet is left as it was.
+ */
+function useSteadyHeight(el, on, key) {
+  useLayoutEffect(() => {
+    if (!el) return undefined;
+    el.style.minHeight = "";
+    if (!on || typeof ResizeObserver !== "function") return undefined;
+    let tall = 0;
+    const grow = () => {
+      const h = el.offsetHeight;
+      if (h > tall + 0.5) {
+        tall = h;
+        el.style.minHeight = `min(${h}px, calc(100dvh - 48px))`;
+      }
+    };
+    grow();
+    const ro = new ResizeObserver(grow);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      el.style.minHeight = "";
+    };
+  }, [el, on, key]);
+}
+
 function useIsWide() {
   const [wide, setWide] = useState(
     () => typeof window !== "undefined" && window.matchMedia(WIDE_QUERY).matches
@@ -641,6 +676,13 @@ export default function DoctorPeekDialog({
   saveToErp = false,
 }) {
   const panelRef = useRef(null);
+  // The popup element as state too: the Drawer can mount it a render after
+  // `open`, and useSteadyHeight has to see it arrive.
+  const [panelEl, setPanelEl] = useState(null);
+  const setPanel = useCallback((node) => {
+    panelRef.current = node;
+    setPanelEl(node);
+  }, []);
   const titleId = useId();
 
   const {
@@ -706,6 +748,7 @@ export default function DoctorPeekDialog({
   };
 
   const wide = useIsWide();
+  useSteadyHeight(panelEl, Boolean(open) && wide, code);
   const stripRef = useRef(null);
   const stripSqueezed = useOverflows(stripRef, `${city}|${hq}|${code}`);
   const cityL = titleCase(city);
@@ -730,7 +773,7 @@ export default function DoctorPeekDialog({
         <Drawer.Backdrop className="bg-[rgba(17,24,39,.45)]" />
         <Drawer.Viewport>
       <Drawer.Popup
-        ref={panelRef}
+        ref={setPanel}
         aria-labelledby={titleId}
         initialFocus={panelRef}
         style={{ ...DOCTOR_FONT, color: "#1d293d" }}

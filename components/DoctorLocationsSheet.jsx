@@ -45,7 +45,7 @@ const SHEET_CSS = `
 .dcl-dash:active{transform:scale(.97)}
 .dcl-in::placeholder{color:#99a1af}
 .dcl-in:focus{border-color:#432dd7!important;box-shadow:0 0 0 3px rgba(67,45,215,.15);background:#fff!important}
-@media (hover:hover){.dcl-go:hover{background:#f4f3ff!important;border-color:#d6d2fb!important}.dcl-ed:hover{background:#f6f7fb!important;border-color:#d9dde8!important}.dcl-dash:hover{border-color:#432dd7!important;background:#f5f4ff!important}}
+@media (hover:hover){.dcl-in:hover:not(:focus){border-color:#c9cee0!important}.dcl-go:hover{background:#f4f3ff!important;border-color:#d6d2fb!important}.dcl-ed:hover{background:#f6f7fb!important;border-color:#d9dde8!important}.dcl-dash:hover{border-color:#432dd7!important;background:#f5f4ff!important}}
 @media (prefers-reduced-motion:reduce){.dcl-act,.dcl-dash{transition:none}.dcl-act:active,.dcl-dash:active{transform:none}}
 `;
 
@@ -534,6 +534,21 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
   const q = search.q;
   const res = search.results ?? [];
   const showRes = q.trim().length >= 3 && (search.busy || !!search.results || search.failed);
+  // The search only starts at 3 letters; say so, or 1–2 letters look broken.
+  const picked = isNew && edit.picks.length > 0;
+  // A pick removes the row that had focus; hand it back to the search box so
+  // the next place can be typed at once. Not on a touch screen, where focusing
+  // would throw the keyboard up unasked.
+  const inputRef = useRef(null);
+  const pickAndRefocus = (r) => {
+    onPick(r);
+    if (typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    }
+  };
+  // Only once 1–2 letters are typed: the empty box shows no hint (the user's
+  // call, 2026-12-09).
+  const short = q.trim().length > 0 && q.trim().length < 3;
   return (
     <form
       onSubmit={(e) => {
@@ -555,14 +570,16 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
             </Svg>
           </span>
           <input
+            ref={inputRef}
             className="dcl-in"
             type="text"
             enterKeyHint="search"
             autoComplete="off"
             value={q}
             onChange={(e) => onQ(e.target.value)}
-            placeholder="Search hospital or clinic"
+            placeholder={picked ? "Add another hospital or clinic" : "Search hospital or clinic"}
             aria-label="Search hospital or clinic"
+            aria-describedby={short ? "dcl-loc-hint" : undefined}
             style={{ width: "100%", boxSizing: "border-box", height: 48, padding: "0 46px 0 42px", border: "1px solid #e0e3ec", borderRadius: 14, background: "#fff", font: "inherit", fontSize: 16, color: "#1e2a5a", outline: "none", transition: "border-color .15s,box-shadow .15s" }}
           />
           {q ? (
@@ -571,6 +588,11 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
             </button>
           ) : null}
         </div>
+        {short ? (
+          <span id="dcl-loc-hint" style={{ margin: "-2px 0 0 2px", fontSize: 12.5, lineHeight: 1.4, color: "#6a7282" }}>
+            Keep typing: search starts at 3 letters.
+          </span>
+        ) : null}
 
         {showRes ? (
           <div className="dpk-fade" role="listbox" aria-label="Search results" style={{ display: "flex", flexDirection: "column", border: "1px solid #e0e3ec", borderRadius: 14, background: "#fff", overflow: "hidden", boxShadow: "0 14px 26px -20px rgba(30,42,90,.55)" }}>
@@ -591,7 +613,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
                       role="option"
                       aria-selected={!!taken}
                       aria-disabled={!!taken}
-                      onClick={taken ? undefined : () => onPick(r)}
+                      onClick={taken ? undefined : () => pickAndRefocus(r)}
                       className="dpk-press dpk-ghost dpk-rise"
                       style={{ animationDelay: `${i * 40}ms`, cursor: taken ? "default" : "pointer", flex: "none", display: "flex", alignItems: "center", gap: 12, minHeight: 60, padding: "8px 12px", border: 0, borderBottom: "1px solid #f1f2f6", background: "transparent", font: "inherit", textAlign: "left" }}
                     >
@@ -629,14 +651,14 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
           </div>
         ) : null}
 
-        {isNew && edit.picks.length ? (
+        {picked ? (
           <div role="list" aria-label="Picked locations" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 2 }}>
             {edit.picks.map((p, j) => {
               const H = p.kind === "Hospital";
               const C = p.kind === "Clinic";
               const t = tone(p.kind);
               return (
-                <div key={`${p.place}|${j}`} role="listitem" className="dpk-rise" style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 4px 12px 12px", border: "1px solid #e6e8f0", borderRadius: 16, background: "#fff", boxShadow: "0 10px 22px -20px rgba(30,42,90,.6)" }}>
+                <div key={`${p.place}|${j}`} role="listitem" className="dpk-rise" style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 4px 12px 12px", border: "1px solid #e6e8f0", borderRadius: 16, background: "#fff", boxShadow: "0 1px 2px rgba(16,24,40,.04), 0 8px 18px -14px rgba(30,42,90,.28)" }}>
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                     <span aria-hidden="true" style={{ flex: "none", width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", background: t.tint, color: t.ink, transition: "background .2s,color .2s" }}>
                       {H || C ? <KindIcon kind={p.kind} size={19} /> : <Svg size={19}>{PIN_ICON}</Svg>}
@@ -652,7 +674,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
                       </span>
                       <span style={{ fontSize: 12.5, lineHeight: 1.4, color: "#6a7282", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.addr}</span>
                     </span>
-                    <button type="button" onClick={() => onDrop(j)} aria-label={`Remove ${p.place}`} className="dpk-press dpk-ghost" style={{ flex: "none", width: 44, height: 44, margin: "-8px 0", display: "grid", placeItems: "center", border: 0, borderRadius: 12, background: "transparent", color: "#6a7282", cursor: "pointer" }}>
+                    <button type="button" onClick={() => onDrop(j)} aria-label={`Remove ${p.place}`} className="dpk-press dpk-ghost" style={{ flex: "none", width: 44, height: 44, margin: "-2px 0", display: "grid", placeItems: "center", border: 0, borderRadius: 12, background: "transparent", color: "#6a7282", cursor: "pointer" }}>
                       <Svg d="M6 6l12 12M18 6 6 18" />
                     </button>
                   </div>

@@ -108,8 +108,25 @@ const LIST_CSS = `
 .dl-ghost:hover{background:#f3f4f6}
 .dl-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
 
-.dl-chips{margin:0 0 14px}
-.dl-row{display:flex;flex-wrap:wrap;gap:6px;padding:10px 28px 10px 0;margin:-9px 0}
+.dl-chips{position:relative;margin:0 0 14px}
+.dl-row{display:flex;flex-wrap:nowrap;gap:6px;padding:10px 28px 10px 0;margin:-9px 0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;--l:#000;--r:transparent;--fl:24px;--fr:40px;-webkit-mask-image:linear-gradient(to right,var(--l),#000 var(--fl),#000 calc(100% - var(--fr)),var(--r));mask-image:linear-gradient(to right,var(--l),#000 var(--fl),#000 calc(100% - var(--fr)),var(--r))}
+.dl-row::-webkit-scrollbar{display:none}
+.dl-row[data-l="1"]{--l:transparent}
+.dl-row[data-r="0"]{--r:#000}
+.dl-chev{position:absolute;top:50%;z-index:1;display:none;place-items:center;box-sizing:border-box;width:28px;height:28px;margin-top:-14px;padding:0;border:1px solid #e5e7eb;border-radius:999px;background:#fff;color:#1e2a5a;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.08),0 4px 10px -6px rgba(16,24,40,.3);transition:background .15s,border-color .15s,transform .12s}
+.dl-chev:hover{border-color:#c7d2fe;background:#f8f9ff}
+.dl-chev:active{transform:scale(.94)}
+.dl-chev-l{left:0}
+.dl-chev-r{right:0}
+@media (min-width:768px) and (hover:hover) and (pointer:fine){
+.dl-row{--fl:56px;--fr:64px}
+.dl-row[data-l="1"]~.dl-chev-l,.dl-row[data-r="1"]~.dl-chev-r{display:grid}
+}
+@media (max-width:767px),(pointer:coarse){
+.dl-row{scroll-snap-type:x mandatory}
+.dl-chip{scroll-snap-align:start}
+.dl-chip::after{content:"";position:absolute;left:0;right:0;top:-11px;bottom:-11px}
+}
 .dl-chip{position:relative;flex:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:26px;padding:0 11px;border-radius:999px;border:1px solid #e5e7eb;background:#fff;font:inherit;white-space:nowrap;cursor:pointer;transition:background .2s,border-color .2s,box-shadow .2s}
 .dl-chip[aria-pressed="true"]{border-color:#1e2a5a;background:#1e2a5a;box-shadow:0 6px 14px -8px rgba(30,42,90,.6)}
 .dl-chip:active{transform:scale(.97)}
@@ -121,12 +138,33 @@ const LIST_CSS = `
 .dl-chip-sk{flex:none;height:26px;border-radius:999px}
 @media (max-width:767px){
 .dl-chips{margin:0 5px 8px}
-.dl-row{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;--l:#000;--r:transparent;-webkit-mask-image:linear-gradient(to right,var(--l),#000 24px,#000 calc(100% - 40px),var(--r));mask-image:linear-gradient(to right,var(--l),#000 24px,#000 calc(100% - 40px),var(--r))}
-.dl-row::-webkit-scrollbar{display:none}
-.dl-row[data-l="1"]{--l:transparent}
-.dl-row[data-r="0"]{--r:#000}
-.dl-chip{scroll-snap-align:start}
-.dl-chip::after{content:"";position:absolute;left:0;right:0;top:-11px;bottom:-11px}
+}
+/* The list engine's Filter / Sort panel (share/ FilterSortSidebar, which this
+   page must not edit) opens from the LEFT on a computer; on the doctor page it
+   opens from the RIGHT (the user's call, 2026-12-09). It is the app's only
+   left-edge PrimeReact Sidebar, and this rule exists only while the doctor
+   list is on screen. !important because Tailwind's left-0 is in a later layer.
+   On a phone the panel is a bottom sheet (no left-0) and is left alone. */
+[data-pc-name="sidebar"][data-pc-section="root"].left-0{left:auto!important;right:0!important}
+/* ...and it slides in and out, with its scrim fading. Unstyled PrimeReact
+   still runs its CSSTransition (300ms either way) but, with no class prefix,
+   tags the panel plain enter / enter-active / exit-active and moves nothing.
+   The slide here eases out on the way in and in on the way out, inside the
+   300ms the panel stays mounted for. */
+/* PrimeReact locks the page only once the slide has ended, and the scrollbar
+   vanishing then nudged the panel 15px right on its last frame. Lock it from
+   the first frame instead, padding the page by the scrollbar's width
+   (--dl-sbw, measured as the filter button is pressed) so nothing behind
+   shifts. Beats PrimeReact's own .p-overflow-hidden padding, which it
+   measures after this lock and so would get 0. */
+body:has([data-pc-section="mask"]>[data-pc-name="sidebar"].left-0){overflow:hidden!important;padding-right:var(--dl-sbw,0px)!important}
+@keyframes dlFsScrim{from{background-color:transparent}}
+[data-pc-section="mask"]:has(>[data-pc-name="sidebar"].left-0){animation:dlFsScrim .3s cubic-bezier(.22,1,.36,1);transition:background-color .24s cubic-bezier(.4,0,1,1)}
+[data-pc-section="mask"]:has(>[data-pc-name="sidebar"].left-0.exit-active){background-color:transparent!important}
+@media (prefers-reduced-motion:no-preference){
+[data-pc-name="sidebar"][data-pc-section="root"].left-0.enter{transform:translateX(100%)}
+[data-pc-name="sidebar"][data-pc-section="root"].left-0.enter-active{transform:none;transition:transform .3s cubic-bezier(.22,1,.36,1)}
+[data-pc-name="sidebar"][data-pc-section="root"].left-0.exit-active{transform:translateX(100%);transition:transform .24s cubic-bezier(.4,0,1,1)}
 }
 
 .dl-groups{display:flex;flex-direction:column;gap:14px}
@@ -141,7 +179,7 @@ const LIST_CSS = `
 .dl-flash .dl-azl{animation:dlAzPop .5s cubic-bezier(.22,1,.36,1)}
 .dl-rail{position:fixed;right:4px;top:0;height:0;z-index:15;width:24px;box-sizing:border-box;padding:8px 0;border-radius:999px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);visibility:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer;transition:box-shadow .25s cubic-bezier(.22,1,.36,1);animation:dlAzIn .45s cubic-bezier(.22,1,.36,1) both}
 .dl-rail-b{position:relative;flex-basis:0;flex-shrink:1;min-height:0;display:grid;place-items:center;padding:0;border:0;background:none;font:inherit;cursor:pointer}
-@media (prefers-reduced-motion:reduce){.dl-rail,.dl-flash,.dl-flash .dl-azl{animation:none!important}.dl-chip:active{transform:none}}
+@media (prefers-reduced-motion:reduce){.dl-rail,.dl-flash,.dl-flash .dl-azl{animation:none!important}.dl-chip:active,.dl-chev:active{transform:none}}
 }
 `;
 
@@ -382,8 +420,12 @@ const formatCount = (n) => Number(n).toLocaleString("en-IN");
 
 /**
  * The design's speciality chips (`.sp-row` / `.sp-chip`): a row that scrolls
- * sideways on a phone, with its edges fading while there is more to see, and
- * wraps on wider screens. Every chip is the design's plain white one with
+ * sideways, with its edges fading while there is more to see. The design
+ * wraps the row on wider screens; with ERP's ~19 specialities that made two
+ * lines, so (the user's call, 2026-12-09) it stays one line everywhere. With
+ * a mouse, a round arrow at each end scrolls it, shown only while there is
+ * more that way (a plain wheel can't scroll sideways); touch just swipes.
+ * Every chip is the design's plain white one with
  * navy text, and the selected chip is dark, "All" included -- the speciality
  * colours belong to the card and the popup only. Selecting a chip scrolls it
  * into view. The design's "/plan" numbers are left out: there is no plan.
@@ -408,8 +450,24 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
     if (status !== "ready") return undefined;
     edges();
     window.addEventListener("resize", edges);
-    return () => window.removeEventListener("resize", edges);
+    // The row can change width without the window doing so (a side panel).
+    const ro = typeof ResizeObserver === "function" && rowRef.current ? new ResizeObserver(edges) : null;
+    if (ro) ro.observe(rowRef.current);
+    return () => {
+      window.removeEventListener("resize", edges);
+      if (ro) ro.disconnect();
+    };
   }, [status, items, edges]);
+
+  // The mouse arrows: most of a row's width per press.
+  const page = useCallback(
+    (dir) => {
+      const el = rowRef.current;
+      if (!el) return;
+      el.scrollBy({ left: dir * Math.max(120, Math.round(el.clientWidth * 0.7)), behavior: reduced ? "auto" : "smooth" });
+    },
+    [reduced],
+  );
 
   // The design's spReveal: bring the selected chip into view when it changes.
   useEffect(() => {
@@ -423,8 +481,13 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
     const er = el.getBoundingClientRect();
     const br = b.getBoundingClientRect();
     const x = br.left - er.left + el.scrollLeft;
-    if (br.left < er.left || br.right > er.right - 40) {
-      el.scrollTo({ left: Math.max(0, x - 6), behavior: first || reduced ? "auto" : "smooth" });
+    // The fades are wider where the mouse arrows sit (--fl / --fr); on a
+    // phone these are the design's 24 / 40.
+    const cs = getComputedStyle(el);
+    const fl = parseFloat(cs.getPropertyValue("--fl")) || 24;
+    const fr = parseFloat(cs.getPropertyValue("--fr")) || 40;
+    if (br.left < er.left + (fl - 24) || br.right > er.right - fr) {
+      el.scrollTo({ left: Math.max(0, x - 6 - (fl - 24)), behavior: first || reduced ? "auto" : "smooth" });
     }
   }, [status, selected, reduced]);
 
@@ -470,6 +533,17 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
           </button>
         ))}
       </div>
+      {/* Mouse only (CSS shows them); keyboard users Tab along the chips. */}
+      <button type="button" className="dl-chev dl-chev-l" onClick={() => page(-1)} tabIndex={-1} aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+          <path d="M15 5l-7 7 7 7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <button type="button" className="dl-chev dl-chev-r" onClick={() => page(1)} tabIndex={-1} aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+          <path d="M9 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
       <div aria-live="polite" className="sr-only">
         {current ? `${specialityLabel(current.value)}: ${doctors(current.count)}` : ""}
       </div>
@@ -1209,6 +1283,13 @@ export default function DoctorList({
     list?.clientSave === true &&
     (Object.keys(list?.searchFields ?? {}).length > 0 || Boolean(list?.sortFields));
   const openPanel = () => {
+    // The page's scrollbar width, for the CSS that locks the page from the
+    // first frame of the panel's slide (LIST_CSS, --dl-sbw). Measured now,
+    // while the page can still scroll.
+    if (typeof document !== "undefined") {
+      const sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      document.documentElement.style.setProperty("--dl-sbw", `${sbw}px`);
+    }
     if (typeof list?.openFilterSortSidebar === "function") list.openFilterSortSidebar({ sortOnly: false });
     else list?.setFilterSortSidebarVisible?.(true);
   };

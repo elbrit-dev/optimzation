@@ -64,14 +64,12 @@ import { checkSameName, isBound, prefetchRequester, sendAddRequest } from "./add
  * (`class Component`: errors, wzNext, startScan, submit, placeOf…).
  *
  * Where it differs from the design, and why:
- *   - The step-1 bar shows "Type details instead" before a card is read. The
- *     design hides that bar until a card is read, which leaves no way on
- *     without a card; its own notes say "Type details instead goes straight to
- *     typing", and the button's soft style is in its code.
  *   - "Take photo" / "Upload" open the camera / photo picker. The app has no
  *     visiting-card reader yet, so in demo mode the design's sample card fills
  *     in (as in the design); with saveToErp on nothing is made up: it says the
- *     card couldn't be read and the details are typed.
+ *     card couldn't be read, then opens step 2 by itself so the details are
+ *     typed. As in the design, step 1 has no bottom bar until a card is read
+ *     (or, with saveToErp on, the read failed: then "Next: Doctor").
  *   - "Already in your list" asks ERP (the reader's own Leads by name) instead
  *     of the design's four sample names, which are used only with no ERP bound.
  *   - With saveToErp on, the done screen says the request went for approval,
@@ -90,7 +88,6 @@ const ADW_CSS = `
 .adw-ghost:hover{background:#f3f4f6}
 .adw-glass:hover{background:rgba(255,255,255,.14)!important}
 .adw-primary:hover{background:#3727b5!important}
-.adw-primary.adw-soft:hover{background:#e0e7ff!important;color:#3525b8!important}
 .adw-press:active,.adw-tile:active{transform:scale(.97)}
 .adw-tile:hover{border-color:#a3b3ff!important}
 .adw-dash:hover{border-color:#432dd7!important;color:#432dd7!important}
@@ -707,8 +704,15 @@ class Wizard extends React.Component {
     this.setState({ scan: "busy", scanned: {} });
     if (this.props.saveToErp) {
       // There is no visiting-card reader in the app yet, and a live request
-      // must never carry the design's sample card. Say so; the rep types.
-      this.later(() => this.setState({ scan: "fail" }), reduced() ? 300 : 1200);
+      // must never carry the design's sample card. Say so, then open step 2
+      // so the rep types the details (step 1 has no bar to move on with).
+      this.later(() => {
+        this.setState({ scan: "fail" });
+        this.later(() => {
+          const s = this.state;
+          if ((s.step || 1) === 1 && s.view === "form" && s.scan === "fail") this.goStep(2, 1);
+        }, reduced() ? 400 : 2200);
+      }, reduced() ? 300 : 1200);
       return;
     }
     // Demo: the design's own sample card, one detail at a time, then on to step 2.
@@ -907,7 +911,7 @@ class Wizard extends React.Component {
             </div>
           </div>
         </div>
-        {this.renderBar()}
+        {(stp > 1 || s.scan === "done" || s.scan === "fail") && this.renderBar()}
       </>
     );
   }
@@ -929,7 +933,7 @@ class Wizard extends React.Component {
         : busy
           ? "Keep this screen open for a moment."
           : fail
-            ? "Reading visiting cards isn’t switched on yet. Type the details instead."
+            ? "Reading visiting cards isn’t switched on yet. Opening the details so you can type them."
             : "Take a photo of the doctor’s visiting card and we’ll fill in the details for you.",
       rot: busy ? "0deg" : done ? "-2deg" : "-6deg",
       br: busy ? 0.9 : done ? 1.08 : 1,
@@ -1560,9 +1564,10 @@ class Wizard extends React.Component {
   renderBar() {
     const s = this.state;
     const stp = s.step || 1;
-    const soft = stp === 1 && s.scan !== "done";
+    // Step 1 shows this bar only once the card is read (the design's barShow),
+    // or a read failed (Save to ERP on), so Back to step 1 can go on again.
     const label = stp === 1
-      ? (s.scan === "idle" || s.scan === "fail" ? "Type details instead" : "Next: Doctor")
+      ? "Next: Doctor"
       : s.ret === 4 ? "Back to review" : stp === 2 ? "Next: Practice" : "Next: Review";
     const isAdd = stp === 4;
     return (
@@ -1580,13 +1585,12 @@ class Wizard extends React.Component {
             type="button"
             onClick={this.wzNext}
             aria-busy={s.saving || undefined}
-            className={"adw-press adw-primary" + (soft ? " adw-soft" : "")}
+            className="adw-press adw-primary"
             style={{
               ...S.barNext,
-              background: soft ? "#eef2ff" : "#432dd7",
-              color: soft ? "#432dd7" : "#fff",
-              boxShadow: soft ? "inset 0 0 0 1.5px #c6d2ff" : "0 8px 18px -10px rgba(67,45,215,.8)",
-              opacity: stp === 1 && s.scan === "busy" ? 0.55 : 1,
+              background: "#432dd7",
+              color: "#fff",
+              boxShadow: "0 8px 18px -10px rgba(67,45,215,.8)",
             }}
           >
             {s.saving ? (
