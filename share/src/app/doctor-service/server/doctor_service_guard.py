@@ -82,7 +82,7 @@ def guard(doc):
     ON_BEHALF_GRADES = ["RBM", "SM"]
     MAX_HOPS = 15
     # ROI GATE -- COPIED from elbrit_doctor_service_options.py, change both.
-    FROM_MONTH = "2024-04"
+    FROM_MONTH = "2023-04"
     GATE = [["ABM", 4.0], ["RBM", 3.5], ["SM", 3.0]]
     SALES_RANK = {"ABM": 1, "RBM": 2, "SRBM": 2, "DEPUTY RBM": 2, "SM": 3}
     GATE_GRADE = {"ABM": "ABM", "RBM": "RBM", "SRBM": "RBM", "DEPUTY RBM": "RBM", "SM": "SM"}

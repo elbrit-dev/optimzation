@@ -9,10 +9,11 @@ import { useMemo, useState } from 'react';
 import { bizView, ROLE_C } from '../data/insight';
 import { MON, money } from '../data/workflow';
 
-/* Support and service, month by month — a small table, 6 months at a time:
- *   Month | Service | Support, newest first, with the 6 months' total.
+/* Support and service, month by month — Month | Service | Support, newest
+ * first, with the total. Opens on ALL TIME: every month of the insight
+ * (Apr 2023 to last month), so the total is the full service and support.
  * Presets (Last 6 / Previous 6 / Earlier 6) and an "Ending" month picker
- * move the 6-month window over the insight's months (Apr 2024 to last month).
+ * narrow it to a 6-month window.
  * The DEPARTMENT the figures are for is the service's own; the approvers
  * (GM / CEO / IT, on the approval page) may switch it to any department
  * the doctor has support or services in, for this table only.
@@ -32,14 +33,15 @@ function MonthTable({ insight, department, canSwitchDept }) {
     return [...out].sort();
   }, [insight, months, department]);
   const [dept, setDept] = useState(department || '');
-  const [end, setEnd] = useState(keys.length - 1);
+  const [end, setEnd] = useState('all'); // 'all', or the index of the last month shown
   const hasSplit = months.some((m) => m.by_dept && typeof m.by_dept === 'object');
   const d = hasSplit ? dept : '';
 
   if (!keys.length) return null;
   const last = keys.length - 1;
-  const e = Math.min(Math.max(end, Math.min(PAGE - 1, last)), last);
-  const from = Math.max(0, e - PAGE + 1);
+  const all = end === 'all';
+  const e = all ? last : Math.min(Math.max(end, Math.min(PAGE - 1, last)), last);
+  const from = all ? 0 : Math.max(0, e - PAGE + 1);
   const rows = [];
   for (let i = e; i >= from; i -= 1) {
     const k = keys[i];
@@ -59,16 +61,20 @@ function MonthTable({ insight, department, canSwitchDept }) {
   const sel = { height: 30, border: '1px solid #E1E5EB', borderRadius: 8, padding: '0 8px', fontSize: 12.5, background: '#fff', maxWidth: '100%' };
   const cell = { padding: '7px 10px', fontSize: 13, borderBottom: '1px solid #F1F3F6' };
   const num = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+  // The total stays in sight while the all-time list scrolls.
+  const foot = { fontWeight: 700, borderBottom: 0, borderTop: '1px solid #E6E9EF', background: '#F8F9FB', position: 'sticky', bottom: 0 };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <button type="button" style={chip(all)} onClick={() => setEnd('all')}>All time</button>
         {presets.map(([l, i]) => (
-          <button key={l} type="button" style={chip(e === i)} onClick={() => setEnd(i)}>{l}</button>
+          <button key={l} type="button" style={chip(!all && e === i)} onClick={() => setEnd(i)}>{l}</button>
         ))}
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#6B7280' }}>
           Ending
-          <select style={sel} aria-label="Show 6 months ending" value={keys[e]} onChange={(ev) => setEnd(keys.indexOf(ev.target.value))}>
+          <select style={sel} aria-label="Show 6 months ending" value={all ? '' : keys[e]} onChange={(ev) => setEnd(ev.target.value ? keys.indexOf(ev.target.value) : 'all')}>
+            <option value="">All time</option>
             {[...keys].reverse().map((k) => <option key={k} value={k}>{mLabel(k)}</option>)}
           </select>
         </label>
@@ -81,7 +87,7 @@ function MonthTable({ insight, department, canSwitchDept }) {
           </label>
         ) : null}
       </div>
-      <div style={{ border: '1px solid #E6E9EF', borderRadius: 12, overflow: 'hidden' }}>
+      <div style={{ border: '1px solid #E6E9EF', borderRadius: 12, overflow: 'auto', maxHeight: 360 }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: '#F8F9FB' }}>
@@ -98,10 +104,10 @@ function MonthTable({ insight, department, canSwitchDept }) {
                 <td style={{ ...num, color: r.support ? '#1E3A8A' : '#9CA3AF' }}>{r.support ? money(r.support) : '—'}</td>
               </tr>
             ))}
-            <tr style={{ background: '#F8F9FB' }}>
-              <td style={{ ...cell, fontWeight: 700, borderBottom: 0 }}>{rows.length} months</td>
-              <td style={{ ...num, fontWeight: 700, borderBottom: 0 }}>{money(tot.s)}</td>
-              <td style={{ ...num, fontWeight: 700, borderBottom: 0, color: '#1E3A8A' }}>{money(tot.p)}</td>
+            <tr>
+              <td style={{ ...cell, ...foot }}>{all ? 'All time · ' : ''}{rows.length} months</td>
+              <td style={{ ...num, ...foot }}>{money(tot.s)}</td>
+              <td style={{ ...num, ...foot, color: '#1E3A8A' }}>{money(tot.p)}</td>
             </tr>
           </tbody>
         </table>

@@ -155,7 +155,7 @@ function sampleGate(doctor, grade) {
   return {
     allowed, mode, cap, escalate: ESCALATE[grade], grade, need: GATE_BAR[grade], needed_grade: needed, roi,
     department: grade === 'SM' ? '' : CND, latest, spent: latest ? latest.amount : 0, support_since: roi == null ? 0 : Math.round(roi * 50000), months: 6,
-    from: '2024-04', to: '2026-10', linked: true,
+    from: '2023-04', to: '2026-10', linked: true,
   };
 }
 

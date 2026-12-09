@@ -94,7 +94,7 @@ ENTRY_ROLES = ["MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "IT
 ON_BEHALF_GRADES = ["RBM", "SM"]
 MAX_HOPS = 15
 # ---- ROI GATE (see the header). The bar per grade, highest first.
-FROM_MONTH = "2024-04"
+FROM_MONTH = "2023-04"
 GATE = [["ABM", 4.0], ["RBM", 3.5], ["SM", 3.0]]
 # Seat grade -> rank (higher = more senior); SRBM / Deputy RBM sit with RBM,
 # a ZSM holds an "SM-" seat.

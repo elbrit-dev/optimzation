@@ -21,13 +21,14 @@ export function financialYearStart(at = now()) {
 }
 
 /**
- * The page's floor: nothing before DATA_FROM (1 April 2024) is read or shown
+ * The page's floor: nothing before DATA_FROM (1 April 2023) is read or shown
  * (the reads are cut there too — see loadDoctor.js). Was the current
- * financial year's 1 April; widened 12 Nov 2026 so the custom range can pick
- * 2024 and 2025, as the Doctor Service ROI already counts from April 2024.
- * The page still OPENS on the current financial year.
+ * financial year's 1 April; widened 12 Nov 2026 to April 2024, and 9 Dec 2026
+ * to April 2023 so the page carries the doctor's full service and support,
+ * matching the Doctor Service entry (FROM_MONTH "2023-04" in its server
+ * scripts). The page OPENS on all time (since this floor).
  */
-export const DATA_FROM = { y: 2024, m: 3 };
+export const DATA_FROM = { y: 2023, m: 3 };
 export function dataFloor() {
   return new Date(DATA_FROM.y, DATA_FROM.m, 1).getTime();
 }
@@ -54,12 +55,12 @@ export function resolveRange(range, at = now()) {
   let label = fyLabel;
 
   if (mode === "all") {
-    // Not offered in the filter sheet -- see rangeOpts -- but still reachable
-    // in code, and it has to be HANDLED here or it falls through to the fy
-    // default below and silently behaves as the financial year. That is exactly
-    // what happened when m6 was added in place of this branch instead of
-    // beside it: the doctor card's popup asked for all-time, got FY, and its
-    // "last 3" sections quietly lost everything older than April.
+    // The page's default (9 Dec 2026) and the doctor card popup's. It has to
+    // be HANDLED here or it falls through to the fy default below and silently
+    // behaves as the financial year. That is exactly what happened when m6 was
+    // added in place of this branch instead of beside it: the doctor card's
+    // popup asked for all-time, got FY, and its "last 3" sections quietly lost
+    // everything older than April.
     from = -Infinity; to = Infinity; label = "All time";
   } else if (mode === "m6") {
     const p = new Date(ny, nm - 5, 1);
@@ -93,8 +94,8 @@ export function resolveRange(range, at = now()) {
   }
 
   /*
-   * Every period stops at the data floor (April 2024, see dataFloor). "All
-   * time" becomes "since April 2024", and a range reaching further back starts
+   * Every period stops at the data floor (April 2023, see dataFloor). "All
+   * time" becomes "since April 2023", and a range reaching further back starts
    * there instead — its label says so.
    */
   const floor = dataFloor();
@@ -138,7 +139,7 @@ export function monthWindow(pools, range, at = now()) {
    * names. The end is clamped to `at`, so a financial year in progress shows
    * the months up to now rather than trailing empty columns for months that
    * have not happened. The range is already held between the data floor
-   * (April 2024) and today, so every month it names is shown -- the old
+   * (April 2023) and today, so every month it names is shown -- the old
    * 24-month ceiling cut "Apr 24 - Nov 26" off at Mar 26. 120 only guards
    * against a mangled date, never a real range.
    */
