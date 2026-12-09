@@ -1312,7 +1312,7 @@ function TeamList({ x, id, why, onScope }) {
                   <button
                     type="button"
                     onClick={() => onScope(k.id)}
-                    aria-label={`Go to ${k.name}: ${done} of ${people.length} reps done`}
+                    aria-label={`Go to ${k.name}: ${done} of ${people.length} ${people.length === 1 ? 'rep' : 'reps'} done`}
                     className="group flex min-h-11 w-full min-w-0 items-center gap-2.5 border-b border-line-subtle bg-sunken/50 px-3 py-1.5 text-left outline-none transition-colors duration-150 hover:bg-sunken focus-visible:bg-sunken"
                   >
                     <Face name={k.name} brand />
@@ -2393,7 +2393,7 @@ function TreeSelect({
             <span className="flex min-w-0 flex-1 items-baseline gap-2 pl-2">
               <Eyebrow as="h2">Your team</Eyebrow>
               <span className="truncate text-11 text-ds-muted">
-                {KIDS(ROOT).length} reporting to you · {REPS.length} reps
+                {KIDS(ROOT).length} reporting to you · {REPS.length} {REPS.length === 1 ? 'rep' : 'reps'}
               </span>
             </span>
           ) : (
