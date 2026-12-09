@@ -2523,12 +2523,12 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
   name: "EmployeeProfileCard",
   displayName: "Employee Profile Card",
   description:
-    "Identity card for ONE employee — avatar, name, designation, '● Active · HQ', then company email, employee code, territory and reports-to rows with COPY buttons, and a 'View profile' button. DATA: bind only `token` (the signed-in user's ERP token). The card works out who the token belongs to and fetches everything itself. Set `show` to 'Manager' for the person they report to. The per-field props (under advanced) are optional OVERRIDES — a bound value wins over the fetched one. Any row whose value is empty hides itself.",
+    "Identity card for ONE employee — avatar, name, designation, '● Active · HQ', then company email, employee code, territory and reports-to rows with COPY buttons, and a 'View profile' button. DATA: bind only `token` (the signed-in user's ERP token). The card works out who the token belongs to and fetches everything itself. Set `show` to 'Manager' for the person they report to. There are no per-field props: the token is the only data input. Any row whose value is empty hides itself.",
   props: {
     token: {
       type: "string",
       displayName: "Auth token",
-      description: "The signed-in user's ERP token (key:secret). This is all the card needs — it finds the user's Employee record and fills every field. Reads go through the ERP's own permissions.",
+      description: "The signed-in user's ERP token — key:secret, with or without the 'token ' prefix. This is all the card needs — it finds the user's Employee record and fills every field. Reads go through the ERP's own permissions.",
     },
     show: {
       type: "choice",
@@ -2566,21 +2566,6 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
       advanced: true,
       description: "Optional Employee docname (E00004). Empty works it out from the token's login.",
     },
-    name: {
-      type: "string",
-      advanced: true,
-      description: "OVERRIDE — leave empty; fetched from the token. Employee name (employee_name).",
-    },
-    designation: {
-      type: "string",
-      advanced: true,
-      description: "Job title shown under the name. Bind to designation__name. Leave empty to hide.",
-    },
-    status: {
-      type: "string",
-      advanced: true,
-      description: "Employment status. Bind to `status` — ERP stores it upper-cased ('ACTIVE') and the card displays it title-cased ('Active'). Leave empty to hide the status line.",
-    },
     statusTone: {
       type: "choice",
       options: [
@@ -2592,59 +2577,20 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
       defaultValue: "auto",
       description: "Colour of the status dot + text. Leave on 'Auto' and it derives from the status TEXT ('ACTIVE' → green, 'Inactive'/'Suspended' → amber, 'Left' → grey). Pick a tone only to override.",
     },
-    hq: {
-      type: "string",
-      advanced: true,
-      description: "Headquarters shown after the status, separated by '·'. Bind to fsl_hq__name. Leave empty to show the status alone.",
-    },
-    avatarUrl: {
-      type: "string",
-      advanced: true,
-      description: "Avatar image URL — bind to `userAvatar` (the data:image/svg+xml avatar works as-is). Leave EMPTY to show the initial on a tinted circle instead.",
-    },
-    initial: {
-      type: "string",
-      advanced: true,
-      description: "Single letter shown when there's no avatarUrl. Bind to `Initial`, or leave empty and the card takes the first letter of `name`.",
-    },
     avatarBg: {
       type: "color",
       defaultValue: "#dbeafe",
-      description: "Background of the initial-letter avatar circle (ignored when avatarUrl is set).",
+      description: "Background of the initial-letter avatar circle (shown when the employee has no ERP photo).",
     },
     avatarColor: {
       type: "color",
       defaultValue: "#2563eb",
       description: "Colour of the initial letter in the avatar circle.",
     },
-    email: {
-      type: "string",
-      advanced: true,
-      description: "Bind to company_email. Row hides itself when empty. NOTE: many BE employees have an EMPTY company_email — fall back to the User login (user_id) if you need one that's always filled.",
-    },
     emailLabel: { type: "string", defaultValue: "Company email", description: "Label of the email row." },
-    employeeCode: {
-      type: "string",
-      advanced: true,
-      description: "Bind to `employee` (same as the record's `name`, e.g. 'E00004'). Shown in a monospace font. Row hides itself when empty.",
-    },
     employeeCodeLabel: { type: "string", defaultValue: "Employee code", description: "Label of the employee-code row." },
-    territory: {
-      type: "string",
-      advanced: true,
-      description: "OPT-IN, normally leave EMPTY. The seat code — role_id / custom_role_profile__name ('SM-Aura_CHN_CBE_MDU_KER'). It says the same thing as `hq` in the header, and 'HQ-Chennai' reads better, so the row is hidden by default. Bind it only if you want the raw code, and then clear `hq` so the two don't repeat each other. Shown in a monospace font.",
-    },
-    territoryLabel: { type: "string", defaultValue: "Territory", description: "Label of the territory row (change to 'Role profile' if that reads better)." },
-    reportsTo: {
-      type: "string",
-      advanced: true,
-      description: "Who this employee reports to — bind to reports_to.employee_name (or the manager's designation). Row hides itself when empty.",
-    },
+    territoryLabel: { type: "string", defaultValue: "Territory", description: "Label of the territory row. The value is the HQ of the person's role profile (seat) — Role Profile.custom_territory." },
     reportsToLabel: { type: "string", defaultValue: "Reports to", description: "Label of the reports-to row." },
-    loading: {
-      type: "boolean",
-      description: "Skeleton control. Leave UNSET and the card shows a skeleton until name / employeeCode / email arrive (there is NO demo fallback data). Bind to your query's loading state to force it; set false to never show the skeleton.",
-    },
     showCopy: {
       type: "boolean",
       defaultValue: true,
@@ -2665,12 +2611,8 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
     },
     onCardClick: {
       type: "eventHandler",
-      argTypes: [{ name: "value", type: "object" }],
-      description: "OPTIONAL. Fires when the card BODY is clicked, with `value`. Wiring it makes the whole card clickable (hover lift). The copy buttons, contact links and the footer button all swallow their own clicks.",
-    },
-    value: {
-      type: "object",
-      description: "The id handed back by onCardClick / onViewProfile — bind to the employee docname (e.g. 'E00004') or the whole row.",
+      argTypes: [{ name: "employeeId", type: "string" }],
+      description: "OPTIONAL. Fires when the card BODY is clicked, with the Employee id. Wiring it makes the whole card clickable (hover lift). The copy buttons, contact links and the footer button all swallow their own clicks.",
     },
     showButton: {
       type: "boolean",
@@ -2680,8 +2622,8 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
     buttonLabel: { type: "string", defaultValue: "View profile", description: "Label of the footer button." },
     onViewProfile: {
       type: "eventHandler",
-      argTypes: [{ name: "value", type: "object" }],
-      description: "Fires when the footer button is clicked, with `value`. Wire it to navigate to the employee's profile page or open a drawer.",
+      argTypes: [{ name: "employeeId", type: "string" }],
+      description: "Fires when the footer button is clicked, with the Employee id. Wire it to navigate to the employee's profile page or open a drawer.",
     },
     fullWidthButton: {
       type: "boolean",
@@ -3014,35 +2956,7 @@ PLASMIC.registerComponent(MyProfile, {
     token: {
       type: "string",
       displayName: "Auth token",
-      description: "The signed-in user's ERP token (key:secret). This is all the page needs: it finds the user's Employee record and loads profile, role, account, leave balance, payslips, documents and claims as this user.",
-    },
-    profile: {
-      type: "object",
-      displayName: "Profile",
-      advanced: true,
-      description:
-        "OVERRIDE — leave empty: with a token the page reads all of this itself. Company, employee identity and the read-only field sections. Shape: { company, employee, syncText, personalInfo: { overviewNote, overview[], contactNote, contact[] }, roleDetails: { reportingNote, reporting[] }, accountDetails: { salaryNote, salary[], statutoryNote, statutory[], insuranceNote, insuranceCoverage, insurance[] } }. Every field list is an array of { label, value, copy?, reveal?, maskedValue? }. `employee` also drives the avatar: { imageUrl, userId, id } - `imageUrl` is the current picture (User.user_image, absolute or /files/…), `userId` is the ERP User id that a new picture is saved onto (Employee.user_id; falls back to the Company email row, then the button disables), and `id` is the Employee docname the picture is mirrored to (falls back to employeeCode).",
-    },
-    leaveBalance: {
-      type: "object",
-      displayName: "Leave balance",
-      advanced: true,
-      description:
-        "OVERRIDE — leave empty: fetched from the token. Leave balance card. Shape: { note, items: [{ label, value, caption, strong? }] }.",
-    },
-    payslips: {
-      type: "object",
-      displayName: "Payslips",
-      advanced: true,
-      description:
-        "OVERRIDE — leave empty: fetched from the token. Salary Slip data. Shape: { summary[], fiscalYears[], slips: [{ month, period, gross, deductions, netPay, status }], selectedSlip: { title, subtitle, netPay, creditText, earnings[], grossPay, deductions[], totalDeductions, meta[], incomeTaxSlab?, taxSummary?[], incomeTaxSummary?[] } }. Earnings/deductions rows accept an optional `ytd` for the Year To Date column.",
-    },
-    documents: {
-      type: "object",
-      displayName: "Documents",
-      advanced: true,
-      description:
-        "OVERRIDE — leave empty: fetched from the token. Documents tab. Shape: { note, items: [{ name, issued, format, size, url? }] }. Give an item a `url` and its download serves that file instead of a generated record sheet.",
+      description: "The signed-in user's ERP token (key:secret). Key:secret, with or without the 'token ' prefix. This is all the page needs — there are no data props: it finds the user's Employee record and loads profile, role, account, leave balance, payslips, documents and claims as this user.",
     },
     defaultTab: {
       type: "choice",
