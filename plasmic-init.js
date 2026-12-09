@@ -1980,7 +1980,7 @@ PLASMIC.registerComponent(DoctorList, {
   displayName: "Doctor List",
   defaultStyles: { width: "stretch" },
   description:
-    "The Doctor page's list: one Doctor Card per doctor, in the design's grid. Put it INSIDE the Doctors DataProvider (Views), in its Cards view, in place of a repeated Doctor Card — it reads the list's rows itself, so search, Filter / Sort and Load more act on it exactly as before. Above the list: the design's speciality chips (All + one per speciality, with ERP's totals for the signed-in user). On a phone: name order (A→Z) when no sort is chosen, letter headers and the A–Z bar. While the list first loads it shows grey placeholder cards shaped like the real card; when nothing matches it shows \"No doctor found\" with \"Clear search and filters\". Phones follow the design: 7px at the sides, 12px between cards, one card per row up to 640px wide, two up to 980px. Desktop: the design's 3 or 4 per row, or a fixed number (Desktop Columns). Every card setting below is passed to every card. On the provider: Content Padding none, Enable Server Filter and Enable Server Sort ON (so chips and name order cover every doctor, not just the loaded ones), and its own Show Letter Rail OFF (this list draws the design's A–Z bar itself).",
+    "The Doctor page's list: one Doctor Card per doctor, in the design's grid. Put it INSIDE the Doctors DataProvider (Views), in its Cards view, in place of a repeated Doctor Card — it reads the list's rows itself, so search, Filter / Sort and Load more act on it exactly as before. Show Top Bar adds the design's search box, filter button and \"Filter and sort\" sheet. Above the list: the design's speciality chips (All + one per speciality, with ERP's totals for the signed-in user). On a phone: name order (A→Z) when no sort is chosen, letter headers and the A–Z bar. While the list first loads it shows grey placeholder cards shaped like the real card; when nothing matches it shows \"No doctor found\" with \"Clear search and filters\". Phones follow the design: 7px at the sides, 12px between cards, one card per row up to 640px wide, two up to 980px. Desktop: the design's 3 or 4 per row, or a fixed number (Desktop Columns). Every card setting below is passed to every card. On the provider: Content Padding none, Enable Server Filter and Enable Server Sort ON (so chips and name order cover every doctor, not just the loaded ones), and its own Show Letter Rail OFF (this list draws the design's A–Z bar itself).",
   props: {
     erpUrl: {
       type: "string",
@@ -2039,23 +2039,30 @@ PLASMIC.registerComponent(DoctorList, {
       description:
         "Cards per row from 768px wide up. 0 = the design's own: 2 up to 980px, 3 up to 1500px, 4 above. Set a number (1–8) to match the page's existing desktop grid. Phones always follow the design (1 per row up to 640px, 2 up to 767px).",
     },
+    showTopBar: {
+      type: "boolean",
+      defaultValue: false,
+      displayName: "Show Top Bar",
+      description:
+        "The design's top area: the \"Search Doctor...\" box, the square filter button beside it, and the \"Filter and sort\" sheet (Sort by, Speciality, HQ, City, Category; Clear and \"Show N doctors\" with a live count). It drives the provider's own search, filters and order. With it ON, turn the provider's own header off (Hide Provider Header ON) and keep Enable Server Search, Enable Server Sort, Enable Server Filter and Enable Server Paging ON. Option numbers and Show N are read with ERP URL + Auth Token, as the signed-in user. HQ appears once the Doctors query returns territory__name on each row.",
+    },
     showChips: {
       type: "boolean",
       defaultValue: true,
       description:
-        "The design's speciality chips above the list: All, then one chip per speciality with ERP's total for it. Totals are read with ERP URL + Auth Token, so each user counts only the doctors they may see; without both, no chips. Tapping a chip sets the same speciality filter as the Filter / Sort panel; tapping it again, or All, removes it.",
+        "The design's speciality chips above the list: All, then one chip per speciality with ERP's total for it. Totals are read with ERP URL + Auth Token, so each user counts only the doctors they may see; without both, no chips. Tapping a chip sets the same speciality filter as the Filter and sort sheet; tapping it again, or All, removes it. With Show Top Bar on, the chips sit in the top area under the search box.",
     },
     sortByName: {
       type: "boolean",
       defaultValue: true,
       description:
-        "On a phone, when the page opens with no sort chosen, put the list in name order (A→Z) — the design's phone default, the same as picking it in Filter / Sort. Sorts by first_name when the query's Sort Fields include it (ERP's full names nearly all start with \"Dr\"), otherwise by lead_name.",
+        "On a phone, when the page opens with no sort chosen, put the list in name order (A→Z) by the full name (lead_name) — the design's phone default. Needs lead_name in the query's Sort Fields.",
     },
     showLetterBar: {
       type: "boolean",
       defaultValue: true,
       description:
-        "The design's A–Z bar and sticky letter headers, on a phone, while the list is in name order and at least 20 doctors are loaded. Tap or drag along the bar to jump. It reaches only doctors already loaded; letters with none loaded yet show as dots.",
+        "The design's A–Z bar and sticky letter headers, on a phone, while the list is in name order and at least 20 doctors are loaded. Tap or drag along the bar to jump. It reaches only doctors already loaded; letters with none loaded yet show as dots. A letter's header shows \"N doctors\" once no later page can add to it.",
     },
     skeletonCount: {
       type: "number",

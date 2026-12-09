@@ -124,30 +124,48 @@ export function titleCase(text) {
     .replace(/(^|[\s-])\S/g, (m) => m.toUpperCase());
 }
 
+// Punctuation ERP names pick up around a word: stuck to its front (".Ajay",
+// "-Kumar") or trailing it ("Kumar,"). An opening bracket is kept, so a
+// "(Retd)" after the name survives; a full stop is handled on its own below.
+const WORD_LEAD = /^[.,;:!?·•*_~`'"\-–—/\\|]+/u;
+const WORD_TAIL = /[,;:!?·•*_~`'"\-–—/\\|]+$/u;
+
 /**
  * The name as the card and the popup show it -- the design's rule:
  *   "DR. SHANMUGAM K" -> "Dr Shanmugam K"
  *   "SHANMUGAM K"     -> "Shanmugam K"     ("Dr" is never ADDED)
+ *   "Dr .Ajay Kumar"  -> "Dr Ajay Kumar"   (stray punctuation dropped)
  * Any leading salutation is dropped, "Dr" is put back only when ERP's name
  * had it, and whole-word capitals of three letters or more are softened, so
- * initials ("RK", "K.S.") stay exactly as ERP has them. Display only: the raw
- * name still travels to onDoctorClick.
+ * initials ("RK", "K.S.") stay exactly as ERP has them.
+ *
+ * Stray punctuation goes too: whatever stands in front of the real name
+ * ("Dr Dr .Ajay"), words that are nothing but punctuation ("Ajay . Kumar"),
+ * dots and dashes stuck to the front of a word, commas trailing one, and a
+ * full stop after a whole word ("Vandhana. M", "Kumar.") -- but not one after
+ * an initial ("Kumar R."). Display only: the raw name still travels to onDoctorClick,
+ * and ERP is never written to.
  */
 export function displayName(name) {
   const raw = String(name ?? "").trim();
   if (!raw) return "";
-  // A salutation only counts when a dot or a space follows it, so a name that
-  // merely STARTS with those letters ("Dravid", "Mrinal") is left whole, and
+  // "Dr" only counts when something other than a letter follows it, so a
+  // name that merely STARTS with those letters ("Dravid") is left whole, and
   // "Dr.Shanmugam" (no space, common in ERP) is still recognised.
-  const hasDr = /^dr(\.|\s)/i.test(raw);
-  const core = raw
-    .replace(/^((dr|prof|mrs|mr|ms)(\.\s*|\s+))+/i, "")
-    .trim()
+  const hasDr = /^[^\p{L}\p{N}]*dr(?=[^\p{L}\p{N}])/iu.test(raw);
+  const words = stripLead(raw)
     .split(/\s+/)
-    .filter(Boolean)
+    .map((w) => w.replace(WORD_LEAD, "").replace(WORD_TAIL, ""))
+    .filter((w) => /[\p{L}\p{N}]/u.test(w))
+    // A full stop after a whole word ("Vandhana. M", "Kumar.") is stray; one
+    // after an initial ("R.", "R.K.") is not.
+    .map((w) => (/^\p{L}{2,}\.$/u.test(w) ? w.slice(0, -1) : w));
+  const core = words
     .map((w) => (/^[A-Z]{3,}$/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w))
     .join(" ");
-  return ((hasDr ? "Dr " : "") + core).trim();
+  // A "name" that is nothing but punctuation is shown as ERP has it.
+  if (!core) return raw;
+  return hasDr ? `Dr ${core}` : core;
 }
 
 /** "HQ-Trichy" -> "Trichy": wherever it is shown, it is already labelled HQ. */

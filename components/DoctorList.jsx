@@ -13,10 +13,20 @@ import { usePlasmicCanvasContext } from "@plasmicapp/loader-nextjs";
 import { TableOperationsContext } from "@/app/datatable/contexts/TableOperationsContext";
 import { useSlotId } from "@/app/datatable/components/DataSlot";
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
-import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
-import { FILTER_INPUT_TYPE, readQueryShape, toFilterFieldname } from "@/app/datatable/utils/serverQueryOps";
+import { FILTER_INPUT_TYPE, toFilterFieldname, valueInClause } from "@/app/datatable/utils/serverQueryOps";
 
 import DoctorCard from "./DoctorCard";
+import {
+  FilterSheet,
+  SORTS,
+  TopBar,
+  TopStyles,
+  applyLabelFor,
+  normValue,
+  readListBase,
+  useFilterOptions,
+  useShowCount,
+} from "./DoctorListTop";
 import {
   DOCTOR_FONT,
   SKELETON_CSS,
@@ -25,7 +35,9 @@ import {
   azName,
   normalizeRow,
   pick,
+  readField,
   specialityLabel,
+  titleCase,
 } from "./doctorRow";
 import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
 
@@ -36,23 +48,29 @@ import { cached, gql, makeConn } from "./features/support-report/data/erpClient"
  * WHERE IT GOES: inside the Doctors "DataProvider (Views)", in its Cards view,
  * in place of a Doctor Card repeated by Studio. It reads the rows straight
  * from that list -- the same rows search, Filter / Sort and Load more already
- * act on. Search, Filter / Sort, Load more and the "Loading more" placeholders
- * under the list all stay the list engine's own.
+ * act on. Load more and the "Loading more" placeholders under the list stay
+ * the list engine's own.
  *
  * WHAT IT ADDS over a repeated card:
+ *   - THE TOP AREA (Show Top Bar, off unless switched on): the design's
+ *     "Search Doctor..." box, the square filter button beside it, and the
+ *     "Filter and sort" sheet (Sort by, Speciality, HQ, City, Category;
+ *     Clear and "Show N doctors"). See DoctorListTop.jsx. It drives the list
+ *     engine's own search, filters and order -- the engine's Filter / Sort
+ *     header can then be switched off in Studio.
  *   - SPECIALITY CHIPS above the list: "All", then one chip per speciality
  *     with ERP's own total for it, read with the reader's own login (so each
  *     reader counts only the doctors they may see). Tapping a chip sets the
- *     same speciality filter the Filter / Sort panel sets, so the two always
- *     agree; tapping it again, or "All", takes it off.
+ *     same speciality filter the sheet (or the Filter / Sort panel) sets, so
+ *     they always agree; tapping it again, or "All", takes it off.
  *   - NAME ORDER on a phone: when the page opens with no sort chosen, the list
- *     is put in name order (A to Z), the design's phone default -- the same as
- *     a reader picking it in Filter / Sort. Any other order can still be
- *     picked there.
+ *     is put in name order (A to Z) by the FULL name, lead_name -- the
+ *     design's phone default. Any other order can still be picked.
  *   - THE A–Z BAR, phone only, while the list is in name order and at least
  *     20 doctors are loaded: sticky letter headers, and a bar on the right
  *     edge to tap or drag along. It only reaches doctors already loaded; a
- *     letter with none loaded yet shows as a dot.
+ *     letter with none loaded yet shows as a dot. A letter's header shows
+ *     "N doctors" once no later page can add to it.
  *   - while the list loads for the first time: grey placeholder cards shaped
  *     like the real card, so the page is never blank;
  *   - when nothing matches: the design's "No doctor found", with "Clear search
@@ -117,6 +135,7 @@ const LIST_CSS = `
 .dl-azh{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;height:34px;margin:0 0 4px;padding:0 4px 0 6px;border-radius:0 0 12px 12px;background:rgba(243,244,246,.94);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);transition:box-shadow .25s cubic-bezier(.22,1,.36,1)}
 .dl-azl{display:inline-block;min-width:14px;transform-origin:left center;font-size:17px;font-weight:800;line-height:1;letter-spacing:-.02em;color:#432dd7}
 .dl-azline{flex:1;height:1px;background:linear-gradient(90deg,#d9deea,rgba(217,222,234,0))}
+.dl-azn{flex:none;font-size:11.5px;font-weight:600;line-height:normal;color:#6a7282;font-variant-numeric:tabular-nums;white-space:nowrap}
 @keyframes dlAzIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
 @keyframes dlAzFlash{0%{background-color:rgba(224,231,255,.98)}100%{background-color:rgba(243,244,246,.94)}}
 @keyframes dlAzPop{0%{transform:scale(1.5)}100%{transform:none}}
@@ -228,35 +247,105 @@ function findField(fields, wanted) {
   return null;
 }
 
-/* --------------------------------------------------- speciality counts */
+/**
+ * A field the query lists in its Sort Fields under exactly this path, in the
+ * spelling a sort names it ("Leads.lead_name"). Exact, so "name" does not
+ * pick up some "territory.name".
+ */
+function findExact(fields, path) {
+  if (!fields || typeof fields !== "object") return null;
+  for (const top of Object.keys(fields)) {
+    if (Array.isArray(fields[top]) && fields[top].includes(path)) return { full: `${top}.${path}`, key: path };
+  }
+  return null;
+}
 
-// The Doctors query's own base filter, used if its definition can't be read.
-const DEFAULT_BASE_FILTER = [{ fieldname: "status", value: "ACTIVE", operator: "EQ" }];
+/** The same order? Nothing chosen counts as one order. */
+function sameSort(a, b) {
+  if (!a?.field || !b?.field) return !a?.field && !b?.field;
+  const dir = (x) => String(x.direction ?? "asc").toLowerCase();
+  return a.field === b.field && dir(a) === dir(b);
+}
+
+/** Filter values in one spelling, so two sets of choices compare as equal. */
+function filterSignature(values) {
+  const out = {};
+  Object.keys(values ?? {})
+    .sort()
+    .forEach((k) => {
+      const raw = values[k];
+      const list = (Array.isArray(raw) ? raw : [raw]).filter(hasValue).map(String).sort();
+      if (list.length) out[k] = list;
+    });
+  return JSON.stringify(out);
+}
+
+/**
+ * What the list engine holds for each of the sheet's groups, as the sheet
+ * keeps it: per group, each chosen value (in ERP's way of comparing, see
+ * normValue) with the exact spellings sent for it.
+ */
+function picksFrom(values, groups) {
+  const out = {};
+  groups.forEach((g) => {
+    const raw = values?.[g.key];
+    const list = (Array.isArray(raw) ? raw : raw == null ? [] : [raw]).filter(hasValue);
+    const picks = {};
+    list.forEach((v) => {
+      const k = normValue(v);
+      if (!picks[k]) picks[k] = [];
+      picks[k].push(String(v));
+    });
+    out[g.id] = picks;
+  });
+  return out;
+}
+
+// Where the loaded doctors are counted instead of asking ERP: the fields a
+// search looks in.
+const LOADED_SEARCH_FIELDS = ["lead_name", "name", "custom_specialty__name", "city", "territory__name", "custom_category__name"];
+
+/** How many of the loaded doctors match these filters and this search. */
+function countLoaded(rows, values, term) {
+  const keys = Object.keys(values);
+  const sets = keys.map((k) => new Set(values[k].map(String)));
+  const q = String(term ?? "").trim().toLowerCase();
+  let n = 0;
+  rows.forEach((r0) => {
+    const r = normalizeRow(r0);
+    if (!r) return;
+    for (let i = 0; i < keys.length; i += 1) {
+      const v = readField(r, keys[i]);
+      if (v == null || typeof v === "object" || !sets[i].has(String(v))) return;
+    }
+    if (q && !LOADED_SEARCH_FIELDS.some((k) => String(readField(r, k) ?? "").toLowerCase().includes(q))) return;
+    n += 1;
+  });
+  return n;
+}
+
+/*
+ * The HQ filter goes to ERP as `territory` (the Lead's HQ field), stored by
+ * the list under "territory__name". The list engine also re-checks every
+ * loaded row against a filter, by that same name; so HQ is only offered once
+ * the Doctors query brings `territory__name` back on its rows -- otherwise
+ * that re-check would empty the list.
+ */
+const HQ_KEY = "territory__name";
+const CITY_KEY = "city";
+const CATEGORY_KEY = "custom_category__name";
+const EMPTY = [];
+
+/* --------------------------------------------------- speciality counts */
 
 const SPECIALITIES_QUERY = `query DoctorSpecialities { Specialtys(first: 500) { edges { node { name } } } }`;
 
 /**
- * Which doctors the list means: the base filter written into the Doctors
- * query itself (status = ACTIVE today), so "All" counts the same doctors the
- * list would show with nothing searched or filtered.
- */
-async function readListBase(queryId) {
-  try {
-    const doc = queryId ? await queryRegistry.loadQuery(queryId) : null;
-    const shape = doc?.body ? readQueryShape(doc.body) : null;
-    if (shape?.ok && shape.rootField) {
-      return { root: shape.rootField, base: Array.isArray(shape.baseFilter) ? shape.baseFilter : [] };
-    }
-  } catch {
-    // Fall back to today's base filter below.
-  }
-  return { root: "Leads", base: DEFAULT_BASE_FILTER };
-}
-
-/**
  * Every speciality ERP knows, then ONE request counting the doctors of each
  * (plus all of them), each count being ERP's own totalCount. Read with the
- * reader's own login, so ERP's permissions decide what is counted.
+ * reader's own login, so ERP's permissions decide what is counted. "All"
+ * counts the same doctors the list would show with nothing searched or
+ * filtered: the base filter written into the Doctors query itself.
  */
 async function readSpecialityCounts(conn, queryId, fieldname) {
   const { root, base } = await readListBase(queryId);
@@ -389,11 +478,12 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
   if (status !== "ready" || items.length === 0) return null;
 
   const current = selected ? items.find((x) => x.value === selected) : null;
+  const doctors = (n) => `${formatCount(n)} ${n === 1 ? "doctor" : "doctors"}`;
   const chips = [
     { value: "", label: "All", count: total, on: !selected, aria: `All doctors: ${formatCount(total)}` },
     ...items.map((x) => {
       const label = specialityLabel(x.value);
-      return { value: x.value, label, count: x.count, on: selected === x.value, aria: `${label}: ${formatCount(x.count)} doctors` };
+      return { value: x.value, label, count: x.count, on: selected === x.value, aria: `${label}: ${doctors(x.count)}` };
     }),
   ];
 
@@ -417,7 +507,7 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
         ))}
       </div>
       <div aria-live="polite" className="sr-only">
-        {current ? `${specialityLabel(current.value)}: ${formatCount(current.count)} doctors` : ""}
+        {current ? `${specialityLabel(current.value)}: ${doctors(current.count)}` : ""}
       </div>
     </div>
   );
@@ -876,6 +966,8 @@ export default function DoctorList({
   // screen widens). Phones always follow the design.
   desktopColumns = 0,
   skeletonCount = 8,
+  // The design's top area: search box, filter button, "Filter and sort" sheet.
+  showTopBar = false,
   // The design's speciality chips above the list.
   showChips = true,
   // On a phone with no sort chosen yet, put the list in name order.
@@ -936,16 +1028,13 @@ export default function DoctorList({
   }, [fromList, started]);
   const waiting = fromList && !started && !gaveUp;
 
-  // --- the query's fields: which one is the name to sort by, and which the
+  // --- the query's fields: the name and the code to sort by, and which the
   // speciality filter is stored under ---
-  const nameLeaf = leafOf(nameField || "lead_name");
-  // First name before the full name: in ERP nearly every full name starts
-  // with "Dr", so ordering by it would file almost everyone under D. The
-  // first name is the same name without the "Dr".
-  const nameSort = useMemo(
-    () => findField(list?.sortFields, ["first_name", nameLeaf, "lead_name"]),
-    [list?.sortFields, nameLeaf],
-  );
+  // Names are ordered by the FULL name, lead_name -- never the first name.
+  // The letter headers below still file "Dr Ajay" under A: they set the
+  // salutation aside when grouping the doctors loaded.
+  const nameSort = useMemo(() => findExact(list?.sortFields, "lead_name"), [list?.sortFields]);
+  const codeSort = useMemo(() => findExact(list?.sortFields, "name"), [list?.sortFields]);
   const specLeaf = leafOf(specialityField || "custom_specialty__name");
   const specKey = useMemo(
     () => findField(list?.searchFields, [specLeaf, "custom_specialty__name", "custom_specialty"])?.key ?? specLeaf,
@@ -969,12 +1058,13 @@ export default function DoctorList({
   // --- speciality chips ---
   const filterValues = list?.preFilterValues;
   const applyFilterValues = list?.applyFilterValues;
+  const queryId = typeof list?.dataSource === "string" ? list.dataSource : "";
   const chipsOn = showChips && fromList && typeof applyFilterValues === "function";
   const counts = useSpecialityCounts({
     enabled: chipsOn,
     erpUrl,
     authToken,
-    queryId: typeof list?.dataSource === "string" ? list.dataSource : "",
+    queryId,
     fieldname: toFilterFieldname(specKey),
   });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
@@ -1010,11 +1100,212 @@ export default function DoctorList({
     }
   };
 
+  // --- the top area: search box, filter button and the Filter and sort sheet ---
+  const ops = views?.serverOps ?? null;
+  const topOn = Boolean(showTopBar) && fromList && typeof applyFilterValues === "function";
+  const rawRows = fromList && Array.isArray(list?.rawData) ? list.rawData : EMPTY;
+  const conn = useMemo(() => {
+    if (!hasValue(erpUrl) || !hasValue(authToken)) return null;
+    try {
+      return makeConn({ url: erpUrl, token: authToken });
+    } catch {
+      return null;
+    }
+  }, [erpUrl, authToken]);
+
+  // The search box. Inside a DataProvider (Views) the term is kept there, and
+  // with its Server search on, ERP searches every doctor. With Server search
+  // off the engine does not take the term up (it reports it back only when
+  // it searches), so it is handed to the engine's own search of the doctors
+  // loaded instead -- never to both, or ERP's matches would be searched again.
+  const viewsOwnsTerm = typeof ops?.setTerm === "function";
+  const boxTerm = String((viewsOwnsTerm ? ops.inputTerm : list?.searchTerm) ?? "");
+  const setBoxTerm = (value) => (viewsOwnsTerm ? ops.setTerm(value) : list?.setSearchTerm?.(value));
+  const serverSearchOn = Boolean(ops?.available) && String(ops?.term ?? "") === boxTerm.trim();
+  const setClientTerm = list?.setSearchTerm;
+  const clientTerm = String(list?.searchTerm ?? "");
+  useEffect(() => {
+    if (!topOn || !viewsOwnsTerm || typeof setClientTerm !== "function") return;
+    const want = serverSearchOn ? "" : boxTerm;
+    if (clientTerm !== want) setClientTerm(want);
+  }, [topOn, viewsOwnsTerm, serverSearchOn, boxTerm, clientTerm, setClientTerm]);
+
+  // The orders on offer: the design's four, each only if the query can sort
+  // by its field.
+  const sorts = useMemo(
+    () =>
+      SORTS.map((s) => {
+        const f = s.path === "lead_name" ? nameSort : codeSort;
+        return f ? { ...s, cfg: { field: f.full, direction: s.direction } } : null;
+      }).filter(Boolean),
+    [nameSort, codeSort],
+  );
+  // The order the list falls back to when none is picked: A to Z on a phone
+  // (see above), the query's own otherwise.
+  const defaultSort = sortByName && isPhone && nameSort ? { field: nameSort.full, direction: "asc" } : null;
+  const sortIdOf = (cfg) =>
+    cfg?.field
+      ? (sorts.find((s) => s.cfg.field === cfg.field && s.direction === String(cfg.direction ?? "asc").toLowerCase())?.id ?? "")
+      : "";
+  // Which order the reader PICKED. As in the design, the phone's own A to Z
+  // is not a pick (no radio on, nothing counted) until the reader picks it.
+  const [sortChoice, setSortChoice] = useState(null);
+  const isDefaultSort = !sortConfig?.field || (defaultSort != null && sameSort(sortConfig, defaultSort));
+  const choiceHolds = sortChoice != null && (sortChoice === "" ? isDefaultSort : sortIdOf(sortConfig) === sortChoice);
+  const appliedSort = choiceHolds ? sortChoice : isDefaultSort ? "" : sortIdOf(sortConfig);
+
+  // HQ is offered once the query's rows carry territory__name (see HQ_KEY).
+  const [hqReady, setHqReady] = useState(false);
+  if (!hqReady && rawRows.slice(0, 5).some((r) => {
+    const n = normalizeRow(r);
+    return n != null && Object.prototype.hasOwnProperty.call(n, HQ_KEY);
+  })) {
+    setHqReady(true);
+  }
+  const filterGroups = useMemo(
+    () =>
+      [
+        { id: "spec", name: "Speciality", key: specKey, show: specialityLabel },
+        hqReady ? { id: "hq", name: "HQ", key: HQ_KEY, show: (v) => v } : null,
+        { id: "city", name: "City", key: CITY_KEY, show: titleCase },
+        { id: "cat", name: "Category", key: CATEGORY_KEY, show: (v) => v },
+      ].filter(Boolean),
+    [specKey, hqReady],
+  );
+  const appliedPicks = useMemo(() => picksFrom(filterValues, filterGroups), [filterValues, filterGroups]);
+  const appliedCount =
+    (appliedSort ? 1 : 0) + filterGroups.reduce((n, g) => n + Object.keys(appliedPicks[g.id]).length, 0);
+
+  // The sheet: its choices are a draft, copied from what is applied each
+  // time it opens, on Sort by, as in the design.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetWanted, setSheetWanted] = useState(false);
+  const [sheetTab, setSheetTab] = useState("sort");
+  const [draft, setDraft] = useState({ sort: "", picks: {} });
+  const openSheet = () => {
+    setDraft({ sort: appliedSort, picks: appliedPicks });
+    setSheetTab("sort");
+    setSheetWanted(true);
+    setSheetOpen(true);
+  };
+  const pickSort = (id) => setDraft((d) => ({ ...d, sort: id }));
+  const pickOption = (groupId, option) =>
+    setDraft((d) => {
+      const picks = { ...(d.picks[groupId] ?? {}) };
+      if (picks[option.key]) delete picks[option.key];
+      else picks[option.key] = option.values;
+      return { ...d, picks: { ...d.picks, [groupId]: picks } };
+    });
+  const clearDraft = () => setDraft({ sort: "", picks: {} });
+
+  const { options } = useFilterOptions({
+    wanted: topOn && sheetWanted,
+    conn,
+    queryId,
+    groups: filterGroups,
+    loaded: topOn && sheetWanted ? rawRows : null,
+  });
+
+  // What "Show N doctors" will hand the engine: per group, every spelling of
+  // every value picked.
+  const draftValues = useMemo(() => {
+    const out = {};
+    filterGroups.forEach((g) => {
+      const picks = draft.picks[g.id] ?? {};
+      const values = [];
+      Object.keys(picks).forEach((k) => {
+        const option = options?.[g.id]?.find((o) => o.key === k);
+        (option ? option.values : picks[k]).forEach((v) => {
+          if (!values.includes(v)) values.push(v);
+        });
+      });
+      if (values.length) out[g.key] = values;
+    });
+    return out;
+  }, [draft, filterGroups, options]);
+  const draftClauses = useMemo(
+    () => Object.keys(draftValues).map((k) => valueInClause(toFilterFieldname(k), draftValues[k])).filter(Boolean),
+    [draftValues],
+  );
+
+  // The search the count has to include, as the engine runs it.
+  const searchFor = boxTerm.trim();
+  let countSearch = { mode: "none" };
+  if (searchFor && serverSearchOn) {
+    if (ops.searching) countSearch = { mode: "server", pending: true, term: searchFor, fields: [] };
+    else if (Array.isArray(ops.matchedFields) && ops.matchCount != null) {
+      countSearch = { mode: "server", pending: false, term: searchFor, fields: ops.matchedFields };
+    }
+    // Otherwise the search failed, and the engine shows the list unsearched.
+  } else if (searchFor) {
+    countSearch = { mode: "client", term: searchFor };
+  }
+  const countHere = topOn && sheetOpen && (!conn || countSearch.mode === "client");
+  const loadedCount = useMemo(
+    () => (countHere ? countLoaded(rawRows, draftValues, countSearch.term) : null),
+    // countSearch.term is the only part of the search this needs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [countHere, rawRows, draftValues, countSearch.term],
+  );
+  const showCount = useShowCount({
+    enabled: topOn && sheetOpen,
+    conn,
+    queryId,
+    clauses: draftClauses,
+    search: countSearch,
+    fallback: loadedCount,
+  });
+
+  const applySheet = () => {
+    if (filterSignature(draftValues) !== filterSignature(filterValues)) applyFilterValues(draftValues);
+    const cfg = draft.sort ? (sorts.find((s) => s.id === draft.sort)?.cfg ?? null) : defaultSort;
+    if (!sameSort(cfg, sortConfig)) setSortConfig?.(cfg);
+    setSortChoice(draft.sort);
+    setSheetOpen(false);
+  };
+
+  const sheetTabs = [
+    { id: "sort", name: "Sort by", n: draft.sort ? 1 : 0 },
+    ...filterGroups.map((g) => ({ id: g.id, name: g.name, n: Object.keys(draft.picks[g.id] ?? {}).length })),
+  ];
+
   // --- letter groups and the A–Z bar ---
   const sortLeaf = leafOf(sortConfig?.field);
-  const nameOrder = fromList && ["first_name", "lead_name", nameLeaf].includes(sortLeaf);
+  const nameOrder = fromList && sortLeaf === "lead_name";
   const descending = String(sortConfig?.direction ?? "asc").toLowerCase() === "desc";
   const azOn = showLetterBar && isPhone && nameOrder && rows.length >= AZ_MIN_ROWS;
+
+  // Which letters are COMPLETE, so their header can say "N doctors": every
+  // doctor is loaded, or ERP's order guarantees no later page can add one.
+  //
+  // ERP orders by the full name, so "Dr Ajay", "Dr. Ajay" and a bare "Ajay"
+  // arrive far apart -- "Dr Z..." comes before "Dr. A...". A later letter
+  // having loaded is therefore not enough. What is safe: the furthest
+  // first letter ERP has reached in the full names. Past "p" every salutation
+  // ("Dr", "Mr", "Mrs", "Ms", "Prof") is behind it, so a letter up to P is
+  // complete; a later letter is complete once ERP is past it.
+  const paging = views?.paging;
+  const serverTotal = ops?.available ? (ops.term ? ops.matchCount : ops.totalCount) : null;
+  const allLoaded =
+    !fromList ||
+    (paging?.enabled === true && Number.isFinite(paging.fetchSize) && rawRows.length < paging.fetchSize) ||
+    (!panelFiltersOn && !tableFiltersOn && Number.isFinite(serverTotal) && rawRows.length >= serverTotal);
+  const serverByName = ops?.sortField === "LEAD_NAME" && ops?.sortDirection === "ASC";
+  const reach = useMemo(() => {
+    if (!azOn || !serverByName) return "";
+    let top = "";
+    rawRows.forEach((r) => {
+      const c = pick(normalizeRow(r), "lead_name", []).charAt(0).toLowerCase();
+      if (c >= "a" && c <= "z" && c > top) top = c;
+    });
+    return top;
+  }, [azOn, serverByName, rawRows]);
+  const letterDone = (letter) => {
+    if (allLoaded) return true;
+    if (!reach || descending) return false;
+    const l = letter.toLowerCase();
+    return letter === "#" || l <= "p" ? reach > "p" : reach > l;
+  };
 
   const groups = useMemo(() => {
     const entries = rows.map((row, i) => ({ row, key: keys[i] }));
@@ -1022,7 +1313,7 @@ export default function DoctorList({
     // The design's own order: by name with the salutation set aside, so the
     // letters run A to Z even where ERP's order puts "Dr ..." names together.
     const named = entries.map((e) => {
-      const name = azName(pick(normalizeRow(e.row), nameField || "lead_name", ["lead_name", "first_name"]));
+      const name = azName(pick(normalizeRow(e.row), nameField || "lead_name", ["lead_name"]));
       return { ...e, name, letter: azLetter(name) };
     });
     const sign = descending ? -1 : 1;
@@ -1082,6 +1373,16 @@ export default function DoctorList({
   const showSkeleton = rows.length === 0 && (busy || waiting);
   const showEmpty = rows.length === 0 && !showSkeleton;
 
+  const chips = chipsOn ? (
+    <SpecialityChips
+      status={counts.status}
+      total={counts.total}
+      items={counts.items}
+      selected={chipSelected}
+      onPick={pickChip}
+    />
+  ) : null;
+
   const cardProps = {
     nameField,
     codeField,
@@ -1127,16 +1428,16 @@ export default function DoctorList({
       className={`dl-list ${className ?? ""}`}
     >
       <ListStyles />
+      {topOn ? <TopStyles /> : null}
 
-      {chipsOn ? (
-        <SpecialityChips
-          status={counts.status}
-          total={counts.total}
-          items={counts.items}
-          selected={chipSelected}
-          onPick={pickChip}
-        />
-      ) : null}
+      {topOn ? (
+        // The design puts the chips in the white top area, under the search.
+        <TopBar term={boxTerm} onTerm={setBoxTerm} applied={appliedCount} sheetOpen={sheetOpen} onOpenSheet={openSheet}>
+          {chips}
+        </TopBar>
+      ) : (
+        chips
+      )}
 
       {showSkeleton ? (
         <div role="status">
@@ -1191,6 +1492,12 @@ export default function DoctorList({
                   >
                     <span aria-hidden="true" className="dl-azl">{g.letter}</span>
                     <span aria-hidden="true" className="dl-azline" />
+                    {/* The design's count, only once the letter cannot grow. */}
+                    {letterDone(g.letter) ? (
+                      <span aria-hidden="true" className="dl-azn">
+                        {formatCount(g.entries.length)} {g.entries.length === 1 ? "doctor" : "doctors"}
+                      </span>
+                    ) : null}
                   </div>
                   <div {...gridProps}>{g.entries.map(card)}</div>
                 </div>
@@ -1214,6 +1521,25 @@ export default function DoctorList({
       ) : (
         <div {...gridProps}>{groups[0].entries.map(card)}</div>
       )}
+
+      {topOn ? (
+        <FilterSheet
+          open={sheetOpen}
+          wide={!isPhone}
+          onClose={() => setSheetOpen(false)}
+          tabs={sheetTabs}
+          tab={sheetTab}
+          onTab={setSheetTab}
+          sorts={sorts}
+          draft={draft}
+          onPickSort={pickSort}
+          onPickOption={pickOption}
+          options={options}
+          onClear={clearDraft}
+          onApply={applySheet}
+          applyLabel={applyLabelFor(showCount)}
+        />
+      ) : null}
     </section>
   );
 }
