@@ -129,16 +129,23 @@ const CHIP_ICON = { all: P.grid, need: P.flag, below: P.clock, flag: P.warn, don
 
 /* --------------------------------- CSS ----------------------------------- */
 
-const SA_CSS = `
+/* every phone the same (9 Dec 2026): a size of 4px and up becomes calc(var(--u)*N), --u being
+   1px on a 400px-wide screen and up (desktop too) and down to .86px on a narrower one -- a small
+   phone or a phone set to large display shows the page as a normal phone does. Media queries and
+   hairlines (1-3px) stay as they are. */
+const fitPx = (css) => css.replace(/@media[^{]*\{|(-?\d*\.?\d+)px/g, (m, n) => (n === undefined || Math.abs(Number(n)) < 4 ? m : `calc(var(--u,1px)*${n})`));
+
+const SA_CSS = fitPx(`
+.sa,.sa-sh{--u:clamp(.86px,calc(100vw / 400),1px);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .sa{display:flex;flex-direction:column;gap:14px;width:100%;max-width:880px;margin:0 auto}
 .sa>*{min-width:0}
 :where(.sa,.sa-sh) button{border:0;background:none;padding:0;cursor:pointer;font:inherit;color:inherit;text-align:inherit}
 :where(.sa,.sa-sh) button:disabled{cursor:not-allowed}
 .sa .ttl{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sa .ttl .l{display:flex;align-items:center;gap:12px;min-width:0}
-.sa .ttl h1{font-size:24px;font-weight:800;margin:0;letter-spacing:-.02em;line-height:1.15}
-.sa .round{width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #e4e7ec;display:grid;place-items:center;color:#0b1220;flex:none}
-.sa .month{display:flex;align-items:center;height:40px;border-radius:999px;background:#fff;box-shadow:0 0 0 1px #e4e7ec;padding:0 2px;font-weight:600;font-size:14px;white-space:nowrap;flex:none}
+.sa .ttl h1{font-size:20px;font-weight:800;margin:0;letter-spacing:-.02em;line-height:1.15}
+.sa .round{width:40px;height:40px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #e4e7ec;display:grid;place-items:center;color:#0b1220;flex:none}
+.sa .month{display:flex;align-items:center;height:38px;border-radius:999px;background:#fff;box-shadow:0 0 0 1px #e4e7ec;padding:0 2px;font-weight:600;font-size:14px;white-space:nowrap;flex:none}
 .sa .month button{width:34px;height:36px;border-radius:50%;display:grid;place-items:center;color:#8a93a3}
 .sa .month button:disabled{opacity:.3}
 .sa .month span{padding:0 4px;min-width:62px;text-align:center}
@@ -148,20 +155,20 @@ const SA_CSS = `
 .sa .nodewrap{position:relative}
 .sa .noderow{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 2px 0;margin:-4px -2px 0}
 .sa .noderow::-webkit-scrollbar{display:none}
-.sa .node{flex:0 0 96px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 4px 12px;border-radius:14px;border-bottom:3px solid transparent;transition:background .15s}
-.sa .node:hover{background:#fff}
+.sa .node{flex:0 0 84px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 4px 12px;border-radius:14px;border-bottom:3px solid transparent;transition:background .15s}
+@media (hover:hover){.sa .node:hover{background:#fff}}
 .sa .node[aria-current="true"]{border-bottom-color:#2563eb}
-.sa .node .av{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;position:relative;letter-spacing:-.02em}
+.sa .node .av{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;color:#fff;position:relative;letter-spacing:-.02em}
 .sa .node[aria-current="true"] .av{box-shadow:0 0 0 3px #f4f5f7,0 0 0 5px #2563eb}
-.sa .node .av.day{background:#fff;border:3px solid #2563eb;color:#0b1220;font-size:22px}
+.sa .node .av.day{background:#fff;border:3px solid #2563eb;color:#0b1220;font-size:19px}
 .sa .bdg{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px #f4f5f7}
-.sa .node .nm{font-size:13.5px;font-weight:600;line-height:1.2;text-align:center;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa .node .nm{font-size:13px;font-weight:600;line-height:1.2;text-align:center;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa .node[aria-current="true"] .nm{color:#1d4ed8}
 .sa .st{font-size:12px;font-weight:600;line-height:1.2;text-align:center;white-space:nowrap}
 .sa .st.need{color:#b54708}.sa .st.ok{color:#067647}.sa .st.wait{color:#8a93a3}
-.sa .allnode{flex:0 0 112px;cursor:default}
-.sa .pile{position:relative;display:flex;align-items:center;height:60px;padding-left:2px}
-.sa .pav{position:relative;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#475467;background:#fff;border:3px solid #f4f5f7;margin-left:-14px;box-shadow:0 0 0 1px #e4e7ec,0 4px 10px -6px rgba(16,24,40,.35);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.sa .allnode{flex:0 0 100px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sa .pile{position:relative;display:flex;align-items:center;height:52px;padding-left:2px}
+.sa .pav{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#475467;background:#fff;border:3px solid #f4f5f7;margin-left:-14px;box-shadow:0 0 0 1px #e4e7ec,0 4px 10px -6px rgba(16,24,40,.35);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
 .sa .pav:first-child{margin-left:0}
 .sa .pav.on{color:#fff;background:#475467;transform:scale(1.12)}
 .sa .allnode[aria-current="true"] .pav.on{background:#2563eb;box-shadow:0 0 0 2px #f4f5f7,0 0 0 4px #2563eb,0 8px 16px -8px rgba(37,99,235,.7)}
@@ -176,7 +183,7 @@ const SA_CSS = `
 
 .sa .banner{background:#eef3fe;box-shadow:0 0 0 1px #d4e0fb;border-radius:16px;padding:14px 16px}
 .sa .banner .t{display:flex;justify-content:space-between;gap:12px;align-items:center}
-.sa .banner .t strong{font-size:16.5px;font-weight:700;color:#1d4ed8;line-height:1.3}
+.sa .banner .t strong{font-size:15.5px;font-weight:700;color:#1d4ed8;line-height:1.3}
 .sa .banner .t span{font-size:13.5px;color:#475467;text-align:right;max-width:55%;line-height:1.3}
 .sa .bar{height:8px;border-radius:4px;background:#d4e0fb;margin-top:10px;overflow:hidden;display:flex}
 .sa .bar i{display:block;height:100%}
@@ -203,19 +210,19 @@ const SA_CSS = `
 .sa .g>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:14px 14px 12px 16px}
 .sa .g>summary::-webkit-details-marker{display:none}
 .sa .g .gl{min-width:0;display:flex;gap:12px;align-items:center}
-.sa .g strong{display:block;font-size:16.5px;font-weight:700;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa .g strong{display:block;font-size:15.5px;font-weight:700;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa .g .sub{display:block;font-size:13px;color:#5b6576;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa .g .bar{height:7px;background:#f2f4f7;margin-top:9px;gap:2px}
-.sa .g .cnt{font-size:24px;font-weight:800;letter-spacing:-.02em;color:#98a2b3;min-width:28px;text-align:right}
+.sa .g .cnt{font-size:20px;font-weight:800;letter-spacing:-.02em;color:#98a2b3;min-width:28px;text-align:right}
 .sa .g .cnt.hot{color:#b54708}
 .sa .chev{color:#8a93a3;transition:transform .2s;display:flex}
 .sa .g[open]>summary .chev{transform:rotate(180deg)}
 .sa .g .rows{border-top:1px solid #eef1f5;padding:0 16px 6px}
-.sa .av{border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}
+.sa .av,.sa-sh .av{border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}
 .sa .av.day{background:#fff;border:2px solid #2563eb;color:#0b1220}
 .sa .items{padding:0 16px 6px}
 .sa .items .ih{padding:14px 0 10px;border-bottom:1px solid #eef1f5}
-.sa .items .ih strong{display:block;font-size:16.5px;line-height:1.25}
+.sa .items .ih strong{display:block;font-size:15.5px;line-height:1.25}
 .sa .items .ih span{display:block;font-size:13px;color:#5b6576;margin-top:2px}
 
 .sa .gtool{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0 8px;border-bottom:1px solid #eef1f5}
@@ -258,9 +265,9 @@ const SA_CSS = `
 .sa .abar{position:sticky;bottom:12px;z-index:6;background:#fff;border-radius:16px;box-shadow:0 0 0 1px #e4e7ec,0 12px 28px -14px rgba(16,24,40,.35);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 16px}
 .sa .abar .info{min-width:0;flex:1;padding:4px 8px;margin-left:-8px;border-radius:12px}
 .sa .abar .info:hover{background:#f7f8fa}
-.sa .abar strong{display:block;font-size:16px;font-weight:700;line-height:1.2}
+.sa .abar strong{display:block;font-size:15px;font-weight:700;line-height:1.2}
 .sa .abar .info span{display:block;font-size:13px;color:#1d4ed8;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sa .bigbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:50px;padding:0 20px;border-radius:14px;font-weight:700;font-size:16px;background:#2563eb;color:#fff;box-shadow:0 8px 20px -10px #2563eb;flex:none;white-space:nowrap}
+.sa .bigbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 18px;border-radius:13px;font-weight:700;font-size:15px;background:#2563eb;color:#fff;box-shadow:0 8px 20px -10px #2563eb;flex:none;white-space:nowrap}
 .sa .bigbtn:disabled{background:#eaecf0;color:#98a2b3;box-shadow:none}
 
 /* sheets */
@@ -303,7 +310,7 @@ const SA_CSS = `
 .sa-sh .field input{font:inherit;color:#0b1220;background:#f7f8fa;border:1px solid #e4e7ec;border-radius:12px;height:46px;padding:0 14px;width:100%;font-size:15px}
 .sa-sh .advhead{padding:14px 16px;border-radius:14px;background:#f4f0ff;color:#5b21b6}
 .sa-sh .advhead small{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-.sa-sh .advhead strong{display:block;font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:2px;color:#0b1220}
+.sa-sh .advhead strong{display:block;font-size:24px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:2px;color:#0b1220}
 .sa-sh .advhead span{display:block;font-size:13.5px;color:#475467;margin-top:2px}
 .sa-sh .advlist{border-radius:14px;box-shadow:0 0 0 1px #eaecf0;padding:0 12px;background:#fff}
 .sa-sh .detail{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -332,7 +339,7 @@ const SA_CSS = `
 .sa .gi .av{width:32px;height:32px;font-size:12px}
 .sa .gi .av.all{background:#0b1220;color:#fff}
 .sa .gi .av.day{border-width:2px}
-.sa.desk .ttl h1{font-size:26px}
+.sa.desk .ttl h1{font-size:24px}
 .sa.desk .g>summary{padding:12px 16px}
 .sa.desk .g .gl .av{width:36px;height:36px}
 .sa.desk .g strong{font-size:15.5px}
@@ -350,12 +357,12 @@ const SA_CSS = `
 .sa.desk .subd>summary{padding:12px 0 4px}
 .sa.desk .abar{bottom:16px}
 @media (prefers-reduced-motion:reduce){.sa *,.sa-sh *{transition:none!important}}
-`;
+`);
 
 /* --------------------------- small components --------------------------- */
 
 const Av = ({ name, size = 40, day, text }) => (
-  <span className={`av${day ? " day" : ""}`} style={{ width: size, height: size, fontSize: size >= 56 ? 18 : size >= 40 ? 13 : 12, background: day ? undefined : avColor(name) }}>
+  <span className={`av${day ? " day" : ""}`} style={{ width: `calc(var(--u,1px)*${size})`, height: `calc(var(--u,1px)*${size})`, fontSize: `calc(var(--u,1px)*${size >= 56 ? 18 : size >= 40 ? 13 : 12})`, background: day ? undefined : avColor(name) }}>
     {day || text || initials(name)}
   </span>
 );
@@ -776,17 +783,19 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
       ) : <>
       <div className="nodewrap">
         <div className="noderow" role="tablist" aria-label="Groups">
-          <div className="node allnode" role="tab" aria-current={sel === "all"}>
-            <button type="button" className="pile" aria-haspopup="menu" aria-expanded={menu} aria-label={`Grouped by ${GN[groupBy].toLowerCase()}, change grouping`}
-              onClick={() => (sel !== "all" ? pick("all") : setMenu((m) => !m))}>
+          {/* one tap target, the whole tile: back to All, or (on All) the grouping menu */}
+          <button type="button" className="node allnode" role="tab" aria-current={sel === "all"} aria-haspopup="menu" aria-expanded={menu}
+            aria-label={`${GALL[groupBy]}, grouped by ${GN[groupBy].toLowerCase()}`}
+            onClick={() => (sel !== "all" ? pick("all") : setMenu((m) => !m))}>
+            <span className="pile">
               {order.map((k, i) => <span key={k} className={`pav${k === groupBy ? " on" : ""}`} style={{ zIndex: i + 1 }}><Icon d={P[k]} size={18} /></span>)}
               {allA.need > 0 && <span className="bdg">{allA.need}</span>}
-            </button>
-            <button type="button" className="lbl" onClick={() => pick("all")}>
+            </span>
+            <span className="lbl">
               <span className="nm">{GALL[groupBy]}<i className="caret" /></span>
               <span className={`st ${ast}`}>{atxt}</span>
-            </button>
-          </div>
+            </span>
+          </button>
           {groups.map((x) => {
             const [st, txt] = nodeStatus(x.a);
             return (
@@ -1053,3 +1062,6 @@ function BulkSheet({ list, where, ceo, busy, desk, onClose, onApprove }) {
     </Sheet>
   );
 }
+
+/* the look shared with the expense approvals page (9 Dec 2026: same design, its own data) */
+export { SA_CSS, fitPx, Av, Bar, P, abbr, avColor, inrS, monthName, plural, shortNames, sum };

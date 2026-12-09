@@ -30,7 +30,8 @@ import {
   sendBackCabClaim,
 } from "./data/claimsApi";
 import { parseTripTag } from "./fieldTrips";
-import { FilePreview, billFile, useFileUrl } from "./ui";
+import { CSS as EC_CSS, FONT_HREF, FilePreview, IC, Icon as SaIcon, Sheet, billFile, useFileUrl } from "./ui";
+import { SA_CSS, fitPx, Bar, P as SA_P, avColor, inrS, plural } from "./settleApprovals";
 import { loggedUser } from "../support-report/data/erpClient";
 
 const cn = (...a) => a.filter(Boolean).join(" ");
@@ -805,6 +806,7 @@ function TaDaView({ conn }) {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null); // { trip, what }
   const [msg, setMsg] = useState(null);
+  const [sheetId, setSheetId] = useState(null); // the trip / cab / office card open in its sheet
   const load = useCallback(() => {
     setData((s) => ({ ...s, status: s.reps ? "ready" : "loading" }));
     fetchTeamMonth(conn, month)
@@ -829,7 +831,7 @@ function TaDaView({ conn }) {
           // what the page counts: the cards (a run of HQ / EQ days is one card)
           const blocks = blocksOf(trips);
           const dayN = (st) => trips.filter(st).reduce((a, t) => a + t.days.filter((d) => Number(d.total) > 0).length, 0);
-          const card = { n: dayN(() => true), sent: dayN((t) => t.sent), acc: dayN((t) => t.state === "accepted"), toAccept: blocks.filter((b) => b.state === "sent").length };
+          const card = { n: dayN(() => true), sent: dayN((t) => t.sent), acc: dayN((t) => t.state === "accepted"), back: dayN((t) => t.state === "back"), toAccept: blocks.filter((b) => b.state === "sent").length };
           return { ...r, trips, blocks, extras: extrasOfRep(r), card, sent, acc, toAccept: card.toAccept, waiting, done };
         })
         .filter((r) => r.trips.length)
@@ -872,6 +874,7 @@ function TaDaView({ conn }) {
     try {
       await fn();
       if (ok) setMsg({ ok: true, text: ok });
+      setSheetId(null);
       load();
     } catch (e) {
       setMsg({ ok: false, text: errText(e) });
@@ -919,6 +922,7 @@ function TaDaView({ conn }) {
     try {
       await fn();
       setMsg({ ok: true, text: ok });
+      setSheetId(null);
       setCabTick((n) => n + 1);
     } catch (e) {
       const t = errText(e);
@@ -936,17 +940,16 @@ function TaDaView({ conn }) {
       () => sendBackCabClaim(conn, c.id, why),
       `${firstName(c.employeeName || rep?.name)}'s cabs sent back`
     );
+  const cabOk = (st) => flt === "all" || (flt === "accept" ? st === "sent" : flt === "accepted" ? st === "approved" : flt === "notsent" ? st === "notsent" || st === "rejected" : false);
   const cabItems = cabList
-    .filter((c) => {
-      const st = cabState(c.status);
-      return flt === "all" || (flt === "accept" ? st === "sent" : flt === "accepted" ? st === "approved" : flt === "notsent" ? st === "notsent" || st === "rejected" : false);
-    })
     .map((c) => {
       const ds = c.lines.map((l) => l.date).filter(Boolean).sort();
       const st = cabState(c.status);
       const canAct = st === "sent" && !!me && c.approver === me;
       return {
         id: `cab:${c.id}`,
+        name: "Cabs",
+        ok: cabOk(st),
         from: ds[0] || `${month}-01`,
         to: ds[ds.length - 1] || ds[0] || `${month}-01`,
         card: {
@@ -988,9 +991,11 @@ function TaDaView({ conn }) {
   // no trip actions on them: under All, and Accepted once decided -- never "To accept"
   const fltOk = (st) => flt === "all" || (flt === "accepted" && st === "accepted") || (flt === "notsent" && st === "back");
   const officeItems = extras
-    .filter((o) => !homed.has(o.id) && fltOk(o.state))
+    .filter((o) => !homed.has(o.id))
     .map((o) => ({
       id: o.id,
+      name: o.title,
+      ok: fltOk(o.state),
       from: o.from,
       to: o.to,
       card: {
@@ -1015,86 +1020,217 @@ function TaDaView({ conn }) {
     notsent: trips.filter((t) => t.state === "notsent" || t.state === "back" || t.state === "partial").length + cabSt.filter((x) => x === "notsent" || x === "rejected").length + exSt.filter((x) => x === "back").length,
     accepted: trips.filter((t) => t.state === "accepted").length + cabSt.filter((x) => x === "approved").length + exSt.filter((x) => x === "accepted").length,
   };
-  const shown = trips.filter((t) => flt === "all" || (flt === "accept" ? t.state === "sent" : flt === "notsent" ? t.state === "notsent" || t.state === "back" || t.state === "partial" : t.state === "accepted"));
+  const tripOk = (t) => flt === "all" || (flt === "accept" ? t.state === "sent" : flt === "notsent" ? t.state === "notsent" || t.state === "back" || t.state === "partial" : t.state === "accepted");
   const canApprove = rep && rep.sent === rep.trips.length && rep.acc === rep.trips.length && rep.waiting.length > 0;
 
+  /* 9 Dec 2026 (the user): the settlement approvals design -- people as circles (a list on a PC),
+     the month banner and bar, status chips, the trips on a date line, each opened in a sheet,
+     the month's Approve in a sticky bar. Same data and decisions as before. */
+  const all = trips
+    .map((t) => ({
+      id: t.id,
+      name: t.title,
+      ok: tripOk(t),
+      from: t.from,
+      to: t.to,
+      card: { state: t.state, label: t.state === "partial" ? t.partialLabel : STATE_LABEL[t.state], tag: t.os ? "OS" : "HQ", title: t.title, sub: t.sub, amount: t.amount },
+      body: <TripBody conn={conn} trip={t} office={officeOver(t)} busy={busy?.trip === t.id ? busy.what : null} onAccept={() => accept(t)} onBack={(why) => sendBack(t, why)} />,
+    }))
+    .concat(officeItems)
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)))
+    .concat(cabItems);
+  const list = all.filter((it) => it.ok);
+  const sheetItem = sheetId ? all.find((it) => it.id === sheetId) || null : null;
+  const toAcceptAmt = trips.filter((t) => t.state === "sent").reduce((a, t) => a + t.amount, 0);
+  const teamToAccept = reps.reduce((a, r) => a + r.toAccept, 0);
+  const pick = (id) => {
+    setSel(id);
+    setOpen(null);
+    setSheetId(null);
+    setMsg(null);
+  };
+  const personStatus = (r) => (r.done ? ["ok", "approved"] : r.toAccept ? ["need", `${r.toAccept} to accept`] : r.card.sent === r.card.n ? ["ok", "all sent"] : ["wait", `${r.card.sent}/${r.card.n} days`]);
+  const bar = rep ? { n: rep.card.n, done: rep.card.acc, need: Math.max(0, rep.card.sent - rep.card.acc - rep.card.back), bad: rep.card.back, below: rep.card.n - rep.card.sent } : null;
+  const notSentDays = rep ? rep.card.n - rep.card.sent : 0;
+
+  const mainCol = rep && (
+    <>
+      <div className="banner">
+        <div className="t">
+          <strong>{rep.card.acc} of {rep.card.n} days accepted</strong>
+          <span>{rep.done ? "Month approved" : rep.card.toAccept ? `${rep.card.toAccept} to accept · ${inrS(toAcceptAmt)}` : notSentDays ? `${plural(notSentDays, "day")} not sent yet` : "Ready to approve"}</span>
+        </div>
+        <Bar a={bar} gap />
+      </div>
+
+      <div className="chips" role="group" aria-label="Filter by status">
+        {[
+          ["all", "All", counts.all, "f-all", SA_P.grid],
+          ["accept", "To accept", counts.accept, "f-need", SA_P.flag],
+          ["notsent", "Not sent", counts.notsent, "f-below", SA_P.clock],
+          ["accepted", "Accepted", counts.accepted, "f-done", IC.check],
+        ].map(([k, l, n, cls, ic]) => (
+          <button key={k} type="button" className={`tagf ${cls}`} aria-pressed={flt === k} onClick={() => setFlt(k)} aria-label={`${l}, ${n}`}>
+            <span className="ic"><SaIcon d={ic} size={16} sw={2} /></span><b>{l}</b><span className="n">{n}</span>
+          </button>
+        ))}
+      </div>
+
+      {msg && <p className={cn("rounded-xl px-3 py-2 text-[13px] font-medium", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</p>}
+
+      {list.length ? (
+        <div className="items tl">
+          {list.map((it) => {
+            const a = dOf(it.from);
+            const multi = it.to && it.to !== it.from;
+            const b = multi ? dOf(it.to) : null;
+            const [cls, word] = TL_STATE[it.card.state] || ["wait", ""];
+            const open = () => setSheetId(it.id);
+            return (
+              <div key={it.id} className={`trow e-${it.card.state}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+                <span className="dt">
+                  <small>{WD[a.getDay()]}</small>
+                  <b>{a.getDate()}</b>
+                  {multi && <><small className="to">to {b.getDate()}</small></>}
+                </span>
+                <span className="m">
+                  <strong>{it.card.tag && <span className={`src ${it.card.tag === "OS" ? "os" : "hq"}`}>{it.card.tag}</span>}{it.card.title}</strong>
+                  {it.card.sub && <span>{it.card.sub}</span>}
+                </span>
+                <span className="r">
+                  {it.card.amount != null && <b>{inr(it.card.amount)}</b>}
+                  {(it.card.label || word) && <small className={cls}>{it.card.label || word}</small>}
+                </span>
+                <span className="chev"><SaIcon d={IC.next} size={18} /></span>
+              </div>
+            );
+          })}
+        </div>
+      ) : <div className="empty">Nothing here.</div>}
+
+      {!rep.done && (
+        <div className="abar">
+          <button type="button" className="info" onClick={() => setFlt("accept")} aria-label="Show what waits for you">
+            <strong>{rep.card.acc} of {rep.card.n} days accepted</strong>
+            <span>{canApprove ? "Everything is in" : notSentDays ? `${plural(notSentDays, "day")} not sent yet` : `${rep.card.toAccept} waiting for you`}</span>
+          </button>
+          <button type="button" className="bigbtn" disabled={!canApprove || !!busy} onClick={approveMonth}>
+            {busy?.trip === "month" ? <Loader2 className="h-4 w-4 animate-spin" /> : canApprove ? <Check className="h-[18px] w-[18px]" /> : <Lock className="h-4 w-4" />}
+            Approve month
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  const mi = month;
   return (
-    <Page title="TA/DA approvals" month={month} onMonth={setMonth}>
+    <div className={`ec-root sa tda${wide ? " desk" : ""}`}>
+      <link rel="stylesheet" href={FONT_HREF} />
+      <style>{EC_CSS + SA_CSS + TL_CSS}</style>
+      <div className="ttl">
+        <div className="l">
+          <button type="button" className="round" aria-label="Refresh" onClick={load}><SaIcon d={IC.hist} size={18} /></button>
+          <h1>TA/DA approvals</h1>
+        </div>
+        <div className="month" role="group" aria-label="Month">
+          <button type="button" aria-label="Earlier month" onClick={() => setMonth(shiftMonth(mi, -1))}><SaIcon d={IC.back} size={18} /></button>
+          <span>{monthLabel(mi)}</span>
+          <button type="button" aria-label="Later month" disabled={mi >= monthOf(new Date())} onClick={() => setMonth(shiftMonth(mi, 1))}><SaIcon d={IC.next} size={18} /></button>
+        </div>
+      </div>
+      {data.status === "ready" && reps.length > 0 && (
+        <div className="role">{plural(reps.length, "person", "people")} · <b>{teamToAccept ? `${teamToAccept} to accept` : "nothing to accept"}</b></div>
+      )}
+
       {data.status === "loading" && <Loading />}
       {data.status === "error" && <Err msg={data.error} onRetry={load} />}
-      {data.status === "ready" && !reps.length && <Empty>No field TA/DA from your team for {monthLabel(month)}.</Empty>}
-      {data.status === "ready" && rep && (
-        <>
-          <Body
-            wide={wide}
-            people={reps.map((r) => ({ id: r.employee, name: r.name, badge: r.toAccept, sub: r.done ? "approved" : r.card.sent === r.card.n ? "all sent" : `${r.card.sent}/${r.card.n} days`, subOk: r.done || r.card.sent === r.card.n }))}
-            sel={rep.employee}
-            onSel={(id) => {
-              setSel(id);
-              setOpen(null);
-              setMsg(null);
-            }}
-          >
-          <div className="mx-4 mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
-            <div className="flex items-baseline justify-between gap-2 text-[13px]">
-              <b className="text-blue-900">
-                {rep.card.sent} of {rep.card.n} days sent · {rep.card.acc} accepted
-              </b>
-              <span className="text-[11.5px] font-semibold text-slate-500">{rep.done ? "Approved" : `Approve once all ${rep.card.n} days are in`}</span>
+      {data.status === "ready" && !reps.length && <div className="empty">No field TA/DA from your team for {monthLabel(month)}.</div>}
+
+      {data.status === "ready" && rep && (wide ? (
+        <div className="cols">
+          <aside className="rail" aria-label="People">
+            <div className="rhead"><span>People</span><div style={{ height: 10 }} /></div>
+            <div className="glist">
+              {reps.map((r) => {
+                const [st, txt] = personStatus(r);
+                return (
+                  <button key={r.employee} type="button" className="gi" aria-current={rep.employee === r.employee} onClick={() => pick(r.employee)} title={r.name}>
+                    <span className="av" style={{ background: avColor(r.name) }}>{initials(r.name)}</span>
+                    <span className="t"><b>{r.name}</b><small className={`st ${st}`}>{txt}</small></span>
+                    {r.toAccept > 0 ? <span className="c">{r.toAccept}</span> : <span />}
+                  </button>
+                );
+              })}
             </div>
-            <div className="mt-1.5 flex h-[5px] overflow-hidden rounded-full bg-blue-100">
-              <i className="block bg-green-600" style={{ width: `${(rep.card.acc / rep.card.n) * 100}%` }} />
-              <i className="block bg-blue-300" style={{ width: `${((rep.card.sent - rep.card.acc) / rep.card.n) * 100}%` }} />
-            </div>
+          </aside>
+          <div className="main">{mainCol}</div>
+        </div>
+      ) : <>
+        <div className="nodewrap">
+          <div className="noderow" role="tablist" aria-label="People">
+            {reps.map((r) => {
+              const [st, txt] = personStatus(r);
+              return (
+                <button key={r.employee} type="button" className="node" role="tab" aria-current={rep.employee === r.employee} onClick={() => pick(r.employee)}>
+                  <span className="av" style={{ background: avColor(r.name) }}>
+                    {initials(r.name)}
+                    {r.toAccept > 0 && <span className="bdg">{r.toAccept}</span>}
+                  </span>
+                  <span className="nm" title={r.name}>{firstName(r.name)}</span>
+                  <span className={`st ${st}`}>{txt}</span>
+                </button>
+              );
+            })}
           </div>
-          <Filters
-            items={[
-              { id: "all", label: "All", n: counts.all },
-              { id: "accept", label: "To accept", n: counts.accept },
-              { id: "notsent", label: "Not sent", n: counts.notsent },
-              { id: "accepted", label: "Accepted", n: counts.accepted },
-            ]}
-            sel={flt}
-            onSel={setFlt}
-          />
-          {msg && <p className={cn("mx-4 mt-2 rounded-lg px-3 py-2 text-[12.5px]", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</p>}
-          <Split
-            wide={wide}
-            open={open}
-            setOpen={setOpen}
-            items={shown.map((t) => ({
-              id: t.id,
-              from: t.from,
-              to: t.to,
-              card: { state: t.state, label: t.state === "partial" ? t.partialLabel : STATE_LABEL[t.state], tag: t.os ? "OS" : "HQ", title: t.title, sub: t.sub, amount: t.amount },
-              body: <TripBody conn={conn} trip={t} office={officeOver(t)} busy={busy?.trip === t.id ? busy.what : null} onAccept={() => accept(t)} onBack={(why) => sendBack(t, why)} />,
-            })).concat(officeItems).sort((a, b) => String(a.from).localeCompare(String(b.from))).concat(cabItems)}
-          />
-          {!rep.done && (
-            <div className="sticky bottom-0 mt-3 flex items-center gap-2 border-t border-gray-200 bg-white px-4 py-3">
-              <span className="flex-1 text-[13px]">
-                <b>
-                  {rep.card.acc} of {rep.card.n} days accepted
-                </b>
-                <small className="block text-[11px] text-gray-500">{canApprove ? "Everything is in" : rep.card.sent < rep.card.n ? `${rep.card.n - rep.card.sent} day${rep.card.n - rep.card.sent > 1 ? "s" : ""} not sent yet` : `${rep.card.toAccept} waiting for you`}</small>
-              </span>
-              <button
-                type="button"
-                disabled={!canApprove || !!busy}
-                onClick={approveMonth}
-                className={cn("flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-[14px] font-bold", canApprove ? "bg-green-600 text-white" : "bg-gray-200 text-gray-400")}
-              >
-                {busy?.trip === "month" ? <Loader2 className="h-4 w-4 animate-spin" /> : canApprove ? <Check className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                Approve
-              </button>
-            </div>
-          )}
-          </Body>
-        </>
+        </div>
+        {mainCol}
+      </>)}
+
+      {sheetItem && (
+        <Sheet
+          title={[sheetItem.card.tag, sheetItem.name].filter(Boolean).join(" · ")}
+          sub={[sheetItem.to && sheetItem.to !== sheetItem.from ? `${dd(sheetItem.from)} – ${dd(sheetItem.to)}` : dd(sheetItem.from), sheetItem.card.sub, sheetItem.card.amount != null ? inr(sheetItem.card.amount) : "", sheetItem.card.label].filter(Boolean).join(" · ")}
+          onClose={() => setSheetId(null)}
+          maxWidth={wide ? 720 : 560}
+        >
+          <div className="tda-body">{sheetItem.body}</div>
+        </Sheet>
       )}
-    </Page>
+    </div>
   );
 }
+
+/* the trip list on its date line (9 Dec 2026, settlement design) */
+const TL_STATE = { accepted: ["ok", "Accepted"], sent: ["need", "To accept"], back: ["bad", "Sent back"], notsent: ["wait", "Not sent yet"], partial: ["need", ""], waiting: ["wait", ""], approved: ["ok", "Approved"], rejected: ["bad", "Sent back"] };
+const TL_CSS = fitPx(`
+.sa.tda{padding:14px 14px 24px;background:#f4f5f7;min-height:100%}
+.sa.tda.desk{padding:24px 28px 32px}
+.sa .tl{padding:0}
+.sa .trow{display:grid;grid-template-columns:44px minmax(0,1fr) auto 18px;gap:12px;align-items:center;padding:12px 14px 12px 10px;border-top:1px solid #eef1f5;cursor:pointer;border-left:4px solid #d0d5dd}
+.sa .trow:first-child{border-top:0}
+.sa .trow:hover{background:#f9fafb}
+.sa .trow.e-accepted,.sa .trow.e-approved{border-left-color:#12b76a}
+.sa .trow.e-sent,.sa .trow.e-partial,.sa .trow.e-waiting{border-left-color:#f79009}
+.sa .trow.e-back,.sa .trow.e-rejected{border-left-color:#d92d20}
+.sa .trow.e-notsent{border-left-color:#d0d5dd;border-left-style:dashed}
+.sa .trow .dt{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.sa .trow .dt small{font-size:10.5px;font-weight:700;color:#667085;letter-spacing:.04em}
+.sa .trow .dt b{font-size:18px;font-weight:800}
+.sa .trow .dt .to{font-size:10.5px;font-weight:600;color:#98a2b3;letter-spacing:0;margin-top:1px}
+.sa .trow .m{min-width:0}
+.sa .trow .m strong{display:block;font-size:14.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa .trow .m>span{display:block;font-size:12.5px;color:#5b6576;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa .trow .r{text-align:right;display:grid;justify-items:end;gap:3px}
+.sa .trow .r b{font-size:15px;font-weight:700;white-space:nowrap}
+.sa .trow .r small{font-size:12px;font-weight:600;white-space:nowrap}
+.sa .trow .chev{color:#98a2b3}
+.sa .src.os{background:#eef3fe;color:#1d4ed8}.sa .src.hq{background:#f2f4f7;color:#475467}
+.sa .gi .av{display:grid;place-items:center;color:#fff;font-weight:800}
+.sa .rhead{padding-bottom:0}
+.tda-body{padding:6px 16px 16px;font-family:Inter,system-ui,sans-serif;color:#101828}
+@media (max-width:420px){.sa .trow{grid-template-columns:40px minmax(0,1fr) auto 14px;gap:10px;padding-right:10px}}
+`);
 
 /* ---------------------------- non-reported days ---------------------------- */
 
