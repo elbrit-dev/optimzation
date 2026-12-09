@@ -424,7 +424,7 @@ function EditLine({ field, values, towns, onCancel, onSave }) {
 /* ---------- All bills ---------- */
 function BillRow({ conn, b, onOpen }) {
   return (
-    <button type="button" onClick={() => onOpen(b.name, b.file_url)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
+    <button type="button" onClick={() => onOpen(b.name, b.file_url, b.locked)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
       <Thumb conn={conn} url={b.file_url} className="h-8 w-8 rounded-md" />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[13px] font-semibold text-gray-900">{b.title}</b>
@@ -510,7 +510,13 @@ function AllBills({ conn, s, onOpen, onCarCab }) {
         </Section>
       )}
       {(s.trips || []).map((t) => (
-        <Section key={`${t.from}|${t.name}`} Icon={MapPin} title={t.name} sub={t.paid ? `${span(t.from, t.to)} · DA paid` : span(t.from, t.to)} right={<Figure v={t.da} max={t.paid ? null : t.limit} />}>
+        <Section
+          key={`${t.from}|${t.name}`}
+          Icon={MapPin}
+          title={t.name}
+          sub={t.paid ? `${span(t.from, t.to)} · DA paid` : t.locked === "approved" ? `${span(t.from, t.to)} · Approved · view only` : t.locked === "sent" ? `${span(t.from, t.to)} · Sent · take it back to change` : span(t.from, t.to)}
+          right={<Figure v={t.da} max={t.paid ? null : t.limit} />}
+        >
           {(t.days || []).map((d) => (
             <div key={d.date}>
               <div className="flex items-center gap-2 border-t border-gray-100 bg-gray-50/70 px-3 py-1.5">
@@ -614,7 +620,9 @@ function UploadSheet({ month, u, onCarCab = null }) {
   const [ticketing, setTicketing] = useState(false);
   const d = u.data;
   // 9 Dec 2026 (the user): a closed (finalised) month opens read only -- the paid claim's bills and amounts
-  const closed = !!d?.closed;
+  // ... and a month whose trips are all approved by the manager reads the same (view only)
+  const closed = !!d?.closed || !!d?.monthLocked;
+  const lockLabel = d?.closed ? "Closed · view only" : "Approved · view only";
   const toCheck = d?.to_check || [];
   const counts = d?.counts || { to_check: 0, checked: 0, total: 0 };
   const towns = d?.towns || [];
@@ -692,7 +700,7 @@ function UploadSheet({ month, u, onCarCab = null }) {
           Upload bills <small className="ml-1 text-[12.5px] font-normal text-gray-400">{MONTH_LONG[mm]}</small>
         </ModalTitle>
         {closed ? (
-          <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11.5px] font-bold text-gray-600">Closed · view only</span>
+          <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11.5px] font-bold text-gray-600">{lockLabel}</span>
         ) : (
           <>
             <Ring done={counts.checked} total={counts.total} />
@@ -736,7 +744,8 @@ function UploadSheet({ month, u, onCarCab = null }) {
             conn={conn}
             s={d.sections}
             // closed: a bill opens as its photo only
-            onOpen={(name, url) => (closed ? url && setPreview(billFile(url)) : checkedByName[name] && setOpen(name))}
+            // a closed month, or a bill on a sent / approved trip: its photo only
+            onOpen={(name, url, locked) => (closed || locked ? url && setPreview(billFile(url)) : checkedByName[name] && setOpen(name))}
             onCarCab={closed ? null : onCarCab}
           />
         ))}
@@ -831,7 +840,7 @@ export function UploadBillsCard({ month: monthProp = null, emp: empProp = null }
   const s = u.data?.sections;
   const da = (s?.trips || []).reduce((a, t) => a + (Number(t.da) || 0), 0);
   const other = (Number(s?.car?.used) || 0) + (Number(s?.cab?.total) || 0);
-  const closedM = !!u.data?.closed;
+  const closedM = !!u.data?.closed || !!u.data?.monthLocked;
   const edge = closedM ? "border-l-gray-300" : c.to_check || u.reading ? "border-l-orange-400" : c.total ? "border-l-green-500" : "border-l-pink-300";
   const close = (open) => {
     if (!open) setOn(false);
@@ -842,7 +851,7 @@ export function UploadBillsCard({ month: monthProp = null, emp: empProp = null }
         <span className="flex items-center gap-1.5">
           <span className="shrink-0 rounded-[5px] bg-cyan-50 px-1.5 text-[10px] font-extrabold leading-[17px] text-cyan-700">BILLS</span>
           <span className={cn("ml-auto shrink-0 rounded-full px-2 py-px text-[9.5px] font-bold", closedM ? "bg-gray-100 text-gray-600" : c.to_check && c.to_check === c.duplicate ? "bg-red-50 text-red-700" : c.to_check ? "bg-orange-50 text-orange-700" : c.total ? "bg-green-50 text-green-700" : "bg-pink-50 text-pink-700")}>
-            {closedM ? "Closed · view only" : u.reading ? `${u.reading} reading` : c.to_check && c.to_check === c.duplicate ? `${c.duplicate} duplicate` : c.to_check ? `${c.to_check - (c.duplicate || 0)} to check${c.duplicate ? ` · ${c.duplicate} dup` : ""}` : c.total ? "All checked" : "Nothing yet"}
+            {closedM ? (u.data?.closed ? "Closed · view only" : "Approved · view only") : u.reading ? `${u.reading} reading` : c.to_check && c.to_check === c.duplicate ? `${c.duplicate} duplicate` : c.to_check ? `${c.to_check - (c.duplicate || 0)} to check${c.duplicate ? ` · ${c.duplicate} dup` : ""}` : c.total ? "All checked" : "Nothing yet"}
           </span>
         </span>
         <b className="mt-1.5 truncate text-[15px] font-extrabold tracking-tight text-gray-900">Upload bills</b>

@@ -32,6 +32,8 @@ async function erp(origin, auth, method, params) {
 
 export function buildSections(bv, st, { canCab }) {
   const checked = Object.fromEntries((bv.checked || []).map((c) => [c.name, c]));
+  // a sent / approved card's bills come back from its claim lines (no Upload id): matched by their file
+  const byUrl = Object.fromEntries((bv.checked || []).map((c) => [c.file_url, c.name]));
   const item = (b, extra = {}) => {
     const c = checked[b.fp] || {};
     const v = c.values || {};
@@ -49,13 +51,21 @@ export function buildSections(bv, st, { canCab }) {
   };
   const placed = new Set();
   const other = [...(bv.sections?.other || [])];
+  // each card's state (ERP trip engine): Open | Sent (with the manager) | Approved -- a sent / approved trip is view only
+  const stateOf = new Map((st.cards || []).map((c) => [c.id, c.state]));
+  const lockOf = (id) => (stateOf.get(id) === "Approved" ? "approved" : stateOf.get(id) === "Sent" ? "sent" : null);
   const trips = [];
   const pools = new Map();
   for (const v of st.view || []) {
     const t = v.trip || {};
     const c = v.calc || {};
     const cl = v.claim || {};
-    const bills = KINDS.flatMap((k) => (cl[k] || []).filter((b) => b.fp && checked[b.fp]).map((b) => ({ k, b })));
+    const bills = KINDS.flatMap((k) =>
+      (cl[k] || [])
+        .map((b) => (b.fp ? b : byUrl[b.url] ? { ...b, fp: byUrl[b.url] } : b))
+        .filter((b) => b.fp && checked[b.fp])
+        .map((b) => ({ k, b })),
+    );
     bills.forEach(({ b }) => placed.add(b.fp));
     // own car: the request's pool (fuel billed, its cap, what is paid) -- once per request
     if (c.carPool?.req) {
@@ -103,7 +113,23 @@ export function buildSections(bv, st, { canCab }) {
     }
     // pool.paid already holds the top-up to half (claim-rules / trip engine nightsPaid + tripTopUp)
     const da = pool.on ? r0(pool.paid) : r0(pool.half);
+    const locked = lockOf(t.id);
+    if (locked) {
+      // bills that went with the trip but are not on a claim line (a ticket below the fare, a bill over the limit or
+      // on a day with no DA): still the trip's -- listed with it, marked not paid
+      const shown = new Set([...days.values()].flatMap((d) => d.bills.map((x) => x.name)));
+      for (const c of bv.checked || []) {
+        if (c.card !== t.id || shown.has(c.name)) continue;
+        const v = c.values || {};
+        const at = (v.kind === "hotel" && v.check_in) || v.journey_date || v.bill_date || v.check_in;
+        if (!at) continue;
+        placed.add(c.name);
+        day(at).bills.push({ name: c.name, file_url: c.file_url, kind: v.kind || "other", title: v.vendor || (v.kind ? v.kind[0].toUpperCase() + v.kind.slice(1) : "Bill"), sub: "sent with the trip · not paid (fare / limit)", amount: r0(v.total), date: at, nights: [] });
+      }
+      for (const d of days.values()) d.bills = d.bills.map((x) => ({ ...x, locked }));
+    }
     trips.push({
+      locked,
       from: t.eve && nights.some((n) => n.eve) ? t.eve : t.from,
       to: t.to,
       name: t.name || "Trip",
@@ -122,7 +148,15 @@ export function buildSections(bv, st, { canCab }) {
   const engPaid = [...(bv.sections?.car?.bills || []), ...(bv.sections?.trips || []).flatMap((t) => (t.days || []).flatMap((d) => d.bills || []))];
   const noCards = !(st.cards || []).length;
   const waitWhy = noCards ? "this month's trips aren't built yet — the bill goes on its trip once they are" : "not on a trip card yet — reload in a moment";
-  for (const b of engPaid) if (!placed.has(b.name) && !seenOther.has(b.name)) other.push({ ...b, why: waitWhy, sub: waitWhy });
+  // a bill dated inside a trip already sent / approved does not go on it (the claim is with the manager / done)
+  const cardAt = (date) => (st.cards || []).find((c) => date && date >= (c.eve && c.eve < c.from ? c.eve : c.from) && date <= c.to) || null;
+  for (const b of engPaid) {
+    if (placed.has(b.name) || seenOther.has(b.name)) continue;
+    const c = cardAt((b.nights && b.nights[0]) || b.date);
+    const why = c && lockOf(c.id) === "approved" ? "its trip is already approved — ask the office to add it"
+      : c && lockOf(c.id) === "sent" ? "its trip is sent to your manager — take the trip back to add it" : waitWhy;
+    other.push({ ...b, why, sub: why });
+  }
   const carList = [...pools.values()].filter((p) => p.bills.length);
   const car = carList.length ? { used: carList.reduce((a, p) => a + p.used, 0), cap: carList.reduce((a, p) => a + p.cap, 0), bills: carList.flatMap((p) => p.bills).sort((a, b) => String(a.date).localeCompare(String(b.date))) } : null;
   return { car, cab, trips, other };
@@ -226,7 +260,9 @@ export default async function handler(req, res) {
         counts: { to_check: 0, checked: n, total: n, duplicate: 0, outside: 0 }, to_check: [], checked: [], sections });
     }
     const sections = buildSections(bv, st, { canCab: canClaimCabs(emp.role, emp.seat) });
-    return res.status(200).json({ month, closed: false, employee: bv.employee, hq: bv.hq, towns: bv.towns, counts: bv.counts, to_check: bv.to_check, checked: bv.checked, sections });
+    // the whole month approved: view only, like a closed month
+    const monthLocked = (st.cards || []).length > 0 && st.cards.every((c) => c.state === "Approved") ? "approved" : null;
+    return res.status(200).json({ month, closed: false, monthLocked, employee: bv.employee, hq: bv.hq, towns: bv.towns, counts: bv.counts, to_check: bv.to_check, checked: bv.checked, sections });
   } catch (e) {
     console.error("upload-view:", e.message);
     return res.status(e.status || 502).json({ error: e.message });
