@@ -110,7 +110,7 @@ export function useDoctorDetail({
     setUi((u) => ({ ...u, divs: parseDepartments(department), sel: null, chartPage: 0 }));
   }, [deptKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    setUi((u) => ({ ...u, rangeMode: { ...u.rangeMode, mode: periodOk(period) ? period : "fy" }, sel: null }));
+    setUi((u) => ({ ...u, rangeMode: { ...u.rangeMode, mode: periodOk(period) ? period : "all" }, sel: null }));
   }, [period]);
   useEffect(() => { setUi((u) => ({ ...u, numShort: valueFormat === "short" })); }, [valueFormat]);
 

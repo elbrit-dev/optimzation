@@ -55,11 +55,11 @@ export const CHART_H = 184;
 
 /** The period keys the filter actually offers — see `rangeOpts` below. */
 /*
- * "all" is valid but is NOT offered in the filter sheet or on the Studio prop --
- * see `rangeOpts`. It stays reachable in code because the doctor card's popup
- * asks for it deliberately: its sections are "last 3" and "last 6 months", so
- * they need a wide window to take the last N from, and a gift from 2024 is
- * exactly what that section is for.
+ * "all" = everything since the data floor (April 2023). Since 9 Dec 2026 it
+ * is the page's DEFAULT and the first entry in the filter sheet, so the page
+ * opens on the doctor's full service and support. The doctor card's popup
+ * asks for it too: its "last 3" sections need a wide window to take the last
+ * N from.
  *
  * It costs nothing to allow. The period is a CLIENT-SIDE filter over rows that
  * are already in hand -- queries.js sends no date filter to ERP, only a
@@ -69,7 +69,7 @@ export const CHART_H = 184;
  */
 export const PERIODS = new Set(["fy", "cur", "last", "m3", "m6", "all"]);
 /* A PAST financial year, "fy25" = FY 25-26 (Apr 2025 – Mar 2026), back to
-   the data floor (April 2024): offered in the Period list (12 Nov 2026). */
+   the data floor (April 2023): offered in the Period list (12 Nov 2026). */
 export const isPastFy = (mode) => /^fy\d\d$/.test(String(mode || ""));
 export const periodOk = (mode) => PERIODS.has(mode) || isPastFy(mode);
 
@@ -112,8 +112,8 @@ export function parseDepartments(value) {
 export function initialUi({ department, period, valueFormat } = {}) {
   return {
     divs: parseDepartments(department),
-    // Opens on THIS month; the financial year is one tap away in Filter.
-    rangeMode: { mode: periodOk(period) ? period : "cur", from: null, to: null },
+    // Opens on ALL TIME (since April 2023): the full service and support.
+    rangeMode: { mode: periodOk(period) ? period : "all", from: null, to: null },
     numShort: valueFormat === "short",
     pivotOn: false,
     openRow: null,
@@ -557,6 +557,7 @@ export function buildConsole(data, ui, on) {
   const fyY = fyStart.getFullYear();
   const monthsIn = (ny - fyY) * 12 + (nm - 3) + 1;
   const rangeOpts = [
+    { k: "all", label: "All time" },
     { k: "cur", label: "This month" },
     monthsIn >= 2 ? { k: "last", label: "Last month" } : null,
     monthsIn >= 3 ? { k: "m3", label: "3 months" } : null,
@@ -568,7 +569,7 @@ export function buildConsole(data, ui, on) {
       return { k: "fy" + String(y).slice(2), label: "FY " + String(y).slice(2) + "-" + String(y + 1).slice(2) };
     }),
   ].filter(Boolean).map((o) => ({ ...o, on: rangeMode.mode === o.k }));
-  // The custom range reaches back to the data floor (April 2024), not just
+  // The custom range reaches back to the data floor (April 2023), not just
   // this financial year.
   const floorY = new Date(dataFloor()).getFullYear();
   const floorKey = floorY + "-" + String(new Date(dataFloor()).getMonth() + 1).padStart(2, "0");
@@ -597,7 +598,7 @@ export function buildConsole(data, ui, on) {
     pick: on.pickMonth,
     cells: MONTHS.map((mn, i) => {
       const k = ui.pickYear + "-" + String(i + 1).padStart(2, "0");
-      // Future months, and months before the data floor (April 2024), cannot be picked.
+      // Future months, and months before the data floor (April 2023), cannot be picked.
       const future = ui.pickYear > ny || (ui.pickYear === ny && i > nm) || k < floorKey;
       const edge = k === rangeMode.from || k === rangeMode.to;
       const band = !!rangeMode.from && !!rangeMode.to && k > rangeMode.from && k < rangeMode.to;

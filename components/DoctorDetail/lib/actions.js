@@ -33,7 +33,7 @@ export function makeActions({ patch, getUi, getData, doctorId, refresh, writeNot
     /** Replace the whole selection at once — what the `department` prop uses. */
     setDivs: (value) => patch({ divs: parseDepartments(value), sel: null, chartPage: 0 }),
     setRangeMode: (mode) => patch((ui) => ({
-      rangeMode: { ...ui.rangeMode, mode: periodOk(mode) ? mode : "fy" },
+      rangeMode: { ...ui.rangeMode, mode: periodOk(mode) ? mode : "all" },
       sel: null,
     })),
     setNumShort: (v) => patch({ numShort: !!v }),

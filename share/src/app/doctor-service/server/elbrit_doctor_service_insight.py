@@ -13,7 +13,7 @@
 # "Is this doctor worth it?" for one doctor — the block on the approval
 # detail, the Add service form and the doctor page's Services card:
 #
-#   months    every month from FROM_MONTH (Apr 2024) up to last month, oldest first:
+#   months    every month from FROM_MONTH (Apr 2023) up to last month, oldest first:
 #             { month: "YYYY-MM", support, by_dept: { department: amount } }
 #             — support = the month's Support Items lines summed (what the
 #             doctor gave back, every department; the record's own
@@ -55,8 +55,9 @@
 # =====================================================================
 
 # The window's first month: every month from here to last month (was the last
-# 18 months, ie from about Apr 2025; widened 5 Nov 2026).
-FROM_MONTH = "2024-04"
+# 18 months, ie from about Apr 2025; widened 5 Nov 2026 to Apr 2024, 9 Dec 2026
+# to Apr 2023).
+FROM_MONTH = "2023-04"
 ROLES = ["BE", "ABM", "RBM", "SM"]
 ENTRY_ROLES = ["MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "IT"]
 VIEW_ROLES = ["IT", "MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "GM", "CEO"]
