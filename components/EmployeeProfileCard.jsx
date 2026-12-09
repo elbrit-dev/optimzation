@@ -1,6 +1,9 @@
 import React from "react";
 import { Mail, IdCard, MapPin, Network, Copy, Check } from "lucide-react";
 
+import { useEmployeeCard } from "./features/my-profile/data/useEmployeeData";
+import EmployeeTeamTree from "./EmployeeTeamTree";
+
 /**
  * EmployeeProfileCard — an identity card for one employee.
  *
@@ -14,8 +17,14 @@ import { Mail, IdCard, MapPin, Network, Copy, Check } from "lucide-react";
  * reports-to.
  * Footer: a single primary action ("View profile").
  *
- * Every field is its OWN prop — there is no single `data` object to bind. Wire each
- * one straight off the employee record:
+ * DATA: give it the signed-in user's ERP `token` and nothing else. The card works out
+ * who the token belongs to (frappe.auth.get_logged_user → Employee.user_id, Active
+ * record first) and fills every field itself. `show="manager"` shows the person they
+ * report to instead. `url` defaults to the app's configured ERP.
+ *
+ * The per-field props below still work as OVERRIDES: a bound value wins over the
+ * fetched one (so an old Studio binding keeps working until it is removed). The
+ * fetched fields map like this:
  *   name          <- employee_name           ("Janardhanan A")
  *   designation   <- designation__name        ("Zonal Sales Manager")
  *   status        <- status                   ("ACTIVE" — cased for display)
@@ -34,6 +43,10 @@ import { Mail, IdCard, MapPin, Network, Copy, Check } from "lucide-react";
  * There is NO demo/fallback data. Until name, employeeCode or email has a value the
  * card renders a shimmer skeleton (or force it with `loading`; `loading={false}`
  * turns the automatic skeleton off).
+ *
+ * TEAM: with a token, a "Team · N" row sits under the details. It opens the people
+ * who report to this employee (Employee.reports_to), and anyone with their own team
+ * opens the same way, level by level. Nobody under them (a BE) = no row at all.
  *
  * Rows with an empty value hide themselves, so the card never shows a blank field —
  * that's also how you drop a row you don't want (leave its prop empty).
@@ -239,6 +252,18 @@ function legacyCopy(text) {
 }
 
 export default function EmployeeProfileCard({
+  // ---- data source ----
+  token,                               // signed-in user's ERP token (key:secret) — the card fetches everything
+  url,                                 // ERP GraphQL URL — defaults to the app's configured ERP
+  employee,                            // optional Employee docname — skips the login lookup
+  show = "self",                       // "self" | "manager" (who the token's person reports to)
+
+  // ---- team tree (token mode) ----
+  showTeam = true,                     // "Team · N" row that opens the reporting tree; hidden when nobody reports (BE)
+  teamLabel = "Team",
+  teamOpen = false,                    // start opened
+  onTeamMemberClick,                   // (employeeId) => void
+
   // ---- identity (header) ----
   name,                               // employee_name
   designation,                        // designation__name
@@ -286,6 +311,25 @@ export default function EmployeeProfileCard({
 }) {
   ensureStyles();
 
+  // Token mode: fetch, then let any bound prop win over the fetched value.
+  const live = useEmployeeCard({ url, token, employee, who: show });
+  const got = live.data || {};
+  const pick = (prop, key) => (clean(prop) ? prop : got[key]);
+  name = pick(name, "name");
+  designation = pick(designation, "designation");
+  status = pick(status, "status");
+  hq = pick(hq, "hq");
+  email = pick(email, "email");
+  employeeCode = pick(employeeCode, "employeeCode");
+  territory = pick(territory, "territory");
+  reportsTo = pick(reportsTo, "reportsTo");
+  avatarUrl = pick(avatarUrl, "avatarUrl");
+  if (value === undefined || value === null || value === "") value = got.id;
+
+  // A profile photo that fails to load falls back to the initial.
+  const [imgFailed, setImgFailed] = React.useState(false);
+  React.useEffect(() => setImgFailed(false), [avatarUrl]);
+
   const tone = statusTone && statusTone !== "auto" ? statusTone : deriveTone(status);
   const statusText = clean(status) ? titleCase(clean(status)) : "";
   const hqText = clean(hq);
@@ -328,6 +372,19 @@ export default function EmployeeProfileCard({
   // No demo fallback data: until the record arrives, show a skeleton instead of a
   // half-empty (or someone else's) card.
   const hasData = !!(clean(name) || clean(employeeCode) || clean(email));
+
+  // Token given but nothing to show: say why instead of shimmering forever.
+  const failed = !!clean(token) && !live.loading && !hasData && (live.error || got.empty);
+  if (failed && loading !== true) {
+    return (
+      <div className={["eep-card", className || ""].filter(Boolean).join(" ")} style={cssVars}>
+        <div className="eep-head" title={live.error || ""}>
+          <span className="eep-designation">{got.empty ? "No manager on record" : "Couldn't load profile"}</span>
+        </div>
+      </div>
+    );
+  }
+
   const showSkeleton = loading === true || (loading !== false && !hasData);
 
   if (showSkeleton) {
@@ -375,8 +432,8 @@ export default function EmployeeProfileCard({
     >
       <div className="eep-head">
         <div className="eep-avatar">
-          {clean(avatarUrl) ? (
-            <img className="eep-avatar-img" src={avatarUrl} alt={clean(name) || "Employee"} />
+          {clean(avatarUrl) && !imgFailed ? (
+            <img className="eep-avatar-img" src={avatarUrl} alt={clean(name) || "Employee"} onError={() => setImgFailed(true)} />
           ) : (
             avatarInitial
           )}
@@ -455,6 +512,17 @@ export default function EmployeeProfileCard({
             );
           })}
         </div>
+      ) : null}
+
+      {showTeam && clean(token) && clean(employeeCode) ? (
+        <EmployeeTeamTree
+          url={url}
+          token={token}
+          employeeId={clean(employeeCode)}
+          label={teamLabel}
+          defaultOpen={teamOpen}
+          onMemberClick={onTeamMemberClick}
+        />
       ) : null}
 
       {children ? <div className="eep-extra">{children}</div> : null}

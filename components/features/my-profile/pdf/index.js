@@ -42,7 +42,14 @@ export async function downloadPayslipRegisterPdf(data) {
 }
 
 export async function downloadDocumentPdf(doc, data) {
-  // A real file wins over the generated record sheet.
+  // A real file wins over the generated record sheet. A private ERP file comes
+  // with its own download() (it needs the user's token); a public one with a url.
+  if (typeof doc?.download === "function") {
+    const blob = await doc.download();
+    const ext = String(doc.format || "pdf").toLowerCase();
+    saveBlob(blob, `${employeeSlug(data)}-${downloadName(doc.name, "document")}.${ext}`);
+    return;
+  }
   if (doc?.url) {
     saveBlobUrl(doc.url, `${employeeSlug(data)}-${downloadName(doc.name, "document")}.pdf`);
     return;
