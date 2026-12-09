@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { createClinicAddress } from "./doctorSave";
+import { clinicAddressDoc, createClinicAddress } from "./doctorSave";
 import { locateMe, mapsLink, readClinics, rememberClinics, searchPlaces } from "./doctorLocations";
 
 /**
@@ -13,16 +13,21 @@ import { locateMe, mapsLink, readClinics, rememberClinics, searchPlaces } from "
  *     "Add" pill in the heading;
  *   - Add: the form takes the section's place (and the history's), with the
  *     search box, the results (Hospital / Clinic tag, distance), the places
- *     picked, and Cancel / Save in the popup's footer.
+ *     picked, each with a read-only Hospital / Clinic tag: the type comes
+ *     from the result's badge and the rep can't change it (no badge: Clinic).
+ *     Save is ready once a place is picked;
+ *     Cancel / Save in the popup's footer.
  *
- * Saving: with "Save to ERP" OFF nothing is written; the places show on the
- * popup until the page reloads and the toast says "Demo – not saved". ON, each
- * new place becomes one ERP Address typed "Doctor" (as live ERP keeps doctors'
- * addresses) linked to the doctor (doctorSave.js). Editing a place that is already there never writes: the
- * design's Edit form is shown, and its Save says "Demo – not saved".
+ * Saving: each new place becomes one ERP Address typed as the rep chose
+ * (Clinic or Hospital), titled with its name, linked to the doctor, with its
+ * map point and Plus Code (doctorSave.js clinicAddressDoc). With "Save to ERP"
+ * OFF nothing is written: the Address it would send is printed in the browser
+ * console ("[DoctorPeek] Demo – would save Address"), the places show on the
+ * popup until the page reloads and the toast says "Demo – not saved". Editing
+ * a place that is already there never writes: the design's Edit form is shown,
+ * and its Save says "Demo – not saved".
  *
- * Left out of the design here: its map pin (an ERP Address has no location
- * fields to place one with) and the card's "more" pop-up.
+ * Left out of the design here: its map pin and the card's "more" pop-up.
  */
 
 const HOSP_ICON = "M5 21V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15M3 21h18M12 7.5v5M9.5 10h5M10 21v-4h4v4";
@@ -64,23 +69,6 @@ const tone = (kind) =>
       ? { tint: "#eef7fd", ink: "#0369a1", bd: "#c5e2f6", grad: "linear-gradient(145deg,#2f9be8,#0369a1)" }
       : { tint: "#f1f3f8", ink: "#6a7282", bd: "#e0e3ec", grad: "" };
 
-const segStyle = (on, h = 36, r = 9, fs = 13.5) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 6,
-  height: h,
-  border: 0,
-  borderRadius: r,
-  background: on ? "#1e2a5a" : "transparent",
-  color: on ? "#fff" : "#4a5565",
-  font: "inherit",
-  fontSize: fs,
-  fontWeight: 600,
-  cursor: "pointer",
-  transition: "background .2s,color .2s",
-});
-
 const lc = (v) => String(v ?? "").trim().toLowerCase();
 const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
 
@@ -88,12 +76,12 @@ const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[
  * The section's state and pieces for DoctorPeekDialog.
  * -> { section, footer (only while the form is open), editing }
  */
-export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash }) {
+export function useClinics({ code, erpUrl, authToken, saveToErp, flash }) {
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
   const [load, setLoad] = useState({ status: "loading", list: [] });
   const [attempt, setAttempt] = useState(0);
-  const [edit, setEdit] = useState(null); // null | { i: -1, picks } | { i, place, addr, kind, kindAuto }
+  const [edit, setEdit] = useState(null); // null | { i: -1, picks } | { i, place, addr, kind }
   const [search, setSearch] = useState({ q: "", busy: false, failed: false, results: null });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -190,10 +178,12 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
     if (isNew) {
       setEdit((e) => ({
         ...e,
-        picks: [...e.picks, { place: r.name, addr: r.addr || r.name, ll: r.ll, kind: r.kind || "", kindAuto: !!r.kind, street: r.street, city: r.city, state: r.state, pin: r.pin }],
+        // The type is the result's badge (doctorLocations readResults); the
+        // rep doesn't see a choice. No badge: Clinic.
+        picks: [...e.picks, { place: r.name, addr: r.addr || r.name, ll: r.ll, kind: r.kind === "Hospital" ? "Hospital" : "Clinic", street: r.street, line1: r.line1, line2: r.line2, city: r.city, state: r.state, pin: r.pin }],
       }));
     } else {
-      setEdit((e) => ({ ...e, place: r.name, addr: r.addr || r.name, kind: r.kind || e.kind, kindAuto: !!r.kind }));
+      setEdit((e) => ({ ...e, place: r.name, addr: r.addr || r.name, kind: r.kind === "Hospital" ? "Hospital" : "Clinic" }));
     }
   };
 
@@ -206,7 +196,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
     const c = list[i];
     clearQ();
     setError("");
-    setEdit({ i, place: c.name, addr: c.addr, kind: c.kind, kindAuto: false });
+    setEdit({ i, place: c.name, addr: c.addr, kind: c.kind });
   };
   const cancel = () => {
     clearQ();
@@ -219,7 +209,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
   const save = async () => {
     if (saving || !edit) return;
     if (!ok) {
-      if (isNew) flash(picks.length ? "Pick hospital or clinic for each place" : "Search and pick a location");
+      if (isNew) flash("Search and pick a location");
       return;
     }
     setError("");
@@ -238,13 +228,25 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
     let added = [];
     let left = [];
     let failMsg = "";
+    const placeOf = (p) => ({ name: p.place, kind: p.kind, line1: p.line1, line2: p.line2, street: p.street, city: p.city, state: p.state, pin: p.pin, ll: p.ll });
     if (!saveToErp) {
-      added = picks.map((p) => asCard(p));
+      // Demo: the same Address the real save would send, checked the same way,
+      // shown in the console instead of sent.
+      for (const p of picks) {
+        try {
+          const doc = clinicAddressDoc(code, placeOf(p));
+          console.info("[DoctorPeek] Demo – would save Address (Save to ERP is off):", doc);
+          added.push(asCard(p));
+        } catch (e) {
+          left.push(p);
+          if (!failMsg) failMsg = e?.message || "It can't be saved.";
+        }
+      }
     } else {
       setSaving(true);
       for (const p of picks) {
         try {
-          const doc = await createClinicAddress(creds.current, code, { name: p.place, kind: p.kind, street: p.street, city: p.city, state: p.state, pin: p.pin }, doctorName);
+          const doc = await createClinicAddress(creds.current, code, placeOf(p));
           added.push(asCard(p, doc?.name));
         } catch (e) {
           left.push(p);
@@ -268,7 +270,6 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
     setEdit(null);
   };
 
-  const setPickKind = (j, kind) => setEdit((e) => ({ ...e, picks: e.picks.map((p, q) => (q === j ? { ...p, kind } : p)) }));
   const dropPick = (j) => setEdit((e) => ({ ...e, picks: e.picks.filter((_, q) => q !== j) }));
 
   const hosp = list.filter((c) => c.kind === "Hospital").length;
@@ -394,9 +395,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
           clearQ={clearQ}
           takenOf={takenOf}
           onPick={pick}
-          onKind={setPickKind}
           onDrop={dropPick}
-          onEditKind={(kind) => setEdit((e) => ({ ...e, kind }))}
           onSubmit={save}
           error={error}
         />
@@ -530,7 +529,7 @@ function Spinner() {
 
 const MSG = { display: "flex", alignItems: "center", gap: 10, minHeight: 48, padding: "10px 14px", boxSizing: "border-box", fontSize: 13.5, lineHeight: 1.4, color: "#4a5565" };
 
-function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKind, onDrop, onEditKind, onSubmit, error }) {
+function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDrop, onSubmit, error }) {
   const q = search.q;
   const res = search.results ?? [];
   const showRes = q.trim().length >= 3 && (search.busy || !!search.results || search.failed);
@@ -666,11 +665,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3, paddingTop: 1 }}>
                       <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
                         <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.3, color: "#1e2a5a", overflowWrap: "anywhere" }}>{p.place}</span>
-                        {p.kindAuto && p.kind ? (
-                          <span className="dpk-pop" style={{ display: "inline-flex", alignItems: "center", height: 22, boxSizing: "border-box", padding: "0 8px", borderRadius: 999, background: t.tint, color: t.ink, border: `1px solid ${t.bd}`, fontSize: 11.5, fontWeight: 700, lineHeight: 1, letterSpacing: ".01em", whiteSpace: "nowrap" }}>
-                            {p.kind}
-                          </span>
-                        ) : null}
+                        <KindPill kind={p.kind} />
                       </span>
                       <span style={{ fontSize: 12.5, lineHeight: 1.4, color: "#6a7282", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.addr}</span>
                     </span>
@@ -678,21 +673,6 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
                       <Svg d="M6 6l12 12M18 6 6 18" />
                     </button>
                   </div>
-                  {!p.kindAuto ? (
-                    <div className="dpk-fade" style={{ display: "flex", flexDirection: "column", gap: 6, paddingRight: 8 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: p.kind ? "#6a7282" : "#8a4b00" }}>{p.kind ? "Place type" : "Hospital or clinic?"}</span>
-                      <div role="group" aria-label={`Type for ${p.place}`} style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 4, padding: 4, borderRadius: 12, background: "#f1f3f8" }}>
-                        <button type="button" aria-pressed={H} onClick={() => onKind(j, "Hospital")} className="dpk-press" style={segStyle(H)}>
-                          <Svg d={HOSP_ICON} size={15} />
-                          Hospital
-                        </button>
-                        <button type="button" aria-pressed={C} onClick={() => onKind(j, "Clinic")} className="dpk-press" style={segStyle(C)}>
-                          <Svg d={CLINIC_ICON} size={15} />
-                          Clinic
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
               );
             })}
@@ -708,7 +688,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
               {edit.place ? (
                 <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}>
                   <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.3, color: "#1e2a5a", overflowWrap: "anywhere" }}>{edit.place}</span>
-                  {edit.kindAuto && edit.kind ? <KindPill kind={edit.kind} /> : null}
+                  {edit.kind ? <KindPill kind={edit.kind} /> : null}
                 </span>
               ) : null}
               <span style={{ fontSize: 13.5, fontWeight: edit.place ? 400 : 600, lineHeight: 1.4, color: edit.place ? "#4a5565" : "#1e2a5a", overflowWrap: "anywhere" }}>{edit.addr}</span>
@@ -717,24 +697,6 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onKin
         ) : null}
       </div>
 
-      {!isNew && !edit.kindAuto ? (
-        <div className="dpk-fade" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#364153" }}>Place type</span>
-            <span style={{ fontSize: 12, lineHeight: 1.35, color: "#6a7282" }}>Pick whether this is a hospital or a clinic.</span>
-          </div>
-          <div role="group" aria-label="Place type" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 4, padding: 4, borderRadius: 14, background: "#f1f3f8" }}>
-            <button type="button" aria-pressed={edit.kind === "Hospital"} onClick={() => onEditKind("Hospital")} className="dpk-press" style={{ ...segStyle(edit.kind === "Hospital", 44, 10, 14), gap: 7 }}>
-              <Svg d={HOSP_ICON} size={16} />
-              Hospital
-            </button>
-            <button type="button" aria-pressed={edit.kind === "Clinic"} onClick={() => onEditKind("Clinic")} className="dpk-press" style={{ ...segStyle(edit.kind === "Clinic", 44, 10, 14), gap: 7 }}>
-              <Svg d={CLINIC_ICON} size={16} />
-              Clinic
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {error ? (
         <p role="alert" style={{ margin: "-6px 0 0", fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: "#b42318" }}>

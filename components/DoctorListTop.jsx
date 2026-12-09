@@ -12,6 +12,13 @@ import React from "react";
  * engine's search term, and the button the call that opens the list engine's
  * OWN Filter / Sort panel -- the same panel, groups, options and buttons the
  * app's "Filter / Sort" button opens. Only the button looks different.
+ *
+ * The app's own Download button (DoctorListDownload.jsx, its file unchanged)
+ * sits in the top row right of the filter button, sized like the row's
+ * buttons by DL_CSS below: 40px tall with its label from 768px, a 38px
+ * square with the icon alone on a phone (as the filter button) -- there,
+ * while it works, the spinning icon alone says so (font-size 0 hides its
+ * "2,000 doctors…" text, which would squeeze the search box).
  */
 
 /*
@@ -75,6 +82,7 @@ const TOP_CSS = `
 .dlt-sel::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}
 .dlt-sel[aria-pressed="true"]{background:#432dd7;border-color:#432dd7;color:#fff}
 .dlt-vrow>.dlt-seg{flex:none}
+.dlt-dl{flex:none;display:inline-flex;align-items:center}
 .dlt-note{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:5px;margin:0;font-size:12.5px;font-weight:500;line-height:30px;color:#6a7282}
 .dlt-note>svg{flex:none;display:block}
 .dlt-nt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -119,8 +127,31 @@ const TOP_CSS = `
 }
 `;
 
+/*
+ * The Download button's size in the top bar. Outside any layer, so it beats the
+ * button's own Tailwind classes; !important only against its inline height.
+ * Its look (white, grey border, grey icon, red when it failed) is its own.
+ */
+const DL_CSS = `
+.dlt-dl button{box-sizing:border-box;height:40px!important;gap:8px;padding:0 14px 0 12px;border-radius:10px;font-size:14px;box-shadow:0 1px 2px rgba(16,24,40,.06);transition:background .18s,transform .12s}
+.dlt-dl button>i{font-size:14px}
+.dlt-dl button:active{transform:scale(.97)}
+.dlt-dl button:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+@media (max-width:767px){
+.dlt-dl button{width:38px;height:38px!important;padding:0;justify-content:center;font-size:0}
+.dlt-dl button>i{font-size:16px}
+.dlt-dl button>span{display:none}
+}
+@media (prefers-reduced-motion:reduce){.dlt-dl button{transition:none}.dlt-dl button:active{transform:none}}
+`;
+
 export function TopStyles() {
-  return <style href="elbrit-doctor-list-top" precedence="default">{TOP_CSS}</style>;
+  return (
+    <>
+      <style href="elbrit-doctor-list-top" precedence="default">{TOP_CSS}</style>
+      <style href="elbrit-doctor-list-top-dl" precedence="default">{DL_CSS}</style>
+    </>
+  );
 }
 
 const FILTER_ICON = "M4 6h16M7 12h10M10 18h4";
@@ -132,7 +163,7 @@ const FILTER_ICON = "M4 6h16M7 12h10M10 18h4";
  * there is no button. `children` (the speciality chips) follow underneath,
  * as in the design.
  */
-export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, tiles, children }) {
+export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, download, tiles, children }) {
   return (
     <section aria-label="Search and filters" className="dlt">
       <div className="dlt-row">
@@ -172,6 +203,7 @@ export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, tiles
             ) : null}
           </button>
         ) : null}
+        {download ? <span className="dlt-dl">{download}</span> : null}
         {onAddDoctor ? <AddDoctorButton onClick={onAddDoctor} /> : null}
       </div>
       {tiles}

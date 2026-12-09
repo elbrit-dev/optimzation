@@ -19,6 +19,7 @@ import { FILTER_INPUT_TYPE, readQueryShape, toFilterFieldname } from "@/app/data
 import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
 
 import DoctorCard, { DoctorPopup } from "./DoctorCard";
+import DoctorListDownload from "./DoctorListDownload";
 import { MapCapNote, MapStatus, ProgressTiles, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
 import { ALPHABET, CLINIC_MISSING, useAzList, useMapDoctors } from "./doctorAzList";
 import { useToast } from "./doctorToast";
@@ -1797,6 +1798,13 @@ export default function DoctorList({
     />
   );
 
+  // The app's own Download button (DoctorListDownload.jsx, unchanged). With the
+  // top bar on, the page's provider header -- where it used to sit -- is
+  // hidden, so the top bar carries it, right of the filter button. Same ERP
+  // endpoint and token as the list; empty ones fall back to the button's own
+  // defaults.
+  const download = topOn ? <DoctorListDownload erpUrl={erpUrl || undefined} authToken={authToken || undefined} /> : null;
+
   return (
     <section
       ref={listRef}
@@ -1816,6 +1824,7 @@ export default function DoctorList({
           applied={appliedCount}
           onOpenFilter={panelOn ? openPanel : null}
           onAddDoctor={addOn ? openWizard : null}
+          download={download}
           tiles={tilesOn ? <ProgressTiles rows={tileRows} gap={gapNow} onTap={tapTile} /> : null}
         >
           {chips}

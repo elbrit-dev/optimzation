@@ -716,6 +716,7 @@ export default function DoctorPeekDialog({
     hq = "",
     city = "",
     category = "",
+    qualification = "",
     initials = "?",
     tone,
     row,
@@ -846,7 +847,7 @@ export default function DoctorPeekDialog({
                 {title}
               </Drawer.Title>
 
-              {speciality || category ? (
+              {speciality || qualification || category ? (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {speciality ? (
                     <span
@@ -855,6 +856,17 @@ export default function DoctorPeekDialog({
                     >
                       <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
                       {specialityLabel(speciality)}
+                    </span>
+                  ) : null}
+                  {/* The degree as ERP keeps it ("MS", "MS.ORTHO"): the design's
+                      grey pill (main.dc.html ds.specFull), as on the card; a long one
+                      is cut with "…" and whole in the tooltip. */}
+                  {qualification ? (
+                    <span
+                      title={qualification}
+                      className="box-border inline-block h-6 min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-[#f1f3f8] px-[9px] text-[11.5px] font-bold leading-6 tracking-[.03em] text-[#364153]"
+                    >
+                      {qualification}
                     </span>
                   ) : null}
                   {category ? (

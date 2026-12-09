@@ -10,7 +10,8 @@
  *                                force-inactivated, as the design shows).
  *   sendInactivation      WRITE  One "MSL Delete Request" per doctor.
  *   createClinicAddress   WRITE  One new Address (Clinic / Hospital) linked to
- *                                the doctor.
+ *                                the doctor, with its map point and Plus Code
+ *                                (clinicAddressDoc builds it).
  *
  * The two writes are called ONLY when the page's "Save to ERP" setting is on;
  * with it off the callers show their success state with "Demo – not saved".
@@ -27,6 +28,7 @@
 import { makeConn } from "./features/support-report/data/erpClient";
 // Reads are checked and asked again when ERP answers wrongly (erpChecked.js); saves are sent once.
 import { askChecked } from "./erpChecked";
+import { plusCode } from "./doctorLocations";
 
 export const DELETE_DOCTYPE = "MSL Delete Request";
 
@@ -266,31 +268,44 @@ export async function sendInactivation(creds, doctors, remarks) {
 
 /* ---------------------------------------------------------------- clinic */
 
+/** The Address types a rep can pick for a new place. */
+export const CLINIC_KINDS = Object.freeze(["Clinic", "Hospital"]);
+
+const coord = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(6) : "");
+
 /**
- * A new clinic or hospital for the doctor: one ERP Address linked to the
- * doctor (Lead) in its links table, written the way live ERP's own doctor
- * addresses are (e.g. "Paul Sudhakar.M-Doctor"): typed "Doctor" (GraphQL
- * shows it as DOCTOR), the DOCTOR's name as title, the place's name on the
- * first line and the rest of the address under it. A "Doctor" address has no
- * place for Hospital / Clinic: the popup tells them apart by the doctor's
- * Clinic Type or by "hospital" in the name (doctorLocations.js). ERP's Address
- * has no map position, so none is sent. GST Category is required on this
- * ERP; a doctor is "Unregistered".
- * `place`: { name, kind, street, city, state, pin }; `doctorName` the Lead's name.
+ * The ERP Address a new clinic or hospital is saved as -- exactly what
+ * createClinicAddress sends, and what demo mode prints in the console:
+ *   address_type   the rep's choice, "Clinic" or "Hospital" (never "Doctor")
+ *   address_title  the place's name
+ *   address_line1/2, city, state, pincode, country  from the map search
+ *   links          the doctor: [{ link_doctype: "Lead", link_name: code }]
+ *   custom_latitude / custom_longitude   the picked point, text, 6 decimals
+ *   custom_google_plus_code              its full Plus Code ("7M52XXXX+XX")
+ *   gst_category   "Unregistered" (required on this ERP; doctors are not GST-registered)
+ * `place`: { name, kind, line1, line2, street, city, state, pin, ll: [lat, lng] }.
+ * Throws a SaveError (in plain words) when the place can't be saved.
  */
-export async function createClinicAddress(creds, code, place, doctorName) {
-  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
+export function clinicAddressDoc(code, place) {
   const name = String(place?.name ?? "").trim();
   if (!code || !name) throw new SaveError("The place has no name, so it can't be saved.");
+  const kind = CLINIC_KINDS.find((k) => k === place.kind);
+  if (!kind) throw new SaveError(`Pick Clinic or Hospital for "${name}".`);
   const city = String(place.city || "").trim();
   // ERP needs a city on every Address; a made-up one would be worse than none.
   if (!city) throw new SaveError(`"${name}" has no town or city on the map, so it can't be saved. Pick another result.`);
-  const title = String(doctorName ?? "").trim() || name;
+  let line1 = String(place.line1 ?? "").trim();
+  let line2 = String(place.line2 ?? "").trim();
+  if (!line1 && !line2) line1 = String(place.street ?? "").trim();
+  if (!line1) [line1, line2] = [line2 || city, ""];
+  const [lat, lng] = Array.isArray(place.ll) ? place.ll : [];
+  const latText = coord(lat);
+  const lngText = coord(lng);
   const doc = {
-    address_title: title.slice(0, 140),
-    address_type: "Doctor",
-    address_line1: name.slice(0, 240),
-    address_line2: String(place.street || city).slice(0, 240),
+    address_title: name.slice(0, 140),
+    address_type: kind,
+    address_line1: line1.slice(0, 240),
+    address_line2: line2.slice(0, 240),
     city,
     state: String(place.state || ""),
     pincode: String(place.pin || ""),
@@ -298,5 +313,20 @@ export async function createClinicAddress(creds, code, place, doctorName) {
     gst_category: "Unregistered",
     links: [{ link_doctype: "Lead", link_name: code }],
   };
-  return post(creds, "Address", doc, "clinic addresses");
+  if (latText && lngText) {
+    doc.custom_latitude = latText;
+    doc.custom_longitude = lngText;
+    // From the same 6-decimal values that are saved, so the two always agree.
+    doc.custom_google_plus_code = plusCode(Number(latText), Number(lngText));
+  }
+  return doc;
+}
+
+/**
+ * A new clinic or hospital for the doctor: one ERP Address (clinicAddressDoc)
+ * linked to the doctor (Lead) in its links table. Any BE may create one.
+ */
+export async function createClinicAddress(creds, code, place) {
+  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
+  return post(creds, "Address", clinicAddressDoc(code, place), "clinic addresses");
 }
