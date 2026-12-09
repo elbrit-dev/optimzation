@@ -909,10 +909,11 @@ function RepDoctors({ x, id, why, onScope }) {
           <span
             role="tablist"
             aria-label="Show"
-            className={cx(
-              "inline-flex rounded-full bg-sunken p-0.5",
-              x.kind === "rx" && "hidden",
-            )}
+            className={
+              x.kind === "rx"
+                ? "hidden"
+                : "inline-flex rounded-full bg-sunken p-0.5"
+            }
           >
             {tabs.map(([k, label, n]) => (
               <button
@@ -1164,7 +1165,11 @@ function TeamRows({ x, id, why, onScope }) {
     .map((k) => ({ ...k, s: statsOf(x.id, k.id) }))
     .sort((a, b) => a.s.p - b.s.p);
   const left = kids.filter((k) => k.s.sent < k.s.total);
-  const never = left.filter((k) => !k.s.sent).length;
+  const never = left.filter((k) =>
+    k.s.rx
+      ? k.s.state === "todo" || (!k.s.state && !k.s.docs && !k.s.waiting)
+      : !k.s.sent,
+  ).length;
   const closed = x.left < 0;
   const tier = kids[0]?.rep ? "" : kids[0]?.tier || "";
   return (
@@ -1292,7 +1297,9 @@ function TeamList({ x, id, why, onScope }) {
   const withS = (rid) => ({ ...BY_ID.get(rid), s: statsOf(x.id, rid) });
   const all = LEAVES(id).map(withS);
   const left = all.filter((r) => r.s.sent < r.s.total);
-  const never = left.filter((r) => !r.s.sent).length;
+  const never = left.filter((r) =>
+    r.s.rx ? r.s.state === "todo" : !r.s.sent,
+  ).length;
   const closed = x.left < 0;
   /* each level below, top down (ABMs, then BEs): how many there are, how many still have something to do */
   const levels = [];
@@ -1597,19 +1604,31 @@ function Insight({ x, id, onScope, flat }) {
       >
         <Kpi
           dense={flat}
-          label="Submitted"
-          value={`${s.p}%`}
+          label={x.kind === "rx" && isRep ? "Doctors" : "Submitted"}
+          value={x.kind === "rx" && isRep ? s.docs : `${s.p}%`}
           sub={
             x.kind === "rx"
               ? isRep
-                ? rxLine(s)
+                ? s.waiting
+                  ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
+                  : s.docs
+                    ? "everything sent"
+                    : "nothing taken yet"
                 : `${s.sent} of ${s.total} reps done`
               : `${s.sent} of ${s.total} ${party}`
           }
-          tone={s.p}
+          tone={x.kind === "rx" && isRep ? undefined : s.p}
           className={cells % 2 ? "col-span-2 @xl/sv:col-span-1" : undefined}
         >
-          <span className={cells % 2 ? "block" : "hidden @xl/sv:block"}>
+          <span
+            className={
+              x.kind === "rx" && isRep
+                ? "hidden"
+                : cells % 2
+                  ? "block"
+                  : "hidden @xl/sv:block"
+            }
+          >
             <MiniRing sent={s.sent} total={s.total} size={flat ? 32 : 40} />
           </span>
         </Kpi>
