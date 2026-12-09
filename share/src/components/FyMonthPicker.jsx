@@ -30,7 +30,7 @@ import { Drawer, Popover } from '@/design-system';
  * [{ id, label }], e.g. Month · QTD · YTD · FY — and `period` / `onPeriod`.
  * The picked month is where the period ENDS; the trigger reads as the
  * period (Q3 · Oct–Nov 2026, Apr–Nov 2026, FY 2026-27). The grid follows
- * the period: QTD shows the quarters (Q1 … Q4), YTD and FY the years
+ * the period: QTD shows the quarters (Q1 … Q4), YTD (and FY) the years
  * (in FY form, April to March), Month the months. A quarter or year runs to its last month, or to the latest
  * one while it is still going. The emitted pair ends at that month: the
  * page works out the period's start. */

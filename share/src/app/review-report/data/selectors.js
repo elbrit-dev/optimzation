@@ -332,19 +332,19 @@ export function scorecard(ix, scope, mi) {
   };
 }
 
-/* ---- the Overview's period: Month, QTD, YTD or FY ----------------------
+/* ---- the page's period: Month, QTD or YTD --------------------------------
  *
  * Every period ends at the selected month. QTD starts at its FY quarter
- * (Apr, Jul, Oct, Jan); YTD and FY at April. FY differs from YTD only in
- * the target: the WHOLE year's (the months after the answer's last come
- * from sales.ahead), so achievement reads "how far through the year's
- * target", with what is left to go. Growth compares the same months a
- * year before; PCPM is a month's average over the period. */
+ * (Apr, Jul, Oct, Jan); YTD at April, and also carries the WHOLE year's
+ * target (fyTarget — the months after the answer's last come from
+ * sales.ahead) with what is left to go. ('fy' — achievement against the
+ * whole year — still computes; the picker no longer offers it.) Growth
+ * compares the same months a year before; PCPM is a month's average over
+ * the period. */
 export const PERIODS = [
   { id: 'month', label: 'Month' },
   { id: 'qtd', label: 'QTD' },
   { id: 'ytd', label: 'YTD' },
-  { id: 'fy', label: 'FY' },
 ];
 
 export function periodSpan(ix, mi, period) {

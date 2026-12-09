@@ -109,16 +109,31 @@ export function SalesSection({ sc, period = 'month', periodName, shared, hqs }) 
                 { label: 'Primary', value: sc.primary, color: BLUE },
               ]}
             />
-            <Compare
-              title="Year to date"
-              big={pct(sc.ytdAch)}
-              tone={achTone(sc.ytdAch)}
-              sentence={gapSentence(sc.ytdPrimary, sc.ytdTarget, { ahead: 'Ahead of the year’s target by', behind: 'Behind the year’s target by' })}
-              rows={[
-                { label: 'Target', value: sc.ytdTarget, color: GREY },
-                { label: 'Primary', value: sc.ytdPrimary, color: BLUE },
-              ]}
-            />
+            {period === 'ytd' ? (
+              /* YTD is the year: beside the year to date, the whole year's
+                 target — how far through it, and what is left to go. */
+              <Compare
+                title="Whole year"
+                big={pct(sc.fyTarget ? sc.ytdPrimary / sc.fyTarget : null)}
+                tone="text-heading"
+                sentence={sc.toGo ? `${rupees(sc.toGo)} to go${sc.perMonthToGo != null ? ` · ${rupees(sc.perMonthToGo)} a month for ${count(sc.monthsLeft, 'month')}` : ''}` : 'The year’s target is reached'}
+                rows={[
+                  { label: 'FY target', value: sc.fyTarget, color: GREY },
+                  { label: 'Primary', value: sc.ytdPrimary, color: BLUE },
+                ]}
+              />
+            ) : (
+              <Compare
+                title="Year to date"
+                big={pct(sc.ytdAch)}
+                tone={achTone(sc.ytdAch)}
+                sentence={gapSentence(sc.ytdPrimary, sc.ytdTarget, { ahead: 'Ahead of the year’s target by', behind: 'Behind the year’s target by' })}
+                rows={[
+                  { label: 'Target', value: sc.ytdTarget, color: GREY },
+                  { label: 'Primary', value: sc.ytdPrimary, color: BLUE },
+                ]}
+              />
+            )}
             <Compare
               title="Against last year"
               big={sc.growth == null ? '—' : pct(sc.growth, { sign: true })}
