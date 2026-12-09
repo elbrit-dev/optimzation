@@ -194,26 +194,49 @@ const WIDE_QUERY = "(min-width: 768px)";
  * never gets shorter while it is open: its tallest height so far becomes its
  * min-height (never more than the window allows). Content that is shorter
  * leaves room at the bottom; the footer stays pinned there. Reset on close and
- * for another doctor. A phone's bottom sheet is left as it was.
+ * for another doctor.
+ *
+ * A phone's bottom sheet follows the same rule, under its own 94dvh ceiling:
+ * its top edge is what moves when it changes height, so "+ Add" used to drop
+ * the header halfway down the screen and the first search results threw it
+ * back up. So on a phone (`fill`) the sheet always takes its full height, and
+ * the popup on a computer does too while the Add locations form is open: the
+ * results list grows inside it and nothing moves.
  */
-function useSteadyHeight(el, on, key) {
+function useSteadyHeight(el, on, key, cap, fill) {
+  // The tallest height so far, kept across Add / Cancel so closing the form
+  // does not drop the sheet back down either. Reset per open and per doctor.
+  const tall = useRef(0);
+  useLayoutEffect(() => {
+    tall.current = 0;
+  }, [el, on, key, cap]);
   useLayoutEffect(() => {
     if (!el) return undefined;
-    el.style.minHeight = "";
-    if (!on || typeof ResizeObserver !== "function") return undefined;
-    let tall = 0;
+    if (!on || typeof ResizeObserver !== "function") {
+      el.style.minHeight = "";
+      return undefined;
+    }
     const grow = () => {
+      if (fill) return;
       const h = el.offsetHeight;
-      if (h > tall + 0.5) {
-        tall = h;
-        el.style.minHeight = `min(${h}px, calc(100dvh - 48px))`;
+      if (h > tall.current + 0.5) {
+        tall.current = h;
+        el.style.minHeight = `min(${h}px, ${cap})`;
       }
     };
-    grow();
+    if (fill) {
+      el.style.minHeight = cap;
+    } else {
+      grow();
+    }
     const ro = new ResizeObserver(grow);
     ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, on, key, cap, fill]);
+  // Cleared when the popup closes or unmounts.
+  useLayoutEffect(() => {
+    if (!el || !on) return undefined;
     return () => {
-      ro.disconnect();
       el.style.minHeight = "";
     };
   }, [el, on, key]);
@@ -748,7 +771,16 @@ export default function DoctorPeekDialog({
   };
 
   const wide = useIsWide();
-  useSteadyHeight(panelEl, Boolean(open) && wide, code);
+  // The same ceilings as the popup's own max-height classes below.
+  useSteadyHeight(
+    panelEl,
+    Boolean(open),
+    code,
+    wide ? "min(720px, calc(100dvh - 48px))" : "94dvh",
+    // A phone's sheet is always its full height: one steady size whether it
+    // shows the history, the Add form or a long list of search results.
+    !wide || Boolean(clinics.editing)
+  );
   const stripRef = useRef(null);
   const stripSqueezed = useOverflows(stripRef, `${city}|${hq}|${code}`);
   const cityL = titleCase(city);

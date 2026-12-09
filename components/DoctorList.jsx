@@ -226,6 +226,34 @@ function useMedia(query) {
   );
 }
 
+// The Map view lays out by the list's OWN width, not the screen's: from this
+// width the design's side list stands beside the map, and below the other
+// the map's count is written short.
+const MAP_SIDE_LIST_MIN = 1024;
+const MAP_NOTE_FULL_MIN = 640;
+
+/** An element's width in px, kept up to date (0 until it is on screen). */
+function useWidthOf(ref) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      setWidth((old) => (old === w ? old : w));
+    };
+    read();
+    if (typeof ResizeObserver !== "function") {
+      window.addEventListener("resize", read);
+      return () => window.removeEventListener("resize", read);
+    }
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
 /**
  * The list engine's state for the slot this sits in, or null outside one.
  *
@@ -642,15 +670,69 @@ function useLoadWhileEndShows(on, endRef, load, progress) {
   }, [on, endRef, progress]);
 }
 
+// The bar's padding (top and bottom), the least height of one item on a
+// shortened bar, how long a resting finger waits before jumping, and how long
+// the bubble stays after the finger lifts.
+const RAIL_PAD = 8;
+const ITEM_MIN = 18;
+const REST_MS = 250;
+const BUBBLE_HOLD_MS = 300;
+
+/**
+ * The bar's items for `step` (see useLetterBar): every letter, or the first,
+ * the last and every step-th one with a "•" for each run left out. Each item
+ * knows the letters it covers (from..to, indexes into `letters`).
+ */
+function railItems(letters, step) {
+  const n = letters.length;
+  if (step <= 1) return letters.map((l, i) => ({ ...l, kind: "letter", from: i, to: i }));
+  const keep = [];
+  for (let i = 0; i < n; i += step) keep.push(i);
+  if (keep[keep.length - 1] !== n - 1) keep.push(n - 1);
+  const out = [];
+  keep.forEach((i, k) => {
+    const prev = k > 0 ? keep[k - 1] : -1;
+    if (prev >= 0 && i - prev > 1) out.push({ kind: "dot", ch: `${letters[prev + 1]?.ch}-${letters[i - 1]?.ch}`, from: prev + 1, to: i - 1 });
+    out.push({ ...letters[i], kind: "letter", from: i, to: i });
+  });
+  return out;
+}
+
+/** How the bar's n letters fit in `room` px: its step, height, and whether it fits at all. */
+function railFit(n, full, room) {
+  if (!n) return { step: 0, height: 0, ok: false };
+  if (room >= full) return { step: 0, height: full, ok: true };
+  const inner = room - 2 * RAIL_PAD;
+  if (inner >= n * ITEM_MIN) return { step: 1, height: room, ok: true };
+  const blank = Array.from({ length: n }, () => ({ ch: "" }));
+  for (let k = 2; k < n; k += 1) {
+    const count = railItems(blank, k).length;
+    if (count * ITEM_MIN <= inner) return { step: k, height: Math.min(room, count * 24 + 2 * RAIL_PAD), ok: true };
+  }
+  return { step: 0, height: 0, ok: false };
+}
+
 /**
  * The design's A–Z bar behaviour (azPos / azAt / azJump / azFlash): which
  * letter is current as the list scrolls, where the bar sits, tapping and
  * dragging along it, the letter bubble, and the flash on the letter reached.
  *
  * A letter whose doctors are not loaded yet is handed to `onMissing` (the
- * list then restarts at that letter): at once for a tap, and for a drag when
- * the finger lifts, so dragging across the bar does not start a load per
- * letter passed.
+ * list then restarts at that letter, a new set of ERP reads). So a drag only
+ * moves the bubble and the highlight; the jump -- a scroll, or that restart --
+ * happens ONCE, when the finger lifts (or, for a loaded letter, rests on it
+ * for REST_MS). A tap is a drag that never moved.
+ *
+ * SHORT BARS, like a phone's contacts: when the page opens, the search, tiles
+ * and chips leave the bar little room. `step` says how it fits:
+ *   0  every letter at its natural size (as before);
+ *   1  every letter, the same height each (at least ITEM_MIN px);
+ *   k  the first and last letter and every k-th one between, with a "•"
+ *      standing for the letters left out.
+ * It is worked out again as the room changes (scroll, resize, the list
+ * growing), so the full bar comes back once the top has scrolled away. On a
+ * shortened bar the finger is read against ALL the letters, spread evenly
+ * along it, so sliding over a "•" gives the letters it stands for.
  */
 function useLetterBar(on, onMissing) {
   const wrapRef = useRef(null);
@@ -660,6 +742,7 @@ function useLetterBar(on, onMissing) {
   const [stuck, setStuck] = useState(false);
   const [flash, setFlash] = useState({ ch: "", n: 0 });
   const [bubble, setBubble] = useState({ ch: "", y: 0, hold: false });
+  const [step, setStep] = useState(0);
   // Values the scroll and pointer handlers need right now, not as of the
   // last render.
   const live = useRef({
@@ -668,7 +751,9 @@ function useLetterBar(on, onMissing) {
     drag: false,
     freeze: false,
     last: "",
-    pending: "",
+    jumped: "",
+    rest: null,
+    step: 0,
     raf: 0,
     timers: new Set(),
   });
@@ -696,13 +781,13 @@ function useLetterBar(on, onMissing) {
     const rail = railRef.current;
     if (!rail) return;
     const marker = rail.querySelector("[data-az-ind]");
-    const bs = rail.querySelectorAll("button");
-    const { idx, letters: ls } = live.current;
-    if (!marker || !bs.length || idx < 0 || !bs[idx]) return;
-    const firstHas = ls.findIndex((x) => x.has);
-    const lh = firstHas >= 0 && bs[firstHas] ? bs[firstHas].offsetHeight : 20;
+    const bs = [...rail.querySelectorAll("button")];
+    const { idx } = live.current;
+    // The item holding the current letter: its own, or the "•" standing for it.
+    const b = bs.find((x) => Number(x.dataset.from) <= idx && idx <= Number(x.dataset.to));
+    if (!marker || !b || idx < 0) return;
+    const lh = (bs.find((x) => x.dataset.has === "1") ?? b).offsetHeight;
     const size = Math.max(16, Math.min(20, lh + 2));
-    const b = bs[idx];
     marker.style.width = `${size}px`;
     marker.style.height = `${size}px`;
     marker.style.marginLeft = `${-size / 2}px`;
@@ -740,10 +825,17 @@ function useLetterBar(on, onMissing) {
     const full = Math.round(16 + nHas * 22 + (ls.length - nHas) * 8.8);
     const center = 12 + Math.max(0, (lim - 12 - full) / 2);
     const top = Math.max(r.top + 6, center, edge + 6);
-    const h = Math.min(full, Math.min(r.bottom, lim) - top);
+    // The room the bar has right now, and the way its letters fit in it.
+    const room = Math.min(r.bottom, lim) - top;
+    const fit = railFit(ls.length, full, room);
+    const h = fit.step === 0 ? Math.min(full, room) : fit.height;
+    if (fit.step !== live.current.step) {
+      live.current.step = fit.step;
+      setStep(fit.step);
+    }
     rail.style.top = `${top}px`;
     rail.style.height = `${Math.max(0, h)}px`;
-    rail.style.visibility = h >= Math.min(full, 150) ? "visible" : "hidden";
+    rail.style.visibility = fit.ok && room >= Math.min(full, 150) ? "visible" : "hidden";
     placeMarker();
   }, [placeMarker]);
 
@@ -775,7 +867,22 @@ function useLetterBar(on, onMissing) {
     return true;
   }, []);
 
-  // The letter under the finger, or the nearest one that has doctors.
+  // The jump, once per drag: scroll to a loaded letter, or restart the list
+  // at one that is not loaded.
+  const commit = useCallback(
+    (ch) => {
+      cancel(live.current.rest);
+      live.current.rest = null;
+      if (!ch || ch === live.current.jumped) return;
+      live.current.jumped = ch;
+      if (jump(ch)) flashLetter(ch);
+      else onMissingRef.current?.(ch);
+    },
+    [cancel, jump, flashLetter],
+  );
+
+  // The letter under the finger, or the nearest one that has doctors. Only
+  // the bubble and the highlight follow the finger.
   const at = useCallback(
     (y) => {
       const rail = railRef.current;
@@ -785,12 +892,31 @@ function useLetterBar(on, onMissing) {
       const r = rail.getBoundingClientRect();
       const bs = rail.querySelectorAll("button");
       let i = n - 1;
-      for (let k = 0; k < bs.length; k += 1) {
-        if (bs[k].getBoundingClientRect().bottom >= y) {
-          i = k;
-          break;
+      if (live.current.step > 1) {
+        // A shortened bar: every letter is reachable. Over a letter, that
+        // letter; over a "•", the letters it stands for, spread along it.
+        let item = bs[bs.length - 1];
+        for (const x of bs) {
+          if (x.getBoundingClientRect().bottom >= y) {
+            item = x;
+            break;
+          }
+        }
+        const from = Number(item?.dataset.from ?? n - 1);
+        const to = Number(item?.dataset.to ?? n - 1);
+        const q = item ? item.getBoundingClientRect() : r;
+        const frac = Math.max(0, Math.min(0.999, (y - q.top) / Math.max(1, q.height)));
+        i = Math.max(0, Math.min(n - 1, from + Math.floor(frac * (to - from + 1))));
+      } else {
+        for (let k = 0; k < bs.length; k += 1) {
+          if (bs[k].getBoundingClientRect().bottom >= y) {
+            i = k;
+            break;
+          }
         }
       }
+      // The bubble rides with the finger, kept beside the bar.
+      const by = Math.max(0, Math.min(r.height, y - r.top));
       let j = -1;
       for (let d = 0; d < n && j < 0; d += 1) {
         if (ls[i + d]?.has) j = i + d;
@@ -798,12 +924,20 @@ function useLetterBar(on, onMissing) {
       }
       if (j < 0) return;
       const ch = ls[j].ch;
-      if (ch === live.current.last) return;
+      if (ch === live.current.last) {
+        setBubble((b) => (b.y === by && b.hold ? b : { ...b, y: by, hold: true }));
+        return;
+      }
       const first = !live.current.last;
       live.current.last = ch;
-      const reached = jump(ch);
-      // Not loaded: the list restarts there once the finger lifts.
-      live.current.pending = reached ? "" : ch;
+      // Resting on a loaded letter scrolls there without lifting the finger.
+      // One that is not loaded waits for the finger to lift: restarting the
+      // list rebuilds the bar under it.
+      cancel(live.current.rest);
+      live.current.rest = later(() => {
+        const loaded = wrapRef.current?.querySelector(`[data-az="${ch}"]`);
+        if (live.current.drag && live.current.last === ch && loaded) commit(ch);
+      }, REST_MS);
       if (!first && navigator.vibrate) {
         try {
           navigator.vibrate(4);
@@ -811,12 +945,10 @@ function useLetterBar(on, onMissing) {
           // Some browsers refuse vibration without a user setting; fine.
         }
       }
-      const br = bs[j] ? bs[j].getBoundingClientRect() : null;
-      setBubble({ ch, y: br ? br.top - r.top + br.height / 2 : 0, hold: true });
+      setBubble({ ch, y: by, hold: true });
       setCur(ch);
-      if (reached) flashLetter(ch);
     },
-    [jump, flashLetter],
+    [cancel, later, commit],
   );
 
   // After the list restarted at a letter: bring its first group to the top
@@ -845,6 +977,7 @@ function useLetterBar(on, onMissing) {
       live.current.freeze = true;
       live.current.drag = true;
       live.current.last = "";
+      live.current.jumped = "";
       at(e.clientY);
     },
     [at, cancel],
@@ -855,9 +988,8 @@ function useLetterBar(on, onMissing) {
   const onPointerUp = useCallback(() => {
     if (!live.current.drag) return;
     live.current.drag = false;
-    const missing = live.current.pending;
-    live.current.pending = "";
-    if (missing) onMissingRef.current?.(missing);
+    // The one jump of this drag (unless resting already made it).
+    commit(live.current.last);
     cancel(releaseTimer.current);
     releaseTimer.current = later(() => {
       setBubble((b) => ({ ...b, hold: false }));
@@ -873,8 +1005,8 @@ function useLetterBar(on, onMissing) {
         }
         position();
       }, 170);
-    }, 420);
-  }, [cancel, later, position, reduced]);
+    }, BUBBLE_HOLD_MS);
+  }, [cancel, commit, later, position, reduced]);
 
   // A letter "clicked" without a pointer (a screen reader): jump straight there.
   const onLetter = useCallback(
@@ -903,6 +1035,22 @@ function useLetterBar(on, onMissing) {
     };
   }, [on, sync]);
 
+  // The room also changes without a scroll: the list growing as pages land,
+  // the top section changing height (tiles, chips), the box resizing.
+  useEffect(() => {
+    if (!on || typeof ResizeObserver !== "function") return undefined;
+    const wrap = wrapRef.current;
+    if (!wrap) return undefined;
+    const ro = new ResizeObserver(sync);
+    ro.observe(wrap);
+    const sp = scrollParentOf(wrap);
+    if (sp) {
+      ro.observe(sp);
+      if (sp.firstElementChild) ro.observe(sp.firstElementChild);
+    }
+    return () => ro.disconnect();
+  }, [on, sync]);
+
   useEffect(() => {
     const store = live.current;
     return () => {
@@ -918,6 +1066,7 @@ function useLetterBar(on, onMissing) {
     stuck,
     flash,
     bubble,
+    step,
     live,
     sync,
     placeMarker,
@@ -927,9 +1076,15 @@ function useLetterBar(on, onMissing) {
   };
 }
 
-/** The bar itself: the design's `.az-rail`, letters, round marker and bubble. */
-function LetterRail({ railRef, letters, current, bubble, handlers, onLetter }) {
+/**
+ * The bar itself: the design's `.az-rail`, letters, round marker and bubble.
+ * On a shortened bar (`step` > 1) some letters give way to a "•"; the bubble
+ * (a 56px brand-purple circle) rides beside the finger while it drags.
+ */
+function LetterRail({ railRef, letters, current, bubble, step, handlers, onLetter }) {
+  const reduced = useMedia(REDUCED_MOTION);
   const curIdx = letters.findIndex((x) => x.ch === current);
+  const items = railItems(letters, step);
   return (
     <div
       ref={railRef}
@@ -964,76 +1119,84 @@ function LetterRail({ railRef, letters, current, bubble, handlers, onLetter }) {
             transition: "transform .3s cubic-bezier(.22,1,.36,1),opacity .2s",
           }}
         />
-        {letters.map((l) => (
-          <button
-            key={l.ch}
-            type="button"
-            tabIndex={-1}
-            aria-disabled={!l.has}
-            aria-label={l.has ? `Jump to ${l.ch}` : `${l.ch}, no doctors`}
-            onClick={(e) => onLetter(e, l.ch, l.has)}
-            className="dl-rail-b"
-            style={{ flexGrow: l.has ? 5 : 2 }}
-          >
-            {l.has ? (
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  lineHeight: 1,
-                  color: l.ch === current ? "#fff" : "#364153",
-                  transition: "color .2s",
-                }}
+        {items.map((l) => {
+          const mine = curIdx >= l.from && curIdx <= l.to;
+          if (l.kind === "dot") {
+            // Stands for the letters left out; the finger reads them all.
+            return (
+              <button
+                key={l.ch}
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                data-from={l.from}
+                data-to={l.to}
+                className="dl-rail-b"
+                style={{ flexGrow: 1 }}
               >
-                {l.ch}
-              </span>
-            ) : (
-              <span style={{ width: 3, height: 3, borderRadius: "50%", background: "#d3d8e3" }} />
-            )}
-          </button>
-        ))}
+                <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1, color: mine ? "#fff" : "#a3abbb", transition: "color .2s" }}>•</span>
+              </button>
+            );
+          }
+          return (
+            <button
+              key={l.ch}
+              type="button"
+              tabIndex={-1}
+              aria-disabled={!l.has}
+              aria-label={l.has ? `Jump to ${l.ch}` : `${l.ch}, no doctors`}
+              data-from={l.from}
+              data-to={l.to}
+              data-has={l.has ? "1" : "0"}
+              onClick={(e) => onLetter(e, l.ch, l.has)}
+              className="dl-rail-b"
+              style={{ flexGrow: step === 0 ? (l.has ? 5 : 2) : 1 }}
+            >
+              {l.has ? (
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    lineHeight: 1,
+                    color: l.ch === current ? "#fff" : "#364153",
+                    transition: "color .2s",
+                  }}
+                >
+                  {l.ch}
+                </span>
+              ) : step === 0 ? (
+                <span style={{ width: 3, height: 3, borderRadius: "50%", background: "#d3d8e3" }} />
+              ) : (
+                // Shortened bar: a letter with no doctors stays a letter (pale),
+                // so it does not read as one of the "•".
+                <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1, color: "#cdd2dc" }}>{l.ch}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
       <div
         aria-hidden="true"
         style={{
           position: "absolute",
-          right: 38,
+          right: 36,
           top: bubble.y,
-          width: 54,
-          height: 54,
-          marginTop: -27,
+          width: 56,
+          height: 56,
+          marginTop: -28,
+          borderRadius: "50%",
+          background: "#432dd7",
+          boxShadow: "0 12px 26px -10px rgba(67,45,215,.7)",
+          display: "grid",
+          placeItems: "center",
           pointerEvents: "none",
           opacity: bubble.hold ? 1 : 0,
-          transform: `scale(${bubble.hold ? 1 : 0.6})`,
+          transform: reduced ? "none" : `scale(${bubble.hold ? 1 : 0.7})`,
           transformOrigin: "right center",
-          transition: "opacity .16s ease,transform .24s cubic-bezier(.22,1,.36,1)",
+          transition: reduced ? "none" : "opacity .2s ease,transform .24s cubic-bezier(.22,1,.36,1)",
         }}
       >
-        <div
-          style={{
-            width: "100%",
-            height: "100%",
-            borderRadius: "50% 50% 6px 50%",
-            transform: "rotate(-45deg)",
-            background: "#1e2a5a",
-            boxShadow: "0 14px 28px -10px rgba(30,42,90,.6)",
-            display: "grid",
-            placeItems: "center",
-          }}
-        >
-          <span
-            style={{
-              transform: "rotate(45deg)",
-              color: "#fff",
-              fontSize: 25,
-              fontWeight: 800,
-              lineHeight: 1,
-              letterSpacing: "-.02em",
-            }}
-          >
-            {bubble.ch}
-          </span>
-        </div>
+        <span style={{ color: "#fff", fontSize: 26, fontWeight: 800, lineHeight: 1, letterSpacing: "-.02em" }}>{bubble.ch}</span>
       </div>
     </div>
   );
@@ -1364,6 +1527,9 @@ export default function DoctorList({
   const [view, setView] = useState("list");
   const mapAllowed = topOn && Boolean(showMapView);
   const mapOn = mapAllowed && view === "map";
+  const listRef = useRef(null);
+  const listWidth = useWidthOf(listRef);
+  const mapWide = listWidth >= MAP_SIDE_LIST_MIN;
   // The doctor whose popup the map's "View details" opened.
   const [mapPeek, setMapPeek] = useState(null);
 
@@ -1417,6 +1583,11 @@ export default function DoctorList({
     fields: selFields,
   });
   const mapRows = mapFromErp ? mapData.rows : rows;
+  // "1,000 of 30,293 shown" beside List | Map, once the map's doctors are in.
+  const mapNote =
+    mapOn && mapFromErp && mapData.status === "ready" && mapRows.length > 0 ? (
+      <MapCapNote shown={mapRows.length} total={mapData.total} narrow={listWidth < MAP_NOTE_FULL_MIN} />
+    ) : null;
 
   // --- Add doctor (AddDoctorWizard.jsx) ---
   // The design's "… added to your list" message shows on the list once the
@@ -1444,14 +1615,15 @@ export default function DoctorList({
   }, [flash]);
 
   // A letter is a letter on the bar when ERP counts doctors under it (the
-  // ones loaded, until the counts come); the rest are dots. ERP puts names
-  // starting with a digit or a sign before the letters, and so does the bar.
+  // ones loaded, until the counts come); the rest are dots. Names starting
+  // with a digit or a sign ("#") come last, after Z, in the list and on the
+  // bar, like a phone's contacts.
   const letters = useMemo(() => {
     if (!lettersOn) return [];
     const by = az.counts?.by;
     const loaded = new Set(groups.map((g) => g.letter));
     const has = (ch) => (by ? by[ch] > 0 : loaded.has(ch));
-    return (has("#") ? ["#", ...ALPHABET] : ALPHABET).map((ch) => ({ ch, has: has(ch) }));
+    return (has("#") ? [...ALPHABET, "#"] : ALPHABET).map((ch) => ({ ch, has: has(ch) }));
   }, [lettersOn, az.counts, groups]);
 
   // "N doctors" under each header: ERP's count, or the doctors loaded once
@@ -1627,6 +1799,7 @@ export default function DoctorList({
 
   return (
     <section
+      ref={listRef}
       aria-label="Doctors"
       aria-busy={busy || loadingMore || undefined}
       style={DOCTOR_FONT}
@@ -1656,6 +1829,7 @@ export default function DoctorList({
           onView={mapAllowed ? pickView : null}
           selecting={sel.selecting}
           onToggleSelect={selectAllowed ? sel.toggleSelecting : null}
+          note={mapNote}
         />
       ) : null}
       {toastNode}
@@ -1667,14 +1841,11 @@ export default function DoctorList({
       {mapOn ? (
         <div style={{ margin: "0 5px" }}>
           {mapFromErp && mapData.status !== "ready" ? (
-            <MapStatus kind={mapData.status === "error" ? "error" : "loading"} onRetry={mapData.retry} />
+            <MapStatus kind={mapData.status === "error" ? "error" : "loading"} onRetry={mapData.retry} wide={mapWide} />
           ) : mapRows.length === 0 ? (
-            <MapStatus kind="empty" />
+            <MapStatus kind="empty" wide={mapWide} />
           ) : (
-            <>
-              {mapFromErp && mapData.total > mapRows.length ? <MapCapNote shown={mapRows.length} total={mapData.total} /> : null}
-              <DoctorMapView doctors={mapRows} onOpenDoctor={setMapPeek} />
-            </>
+            <DoctorMapView doctors={mapRows} onOpenDoctor={setMapPeek} wide={mapWide} />
           )}
         </div>
       ) : (
@@ -1738,8 +1909,7 @@ export default function DoctorList({
               const flashing = bar.flash.ch === g.letter;
               const n = countOf(g);
               return (
-                // Letter and place: a "#" can open the list and, for a name in
-                // another script, also close it.
+                // Letter and place: the "#" group comes last, after Z.
                 <div key={`${g.letter}${gi}`} data-az={g.letter} style={{ minWidth: 0 }}>
                   <div
                     // A new key restarts the flash when the same letter is reached again.
@@ -1827,6 +1997,7 @@ export default function DoctorList({
               letters={letters}
               current={current}
               bubble={bar.bubble}
+              step={bar.step}
               handlers={bar.handlers}
               onLetter={bar.onLetter}
             />,

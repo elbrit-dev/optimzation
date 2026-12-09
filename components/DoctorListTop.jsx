@@ -74,6 +74,18 @@ const TOP_CSS = `
 .dlt-sel{position:relative;flex:none;display:inline-flex;align-items:center;gap:5px;height:30px;box-sizing:border-box;padding:0 12px 0 10px;border:1px solid #e0e7ff;border-radius:999px;background:#eef2ff;font:inherit;font-size:12px;font-weight:600;line-height:1;color:#432dd7;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s,color .2s,border-color .2s,transform .12s}
 .dlt-sel::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}
 .dlt-sel[aria-pressed="true"]{background:#432dd7;border-color:#432dd7;color:#fff}
+.dlt-vrow>.dlt-seg{flex:none}
+.dlt-note{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:5px;margin:0;font-size:12.5px;font-weight:500;line-height:30px;color:#6a7282}
+.dlt-note>svg{flex:none;display:block}
+.dlt-nt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlt-ni{position:relative;flex:none;display:grid;place-items:center;width:20px;height:20px;margin:0 -1px 0 -3px;padding:0;border:0;border-radius:50%;background:none;color:#6a7282;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:color .16s}
+.dlt-ni>svg{display:block}
+.dlt-ni::after{content:"";position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%)}
+.dlt-ni[aria-expanded="true"]{color:#432dd7}
+.dlt-ni:focus-visible{outline:2px solid #432dd7;outline-offset:1px}
+.dlt-tip{position:absolute;left:-6px;top:calc(100% + 2px);z-index:30;width:max-content;max-width:min(280px,calc(100vw - 32px));box-sizing:border-box;padding:8px 11px;border-radius:10px;background:#1e2a5a;color:#fff;font-size:12.5px;font-weight:500;line-height:1.4;white-space:normal;box-shadow:0 12px 28px -12px rgba(16,24,40,.55);animation:dltTip .16s cubic-bezier(.2,0,0,1) both}
+.dlt-tip::before{content:"";position:absolute;left:11px;top:-5px;border:5px solid transparent;border-top:0;border-bottom-color:#1e2a5a}
+@keyframes dltTip{from{opacity:0;transform:translateY(-3px)}}
 .dlt-segb:active,.dlt-sel:active{transform:scale(.97)}
 .dlt-segb:focus-visible,.dlt-sel:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
 .dlt-segb>svg,.dlt-sel>svg{display:block;flex:none}
@@ -102,6 +114,7 @@ const TOP_CSS = `
 .dlt-spin{animation:dltSpin .8s linear infinite}
 .dlt-press{transition:transform .12s}.dlt-press:active{transform:scale(.97)}.dlt-press:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.dlt-spin{animation-duration:2.4s}.dlt-press:active{transform:none}}
+@media (prefers-reduced-motion:reduce){.dlt-tip{animation:none}}
 @media (prefers-reduced-motion:reduce){.dlt-f,.dlt-add,.dlt-tile,.dlt-fill,.dlt-segb,.dlt-sel{transition:none}.dlt-f:active,.dlt-add:active,.dlt-tile:active,.dlt-segb:active,.dlt-sel:active,.dlt-tile:hover{transform:none}.dlt-tile,.dlt-tic,.dlt-num,.dlt-ok,.dlt-miss,.dlt-x{animation:none}.dlt-fill::after{display:none}}
 }
 `;
@@ -327,10 +340,11 @@ function formatNum(n) {
 
 /**
  * The design's row under the chips: "Select" on the left (list only), the
- * "List | Map" switch on the right.
+ * "List | Map" switch on the right. In the Map view, where Select is not
+ * shown, `note` (MapCapNote) takes the room on the left.
  */
 // onView null: no List | Map switch. onToggleSelect null: no Select button.
-export function ViewRow({ view, onView, selecting, onToggleSelect }) {
+export function ViewRow({ view, onView, selecting, onToggleSelect, note }) {
   const seg = (on) => ({
     background: on ? "#1e2a5a" : "transparent",
     color: on ? "#fff" : "#4a5565",
@@ -364,6 +378,7 @@ export function ViewRow({ view, onView, selecting, onToggleSelect }) {
           {selecting ? "Done" : "Select"}
         </button>
       ) : null}
+      {view === "map" && note ? note : null}
     </div>
   );
 }
@@ -387,14 +402,42 @@ const MAP_BOX = {
   textAlign: "center",
 };
 
+// A wide list's map (side list and map together) is never under this, and
+// reaches down to the foot of the screen, as DoctorMapView's does.
+const WIDE_MIN_HEIGHT = 560;
+
+/** The box's ref and its height when `on` (null until measured, and when off). */
+function useWideHeight(on) {
+  const ref = React.useRef(null);
+  const [height, setHeight] = React.useState(null);
+  React.useLayoutEffect(() => {
+    if (!on) return undefined;
+    const fit = () => {
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const h = Math.max(WIDE_MIN_HEIGHT, Math.round(window.innerHeight - 12 - top));
+      setHeight((old) => (old === h ? old : h));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [on]);
+  return [ref, on ? height : null];
+}
+
 /**
  * The Map view while its doctors load, when they could not be loaded, or
  * when none of them has a location. `kind` is "loading" | "error" | "empty".
+ * `wide`: the list is wide enough for the side list, so the box takes the
+ * side list and map's height instead of the phone map's.
  */
-export function MapStatus({ kind, onRetry }) {
+export function MapStatus({ kind, onRetry, wide = false }) {
+  const [boxRef, wideHeight] = useWideHeight(wide);
+  const box = wide ? { ...MAP_BOX, height: wideHeight ?? `max(${WIDE_MIN_HEIGHT}px, calc(100dvh - 280px))` } : MAP_BOX;
   if (kind === "loading") {
     return (
-      <div role="status" aria-busy="true" style={MAP_BOX}>
+      <div ref={boxRef} role="status" aria-busy="true" style={box}>
         <svg className="dlt-spin" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="9" stroke="#c7cbe0" strokeWidth="2.5" />
           <path d="M21 12a9 9 0 0 0-9-9" stroke="#432dd7" strokeWidth="2.5" strokeLinecap="round" />
@@ -405,7 +448,7 @@ export function MapStatus({ kind, onRetry }) {
   }
   if (kind === "error") {
     return (
-      <div role="alert" style={{ ...MAP_BOX, background: "#fff" }}>
+      <div ref={boxRef} role="alert" style={{ ...box, background: "#fff" }}>
         <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#1e2a5a" }}>Couldn’t load the map</p>
         <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "#6a7282" }}>Check your connection and try again.</p>
         {onRetry ? (
@@ -422,7 +465,7 @@ export function MapStatus({ kind, onRetry }) {
     );
   }
   return (
-    <div role="status" style={{ ...MAP_BOX, background: "#fff" }}>
+    <div ref={boxRef} role="status" style={{ ...box, background: "#fff" }}>
       <span aria-hidden="true" style={{ display: "grid", placeItems: "center", width: 48, height: 48, borderRadius: 14, background: "#eef2ff", color: "#432dd7" }}>
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
@@ -435,15 +478,85 @@ export function MapStatus({ kind, onRetry }) {
   );
 }
 
-/** "Showing 1,000 of 4,210, use filters to narrow" above the map, when it holds only some. */
-export function MapCapNote({ shown, total }) {
+const INFO_ICON = (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8v.01" />
+  </svg>
+);
+
+/**
+ * How many doctors the map holds, on the List | Map row in the room Select
+ * leaves (ViewRow's `note`). Always one line: it never wraps and never moves
+ * the switch, and is cut with "…" when even the short form does not fit.
+ *   some shown, narrow list (`narrow`): "ⓘ 1,000 of 30,293 shown"; a tap on
+ *     ⓘ shows "Showing 1,000 of 30,293 — use filters to narrow"
+ *   some shown, wider: "ⓘ Showing 1,000 of 30,293 — use filters to narrow"
+ *   all shown: "1,000 doctors on map"
+ */
+export function MapCapNote({ shown, total, narrow }) {
+  const [open, setOpen] = React.useState(false);
+  const boxRef = React.useRef(null);
+  const tipId = React.useId();
+  const some = total > shown;
+  const tipOn = open && some && narrow;
+  React.useEffect(() => {
+    if (!some || !narrow) setOpen(false);
+  }, [some, narrow]);
+
+  // The tip closes on a tap anywhere else, on Esc, and by itself.
+  React.useEffect(() => {
+    if (!tipOn) return undefined;
+    const away = (e) => {
+      if (!boxRef.current?.contains(e.target)) setOpen(false);
+    };
+    const esc = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const t = setTimeout(() => setOpen(false), 6000);
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [tipOn]);
+
+  if (!some) {
+    return (
+      <p role="status" className="dlt-note">
+        <span className="dlt-nt">{`${formatNum(shown)} ${shown === 1 ? "doctor" : "doctors"} on map`}</span>
+      </p>
+    );
+  }
+  const full = `Showing ${formatNum(shown)} of ${formatNum(total)} — use filters to narrow`;
+  if (!narrow) {
+    return (
+      <p role="status" className="dlt-note">
+        {INFO_ICON}
+        <span className="dlt-nt">{full}</span>
+      </p>
+    );
+  }
   return (
-    <p role="status" style={{ display: "flex", alignItems: "center", gap: 6, margin: "0 2px 8px", fontSize: 12.5, lineHeight: 1.4, color: "#4a5565" }}>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6a7282" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5M12 8v.01" />
-      </svg>
-      <span>{`Showing ${formatNum(shown)} of ${formatNum(total)}, use filters to narrow`}</span>
-    </p>
+    <div ref={boxRef} className="dlt-note">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label="More about this count"
+        aria-expanded={tipOn}
+        aria-describedby={tipOn ? tipId : undefined}
+        className="dlt-ni"
+      >
+        {INFO_ICON}
+      </button>
+      <span role="status" className="dlt-nt">{`${formatNum(shown)} of ${formatNum(total)} shown`}</span>
+      {tipOn ? (
+        <span id={tipId} role="tooltip" className="dlt-tip">
+          {full}
+        </span>
+      ) : null}
+    </div>
   );
 }

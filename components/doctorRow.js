@@ -380,6 +380,10 @@ const HQ_ALIASES = ["territory", "territory__name", "custom_hq__name", "hq"];
 // writes as "Category". Not the C1 / C2 / C3 focus fields.
 const CATEGORY_FIELD = "custom_category__name";
 const CATEGORY_ALIASES = ["custom_category"];
+// The doctor's degree (MBBS, MS.ORTHO ...): a field on the Lead itself, not
+// ERP's standard qualification_status ("Unqualified"), which is unrelated.
+const QUALIFICATION_FIELD = "custom_qualification__name";
+const QUALIFICATION_ALIASES = ["custom_qualification"];
 
 /** The Studio field props, with the defaults DoctorCard registers. */
 export const DEFAULT_FIELDS = {
@@ -421,6 +425,9 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
 
   // "" when the doctor has none, so no empty pill is drawn.
   const category = pick(doctor, CATEGORY_FIELD, CATEGORY_ALIASES);
+  // The degree as ERP stores it ("MS.ORTHO"); "" for none or a bare "-".
+  const degree = String(pick(doctor, QUALIFICATION_FIELD, QUALIFICATION_ALIASES) ?? "").trim();
+  const qualification = /^[-–—]+$/.test(degree) ? "" : degree;
 
   return {
     row: data,
@@ -434,6 +441,7 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
     tags,
     roleRows,
     category,
+    qualification,
     tone: toneOf(speciality),
     initials: initialsOf(name),
     shownName: rawName ? displayName(rawName) : code || "Unnamed doctor",

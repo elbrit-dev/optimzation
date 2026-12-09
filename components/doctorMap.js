@@ -15,7 +15,7 @@
  * so the doctor is left off the map rather than drawn in the sea off Africa.
  */
 
-import { deriveDoctor, readField } from "./doctorRow";
+import { azName, deriveDoctor, readField, specialityLabel, stripHqPrefix } from "./doctorRow";
 
 /* ---------------------------------------------------------------- points */
 
@@ -82,6 +82,55 @@ export function awayText(km) {
   if (km == null || !Number.isFinite(km)) return "";
   if (km < 1) return `${Math.round(km * 1000)} m away`;
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km away`;
+}
+
+/**
+ * "350 m", "1.4 km", "12 km": the distance pill of the computer's side list
+ * (the design's fs()). One decimal under 10 km, none from 10 km up.
+ */
+export function distText(km) {
+  if (km == null || !Number.isFinite(km)) return "";
+  const m = Math.round(km * 1000);
+  if (m < 1000) return `${m} m`;
+  const tenths = Math.round(km * 10) / 10;
+  return tenths < 10 ? `${tenths.toFixed(1)} km` : `${Math.round(km)} km`;
+}
+
+// What the side list's search looks in, per doctor: name (as shown and as ERP
+// has it), speciality, code, city and HQ. Kept per doctor, built on first use.
+const HAY = new WeakMap();
+function hayOf(x) {
+  let hay = HAY.get(x.info);
+  if (hay == null) {
+    const i = x.info;
+    hay = [x.name, i.rawName, specialityLabel(i.speciality), i.code, i.city, stripHqPrefix(i.hq)].join(" ").toLowerCase();
+    HAY.set(x.info, hay);
+  }
+  return hay;
+}
+
+/**
+ * The points the side list's search keeps, in the order given. Every word
+ * typed must appear somewhere in the doctor's name, speciality, code, city or
+ * HQ, so "ram cp" finds Dr Ram with CP. Nothing is asked of ERP.
+ */
+export function searchPoints(points, query) {
+  const words = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return points;
+  return points.filter((x) => {
+    const hay = hayOf(x);
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+const AZ_COLLATOR = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/** The points by name, A to Z, a "Dr" in front set aside (the A–Z bar's rule). */
+export function sortAz(points) {
+  return points
+    .map((x) => [azName(x.name) || x.name, x])
+    .sort((a, b) => AZ_COLLATOR.compare(a[0], b[0]) || AZ_COLLATOR.compare(a[1].key, b[1].key))
+    .map((pair) => pair[1]);
 }
 
 /** Google Maps directions to a point, as the design links it. */
@@ -221,11 +270,12 @@ function clusterQuick(points, r) {
 /**
  * How tall the map box should be: from its top down to just above any bar
  * fixed to the bottom of the screen (the app's tab bar), 12px clear of it,
- * and never under 300px — the design's fitMap(). The design finds its tab
- * bar by class; the app's bar comes from Plasmic, so here any fixed or
- * sticky element at the bottom edge counts.
+ * and never under `min` (300px, the design's fitMap(); the computer's list
+ * and map together ask for 560px). The design finds its tab bar by class;
+ * the app's bar comes from Plasmic, so here any fixed or sticky element at
+ * the bottom edge counts.
  */
-export function mapHeight(box) {
+export function mapHeight(box, min = 300) {
   if (!box || typeof window === "undefined") return 0;
   const vh = window.innerHeight;
   let limit = vh;
@@ -242,7 +292,7 @@ export function mapHeight(box) {
     }
   }
   const top = box.getBoundingClientRect().top + window.scrollY;
-  return Math.max(300, Math.round(limit - 12 - top));
+  return Math.max(min, Math.round(limit - 12 - top));
 }
 
 /* ------------------------------------------------------------ controller */
@@ -268,12 +318,16 @@ function esc(text) {
  * phone only), `el` the element the map fills, `onPick(key)` is called when a
  * pin is tapped.
  *
- * Returns { update, locate, fitAll, zoomIn, zoomOut, invalidate, destroy }.
- * update({ docs, me, sel, reduced }) is called with every change:
- *   docs     the points, in card order (nearest first once `me` is known)
+ * Returns { update, hover, locate, fitAll, zoomIn, zoomOut, invalidate, destroy }.
+ * update({ docs, me, sel, reduced, card }) is called with every change:
+ *   docs     the points (nearest first once `me` is known)
  *   me       [lat, lng] of the phone, or null
  *   sel      the selected doctor's key
  *   reduced  the phone asks for reduced motion
+ *   card     the bottom card covers the map's foot (the phone); false on a
+ *            computer, where the side list replaces it and pins sit centred
+ * hover(key, on) lifts that doctor's pin a little (a side-list row under the
+ * mouse).
  */
 export function createDoctorMap(L, el, { onPick }) {
   const map = L.map(el, { zoomControl: false, attributionControl: false });
@@ -281,7 +335,9 @@ export function createDoctorMap(L, el, { onPick }) {
   L.tileLayer(TILE_URL, { maxZoom: 19, maxNativeZoom: TILE_MAX_NATIVE_ZOOM, attribution: "\u00a9 Esri" }).addTo(map);
   const pins = L.layerGroup().addTo(map);
 
-  let data = { docs: [], me: null, sel: "", reduced: false };
+  let data = { docs: [], me: null, sel: "", reduced: false, card: true };
+  let hovKey = ""; // the doctor whose side-list row is under the mouse
+  const pinOf = new Map(); // key -> the single pin drawn for that doctor now
   let setSig = null; // the doctors on the map, order ignored
   let setKeys = new Set();
   let selKey = null;
@@ -303,6 +359,11 @@ export function createDoctorMap(L, el, { onPick }) {
   el.addEventListener("keydown", touch);
 
   map.on("zoomend moveend", () => draw(false));
+
+  // Room kept clear at the map's foot: the phone's bottom card is over it.
+  // pad: fitting the doctors; lift: how far above the middle the selected pin
+  // sits; clear: how far from the foot a pin still counts as in view.
+  const foot = () => (data.card ? { pad: 132, lift: 56, clear: 140 } : { pad: 40, lift: 0, clear: 40 });
 
   function clusterAt(z) {
     let c = clusters.get(z);
@@ -342,7 +403,7 @@ export function createDoctorMap(L, el, { onPick }) {
     pendingFrame = false;
     map.fitBounds(L.latLngBounds(pts), {
       paddingTopLeft: [40, 70],
-      paddingBottomRight: [40, 132],
+      paddingBottomRight: [40, foot().pad],
       maxZoom: 14,
       animate: false,
     });
@@ -353,18 +414,20 @@ export function createDoctorMap(L, el, { onPick }) {
    * Bring the selected doctor into view, just above the bottom card: zoom in
    * until its pin is no longer inside a cluster (up to zoom 16), and move the
    * map when it is off screen or under the card — the design's focusSel.
+   * Without the card (a computer) the pin goes to the middle.
    */
   function focusSel(animate) {
     const sel = data.docs.find((d) => d.key === data.sel);
     if (!sel || !ready) return;
     const ll = [sel.lat, sel.lng];
+    const { lift, clear } = foot();
     let z = map.getZoom();
     const z0 = z;
     while (z < 16 && clusterAt(z).some((c) => c.ds.length > 1 && c.ds.some((d) => d.key === data.sel))) z++;
-    const center = map.unproject(map.project(ll, z).add([0, 56]), z);
+    const center = map.unproject(map.project(ll, z).add([0, lift]), z);
     const pt = map.latLngToContainerPoint(ll);
     const size = map.getSize();
-    const visible = pt.x > 30 && pt.x < size.x - 30 && pt.y > 60 && pt.y < size.y - 140;
+    const visible = pt.x > 30 && pt.x < size.x - 30 && pt.y > 60 && pt.y < size.y - clear;
     if (z !== z0 || !visible || animate) map.setView(center, z, { animate });
   }
 
@@ -388,32 +451,32 @@ export function createDoctorMap(L, el, { onPick }) {
     drawnSig = sig;
 
     pins.clearLayers();
-    shown.forEach((c) => {
-      if (c.ds.length === 1) {
-        const d = c.ds[0];
-        const on = d.key === data.sel;
-        L.marker([d.lat, d.lng], {
-          title: d.name,
-          zIndexOffset: on ? 1000 : 0,
-          icon: L.divIcon({
-            className: "",
-            html: `<div class="mpin${on ? " on" : ""}">${esc(d.initials)}</div>`,
-            iconSize: [30, 38],
-            iconAnchor: [15, 37],
-          }),
-        })
-          .on("click", () => onPick(d.key))
-          .addTo(pins);
-        return;
-      }
-      const bounds = L.latLngBounds(c.ds.map((d) => [d.lat, d.lng]));
-      const hasSel = c.ds.some((d) => d.key === data.sel);
-      L.marker(map.unproject([c.x, c.y], z), {
-        title: `${c.ds.length} doctors here, tap to zoom in`,
+    pinOf.clear();
+    const addPin = (d) => {
+      const on = d.key === data.sel;
+      const pin = L.marker([d.lat, d.lng], {
+        title: d.name,
+        zIndexOffset: on ? 1000 : 0,
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="mpin${on ? " on" : ""}${d.key === hovKey ? " hov" : ""}">${esc(d.initials)}</div>`,
+          iconSize: [30, 38],
+          iconAnchor: [15, 37],
+        }),
+      })
+        .on("click", () => onPick(d.key))
+        .addTo(pins);
+      pinOf.set(d.key, pin);
+    };
+    const addCluster = (ds, x, y) => {
+      const bounds = L.latLngBounds(ds.map((d) => [d.lat, d.lng]));
+      const hasSel = ds.some((d) => d.key === data.sel);
+      L.marker(map.unproject([x, y], z), {
+        title: `${ds.length} doctors here, tap to zoom in`,
         zIndexOffset: hasSel ? 900 : 100,
         icon: L.divIcon({
           className: "",
-          html: `<div class="mclu${hasSel ? " sel" : ""}">${c.ds.length}</div>`,
+          html: `<div class="mclu${hasSel ? " sel" : ""}">${ds.length}</div>`,
           iconSize: [38, 38],
           iconAnchor: [19, 19],
         }),
@@ -424,6 +487,29 @@ export function createDoctorMap(L, el, { onPick }) {
           else map.fitBounds(bounds, { padding: [70, 70], maxZoom: Math.min(18, z + 3) });
         })
         .addTo(pins);
+    };
+    shown.forEach((c) => {
+      if (c.ds.length === 1) {
+        addPin(c.ds[0]);
+        return;
+      }
+      // Without the bottom card (a computer), the doctor picked in the side
+      // list always shows as its own pin, even where it stands too close to
+      // others to come apart (the same clinic); the rest stay a cluster, at
+      // their own middle. The phone keeps the design's selected cluster.
+      const sel = data.card ? null : c.ds.find((d) => d.key === data.sel);
+      if (!sel) {
+        addCluster(c.ds, c.x, c.y);
+        return;
+      }
+      const rest = c.ds.filter((d) => d !== sel);
+      if (rest.length === 1) addPin(rest[0]);
+      else {
+        const p = map.project([sel.lat, sel.lng], z);
+        const n = c.ds.length;
+        addCluster(rest, (c.x * n - p.x) / (n - 1), (c.y * n - p.y) / (n - 1));
+      }
+      addPin(sel);
     });
   }
 
@@ -451,7 +537,7 @@ export function createDoctorMap(L, el, { onPick }) {
       clusters = new Map();
       version++;
     }
-    data = next;
+    data = { ...next, card: next.card !== false };
     const keys = new Set(next.docs.map((d) => d.key));
     const sig = [...keys].sort().join("|");
     const setChanged = sig !== setSig;
@@ -484,6 +570,26 @@ export function createDoctorMap(L, el, { onPick }) {
     draw(true);
   }
 
+  /**
+   * Lift (or settle) one doctor's pin; a doctor inside a cluster has no pin
+   * of its own. hover(null) settles whichever pin is lifted.
+   */
+  function hover(key, on) {
+    const k = key == null ? "" : String(key);
+    const next = on && k ? k : !k || hovKey === k ? "" : hovKey;
+    if (next === hovKey) return;
+    const before = hovKey;
+    hovKey = next;
+    [before, next].forEach((k) => {
+      const pin = k ? pinOf.get(k) : null;
+      const dot = pin?.getElement?.()?.firstElementChild;
+      if (!pin || !dot) return;
+      const lifted = k === hovKey;
+      dot.classList.toggle("hov", lifted);
+      pin.setZIndexOffset(k === data.sel ? 1000 : lifted ? 950 : 0);
+    });
+  }
+
   function invalidate() {
     map.invalidateSize(false);
     if (pendingFrame && !touched) {
@@ -501,6 +607,7 @@ export function createDoctorMap(L, el, { onPick }) {
 
   return {
     update,
+    hover,
     /** Show the phone's spot (the my-location button). */
     locate(me, reduced) {
       if (!me) return;
@@ -514,7 +621,7 @@ export function createDoctorMap(L, el, { onPick }) {
       touched = true;
       map.fitBounds(L.latLngBounds(data.docs.map((d) => [d.lat, d.lng])), {
         paddingTopLeft: [40, 70],
-        paddingBottomRight: [40, 132],
+        paddingBottomRight: [40, foot().pad],
         maxZoom: 14,
         animate: !data.reduced,
       });
@@ -547,13 +654,16 @@ export function createDoctorMap(L, el, { onPick }) {
  * leaflet.css loads after them and wins, so what it shows is Leaflet's own
  * grey and font. Those rules are left out here for the same result.
  *
- * At 1024px and up the design swaps the bottom card for a side list; that
- * side list is not built yet, so the card stays at every width.
+ * When the Doctor List itself is 1024px wide or more, the design's side list
+ * (.mp-side, .mp-item, .mp-q ...) stands beside the map in place of the
+ * bottom card. DoctorMapView picks that by the list's width, not the
+ * screen's, so those rules are not inside a media query.
  */
 export const MAP_CSS_HREF = "elbrit-doctor-map";
 export const MAP_CSS = `
 .dmv-root .mpin{position:relative;width:30px;height:30px;box-sizing:border-box;border-radius:50%;background:#fff;border:2px solid #432dd7;color:#432dd7;display:grid;place-items:center;font:700 10.5px/1 Inter,sans-serif;letter-spacing:.02em;box-shadow:0 6px 14px -4px rgba(30,42,90,.45);transition:transform .2s cubic-bezier(.22,1,.36,1),background .2s,color .2s;cursor:pointer}
 .dmv-root .mpin::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-5px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #432dd7}
+.dmv-root .mpin.hov{transform:scale(1.18) translateY(-3px);border-color:#432dd7;box-shadow:0 0 0 4px rgba(67,45,215,.18),0 8px 16px -4px rgba(30,42,90,.5)}
 .dmv-root .mpin.on{background:#432dd7;color:#fff;transform:scale(1.22) translateY(-3px)}
 .dmv-root .mclu{position:relative;width:38px;height:38px;box-sizing:border-box;border-radius:50%;background:#432dd7;color:#fff;border:3px solid #fff;display:grid;place-items:center;font:700 13px/1 Inter,sans-serif;box-shadow:0 0 0 5px rgba(67,45,215,.2),0 6px 14px -4px rgba(30,42,90,.45);cursor:pointer}
 .dmv-root .mclu.sel{background:#2a1aa8;box-shadow:0 0 0 6px rgba(67,45,215,.38),0 6px 14px -4px rgba(30,42,90,.5)}
@@ -573,9 +683,41 @@ export const MAP_CSS = `
 .dmv-root .hit::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
 .dmv-root .mp-zb{transition:background .16s,color .16s}
 .dmv-root .mp-zb:focus-visible{outline:2px solid #432dd7;outline-offset:-2px}
+.dmv-root .mp-side{animation:dmvFade .3s ease both}
+.dmv-root .mp-list{scrollbar-gutter:stable}
+.dmv-root .mp-list::-webkit-scrollbar{width:10px}
+.dmv-root .mp-list::-webkit-scrollbar-track{background:transparent}
+.dmv-root .mp-list::-webkit-scrollbar-thumb{background:#d9dce8;border-radius:10px;border:3px solid #fff}
+.dmv-root .mp-list::-webkit-scrollbar-thumb:hover{background:#b9bfd3}
+@supports not selector(::-webkit-scrollbar){.dmv-root .mp-list{scrollbar-width:thin;scrollbar-color:#d9dce8 transparent}}
+@keyframes dmvRow{from{opacity:0;transform:translateY(8px)}}
+@keyframes dmvActs{from{opacity:0;transform:translateY(-4px)}}
+.dmv-root .mp-in{animation:dmvRow .36s cubic-bezier(.05,.7,.1,1) backwards}
+.dmv-root .mp-acts{animation:dmvActs .24s cubic-bezier(.05,.7,.1,1) backwards}
+.dmv-root .mp-row:focus-visible{outline:2px solid #432dd7;outline-offset:-2px}
+.dmv-root .mp-dir svg{transition:transform .16s cubic-bezier(.2,0,0,1)}
+.dmv-root .mp-q:focus-within{border-color:#432dd7!important;background:#fff!important;box-shadow:0 0 0 3px rgba(67,45,215,.12)}
+.dmv-root .mp-q input::placeholder{color:#99a1af;opacity:1}
+.dmv-root .mp-q input::-webkit-search-cancel-button,.dmv-root .mp-q input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.dmv-root .mp-qx:focus-visible{outline:2px solid #432dd7;outline-offset:1px}
+.dmv-root .mp-sort{position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;box-sizing:border-box;margin:0;padding:0 10px 0 8px;border:0;border-radius:999px;background:#f1f3f8;font:inherit;font-size:11.5px;font-weight:600;line-height:1;color:#4a5565;white-space:nowrap;cursor:pointer;transition:background .16s,color .16s,transform .12s}
+.dmv-root .mp-sort::after{content:"";position:absolute;left:-4px;right:-4px;top:-8px;bottom:-8px}
+.dmv-root .mp-sort>svg{flex:none;display:block}
+.dmv-root .mp-sort[aria-disabled="true"]{color:#99a1af;cursor:default}
+.dmv-root .mp-sort:not([aria-disabled="true"]):active{transform:scale(.97)}
+.dmv-root .mp-sort:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
+.dmv-root .mp-tip{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:max-content;max-width:220px;box-sizing:border-box;padding:7px 10px;border-radius:8px;background:#1e2a5a;color:#fff;font-size:12px;font-weight:500;line-height:1.35;white-space:normal;box-shadow:0 10px 24px -10px rgba(16,24,40,.55);opacity:0;visibility:hidden;transform:translateY(-3px);transition:opacity .16s,transform .16s,visibility .16s;pointer-events:none}
+.dmv-root .mp-tip::before{content:"";position:absolute;right:16px;top:-5px;border:5px solid transparent;border-top:0;border-bottom-color:#1e2a5a}
+.dmv-root .mp-sort[aria-disabled="true"]:focus-visible+.mp-tip,.dmv-root .mp-tip[data-open="1"]{opacity:1;visibility:visible;transform:none}
 @media (hover:hover){
 .dmv-root .ad-primary:hover{background:#3727b5!important}
 .dmv-root .mp-zb:hover{background:#f4f3ff!important;color:#432dd7!important}
+.dmv-root .mp-item:not(.mp-sel):hover{background:#f7f8fc!important}
+.dmv-root .mp-dir:hover svg{transform:translate(2px,-2px)}
+.dmv-root .mp-sort:not([aria-disabled="true"]):hover{background:#e8eaf2;color:#1e2a5a}
+.dmv-root .mp-sort[aria-disabled="true"]:hover+.mp-tip{opacity:1;visibility:visible;transform:none}
+.dmv-root .mp-qx:hover{background:#dfe2ec!important}
+.dmv-root .mp-open:hover{border-color:#c7c2fb!important;background:#fafaff!important}
 }
 @media (min-width:768px){
 .dmv-root .mp-card{left:16px!important;right:auto!important;bottom:16px!important;width:min(400px,calc(100% - 32px))!important;border:1px solid rgba(15,23,42,.06)}
@@ -583,7 +725,7 @@ export const MAP_CSS = `
 @media (min-width:1024px){
 .dmv-root .mp-zoom{display:flex!important}
 .dmv-root .mp-map .leaflet-tile-pane{filter:saturate(.45) contrast(.93) brightness(1.04)}
-.dmv-root .mp-map{border-color:#e6e9f1!important;box-shadow:0 1px 2px rgba(16,24,40,.04),0 14px 30px -20px rgba(30,42,90,.4)!important}
+.dmv-root .mp-map,.dmv-root .mp-side{border-color:#e6e9f1!important;box-shadow:0 1px 2px rgba(16,24,40,.04),0 14px 30px -20px rgba(30,42,90,.4)!important}
 .dmv-root .mpin.on{animation:dmvPinRing 2s ease-out infinite}
 }
 @media (prefers-reduced-motion:reduce){
@@ -591,5 +733,7 @@ export const MAP_CSS = `
 .dmv-root .mpin{transition:none}
 .dmv-root .mpin.on{animation:none!important}
 .dmv-root .ad-fade{animation-duration:.01ms!important;animation-iteration-count:1!important}
+.dmv-root .mp-side,.dmv-root .mp-in,.dmv-root .mp-acts{animation:none!important}
+.dmv-root .mp-dir svg,.dmv-root .mp-tip,.dmv-root .mp-sort{transition:none}
 }
 `;
