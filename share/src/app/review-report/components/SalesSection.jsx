@@ -1,7 +1,7 @@
 'use client';
 
 import { Card, SectionLabel, cx } from '@/design-system';
-import { count, monthShort, pct, ratio, rupees } from '../data/format';
+import { count, pct, ratio, rupees } from '../data/format';
 import { Notice } from './bits';
 
 /* The paper review's SALES sheet as COMPARISON CARDS for the selected month.
@@ -79,13 +79,12 @@ function gapSentence(actual, ref, { ahead, behind, even = 'Exactly on target' })
   return d > 0 ? `${ahead} ${rupees(d)}` : `${behind} ${rupees(-d)}`;
 }
 
-export function SalesSection({ grid, mi, open, shared, hqs }) {
-  const sel = grid.find((g) => g.i === mi);
-  if (!sel) return null;
-  const sc = sel.sc;
-  const m = monthShort(sel.month);
-  const lyMonth = `${monthShort(sel.month).slice(0, 3)} ${String(Number(sel.month.slice(2, 4)) - 1).padStart(2, '0')}`;
-  const nMonths = grid.filter((g) => g.i <= mi).length;
+/* sc: periodCard for the page's period (Month · QTD · YTD · FY). */
+export function SalesSection({ sc, period = 'month', periodName, shared, hqs }) {
+  if (!sc) return null;
+  const m = periodName;
+  const fy = period === 'fy';
+  const lyMonth = 'last year';
 
   return (
     <div className="flex flex-col gap-4">
@@ -99,17 +98,19 @@ export function SalesSection({ grid, mi, open, shared, hqs }) {
         {sc.hasSales ? (
           <>
             <Compare
-              title={`This month · ${m}`}
+              title={fy ? `Whole year · ${m}` : period === 'month' ? `This month · ${m}` : m}
               big={pct(sc.ach)}
-              tone={achTone(sc.ach)}
-              sentence={gapSentence(sc.primary, sc.target, { ahead: 'Ahead of target by', behind: 'Short of target by' })}
+              tone={achTone(fy ? sc.pace : sc.ach)}
+              sentence={fy
+                ? (sc.toGo ? `${rupees(sc.toGo)} to go${sc.perMonthToGo != null ? ` · ${rupees(sc.perMonthToGo)} a month for ${count(sc.monthsLeft, 'month')}` : ''}` : 'The year’s target is reached')
+                : gapSentence(sc.primary, sc.target, { ahead: 'Ahead of target by', behind: 'Short of target by' })}
               rows={[
                 { label: 'Target', value: sc.target, color: GREY },
                 { label: 'Primary', value: sc.primary, color: BLUE },
               ]}
             />
             <Compare
-              title={`Year to date · ${count(nMonths, 'month')}`}
+              title="Year to date"
               big={pct(sc.ytdAch)}
               tone={achTone(sc.ytdAch)}
               sentence={gapSentence(sc.ytdPrimary, sc.ytdTarget, { ahead: 'Ahead of the year’s target by', behind: 'Behind the year’s target by' })}
@@ -124,9 +125,10 @@ export function SalesSection({ grid, mi, open, shared, hqs }) {
               tone={signTone(sc.growth)}
               sentence={sc.primaryLy ? gapSentence(sc.primary, sc.primaryLy, { ahead: `Up on ${lyMonth} by`, behind: `Down on ${lyMonth} by`, even: `Same as ${lyMonth}` }) : 'No sales last year to compare'}
               rows={[
-                { label: lyMonth, value: sc.primaryLy, color: GREY },
-                { label: m, value: sc.primary, color: BLUE },
+                { label: 'Last year', value: sc.primaryLy, color: GREY },
+                { label: 'This year', value: sc.primary, color: BLUE },
               ]}
+              foot={sc.months > 1 ? `The same ${count(sc.months, 'month')} a year before` : null}
             />
           </>
         ) : null}
@@ -152,7 +154,7 @@ export function SalesSection({ grid, mi, open, shared, hqs }) {
 
         {sc.hasSales ? (
           <Compare
-            title={`Per BE · ${count(sc.be, 'BE')}, ${sc.beFilled} filled`}
+            title={`Per BE${sc.months > 1 ? ', a month' : ''} · ${count(sc.be, 'BE')}, ${sc.beFilled} filled`}
             big={rupees(sc.pcpm)}
             sentence={sc.ytdPcpm ? (sc.pcpm >= sc.ytdPcpm ? `Above the year’s average of ${rupees(sc.ytdPcpm)}` : `Below the year’s average of ${rupees(sc.ytdPcpm)}`) : ''}
             rows={[

@@ -47,11 +47,14 @@ function headlineOf(r, tab) {
   if (!sc.hasSales) {
     return { value: rupees(sc.secondary), sub: r.shared ? 'shared HQ' : 'secondary', rank: 9 };
   }
+  /* FY reads against the whole year; it is ranked and coloured on pace
+     (the year to date), or every seat would be red until March. */
+  const pace = sc.pace ?? sc.ach;
   return {
     value: pct(sc.ach),
     sub: sc.allocated ? `${rupees(sc.primary)} · alloc.` : rupees(sc.primary),
-    rank: sc.ach ?? 9,
-    tone: sc.ach == null ? 'ok' : sc.ach < 0.9 ? 'danger' : sc.ach < 1 ? 'warn' : 'good',
+    rank: pace ?? 9,
+    tone: pace == null ? 'ok' : pace < 0.9 ? 'danger' : pace < 1 ? 'warn' : 'good',
   };
 }
 
@@ -107,7 +110,7 @@ function Row({ depth, name, sub, h, selected, hasKids, expanded, onToggle, onPic
   );
 }
 
-export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov = null, pending = false }) {
+export function ScopeTree({ ix, mi, period = 'month', tab, lens, picked, dept, onSeat, onDept, cov = null, pending = false }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   /* Keep each picked seat's chain open (its ancestors; the seat itself
@@ -128,14 +131,14 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov
     const headline = (r, t) => (pending ? { value: '…', sub: 'loading', rank: 0 } : headlineOf(r, t));
     if (lens === 'dept') {
       return ix.depts.map((d) => {
-        const r = scopeRow(ix, scopeOf(ix, { kind: 'dept', id: d }), mi, cov);
+        const r = scopeRow(ix, scopeOf(ix, { kind: 'dept', id: d }), mi, cov, period, tab);
         return { key: d, depth: 0, kind: 'dept', name: deptShort(d), sub: `${r.scorecard.be} BEs`, h: headline(r, tab) };
       });
     }
     const out = [];
     const rows = new Map();
     const rowOf = (i) => {
-      if (!rows.has(i)) rows.set(i, scopeRow(ix, scopeOf(ix, { kind: 'seat', id: ix.tree[i].id }), mi, cov));
+      if (!rows.has(i)) rows.set(i, scopeRow(ix, scopeOf(ix, { kind: 'seat', id: ix.tree[i].id }), mi, cov, period, tab));
       return rows.get(i);
     };
     const walk = (i, depth) => {
@@ -161,7 +164,7 @@ export function ScopeTree({ ix, mi, tab, lens, picked, dept, onSeat, onDept, cov
     const tops = ix.roots.map((k) => ({ k, rank: headline(rowOf(k), tab).rank })).sort((a, b) => a.rank - b.rank);
     for (const { k } of tops) walk(k, 0);
     return out;
-  }, [ix, mi, tab, lens, expanded, cov, pending]);
+  }, [ix, mi, period, tab, lens, expanded, cov, pending]);
 
   const toggle = (id) => setExpanded((prev) => {
     const next = new Set(prev);

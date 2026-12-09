@@ -19,12 +19,13 @@ function authHeader(token) {
   return /^(token|bearer|basic)\s/i.test(t) ? t : `token ${t}`;
 }
 
-export async function fetchReview({ endpointUrl, token, root, fy, upto, drafts, parts, items, month, docs, fetchImpl = fetch }) {
+export async function fetchReview({ endpointUrl, token, root, fy, upto, drafts, parts, items, month, from, docs, fetchImpl = fetch }) {
   const params = {};
   if (parts) params.parts = parts;
   if (items) params.items = items;
   if (upto) params.upto = upto;
   if (month) params.month = month;
+  if (from && from !== month) params.from = from;
   if (docs) params.docs = docs;
   if (root) params.root = root;
   if (fy) params.fy = fy;
@@ -48,7 +49,7 @@ export async function fetchReviewAs({ gqlEnvironment = 'ERP', gqlToken, ...rest 
 }
 
 /* → { data, error, loading, reload } */
-export function useReview({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, drafts = false, parts, items, month, enabled = true }) {
+export function useReview({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, drafts = false, parts, items, month, from, enabled = true }) {
   const [state, setState] = useState({ data: null, error: null, loading: false });
   const [attempt, setAttempt] = useState(0);
   const run = useRef(0);
@@ -60,7 +61,7 @@ export function useReview({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, dr
       return undefined;
     }
     const id = ++run.current;
-    const key = [gqlEnvironment, gqlToken, root ?? '', fy ?? '', upto ?? '', drafts ? 1 : 0, parts ?? '', items ?? '', month ?? ''].join('|');
+    const key = [gqlEnvironment, gqlToken, root ?? '', fy ?? '', upto ?? '', drafts ? 1 : 0, parts ?? '', items ?? '', month ?? '', from ?? ''].join('|');
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < TTL && attempt === hit.attempt) {
       hit.promise.then(
@@ -73,7 +74,7 @@ export function useReview({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, dr
     const promise = (async () => {
       const { endpointUrl } = await getEndpointConfigFromUrlKeyAsync(gqlEnvironment);
       if (!endpointUrl) throw new Error(`No endpoint registered for "${gqlEnvironment}".`);
-      return fetchReview({ endpointUrl, token: gqlToken, root, fy, upto, drafts, parts, items, month });
+      return fetchReview({ endpointUrl, token: gqlToken, root, fy, upto, drafts, parts, items, month, from });
     })();
     cache.set(key, { at: Date.now(), attempt, promise });
     promise.then(
@@ -84,7 +85,7 @@ export function useReview({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto, dr
       },
     );
     return undefined;
-  }, [gqlEnvironment, gqlToken, root, fy, upto, drafts, parts, items, month, enabled, attempt]);
+  }, [gqlEnvironment, gqlToken, root, fy, upto, drafts, parts, items, month, from, enabled, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   return { ...state, reload };

@@ -30,8 +30,10 @@ function changeTone(v) {
   return v < 0 ? 'text-danger-text' : 'text-[var(--status-approved-text)]';
 }
 
-export function ProductsSection({ ix, scope, mi, open, loading }) {
-  const list = useMemo(() => productList(ix, scope, mi), [ix, scope, mi]);
+/* Over the page's period (from … mi); change is against the period of the
+   same length just before it, when that is inside the FY's data. */
+export function ProductsSection({ ix, scope, mi, from: pa = mi, periodName, open, loading }) {
+  const list = useMemo(() => productList(ix, scope, mi, pa), [ix, scope, mi, pa]);
   const [sort, setSort] = useState('sec');
   const [brand, setBrand] = useState('all');
   const [q, setQ] = useState('');
@@ -54,7 +56,8 @@ export function ProductsSection({ ix, scope, mi, open, loading }) {
 
   if (!list) return <Empty>{loading ? 'Loading products…' : 'No product data.'}</Empty>;
   const top = Math.max(1, ...list.items.map((x) => x.sec));
-  const m = monthShort(ix.months[mi]);
+  const m = periodName ?? monthShort(ix.months[mi]);
+  const before = list.months > 1 ? `the ${list.months} months before` : 'last month';
   const sold = list.items.filter((x) => x.sec > 0).length;
   const leader = [...list.items].sort((a, b) => b.sec - a.sec)[0];
 
@@ -99,7 +102,7 @@ export function ProductsSection({ ix, scope, mi, open, loading }) {
                   <div className="w-36 shrink-0 text-right">
                     <div className="text-14 font-semibold tabular-nums text-heading">{x.sec ? rupees(x.sec) : '—'}</div>
                     <div className={cx('text-11 tabular-nums', changeTone(x.change))}>
-                      {x.change == null ? (x.sec ? 'new this month' : `last ${rupees(x.prev)}`) : `${pct(x.change, { sign: true })} on last month`}
+                      {!list.hasPrev ? '' : x.change == null ? (x.sec ? `none ${before}` : `before ${rupees(x.prev)}`) : `${pct(x.change, { sign: true })} on ${before}`}
                     </div>
                   </div>
                 </div>

@@ -213,7 +213,7 @@ describe('children and attention', () => {
 });
 
 /* ---- effort, investment, products, doctor status ---- */
-import { cadenceOf, doctorExtra, doctorStatus, effortGrid, hqDayTable, investment, productList, workingDays } from '../selectors';
+import { cadenceOf, doctorExtra, doctorStatus, effortGrid, effortSpan, hqDayTable, investment, productList, scopeRow, workingDays } from '../selectors';
 
 const rich = indexAnswer({
   ...answer,
@@ -489,5 +489,45 @@ describe('effort colours', () => {
     const own = effortGrid(rich, SM, true).rows.find((r) => r.month === '2026-08');
     expect(own.dayShare).toBeCloseTo(9 / 25);
     expect(own.callNorm).toBe(6.5);
+  });
+});
+
+describe('every tab over a period', () => {
+  it('doctor support: the month average across the period’s months with support', () => {
+    const b = doctorBuckets(ix, all, M('2026-09'), undefined, M('2026-06'));
+    expect(b.span.map((i) => months[i])).toEqual(['2026-06', '2026-07', '2026-09']);
+    const up = b.rows.find((r) => r.doctor === 'DR-up');
+    expect(up.current).toBeCloseTo(40000 / 3);
+  });
+  it('stockists: sold a month across the period, closing at its end', () => {
+    const s = stockists(ix, all, M('2026-08'), undefined, M('2026-06'));
+    const x = s.rows.find((r) => r.name === 'Dist X');
+    expect(x).toMatchObject({ sold: 100, closing: 260, over: true, excess: 60 });
+  });
+  it('products: the period’s sum, change against the same length before', () => {
+    const l = productList(rich, SM, M('2026-08'), M('2026-07'));
+    const a = l.items.find((x) => x.code === 'A1');
+    expect(a.sec).toBe(6700);
+    expect(l).toMatchObject({ months: 2, hasPrev: true });
+    expect(productList(rich, SM, M('2026-08'), M('2026-04')).hasPrev).toBe(false);
+  });
+  it('investment: spend in the period, FY to date kept beside it', () => {
+    const fy = investment(rich, SM, M('2026-09'));
+    const aug = investment(rich, SM, M('2026-09'), M('2026-08'));
+    expect(aug.fyToDate).toBe(fy.ytd);
+    expect(aug.ytd).toBeLessThan(fy.ytd);
+    expect(aug.ytd).toBe(fy.months.filter((m) => m.i >= M('2026-08') && m.i <= M('2026-09')).reduce((t, m) => t + m.amount, 0));
+  });
+  it('effort: a period column adds the months up', () => {
+    const g = effortGrid(rich, SM, false);
+    const sp = effortSpan(g, M('2026-07'), M('2026-08'));
+    const rows = g.rows.filter((r) => r.i >= M('2026-07') && r.i <= M('2026-08'));
+    expect(sp.visits).toBe(rows.reduce((t, r) => t + r.visits, 0));
+    expect(sp.callAvg).toBeCloseTo(sp.visits / sp.days);
+  });
+  it('the team list row works out only what its tab needs', () => {
+    const r = scopeRow(ix, all, M('2026-09'), null, 'ytd', 'overview');
+    expect(r.doctors).toBeNull();
+    expect(r.scorecard.months).toBe(6);
   });
 });

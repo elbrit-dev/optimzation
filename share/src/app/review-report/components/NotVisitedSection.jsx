@@ -30,7 +30,7 @@ const lastText = (v) => (v === undefined ? 'loading…' : v === false ? '—'
 const lastHead = (v) => (v === undefined ? 'Last visit…' : v === false ? 'Last visit unknown'
   : v.prev ? `Last visited ${day(v.prev[0])}${v.prev[1] ? ` · ${String(v.prev[1]).split(' ')[0]}` : ''}` : 'No visit in 12 months');
 
-function NotVisitedCard({ r, v, onOpen }) {
+function NotVisitedCard({ r, v, when, onOpen }) {
   return (
     <button
       type="button"
@@ -60,19 +60,22 @@ function NotVisitedCard({ r, v, onOpen }) {
         <dt className="text-ds-muted">On list of</dt>
         <dd className="truncate text-ds-secondary">{r.seats.map(who).join(', ')}</dd>
         <dt className="text-ds-muted">Support</dt>
-        <dd className="truncate text-ds-secondary">{r.support ? `${rupees(r.support)} this month` : <span className="text-ds-muted">none this month</span>}</dd>
+        <dd className="truncate text-ds-secondary">{r.support ? `${rupees(r.support)} in ${when}` : <span className="text-ds-muted">none in {when}</span>}</dd>
       </dl>
     </button>
   );
 }
 
-export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }) {
+/* Over a period (from … mi) a doctor is visited when seen in ANY of its
+   months: the coverage answer is asked for that span. */
+export function NotVisitedSection({ ix, cov, scope, months, mi, from: pa = mi, periodName, error, onRetry }) {
+  const when = periodName ?? monthShort(months[mi]);
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
   const [doc, setDoc] = useState(null);
   const shownDoc = useRetained(doc);
   const [shown, setShown] = useState(PAGE);
-  const data = useMemo(() => notVisited(ix, cov, scope, mi), [ix, cov, scope, mi]);
+  const data = useMemo(() => notVisited(ix, cov, scope, mi, pa), [ix, cov, scope, mi, pa]);
   useEffect(() => setShown(PAGE), [kind, q, data]);
 
   const rows = useMemo(() => {
@@ -92,7 +95,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
         </div>
       );
     }
-    return <Empty>Loading the doctor lists for {monthShort(months[mi])}…</Empty>;
+    return <Empty>Loading the doctor lists for {when}…</Empty>;
   }
 
   const S = data.summary;
@@ -128,7 +131,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
         </Card>
       </div>
       <p className="-mt-2 text-11 text-ds-muted">
-        A doctor is on a seat&rsquo;s list when the Lead names the seat in its Sales Team; visited when the seat&rsquo;s holder made a done visit in {monthShort(months[mi])}, alone or joint.
+        A doctor is on a seat&rsquo;s list when the Lead names the seat in its Sales Team; visited when the seat&rsquo;s holder made a done visit in {when}, alone or joint.
       </p>
 
       <div>
@@ -147,7 +150,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
           <>
             <div className="grid gap-3 @2xl/report:grid-cols-2">
               {rows.slice(0, shown).map((r) => (
-                <NotVisitedCard key={r.doctor} r={r} v={dv?.get(r.doctor)} onOpen={() => setDoc(r)} />
+                <NotVisitedCard key={r.doctor} r={r} v={dv?.get(r.doctor)} when={when} onOpen={() => setDoc(r)} />
               ))}
             </div>
             {rows.length > shown ? (
@@ -157,7 +160,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
             ) : null}
           </>
         ) : (
-          <Empty>{data.rows.length ? 'No doctors here.' : S.listed ? `Every listed doctor was visited in ${monthShort(months[mi])}.` : 'No doctor lists in this scope.'}</Empty>
+          <Empty>{data.rows.length ? 'No doctors here.' : S.listed ? `Every listed doctor was visited in ${when}.` : 'No doctor lists in this scope.'}</Empty>
         )}
       </div>
 
@@ -177,7 +180,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={PILL[shownDoc.kind]}>{label(shownDoc.kind)}</StatusPill>
                     <span className="text-12 text-ds-secondary">
-                      Not visited in {monthShort(months[mi])} · last visited {lastText(dv?.get(shownDoc.doctor))}
+                      Not visited in {when} · last visited {lastText(dv?.get(shownDoc.doctor))}
                     </span>
                   </div>
                   <div>
@@ -192,7 +195,7 @@ export function NotVisitedSection({ ix, cov, scope, months, mi, error, onRetry }
                     </ul>
                     {shownDoc.planned ? (
                       <p className="mt-1 text-12 text-ds-secondary">
-                        {count(shownDoc.planned, 'visit')} planned this month{shownDoc.missed ? `, ${shownDoc.missed} on days already gone` : ''}.
+                        {count(shownDoc.planned, 'visit')} planned in {when}{shownDoc.missed ? `, ${shownDoc.missed} on days already gone` : ''}.
                       </p>
                     ) : null}
                   </div>

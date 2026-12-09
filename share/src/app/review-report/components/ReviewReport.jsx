@@ -14,10 +14,11 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
+  PERIODS,
   periodCard,
   periodLabel,
+  periodSpan,
   resolvePicks,
-  salesGrid,
   scopeOf,
   scopeOfPicks,
   sharedAt,
@@ -145,10 +146,16 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   /* Not visited: each seat's doctor list against its holder's visits, one
      month per call (whole company ≈7 s). Started with the page — the
      Overview shows its headline — and kept up with the month. */
+  /* THE PERIOD: Month · QTD · YTD · FY, picked in the month picker, ends at
+     the picked month (mi) and starts at pa. Every tab reads it; all but
+     Missed Call work it out from the answers already here, so switching
+     period costs no call. Missed Call asks for the period (from … month). */
+  const pa = ix && mi != null ? periodSpan(ix, mi, period).a : null;
   const covMonth = ix && mi != null ? ix.months[mi] : null;
-  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, enabled: Boolean(covMonth) });
-  const cov = covCall.data?.coverage?.month === covMonth ? covCall.data : null;
-  const docVisits = useDocVisits(ask, covMonth);
+  const covFrom = ix && pa != null ? ix.months[pa] : null;
+  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, from: covFrom, enabled: Boolean(covMonth) });
+  const cov = covCall.data?.coverage?.month === covMonth && (covCall.data?.coverage?.from ?? covMonth) === covFrom ? covCall.data : null;
+  const docVisits = useDocVisits(ask, covFrom);
 
   /* Another root, FY or month range starts over at its top. The background
      answer (same root, more blocks) must NOT: it would throw away a pick
@@ -175,12 +182,11 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
       sc: periodCard(ix, scope, mi, period),
       shared: sharedAt(ix, scope),
       trend: trend(ix, scope),
-      grid: salesGrid(ix, scope),
-      doctors: doctorBuckets(ix, scope, mi),
+      doctors: doctorBuckets(ix, scope, mi, undefined, pa),
       coverage: cov ? coverageSummary(ix, cov, scope) : null,
-      stock: stockists(ix, scope, mi),
-      hqs: hqRows(ix, scope, mi),
-      attention: attention(ix, scope, mi),
+      stock: stockists(ix, scope, mi, undefined, pa),
+      hqs: hqRows(ix, scope, mi, period),
+      attention: attention(ix, scope, mi, undefined, period),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ix, ready, deptLens, dept, pickKey, mi, cov, period]);
@@ -224,6 +230,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   }
 
   const month = ix.months[mi];
+  const periodName = periodLabel(ix, mi, period);
   const tabs = tabsFor(ix.me != null ? ix.tree[ix.me]?.tier : null);
   const tabItems = showMockSheets && tabs.length === TABS.length ? [...tabs, MOCK_TAB] : tabs;
   const tabNow = tabItems.some((t) => t.id === tab) ? tab : 'overview';
@@ -261,7 +268,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
       {/* Header + controls: stacked on a phone, one bar from @2xl. */}
       <div className="flex flex-col gap-3 @2xl/report:flex-row @2xl/report:items-start @2xl/report:justify-between">
         <div className="min-w-0">
-          <div className="text-11 font-medium uppercase tracking-wide text-ds-muted">{title} · {monthLong(month)}</div>
+          <div className="text-11 font-medium uppercase tracking-wide text-ds-muted">{title} · {period === 'month' ? monthLong(month) : periodName}</div>
           <h1 className="truncate text-20 font-semibold text-heading">{picked}</h1>
           <div className="text-12 text-ds-secondary">{subtitle}</div>
         </div>
@@ -269,6 +276,9 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
           <SegmentedControl items={LENSES} value={lens} onChange={setLens} block ariaLabel="Group by" />
           <FyMonthPicker
             single
+            periods={PERIODS}
+            period={period}
+            onPeriod={setPeriod}
             min={monthDate(ix.months[ix.fyStart])}
             max={monthDate(lastMonth, true)}
             value={[monthDate(month), monthDate(month, true)]}
@@ -306,6 +316,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               <ScopeTree
                 ix={ix}
                 mi={mi}
+                period={period}
                 tab={tabNow}
                 lens={lens}
                 picked={selection.map((p) => p.id)}
@@ -359,8 +370,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               <OverviewSection
                 sc={view.sc}
                 period={period}
-                onPeriod={setPeriod}
-                periodName={periodLabel(ix, mi, period)}
+                periodName={periodName}
                 shared={view.shared}
                 doctors={view.doctors}
                 doctorsLoading={doctorsLoading}
@@ -378,7 +388,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               />
             ) : null}
             {tabNow === 'sales' ? (
-              <SalesSection grid={view.grid} mi={mi} open={ix.open} shared={view.shared} hqs={view.hqs} onMonth={setMi} />
+              <SalesSection sc={view.sc} period={period} periodName={periodName} shared={view.shared} hqs={view.hqs} />
             ) : null}
             {tabNow === 'doctors' ? (
               <DoctorsSection
@@ -387,6 +397,8 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 buckets={view.doctors}
                 months={ix.months}
                 mi={mi}
+                from={pa}
+                periodName={periodName}
                 open={ix.open}
                 onMonth={setMi}
                 loading={doctorsLoading}
@@ -399,19 +411,21 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 scope={view.scope}
                 months={ix.months}
                 mi={mi}
+                from={pa}
+                periodName={periodName}
                 error={covCall.error}
                 onRetry={covCall.reload}
               />
             ) : null}
-            {tabNow === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
+            {tabNow === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} from={pa} periodName={periodName} open={ix.open} /> : null}
             {tabNow === 'effort' ? (
-              <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={effortLoading} />
+              <EffortSection ix={ix} scope={view.scope} mi={mi} from={pa} periodName={periodName} open={ix.open} onMonth={setMi} loading={effortLoading} />
             ) : null}
             {tabNow === 'investment' ? (
-              <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
+              <InvestmentSection ix={ix} scope={view.scope} mi={mi} from={pa} period={period} periodName={periodName} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
             ) : null}
             {tabNow === 'products' ? (
-              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={productsLoading} />
+              <ProductsSection ix={ix} scope={view.scope} mi={mi} from={pa} periodName={periodName} open={ix.open} onMonth={setMi} loading={productsLoading} />
             ) : null}
             {tabNow === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
           </div>

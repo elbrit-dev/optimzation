@@ -877,7 +877,8 @@ else:
 
     mark("products")
 
-    # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM)
+    # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM;
+    # a period: &from=YYYY-MM as well — visited = seen in ANY of its months)
     # The doctors on each seat's list — the Lead's Sales Team role profiles
     # (custom_role_profile), Active Leads only (~8k Inactive ones still list a
     # seat) — that the seat's holder did NOT visit that month.
@@ -893,6 +894,9 @@ else:
         cm = form.get("month") or ""
         if not valid_month(cm) or mi.get(cm) is None:
             cm = months[-1]
+        cf = form.get("from") or ""
+        if not valid_month(cf) or mi.get(cf) is None or cf > cm:
+            cf = cm
         listed = {}            # seat|doctor -> 1
         per_seat = {}
         lead_of = {}           # doctor -> [id, name, code, specialty, category, hq]
@@ -937,7 +941,7 @@ else:
         for part in chunks(cov_emps):
             users = [u for u in users_of if users_of[u] in part]
             q = {"emps": part, "users": users or ["-"],
-                 "a": first_day(cm) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
+                 "a": first_day(cf) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
                  "today": today + " 00:00:00"}
             for r in frappe.db.sql("""
                 SELECT p.reference_doctype AS rt, p.reference_docname AS rn, e.custom_employee_id AS own,
@@ -985,7 +989,7 @@ else:
         cseats = {}
         for s in per_seat:
             cseats[str(si_of[s])] = [per_seat[s], visited.get(s, 0)]
-        answer["coverage"] = {"month": cm, "seats": cseats, "doctors": cinfo, "rows": crow}
+        answer["coverage"] = {"month": cm, "from": cf, "seats": cseats, "doctors": cinfo, "rows": crow}
 
     mark("coverage")
 

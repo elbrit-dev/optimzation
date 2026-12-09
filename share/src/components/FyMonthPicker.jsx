@@ -24,7 +24,13 @@ import { Drawer, Popover } from '@/design-system';
  *
  * `single` is ONE MONTH (the Review Report: a review is of a month): no
  * Quarter / Financial year tabs, and a tap on a month applies it and closes.
- * It still emits a [start, end] pair, of that one month. */
+ * It still emits a [start, end] pair, of that one month.
+ *
+ * `periods` (with `single`): a row of period chips in the popover —
+ * [{ id, label }], e.g. Month · QTD · YTD · FY — and `period` / `onPeriod`.
+ * The picked month is where the period ENDS; the trigger reads as the
+ * period (Q3 · Oct–Nov 2026, Apr–Nov 2026, FY 2026-27). The emitted pair
+ * is still the one month: the page works out the period's start. */
 
 const MN = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const CAL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -151,7 +157,7 @@ export default function FyMonthPicker({ mode = 'month', ...props }) {
   return mode === 'date' ? <DayPicker {...props} /> : <MonthPicker {...props} />;
 }
 
-function MonthPicker({ value, onChange, minFy = 2024, min, max, className, single = false }) {
+function MonthPicker({ value, onChange, minFy = 2024, min, max, className, single = false, periods = null, period = 'month', onPeriod }) {
   const mob = useIsMobile();
   const TODAY = useMemo(() => toIdx(new Date()), []);
   const CUR = max ? Math.min(TODAY, toIdx(max)) : TODAY;
@@ -191,9 +197,21 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
   const isRun = ([x, y]) => x <= y && x === a && y === b;
   const fyHit = (() => { const f = fyOf(a); const r = fyRun(f); return isRun(r) && n > 3 ? fyL(f) + (r[1] === CUR && n < 12 ? ' · to date' : '') : null; })();
   const qHit = (() => { const f = fyOf(a); for (let k = 0; k < 4; k++) { const r = qRun(f, k); if (isRun(r) && n > 1) return `Q${k + 1} ${fyS(f)}` + (r[1] === CUR && n < 3 ? ' · to date' : ''); } return null; })();
-  const label = fyHit || qHit || (n === 1 ? ml(a)
+  let label = fyHit || qHit || (n === 1 ? ml(a)
     : Math.floor(a / 12) === Math.floor(b / 12) ? `${ms(a)}–${ml(b)}` : `${ml(a)} – ${ml(b)}`);
-  const sub = n === 1 ? `Month · ${fyS(fyOf(a))}` : `${n} months`;
+  let sub = n === 1 ? `Month · ${fyS(fyOf(a))}` : `${n} months`;
+  const withPeriods = single && periods?.length;
+  let pStart = a;
+  if (withPeriods && period !== 'month') {
+    const f = fyOf(b);
+    const q = Math.floor((b - fb(f)) / 3);
+    const start = Math.max(MIN, period === 'qtd' ? fb(f) + q * 3 : fb(f));
+    pStart = start;
+    const run = start === b ? ml(b) : Math.floor(start / 12) === Math.floor(b / 12) ? `${ms(start)}–${ml(b)}` : `${ml(start)} – ${ml(b)}`;
+    const name = periods.find((p) => p.id === period)?.label ?? period;
+    label = period === 'fy' ? fyL(f) : period === 'qtd' ? `Q${q + 1} · ${run}` : run;
+    sub = period === 'fy' ? `${name} · to ${ml(b)}` : `${name} · ${fyS(f)}`;
+  }
 
   const prevOk = a - 1 >= MIN;
   const nextOk = b + 1 <= CUR;
@@ -213,7 +231,7 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
   };
   const cst = (on, ok) => ({ tick: on ? '✓' : '', bg: on ? '#101828' : ok ? '#fff' : '#F9FAFB', fg: on ? '#fff' : ok ? '#101828' : '#98A2B3', bd: on ? '#101828' : ok ? '#EAECF0' : '#F2F4F7', sfg: on ? '#D0D5DD' : '#98A2B3', cur: ok ? 'pointer' : 'default' });
   // While a start is pending only it is highlighted; otherwise the applied range.
-  const inSel = (x, y) => x <= y && (from ? x >= from[0] && y <= from[1] : x >= a && y <= b);
+  const inSel = (x, y) => x <= y && (from ? x >= from[0] && y <= from[1] : x >= pStart && y <= b);
 
   let cells;
   if (pmode === 'quarter') {
@@ -236,7 +254,7 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
 
   const modes = [['month', 'Month'], ['quarter', 'Quarter'], ['fy', 'Financial year']];
   const unit = pmode === 'month' ? 'month' : pmode === 'quarter' ? 'quarter' : 'year';
-  const hint = single ? 'Tap a month' : from
+  const hint = single ? (withPeriods && period !== 'month' ? 'Tap the month it runs to' : 'Tap a month') : from
     ? `From ${ml(from[0])} · now tap the end ${unit} (same one for just it)`
     : `Tap the start ${unit}, then the end ${unit}`;
   const cols = pmode === 'month' ? 4 : pmode === 'quarter' ? 2 : 1;
@@ -264,11 +282,19 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
         <PickerPanel mob={mob} anchorRef={rootRef} onClose={close}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              <span style={{ fontSize: 15, fontWeight: 650 }}>{single ? 'Select month' : 'Select months'}</span>
+              <span style={{ fontSize: 15, fontWeight: 650 }}>{withPeriods ? 'Select period' : single ? 'Select month' : 'Select months'}</span>
               <span style={{ fontSize: 12, color: '#667085' }}>{from || single ? hint : `${hint} · ${n} selected`}</span>
             </div>
             <button type="button" onClick={done} style={{ height: 30, padding: '0 12px', border: 0, background: '#101828', color: '#fff', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Done</button>
           </div>
+
+          {withPeriods ? (
+            <div role="radiogroup" aria-label="Period" style={{ display: 'flex', background: '#F2F4F7', borderRadius: 9, padding: 3, gap: 2 }}>
+              {periods.map((p) => (
+                <button key={p.id} type="button" role="radio" aria-checked={p.id === period} onClick={() => onPeriod?.(p.id)} style={{ flex: 1, height: 32, border: 0, borderRadius: 7, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: p.id === period ? '#fff' : 'transparent', color: p.id === period ? '#101828' : '#475467', boxShadow: p.id === period ? '0 1px 2px rgba(16,24,40,.12)' : 'none', whiteSpace: 'nowrap' }}>{p.label}</button>
+              ))}
+            </div>
+          ) : null}
 
           {single ? null : <div style={{ display: 'flex', background: '#F2F4F7', borderRadius: 9, padding: 3, gap: 2 }}>
             {modes.map(([id, l]) => (

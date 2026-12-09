@@ -1,8 +1,7 @@
 'use client';
 
-import { Card, Metric, SectionLabel, SegmentedControl } from '@/design-system';
+import { Card, Metric, SectionLabel } from '@/design-system';
 import { count, monthShort, pct, ratio, rupees } from '../data/format';
-import { PERIODS } from '../data/selectors';
 import { MonthRows } from './MonthRows';
 import { Notice } from './bits';
 
@@ -10,20 +9,17 @@ import { Notice } from './bits';
    chart, and what to look at first. Every number is also in a tab — this
    only picks the headlines.
 
-   THE PERIOD (Month · QTD · YTD · FY, all ending at the picked month)
-   moves the sales cards: achievement, growth, PCPM, secondary and
-   primary : secondary. FY is achievement against the whole year's target.
-   Doctor support, overstock and visits stay on the month — they are
-   month-on-month by nature — and say so when the period is longer. */
+   THE PERIOD (Month · QTD · YTD · FY, picked in the month picker, all
+   ending at the picked month) moves every card. FY is achievement against
+   the whole year's target, with what is left to go. */
 const achTone = (a) => (a == null ? 'neutral' : a >= 1 ? 'success' : a >= 0.9 ? 'warning' : 'danger');
 
-export function OverviewSection({ sc, period = 'month', onPeriod, periodName, shared, doctors, doctorsLoading = false, coverage, coverageLoading = false, onCoverage, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
+export function OverviewSection({ sc, period = 'month', periodName, shared, doctors, doctorsLoading = false, coverage, coverageLoading = false, onCoverage, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
   const net = doctors && !doctors.missing
     ? Object.values(doctors.summary).reduce((t, b) => t + b.delta, 0)
     : null;
   const lost = doctors && !doctors.missing ? doctors.summary.down.count + doctors.summary.dropped.count : null;
   const long = period !== 'month';
-  const onMonthOnly = long ? ` · ${monthShort(month)}` : '';
   const fy = period === 'fy';
   return (
     <div className="flex flex-col gap-4">
@@ -33,10 +29,6 @@ export function OverviewSection({ sc, period = 'month', onPeriod, periodName, sh
           Secondary, doctors and stockists below are this seat&apos;s own.
         </Notice>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-12 text-ds-secondary">{periodName}</span>
-        <SegmentedControl items={PERIODS} value={period} onChange={onPeriod} ariaLabel="Period" />
-      </div>
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app">
           <Metric
@@ -83,15 +75,15 @@ export function OverviewSection({ sc, period = 'month', onPeriod, periodName, sh
         </Card>
         <Card padding="app">
           <Metric
-            label={`Doctor support${onMonthOnly}`}
+            label={long ? 'Doctor support · a month' : 'Doctor support'}
             value={doctorsLoading ? '…' : doctors?.missing ? 'Not entered' : net == null ? '—' : rupees(net, { sign: true })}
-            caption={doctorsLoading ? 'loading' : doctors?.missing ? `No entries for ${monthShort(month)}` : lost != null ? `${lost} doctors down or dropped` : ''}
+            caption={doctorsLoading ? 'loading' : doctors?.missing ? `No entries for ${periodName}` : lost != null ? `${lost} doctors down or dropped` : ''}
             tone="neutral"
           />
         </Card>
         <Card padding="app">
           <Metric
-            label={`Overstocked${onMonthOnly}`}
+            label="Overstocked"
             value={stock?.missing ? '—' : `${stock.summary.over} of ${stock.summary.stockists}`}
             caption={stock?.missing ? 'No secondary entered' : `${rupees(stock.summary.excess)} above 2× · ${stock.summary.chronic} chronic`}
             tone="neutral"
@@ -101,10 +93,10 @@ export function OverviewSection({ sc, period = 'month', onPeriod, periodName, sh
             Not visited tab's headline, a full row so it reads as coverage. */}
         <Card padding="app" onClick={onCoverage} className="col-span-2 @2xl/report:col-span-4">
           <Metric
-            label={`Doctors visited${onMonthOnly}`}
+            label="Doctors visited"
             value={coverage?.listed ? pct(coverage.share) : coverage ? '—' : '…'}
             caption={coverage?.listed
-              ? `${coverage.notVisited.toLocaleString('en-IN')} of ${coverage.listed.toLocaleString('en-IN')} listed doctors not visited in ${monthShort(month)}`
+              ? `${coverage.notVisited.toLocaleString('en-IN')} of ${coverage.listed.toLocaleString('en-IN')} listed doctors not visited in ${periodName}`
               : coverage ? 'No doctor lists in this scope' : coverageLoading ? 'loading the doctor lists' : 'Doctor lists could not be loaded'}
             tone={coverage?.share == null ? 'neutral' : coverage.share >= 0.9 ? 'success' : coverage.share >= 0.7 ? 'warning' : 'danger'}
             progress={coverage?.listed ? { value: coverage.visited, max: coverage.listed } : undefined}
@@ -143,7 +135,7 @@ export function OverviewSection({ sc, period = 'month', onPeriod, periodName, sh
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-6 text-center text-12 text-ds-muted">Nothing stands out for {monthShort(month)}.</p>
+            <p className="px-4 py-6 text-center text-12 text-ds-muted">Nothing stands out for {periodName}.</p>
           )}
         </Card>
       </div>
