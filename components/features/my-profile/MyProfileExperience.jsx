@@ -28,8 +28,7 @@ import { ProfileAvatar, ProfilePictureEditor, useProfilePicture } from "./profil
 import { usePayslipPrint } from "./erp-print";
 import ClaimHistory from "../expense-claims/ClaimHistory";
 import { useClaimsAccess } from "../expense-claims/data/useClaims";
-import { useMyProfile } from "./data/useEmployeeData";
-import { envEndpoint } from "./data/employeeApi";
+import { useErpEndpoint, useMyProfile } from "./data/useEmployeeData";
 
 const TABS = [
   { id: "personal", label: "Personal info" },
@@ -1208,7 +1207,7 @@ export default function MyProfileExperience({
 }) {
   // Everything comes from the token: the page reads the signed-in person's
   // own record itself.
-  const erpUrl = String(url || "").trim() || envEndpoint();
+  const erpUrl = useErpEndpoint(url);
   const live = useMyProfile({ url: erpUrl, token });
   const got = live.data;
 

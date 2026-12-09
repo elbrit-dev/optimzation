@@ -30,6 +30,7 @@ export const STATUS = {
   "Waiting for Approval": { label: "With reporting officer", bg: "#fffaeb", fg: "#b54708", dot: "#d97706" },
   Approved: { label: "Approved", bg: "#eef3fe", fg: "#1d4ed8", dot: "#2563eb" },
   "In Review": { label: "Being verified", bg: "#eef3fe", fg: "#1d4ed8", dot: "#2563eb" },
+  "In Approval": { label: "In approval", bg: "#fffaeb", fg: "#b54708", dot: "#d97706" },
   Verified: { label: "Verified", bg: "#ecfdf3", fg: "#067647", dot: "#12b76a" },
   Submitted: { label: "Approved", bg: "#eef3fe", fg: "#1d4ed8", dot: "#2563eb" },
   Unpaid: { label: "Approved · unpaid", bg: "#eef3fe", fg: "#1d4ed8", dot: "#2563eb" },

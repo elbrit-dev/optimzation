@@ -26,6 +26,31 @@ export function envEndpoint() {
   return byKey[key] || byKey.UAT || byKey.ERP || "";
 }
 
+/* The app's ERP. On App Hosting the NEXT_PUBLIC_* endpoints exist only at
+   runtime, so the bundle has none: ask our own server once. */
+let endpointPromise = null;
+export function resolveEndpoint(url) {
+  const given = String(url || "").trim() || envEndpoint();
+  if (given) return Promise.resolve(given);
+  if (!endpointPromise) {
+    endpointPromise = fetch("/api/erp/my-employee?kind=endpoint")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!j?.endpoint) throw new Error(j?.error || "No ERP is configured.");
+        return j.endpoint;
+      });
+    endpointPromise.catch(() => {
+      endpointPromise = null;
+    });
+  }
+  return endpointPromise;
+}
+
+/* makeConn once the endpoint is known. */
+export async function connect({ url, token }) {
+  return makeConn({ url: await resolveEndpoint(url), token });
+}
+
 export function makeConn({ url, token }) {
   const endpoint = String(url || "").trim() || envEndpoint();
   try {
@@ -85,6 +110,24 @@ async function firstAnswer(routes) {
 
 const eq = (fieldname, value) => ({ fieldname, operator: "EQ", value });
 const edges = (d, key) => (d?.[key]?.edges || []).map((e) => e.node);
+
+/* Our own server reads what this person's ERP roles hide from them (a rep
+   with no Employee role can't read their Salary Slips; a Department user
+   permission hides their manager). The token only proves who is asking; the
+   server answers for that person alone. */
+function fromServer(conn, kind, params = {}) {
+  return cached(conn, `emp-server|${kind}|${JSON.stringify(params)}`, async () => {
+    const q = new URLSearchParams({ kind, endpoint: conn.endpointUrl, ...params });
+    const res = await fetch(`/api/erp/my-employee?${q}`, { headers: { "x-erp-token": conn.authToken } });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(json.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return json;
+  });
+}
 
 /* -------------------------------- reads -------------------------------- */
 
@@ -444,6 +487,20 @@ const rows = (list) => list.filter((r) => text(r.value));
 
 /* The Employee Profile Card's fields. who = "self" | "manager". */
 export async function loadEmployeeCard(conn, { employee, who = "self" } = {}) {
+  try {
+    const card = await readCardDirect(conn, { employee, who });
+    const bossHidden = card.reportsToId && card.reportsTo === card.reportsToId;
+    if (card.empty || employee || (!bossHidden && !card.seatHidden)) return card;
+    // Manager's name or the seat's territory hidden from this token.
+    const viaServer = await fromServer(conn, "card", { who }).catch(() => null);
+    return viaServer && viaServer.id === card.id ? { ...card, reportsTo: viaServer.reportsTo || card.reportsTo, territory: viaServer.territory || card.territory } : card;
+  } catch (e) {
+    if (employee) throw e;
+    return fromServer(conn, "card", { who });
+  }
+}
+
+async function readCardDirect(conn, { employee, who }) {
   const myId = await fetchMyEmployeeId(conn, employee);
   let id = myId;
   if (who === "manager") {
@@ -466,6 +523,8 @@ export async function loadEmployeeCard(conn, { employee, who = "self" } = {}) {
     employeeCode: e.name,
     territory: seatTerritory || text(e.custom_territory) || text(e.fsl_hq),
     reportsTo: text(boss?.employee_name) || text(e.reports_to),
+    reportsToId: text(e.reports_to),
+    seatHidden: !!text(e.custom_role_profile) && !seatTerritory,
     avatarUrl: absoluteFileUrl(conn, e.image),
   };
 }
@@ -693,15 +752,33 @@ export async function loadMyProfile(conn, { employee } = {}) {
   const e = await fetchEmployee(conn, id);
   const today = isoToday();
 
-  const [boss, seatTerritory, leave, slips, files] = await Promise.all([
+  let [boss, seatTerritory, leave, slips, files] = await Promise.all([
     fetchEmployeeName(conn, e.reports_to),
     fetchSeatTerritory(conn, text(e.custom_role_profile)),
     settle(fetchLeaveDetails(conn, id, today)),
     settle(fetchSalarySlips(conn, id)),
     settle(fetchEmployeeFiles(conn, id)),
   ]);
-  const latestName = slips.value?.[0]?.name;
-  const full = latestName ? await settle(fetchSalarySlip(conn, latestName)) : { value: null };
+  let latestName = slips.value?.[0]?.name;
+  let full = latestName ? await settle(fetchSalarySlip(conn, latestName)) : { value: null };
+
+  // What this token can't read (own slips, manager, seat), the server fills
+  // in -- for this person only, and never when another employee was named.
+  if (!employee && (!slips.value?.length || full.error || !boss || (text(e.custom_role_profile) && !seatTerritory))) {
+    const extra = await settle(fromServer(conn, "profile"));
+    const x = extra.value;
+    if (x && x.employee === id) {
+      if (!boss && x.boss) boss = x.boss;
+      if (!seatTerritory && x.seatTerritory) seatTerritory = x.seatTerritory;
+      if (!slips.value?.length && x.slips?.length) {
+        slips = { value: x.slips };
+        latestName = x.slips[0].name;
+        full = { value: x.latestSlip };
+      } else if (full.error && x.latestSlip?.name === latestName) {
+        full = { value: x.latestSlip };
+      }
+    }
+  }
 
   const leaveDetails = leave.value && Object.keys(leave.value.leave_allocation || {}).length ? leave.value : full.value ? leaveFromSlip(full.value) : leave.value;
   const profile = shapeProfile(conn, e, boss, seatTerritory);

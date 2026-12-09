@@ -2,17 +2,16 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClaims } from "./data/useClaims";
-import { CSS, Chip, ClaimForm, DayCard, DaySheet, FONT_HREF, IC, Icon, Note, Spinner, TypeDot, btn, card, ell, tabNum } from "./ui";
-import { MON, MONTH, claimMonth, fyLabel, fyOf, groupDays, inr, kInr, monthKey, spanOf, statusOf, totals, typeColor } from "./model";
+import { CSS, Chip, DayCard, DaySheet, FONT_HREF, IC, Icon, Note, Spinner, TypeDot, btn, card, ell, tabNum } from "./ui";
+import { MON, MONTH, claimMonth, fyLabel, fyOf, groupDays, inr, kInr, monthKey, statusOf, totals, typeColor } from "./model";
 
 /* Expense & claims -- the profile tab for past claims.
  *
- * Every Expense Claim on the person's Employee record, read as their own
- * token: totals, a month-by-month chart, the split by claim type, and the
- * claims month by month, each opening day by day with its bills. Nothing is
- * approved here; the status is HR's, from the ERP. A claim still With HR can
- * be edited from its day sheet. This month's filing lives on the Claims page
- * (claimsPath). */
+ * Settlement bills only (9 Dec 2026): TA/DA and cab claims are not shown
+ * here. Each bill is a row, read as the person's own token through the
+ * Settlement API: totals, a month-by-month chart, the split by bill type, and
+ * the bills month by month, each opening day by day. Nothing is approved or
+ * changed here. Filing lives on the Claims page (claimsPath). */
 
 function useWidth(ref) {
   const [w, setW] = useState(1024);
@@ -27,7 +26,32 @@ function useWidth(ref) {
   return w;
 }
 
-const STATUS_CHOICES = ["Draft", "Waiting for Approval", "In Review", "Verified", "Unpaid", "Paid", "Rejected", "Cancelled"];
+const STATUS_CHOICES = ["Draft", "In Approval", "Verified", "Paid", "Rejected"];
+
+/* A settlement bill's state -> the history's status keys (model STATUS). */
+const BILL_STATUS = { Checking: "Draft", Checked: "Draft", Draft: "Draft", "In Approval": "In Approval", Verified: "Verified", Paid: "Paid", Rejected: "Rejected" };
+
+/* The settlement bills as one row each, in the claim shape the screens read. */
+function billRows(settlement) {
+  return (settlement?.lines || []).map((l) => {
+    const status = l.paid ? "Paid" : BILL_STATUS[l.state] || "Draft";
+    const type = l.expenseKind || l.settleType || "Own";
+    return {
+      ...settlement,
+      id: l.id,
+      running: false,
+      posting: l.date,
+      status,
+      editable: false,
+      inFlow: false,
+      claimed: l.amount,
+      sanctioned: ["Verified", "Paid"].includes(status) ? l.amount : 0,
+      reimbursed: status === "Paid" ? l.amount : 0,
+      remark: l.review || "",
+      lines: [{ ...l, type, sanctioned: ["Verified", "Paid"].includes(status) ? l.amount : 0 }],
+    };
+  });
+}
 const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 export default function ClaimHistory({ url, token, employee, asOf, claimsPath, onOpenClaims, embedded = false, className }) {
@@ -38,7 +62,9 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
   const curFy = fyOf(monthKey(today));
 
   const data = useClaims({ url, token, employee });
-  const { conn, me, claims = [], types, typeInfo } = data;
+  const { conn, me } = data;
+  const claims = useMemo(() => billRows(data.claims?.settlement), [data.claims]);
+  const types = useMemo(() => [...new Set(claims.map((c) => c.lines[0].type))].sort(), [claims]);
 
   const fys = useMemo(() => [...new Set([curFy, ...claims.map((c) => fyOf(claimMonth(c) || monthKey(today)))])].sort((a, b) => b - a), [claims, curFy]); // eslint-disable-line react-hooks/exhaustive-deps
   const [range, setRange] = useState(String(curFy));
@@ -61,8 +87,6 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
   const [openM, setOpenM] = useState(undefined);
   const [shown, setShown] = useState(8);
   const [day, setDay] = useState(null);
-  const [form, setForm] = useState(null);
-  const [note, setNote] = useState(null);
 
   const inRange = (c) => {
     const k = claimMonth(c);
@@ -113,12 +137,12 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
   const clear = () => { setStatus(null); setTypeSel([]); setMonth(null); setSort("new"); setRange(String(curFy)); setQ(""); setShown(8); };
 
   const exportCsv = () => {
-    const lines = [["Claim", "Status", "Posting date", "Expense date", "Type", "Description", "Amount", "Sanctioned"].map(csvCell).join(",")];
+    const lines = [["Bill", "Status", "Bill date", "Expense date", "Type", "Description", "Amount", "Verified"].map(csvCell).join(",")];
     for (const c of rows) for (const l of c.lines) if (keepType(l)) lines.push([c.id, statusOf(c.status).label, c.posting, l.date, l.type, l.note, l.amount, c.sanctioned != null ? l.sanctioned : ""].map(csvCell).join(","));
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `expense-claims-${(me?.id || "me").toLowerCase()}-${rangeLabel.replace(/\W+/g, "-").toLowerCase()}.csv`;
+    a.download = `settlement-bills-${(me?.id || "me").toLowerCase()}-${rangeLabel.replace(/\W+/g, "-").toLowerCase()}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -142,6 +166,7 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
 
       {data.status === "idle" && <Note tone="info">Pass the ERP GraphQL URL and the signed-in user's token to load claims.</Note>}
       {data.status === "error" && <Note>{data.error}</Note>}
+      {data.status === "ready" && data.claims?.settlementError && <Note>{data.claims.settlementError}</Note>}
       {data.status === "hidden" && <Note tone="info">Expense claims are not open for your role yet.</Note>}
       {data.status === "loading" && <div aria-busy="true" style={{ ...card, height: 200, display: "grid", placeItems: "center" }}><Spinner size={24} /></div>}
 
@@ -150,7 +175,7 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, height: 44, padding: "0 12px", borderRadius: 12, border: "1px solid #d0d5dd", background: "#fff" }}>
               <span style={{ color: "#8a93a3", display: "flex" }}><Icon d={IC.search} size={17} sw={1.8} /></span>
-              <input aria-label="Search claims" placeholder="Search claim no., description, type…" value={q} onChange={(e) => { setQ(e.target.value); setShown(8); }} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, background: "transparent", fontSize: 14 }} />
+              <input aria-label="Search claims" placeholder="Search bill no., description, type…" value={q} onChange={(e) => { setQ(e.target.value); setShown(8); }} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, background: "transparent", fontSize: 14 }} />
               {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")} style={{ ...btn.icon, width: 26, height: 26, borderRadius: 99, background: "#f2f4f7" }}><Icon d={IC.x} size={12} /></button>}
             </span>
             <button type="button" aria-expanded={panel} onClick={() => setPanel((p) => !p)} style={{ flex: "none", display: "flex", alignItems: "center", gap: 7, height: 44, padding: "0 14px", borderRadius: 12, cursor: "pointer", fontSize: 14, fontWeight: 600, border: `1px solid ${nFilters ? "#2563eb" : "#d0d5dd"}`, background: nFilters ? "#eef3fe" : "#fff", color: nFilters ? "#1d4ed8" : "#344054" }}>
@@ -185,7 +210,7 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
                     {STATUS_CHOICES.map((s) => { const n = base.filter((c) => c.status === s).length; return n ? <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(status === s ? null : s)} style={pill(status === s)}><span style={{ width: 7, height: 7, borderRadius: "50%", background: statusOf(s).dot }} />{statusOf(s).label}<span style={{ fontWeight: 500, opacity: 0.7 }}>{n}</span></button> : null; })}
                   </div>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><span style={lbl}>Expense claim type</span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><span style={lbl}>Bill type</span>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {(types || []).map((t) => { const on = typeSel.includes(t); return <button key={t} type="button" aria-pressed={on} onClick={() => setTypeSel((s) => (on ? s.filter((x) => x !== t) : [...s, t]))} style={pill(on)}><TypeDot type={t} />{t}{on && <Icon d={IC.check} size={13} sw={2.6} />}</button>; })}
                   </div>
@@ -198,20 +223,18 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
               </div>
               <div style={{ display: "flex", gap: 8, padding: "12px 16px calc(12px + env(safe-area-inset-bottom))", boxShadow: "inset 0 1px 0 #eef1f5" }}>
                 <button type="button" className="ec-ghost" onClick={clear} style={btn.ghost}>Reset</button>
-                <button type="button" className="ec-cta" onClick={() => setPanel(false)} style={{ ...btn.primary, flex: 1 }}>Show {rows.length} {rows.length === 1 ? "claim" : "claims"}</button>
+                <button type="button" className="ec-cta" onClick={() => setPanel(false)} style={{ ...btn.primary, flex: 1 }}>Show {rows.length} {rows.length === 1 ? "bill" : "bills"}</button>
               </div>
             </div>
           </>}
         </div>
 
-        {note && <Note tone={note.tone}>{note.m}</Note>}
-
         <div style={{ display: "grid", gridTemplateColumns: isDesk ? "repeat(4,minmax(0,1fr))" : "repeat(2,minmax(0,1fr))", gap: 12 }}>
           {[
-            { dot: "#0b1220", l: "Total claimed", v: inr(T.claimed), s: `${rows.length - cancelled.length} claims · ${T.rows} rows`, c: "#0b1220" },
-            { dot: "#2563eb", l: "Sanctioned", v: inr(T.sanctioned), s: T.claimed ? `${Math.round((T.sanctioned / T.claimed) * 100)}% of claimed` : "—", c: "#1d4ed8" },
-            { dot: "#12b76a", l: "Paid", v: inr(T.reimbursed), s: "credited with salary", c: "#067647" },
-            { dot: "#d97706", l: "Awaiting approval", v: inr(["Draft", "Waiting for Approval", "In Review"].reduce((s, k) => s + (T.byStatus[k]?.amount || 0), 0)), s: `${["Draft", "Waiting for Approval", "In Review"].reduce((s, k) => s + (T.byStatus[k]?.n || 0), 0)} not yet verified`, c: "#b54708" },
+            { dot: "#0b1220", l: "Total claimed", v: inr(T.claimed), s: `${rows.length - cancelled.length} bills`, c: "#0b1220" },
+            { dot: "#2563eb", l: "Verified", v: inr(T.sanctioned), s: T.claimed ? `${Math.round((T.sanctioned / T.claimed) * 100)}% of claimed` : "—", c: "#1d4ed8" },
+            { dot: "#12b76a", l: "Paid", v: inr(T.reimbursed), s: "settled", c: "#067647" },
+            { dot: "#d97706", l: "Awaiting approval", v: inr(["Draft", "In Approval"].reduce((s, k) => s + (T.byStatus[k]?.amount || 0), 0)), s: `${["Draft", "In Approval"].reduce((s, k) => s + (T.byStatus[k]?.n || 0), 0)} not yet verified`, c: "#b54708" },
           ].map((k) => (
             <div key={k.l} style={{ ...card, borderRadius: 14, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
               <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, color: "#5b6576" }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: k.dot }} />{k.l}</span>
@@ -227,7 +250,7 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
               <span style={{ fontSize: 15, fontWeight: 600 }}>By month</span>
               <span style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12, color: "#5b6576" }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: "#d6e2fb" }} />Claimed</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: "#2563eb" }} />Sanctioned</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: "#2563eb" }} />Verified</span>
               </span>
             </div>
             <div className="ec-rail" style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 170, overflowX: "auto" }}>
@@ -235,7 +258,7 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
                 const on = month === k;
                 const mo = +k.slice(5) - 1;
                 return (
-                  <button key={k} type="button" aria-pressed={on} title={`${MONTH[mo]} ${k.slice(0, 4)} · claimed ${inr(cl)} · sanctioned ${inr(sa)}`} onClick={() => { setMonth(on ? null : k); setOpenM(on ? undefined : k); }} className="ec-ghost" style={{ flex: "1 0 34px", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", gap: 6, border: 0, borderRadius: 8, padding: "4px 0 0", background: on ? "#eef3fe" : "transparent", cursor: "pointer", opacity: month && !on ? 0.45 : 1 }}>
+                  <button key={k} type="button" aria-pressed={on} title={`${MONTH[mo]} ${k.slice(0, 4)} · claimed ${inr(cl)} · verified ${inr(sa)}`} onClick={() => { setMonth(on ? null : k); setOpenM(on ? undefined : k); }} className="ec-ghost" style={{ flex: "1 0 34px", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", gap: 6, border: 0, borderRadius: 8, padding: "4px 0 0", background: on ? "#eef3fe" : "transparent", cursor: "pointer", opacity: month && !on ? 0.45 : 1 }}>
                     <span style={{ fontSize: 10, fontWeight: 600, color: "#5b6576", whiteSpace: "nowrap" }}>{cl ? kInr(cl) : ""}</span>
                     <span style={{ position: "relative", width: "60%", maxWidth: 30, height: Math.max(2, (cl / mMax) * 110), borderRadius: "5px 5px 0 0", background: "#d6e2fb" }}>
                       <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: cl ? (sa / cl) * 100 + "%" : 0, borderRadius: "5px 5px 0 0", background: "#2563eb" }} />
@@ -245,10 +268,10 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
                 );
               })}
             </div>
-            <span style={{ fontSize: 12, color: "#8a93a3" }}>{month ? `Showing ${MONTH[+month.slice(5) - 1]} ${month.slice(0, 4)} · tap again to see all months` : "Tap a month to see only its claims"}</span>
+            <span style={{ fontSize: 12, color: "#8a93a3" }}>{month ? `Showing ${MONTH[+month.slice(5) - 1]} ${month.slice(0, 4)} · tap again to see all months` : "Tap a month to see only its bills"}</span>
           </section>
           <section style={{ ...card, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <span style={{ fontSize: 15, fontWeight: 600 }}>By expense claim type</span>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>By bill type</span>
             <div style={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", background: "#eef1f5", gap: 2 }}>
               {typeRows.map(([t, v]) => <span key={t} style={{ width: (v / typeSum) * 100 + "%", background: typeColor(t).c }} />)}
             </div>
@@ -270,8 +293,8 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
 
         <section style={{ ...card, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, padding: "14px 16px", boxShadow: "inset 0 -1px 0 #eef1f5", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 15, fontWeight: 600 }}>{month ? `${MONTH[+month.slice(5) - 1]} ${month.slice(0, 4)}` : rangeLabel} · {groups.length} {groups.length === 1 ? "month" : "months"} · {rows.length} {rows.length === 1 ? "claim" : "claims"}</span>
-            {(onOpenClaims || claimsPath) && <button type="button" className="ec-link" onClick={() => (onOpenClaims ? onOpenClaims() : window.location.assign(claimsPath))} style={{ height: 30, padding: "0 8px", borderRadius: 8, border: 0, background: "transparent", color: "#1d4ed8", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>This month's claims →</button>}
+            <span style={{ fontSize: 15, fontWeight: 600 }}>{month ? `${MONTH[+month.slice(5) - 1]} ${month.slice(0, 4)}` : rangeLabel} · {groups.length} {groups.length === 1 ? "month" : "months"} · {rows.length} {rows.length === 1 ? "bill" : "bills"}</span>
+            {(onOpenClaims || claimsPath) && <button type="button" className="ec-link" onClick={() => (onOpenClaims ? onOpenClaims() : window.location.assign(claimsPath))} style={{ height: 30, padding: "0 8px", borderRadius: 8, border: 0, background: "transparent", color: "#1d4ed8", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Claims page →</button>}
           </div>
           {groups.slice(0, shown).map((g) => {
             const open = openKey === g.k;
@@ -289,18 +312,18 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
                     <span style={{ fontSize: 15, fontWeight: 600 }}>{MONTH[mo]} {g.k.slice(0, 4)}</span>
                     <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       {Object.keys(counts).map((s) => <Chip key={s} status={s} />)}
-                      <span style={{ fontSize: 12, color: "#8a93a3", whiteSpace: "nowrap" }}>{g.cs.length} {g.cs.length === 1 ? "claim" : "claims"} · {g.t.rows} rows</span>
+                      <span style={{ fontSize: 12, color: "#8a93a3", whiteSpace: "nowrap" }}>{g.cs.length} {g.cs.length === 1 ? "bill" : "bills"}</span>
                     </span>
                   </span>
                   <span style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
                     <span style={{ fontSize: 16, fontWeight: 700, ...tabNum }}>{inr(g.t.claimed)}</span>
-                    {g.t.sanctioned > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: "#1d4ed8", ...tabNum }}>{inr(g.t.sanctioned)} sanctioned</span>}
+                    {g.t.sanctioned > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: "#1d4ed8", ...tabNum }}>{inr(g.t.sanctioned)} verified</span>}
                   </span>
                   <span style={{ flex: "none", color: "#98a2b3", display: "flex", transform: open ? "rotate(180deg)" : "none", transition: "transform .2s" }}><Icon d={IC.down} /></span>
                 </button>
                 {open && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "2px 12px 14px", background: "#fafbfc" }}>
-                    <span style={{ fontSize: 12, color: "#8a93a3", padding: "6px 4px 0", ...ell }}>{g.cs.map((c) => `${c.id} · ${spanOf(c.lines)}`).join("   ·   ")}</span>
+                    <span style={{ fontSize: 12, color: "#8a93a3", padding: "6px 4px 0", ...ell }}>{g.cs.map((c) => c.id).join("   ·   ")}</span>
                     <div style={{ display: "grid", gridTemplateColumns: w >= 900 ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}>
                       {days.map((d) => <DayCard key={d.key} day={d} onOpen={() => setDay(d)} />)}
                     </div>
@@ -309,16 +332,12 @@ export default function ClaimHistory({ url, token, employee, asOf, claimsPath, o
               </div>
             );
           })}
-          {!groups.length && <div style={{ padding: "32px 16px", textAlign: "center", fontSize: 14, color: "#5b6576" }}>{claims.length ? "No claims match these filters." : "No expense claims on file yet."}</div>}
+          {!groups.length && <div style={{ padding: "32px 16px", textAlign: "center", fontSize: 14, color: "#5b6576" }}>{claims.length ? "No bills match these filters." : "No settlement bills yet."}</div>}
           {groups.length > shown && <button type="button" className="ec-link" onClick={() => setShown((n) => n + 6)} style={{ width: "100%", height: 46, border: 0, background: "#fafbfc", color: "#1d4ed8", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Show {Math.min(6, groups.length - shown)} more months</button>}
         </section>
       </>}
 
-      {day && <DaySheet conn={conn} day={day} onClose={() => setDay(null)} onChanged={() => { setDay(null); data.reload(); }} onEdit={(c) => { setDay(null); setForm({ claim: c }); }} />}
-      {form && conn && me && (
-        <ClaimForm conn={conn} me={me} types={typeInfo || types} claims={claims} claim={form.claim} today={today} desk={w >= 900} onClose={() => setForm(null)}
-          onSaved={({ name, edited, sent, warning }) => { setForm(null); data.reload(); setNote(warning ? { tone: "error", m: warning } : { tone: "ok", m: !sent ? `${name} saved as a draft.` : edited ? `${name} sent for approval again.` : `${name} sent for approval.` }); }} />
-      )}
+      {day && <DaySheet conn={conn} day={day} onClose={() => setDay(null)} onChanged={() => { setDay(null); data.reload(); }} />}
     </div>
   );
 }

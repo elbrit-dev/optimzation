@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { clearSupportCache } from "../../support-report/data/erpClient";
-import { loadEmployeeCard, loadMyProfile, makeConn } from "./employeeApi";
+import { connect, envEndpoint, loadEmployeeCard, loadMyProfile, resolveEndpoint } from "./employeeApi";
 
 /* Runs `load(conn, opts)` whenever the token (or opts) change. No token: idle,
    so a page that still binds the old props renders exactly as before. */
@@ -21,7 +21,7 @@ function useErpLoad(load, { url, token, enabled = true, ...opts }) {
     setState((s) => ({ ...s, loading: true, error: "" }));
     (async () => {
       try {
-        const data = await load(makeConn({ url, token }), JSON.parse(key));
+        const data = await load(await connect({ url, token }), JSON.parse(key));
         if (live) setState({ data, loading: false, error: "" });
       } catch (e) {
         if (live) setState({ data: null, loading: false, error: e?.message || "Couldn't load from the ERP." });
@@ -48,3 +48,22 @@ export const useEmployeeCard = ({ url, token, employee, who }) =>
 /* The My Profile page's four sections. */
 export const useMyProfile = ({ url, token, employee, enabled }) =>
   useErpLoad(loadMyProfile, { url, token, employee: employee || "", enabled });
+
+/* The ERP URL to hand on to other parts (the claims tab): the bound one, else
+   the app's own, which may need one round trip to our server. */
+export function useErpEndpoint(url) {
+  const given = String(url || "").trim() || envEndpoint();
+  const [resolved, setResolved] = useState(given);
+  useEffect(() => {
+    if (given) {
+      setResolved(given);
+      return undefined;
+    }
+    let live = true;
+    resolveEndpoint("").then((u) => live && setResolved(u), () => {});
+    return () => {
+      live = false;
+    };
+  }, [given]);
+  return resolved;
+}
