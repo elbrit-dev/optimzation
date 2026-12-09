@@ -30,8 +30,8 @@ import { Drawer, Popover } from '@/design-system';
  * [{ id, label }], e.g. Month · QTD · YTD · FY — and `period` / `onPeriod`.
  * The picked month is where the period ENDS; the trigger reads as the
  * period (Q3 · Oct–Nov 2026, Apr–Nov 2026, FY 2026-27). The grid follows
- * the period: QTD shows the quarters (Q1 … Q4), FY the years, Month and YTD
- * the months. A quarter or year runs to its last month, or to the latest
+ * the period: QTD shows the quarters (Q1 … Q4), YTD and FY the years
+ * (in FY form, April to March), Month the months. A quarter or year runs to its last month, or to the latest
  * one while it is still going. The emitted pair ends at that month: the
  * page works out the period's start. */
 
@@ -237,7 +237,7 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
   const inSel = (x, y) => x <= y && (from ? x >= from[0] && y <= from[1]
     : withPeriods ? x >= pStart && x <= b : x >= pStart && y <= b);
   // With periods, the grid is the period's: quarters for QTD, years for FY.
-  const gmode = withPeriods ? (period === 'qtd' ? 'quarter' : period === 'fy' ? 'fy' : 'month') : pmode;
+  const gmode = withPeriods ? (period === 'qtd' ? 'quarter' : period === 'fy' || period === 'ytd' ? 'fy' : 'month') : pmode;
 
   let cells;
   if (gmode === 'quarter') {
@@ -249,7 +249,8 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
     cells = [];
     for (let f = fyMin; f <= fyMax; f++) {
       const [x, y] = fyRun(f);
-      cells.push({ key: f, label: fyL(f), sub: y < x + 11 ? `${y - x + 1} months to date` : '', onClick: tap(x, y), ...cst(inSel(x, y), true) });
+      const sub = withPeriods && period === 'ytd' ? `${ms(x)}–${ms(y)}${y < x + 11 ? ' · to date' : ''}` : y < x + 11 ? `${y - x + 1} months to date` : '';
+      cells.push({ key: f, label: fyL(f), sub, onClick: tap(x, y), ...cst(inSel(x, y), true) });
     }
   } else {
     cells = MN.map((m, k) => {
@@ -260,7 +261,7 @@ function MonthPicker({ value, onChange, minFy = 2024, min, max, className, singl
 
   const modes = [['month', 'Month'], ['quarter', 'Quarter'], ['fy', 'Financial year']];
   const unit = pmode === 'month' ? 'month' : pmode === 'quarter' ? 'quarter' : 'year';
-  const hint = single ? (!withPeriods || period === 'month' ? 'Tap a month' : period === 'qtd' ? 'Tap a quarter' : period === 'fy' ? 'Tap a year' : 'Tap the month it runs to') : from
+  const hint = single ? (!withPeriods || period === 'month' ? 'Tap a month' : period === 'qtd' ? 'Tap a quarter' : 'Tap a year') : from
     ? `From ${ml(from[0])} · now tap the end ${unit} (same one for just it)`
     : `Tap the start ${unit}, then the end ${unit}`;
   const cols = gmode === 'month' ? 4 : gmode === 'quarter' ? 2 : 1;
