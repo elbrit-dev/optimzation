@@ -499,6 +499,13 @@ describe('every tab over a period', () => {
     const up = b.rows.find((r) => r.doctor === 'DR-up');
     expect(up.current).toBeCloseTo(40000 / 3);
   });
+  it('doctor support over YTD reads its baseline from before April (not every doctor "new")', () => {
+    const withFeb = indexAnswer({ ...answer, doctors: { ...answer.doctors, rows: [...answer.doctors.rows, [M('2026-02'), 2, 4, 50000, 1]] } });
+    const b = doctorBuckets(withFeb, scopeOf(withFeb, { kind: 'seat', id: 'SM1' }), M('2026-09'), undefined, M('2026-04'));
+    expect(b.baseline.map((i) => months[i])).toEqual(['2026-02']);
+    expect(b.rows.find((r) => r.doctor === 'DR-flat')).toMatchObject({ baseline: 50000 });
+    expect(b.rows.find((r) => r.doctor === 'DR-flat').bucket).not.toBe('new');
+  });
   it('stockists: sold a month across the period, closing at its end', () => {
     const s = stockists(ix, all, M('2026-08'), undefined, M('2026-06'));
     const x = s.rows.find((r) => r.name === 'Dist X');

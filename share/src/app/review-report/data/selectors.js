@@ -528,9 +528,12 @@ export function doctorBuckets(ix, scope, mi, T = THRESHOLDS, p0 = mi) {
   if (!inSpan.length) return { missing: true, baseline: base, summary: empty, rows: [], lastWithData: lastWith(has, mi), span: inSpan };
   const window = new Set([...inSpan, ...base]);
   const from = Math.max(0, Math.min(p0, mi - 5));
+  /* Read from the baseline's first month too: for a long period (YTD) the
+     baseline lies before the sparkline's start. */
+  const readFrom = Math.min(from, ...base);
   const per = new Map();
   for (const [m, s, d, a] of ix.supRows) {
-    if (!scope.seats.has(s) || m < from || m > mi) continue;
+    if (!scope.seats.has(s) || m < readFrom || m > mi) continue;
     let r = per.get(d);
     if (!r) {
       r = { amounts: new Map(), seats: new Set() };
