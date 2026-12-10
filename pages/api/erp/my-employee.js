@@ -7,6 +7,7 @@
 //
 // GET ?kind=card&who=self|manager&endpoint=<ERP GraphQL URL>
 // GET ?kind=profile&endpoint=<ERP GraphQL URL>
+// GET ?kind=team&endpoint=<ERP GraphQL URL>   (everyone under the caller's seat)
 //     header x-erp-token: the signed-in user's own ERP token
 //
 // The signed-in person's own data that their ERP roles may not let them read
@@ -112,6 +113,86 @@ async function card(origin, auth, e) {
   };
 }
 
+/* ------------------------------ team (seat tree) ------------------------------
+   Everyone under the caller's seat, by the Role Profile tree
+   (Role Profile.parent_role_profile) -- Employee.reports_to is not read.
+   A seat nobody Active holds (or only a V-series / "Vacant_" placeholder holds)
+   is a vacant node: it keeps its place so the people below it still hang
+   somewhere. A seat with two real holders lists both; the seats below hang from
+   the first. Only the caller's own subtree is ever returned. */
+
+const TEAM_FIELDS = ["name", "employee_name", "designation", "fsl_hq", "custom_role_profile", "date_of_joining", "cell_number", "image"];
+const isPlaceholder = (e) => /^v\d/i.test(text(e.name)) || /^vacant\s*_/i.test(text(e.employee_name));
+const seatTier = (seat) => text(seat).split("-")[0].replace(/\d+$/, "").toUpperCase();
+
+async function seatTeam(origin, auth, rootSeat) {
+  if (!rootSeat) return { seat: "", count: 0, members: [] };
+  const seats = await list(origin, auth, "Role Profile", { fields: ["name", "parent_role_profile"], limit: 5000 });
+  const childrenOf = new Map();
+  for (const s of seats) {
+    const p = text(s.parent_role_profile);
+    if (!p || p === s.name) continue;
+    if (!childrenOf.has(p)) childrenOf.set(p, []);
+    childrenOf.get(p).push(s.name);
+  }
+
+  // Every seat below the root; the visited set guards against a cycle in hand-kept data.
+  const below = new Set();
+  const stack = [...(childrenOf.get(rootSeat) || [])];
+  while (stack.length) {
+    const s = stack.pop();
+    if (s === rootSeat || below.has(s)) continue;
+    below.add(s);
+    stack.push(...(childrenOf.get(s) || []));
+  }
+  if (!below.size) return { seat: rootSeat, count: 0, members: [] };
+
+  const people = await list(origin, auth, "Employee", {
+    fields: TEAM_FIELDS,
+    filters: [["status", "=", "Active"], ["custom_role_profile", "is", "set"]],
+    orderBy: "employee_name asc",
+    limit: 5000,
+  });
+  const holdersOf = new Map();
+  for (const e of people) {
+    const seat = text(e.custom_role_profile);
+    if (!below.has(seat) || isPlaceholder(e)) continue;
+    if (!holdersOf.has(seat)) holdersOf.set(seat, []);
+    holdersOf.get(seat).push(e);
+  }
+
+  let count = 0;
+  const build = (seat, path) => {
+    const kids = (childrenOf.get(seat) || []).filter((s) => below.has(s) && !path.has(s));
+    const next = new Set(path).add(seat);
+    const members = kids.flatMap((s) => {
+      const under = build(s, next);
+      const holders = holdersOf.get(s) || [];
+      if (!holders.length) {
+        return [{ id: s, vacant: true, name: "Vacant", seat: s, tier: seatTier(s), team: under }];
+      }
+      count += holders.length;
+      return holders.map((e, i) => ({
+        id: e.name,
+        name: text(e.employee_name) || e.name,
+        code: e.name,
+        designation: text(e.designation),
+        tier: seatTier(s),
+        hq: text(e.fsl_hq),
+        seat: s,
+        doj: text(e.date_of_joining),
+        phone: text(e.cell_number),
+        avatarUrl: fileUrl(origin, e.image),
+        team: i === 0 ? under : [],
+      }));
+    });
+    // People before empty chairs, then by name.
+    return members.sort((a, b) => !!a.vacant - !!b.vacant || a.name.localeCompare(b.name));
+  };
+  const members = build(rootSeat, new Set());
+  return { seat: rootSeat, count, members };
+}
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -124,7 +205,7 @@ export default async function handler(req, res) {
     const endpoint = env(`NEXT_PUBLIC_GRAPHQL_ENDPOINT_${defaultTarget()}`) || env("NEXT_PUBLIC_GRAPHQL_ENDPOINT_ERP");
     return endpoint ? res.status(200).json({ endpoint }) : res.status(500).json({ error: "No ERP is configured on this deployment." });
   }
-  if (kind !== "card" && kind !== "profile") return res.status(400).json({ error: "Unknown kind." });
+  if (kind !== "card" && kind !== "profile" && kind !== "team") return res.status(400).json({ error: "Unknown kind." });
 
   let origin;
   let host;
@@ -167,6 +248,8 @@ export default async function handler(req, res) {
       }
       return res.status(200).json(await card(svcOrigin, auth, me));
     }
+
+    if (kind === "team") return res.status(200).json(await seatTeam(svcOrigin, auth, text(me.custom_role_profile)));
 
     // kind === "profile": manager name, seat territory, own submitted slips.
     const [boss, territory, slips] = await Promise.all([

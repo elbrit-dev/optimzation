@@ -312,104 +312,13 @@ export function fetchEmployeeFiles(conn, employee) {
 
 /* ------------------------------ team tree ------------------------------- */
 
-const TEAM_FIELDS = ["name", "employee_name", "designation", "status", "custom_role_profile", "fsl_hq", "reports_to", "image"];
-const IN_CHUNK = 50; // an `in` filter travels in the URL
-
-function chunk(list, size) {
-  const out = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
-
-/* Employees whose reports_to is one of `ids`. REST `in` first; GraphQL, one
-   manager at a time, if REST refuses the list. */
-async function reportsOf(conn, ids, extra = []) {
-  const out = [];
-  for (const part of chunk(ids, IN_CHUNK)) {
-    const rows = await firstAnswer([
-      async () =>
-        (await rest(conn, listPath("Employee", { fields: TEAM_FIELDS, filters: [["reports_to", "in", part], ...extra], orderBy: "employee_name asc", limit: 2000 }))).data || [],
-      async () => {
-        const all = [];
-        for (const id of part) {
-          all.push(
-            ...edges(
-              await gql(
-                conn,
-                `query Reports($f: [DBFilterInput]) { Employees(first: 2000, filter: $f) { edges { node { name employee_name designation__name status custom_role_profile__name fsl_hq__name reports_to__name image } } } }`,
-                { f: [eq("reports_to", id)] },
-              ),
-              "Employees",
-            ).map(fromGql),
-          );
-        }
-        return all;
-      },
-    ]);
-    out.push(...rows);
-  }
-  return out;
-}
-
-/* Seats (custom_role_profile) that an Active employee holds, among `seats`. */
-async function activeSeatsAmong(conn, seats) {
-  const held = new Set();
-  for (const part of chunk(seats, IN_CHUNK)) {
-    try {
-      const rows = (await rest(conn, listPath("Employee", { fields: ["custom_role_profile"], filters: [["custom_role_profile", "in", part], ["status", "=", "Active"]], limit: 2000 }))).data || [];
-      rows.forEach((r) => held.add(r.custom_role_profile));
-    } catch {
-      /* unknown: treat every seat as taken, so leftovers stay hidden */
-      part.forEach((x) => held.add(x));
-    }
-  }
-  return held;
-}
-
-/* One level of the reporting tree under `managerId`: the people reporting to
-   them, each with how many report to THEM (so the UI knows who opens).
-   Walks Employee.reports_to -- the ERP's lft/rgt tree numbers are stale.
-   Left people still pointing at a promoted manager are dropped, unless they
-   hold a seat nobody Active holds (a real empty chair, shown "Vacant") or
-   someone still reports to them. */
-export function loadTeamLevel(conn, managerId) {
-  return cached(conn, `emp-team|${managerId}`, async () => {
-    const kids = (await reportsOf(conn, [managerId])).filter((r) => r.name && r.name !== managerId);
-    if (!kids.length) return [];
-
-    const grand = await reportsOf(conn, kids.map((k) => k.name));
-    const counts = new Map();
-    for (const g of grand) {
-      if (g.name === g.reports_to) continue;
-      const active = !text(g.status) || isActive(g);
-      if (active) counts.set(g.reports_to, (counts.get(g.reports_to) || 0) + 1);
-      else if (!counts.has(g.reports_to)) counts.set(g.reports_to, 0);
-    }
-
-    const inactiveSeats = [...new Set(kids.filter((k) => text(k.status) && !isActive(k)).map((k) => text(k.custom_role_profile)).filter(Boolean))];
-    const held = inactiveSeats.length ? await activeSeatsAmong(conn, inactiveSeats) : new Set();
-
-    return kids
-      .map((k) => {
-        const active = !text(k.status) || isActive(k);
-        const seat = text(k.custom_role_profile);
-        const vacant = !active && seat && !held.has(seat);
-        return {
-          id: k.name,
-          name: text(k.employee_name) || k.name,
-          designation: text(k.designation),
-          hq: text(k.fsl_hq),
-          seat,
-          status: active ? "Active" : vacant ? "Vacant" : titleCase(k.status),
-          active,
-          teamCount: counts.get(k.name) || 0,
-          hasTeam: counts.has(k.name),
-          avatarUrl: absoluteFileUrl(conn, k.image),
-        };
-      })
-      .filter((m) => m.active || m.status === "Vacant" || m.teamCount > 0)
-      .sort((a, b) => b.active - a.active || b.hasTeam - a.hasTeam || a.name.localeCompare(b.name));
-  });
+/* Everyone under the signed-in person's seat, by the Role Profile tree, as one
+   nested list: [{ id, name, code, tier, hq, doj, phone, avatarUrl, vacant?, team: [...] }].
+   Read on the server with the service credential (a Department user permission
+   would silently drop people and make their seats look vacant); the server only
+   ever answers for the caller's own subtree. */
+export function loadSeatTeam(conn) {
+  return fromServer(conn, "team");
 }
 
 /* A private ERP file as a Blob, through our proxy with the user's own token
