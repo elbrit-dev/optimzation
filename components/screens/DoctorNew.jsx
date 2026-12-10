@@ -26,7 +26,7 @@ function Doctors() {
   const me = useLayoutData();
   return (
     <DoctorList
-      className={sty.lJDn}
+      className={sty.doctorList}
       authToken={getToken()}
       cardClick="preview"
       cityField="city"
@@ -62,18 +62,18 @@ function Doctors() {
 export default function DoctorNewScreen() {
   const isMobile = useIsMobile();
   return (
-    <PageRoot className={sty.pQer1}>
-      <AppShell className={sty._07Mua}>
-        <div className={`all ${sty._3HS4J}`}>
+    <PageRoot className={sty.root}>
+      <AppShell className={sty.layoutNew}>
+        <div className={`all ${sty.freeBox___3HS4J}`}>
           <DataProviderViews
-            className={sty.zwBid}
+            className={sty.elbritDataProviderViews}
             contentPadding="none"
             enableServerFilter
             enableServerPaging
             enableServerSearch
             enableServerSort
             headerActions={
-              <DoctorListDownload className={sty.moIzn} batchSize={2000} erpUrl={ERP_GRAPHQL_URL} fileName="Doctor List" label="Download" />
+              <DoctorListDownload className={sty.doctorListDownload} batchSize={2000} erpUrl={ERP_GRAPHQL_URL} fileName="Doctor List" label="Download" />
             }
             hideNativeFilterSort={false}
             hideProviderHeader

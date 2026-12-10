@@ -11,7 +11,7 @@ export default function DoctorSupportEntryScreen() {
   const router = useRouter();
   return (
     <PageRoot className={sty.root}>
-      <AppShell className={sty.layoutNew}>
+      <AppShell className={sty.mainLayout}>
         <DoctorSupportEntry
           className={sty.doctorSupportEntry}
           bottomGap="4rem"

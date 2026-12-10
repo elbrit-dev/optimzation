@@ -136,7 +136,7 @@ function Catalogue({ state, setState }) {
 export default function ProductScreen() {
   const isMobile = useIsMobile();
   // Studio's page state: data (phone card), items (desktop card), varient.
-  const [state, setState] = useState({ items: [], varient: {}, data: {}, sheetVisible: undefined });
+  const [state, setState] = useState({ items: [], varient: {}, data: {}, sheetVisible: false });
   return (
     <PageRoot className={sty.root}>
       <AppShell className={sty.layoutNew}>
