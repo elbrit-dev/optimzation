@@ -74,13 +74,20 @@ function Root({ desktop = 'drawer', side, children, ...rest }) {
   );
 }
 
+/* A sheet opened from inside a react-aria modal (Plasmic's Modal/Dialog -- the
+   profile sidebar) is portalled outside that modal's box, so react-aria took
+   every tap on it as a tap OUTSIDE and closed the modal underneath too, and its
+   focus trap / aria-hidden fought the sheet. react-aria leaves anything under
+   [data-react-aria-top-layer] alone. Harmless where no react-aria overlay is open. */
+const TOP_LAYER = { 'data-react-aria-top-layer': true };
+
 function Popup({ surface, className, children, ...rest }) {
   const kind = useContext(KindContext);
   if (kind === 'dialog') {
     return (
       <Dialog.Portal>
-        <Dialog.Backdrop />
-        <Dialog.Viewport surface={surface}>
+        <Dialog.Backdrop {...TOP_LAYER} />
+        <Dialog.Viewport surface={surface} {...TOP_LAYER}>
           <Dialog.Popup className={cx('ds-sheet', className)} {...rest}>
             {children}
           </Dialog.Popup>
@@ -91,8 +98,8 @@ function Popup({ surface, className, children, ...rest }) {
   return (
     <Drawer.VirtualKeyboardProvider>
       <Drawer.Portal>
-        <Drawer.Backdrop />
-        <Drawer.Viewport surface={surface}>
+        <Drawer.Backdrop {...TOP_LAYER} />
+        <Drawer.Viewport surface={surface} {...TOP_LAYER}>
           <Drawer.Popup className={cx('ds-sheet', className)} {...rest}>
             <Drawer.Handle />
             {children}
