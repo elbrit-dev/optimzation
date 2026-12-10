@@ -18,7 +18,7 @@ import ActionButton from '../ActionButton';
 import { ProfileHeader } from '../features/profile-header';
 import NetworkBanner from '../NetworkBanner';
 import Navigation from '../../share/src/app/navigation/components/Navigation';
-import { isAllowed } from '../Impersonation';
+import { actorToken, isAllowed, useImpersonation } from '../Impersonation';
 import { CORE_VERSION } from '../../lib/coreVersion';
 import { fetchPeople } from '../../lib/session/me';
 import { LayoutDataContext, useSessionLoader } from '../../lib/session/useSession';
@@ -105,11 +105,18 @@ export default function AppShell({ children, className, pageName = 'Approval', s
   useEffect(() => setMounted(true), []);
 
   const department = me.department__name || me.department?.name;
-  const canImpersonate = isAllowed(me, { departments: IMPERSONATE_DEPARTMENTS, designations: IMPERSONATE_DESIGNATIONS });
+  /* While viewing as someone else, `me` is THEM: keep the switch and its list,
+     and read the list as the real person (Studio read it with its own key). */
+  const impersonation = useImpersonation();
+  const canImpersonate = isAllowed(me, {
+    active: impersonation.active,
+    departments: IMPERSONATE_DEPARTMENTS,
+    designations: IMPERSONATE_DESIGNATIONS,
+  });
 
   useEffect(() => {
     if (!canImpersonate || people.length) return;
-    fetchPeople()
+    fetchPeople(actorToken())
       .then(setPeople)
       .catch((e) => console.error('Loading people failed:', e));
   }, [canImpersonate, people.length]);

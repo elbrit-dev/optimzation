@@ -16,6 +16,7 @@ import FirebaseUIComponent from '../FirebaseUIComponent';
 import LoginHelpForm from '../LoginHelpForm';
 import PageRoot from '../shell/PageRoot';
 import { CORE_VERSION } from '../../lib/coreVersion';
+import { actorToken } from '../Impersonation';
 import sty from './Login.module.css';
 
 const PLACEHOLDERS = new Set(['', '[id]', '-']);
@@ -30,16 +31,6 @@ function replaceWithFallback(path) {
       if (ok === false) hardGo();
     })
     .catch(hardGo);
-}
-
-/* The real person's token: their own, or the one kept while impersonating. */
-function actorToken() {
-  try {
-    const record = JSON.parse(localStorage.getItem('elbrit.impersonation') || 'null');
-    return record?.originalToken || localStorage.getItem('token') || '';
-  } catch {
-    return localStorage.getItem('token') || '';
-  }
 }
 
 async function postJson(url, body, headers = {}) {
