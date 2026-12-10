@@ -17,8 +17,8 @@
  */
 import { readDocument } from '../../lib/firestoreServer';
 
-// APP_CHANNEL=live on the prod deployment; anything else is test.
-const THIS_ENV = process.env.APP_CHANNEL === 'live' ? 'live' : 'test';
+// NEXT_PUBLIC_APP_CHANNEL=live on the prod deployment; anything else is test.
+const THIS_ENV = process.env.NEXT_PUBLIC_APP_CHANNEL === 'live' ? 'live' : 'test';
 const CACHE_MS = 60_000;
 let cached = { at: 0, settings: null };
 let inflight = null;

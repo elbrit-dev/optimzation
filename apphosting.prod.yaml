@@ -4,10 +4,11 @@
 # site's variables — the base file mirrors the UAT site, not live.
 
 env:
-  # The live deployment: the maintenance switch's "live" environment.
-  - variable: APP_CHANNEL
+  # The live deployment: names the installed app "Elbrit One" (lib/appName.js)
+  # and is the maintenance switch's "live" environment.
+  - variable: NEXT_PUBLIC_APP_CHANNEL
     value: live
-    availability: [RUNTIME]
+    availability: [BUILD, RUNTIME]
 
   - variable: APP_URL
     value: https://app.elbrit.org
