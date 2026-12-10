@@ -1,0 +1,13 @@
+.root:global(.__wab_instance) {
+  object-fit: cover;
+  box-sizing: border-box;
+  color: var(--token-SKxaxJIHtmWd);
+  font-family: var(--token-YC0zTAIhE3ib);
+  font-size: var(--token-4fy1RqEhuloM);
+  line-height: var(--token-8trGw-uqv2Wk);
+  position: relative;
+}
+.freeBox {
+  position: relative;
+  display: flex;
+}

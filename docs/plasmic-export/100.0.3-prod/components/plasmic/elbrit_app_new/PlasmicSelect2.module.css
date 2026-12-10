@@ -1,0 +1,88 @@
+.ariaSelect:global(.__wab_instance) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  row-gap: var(--token-yrxFHXjNOgrS);
+  min-width: 0;
+}
+.ariaSelect[data-disabled][data-disabled]:global(.__wab_instance) {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.ariaButton:global(.__wab_instance) {
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  box-shadow: inset 0px 0px 0px 1px var(--token-JE44jY488z94);
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  outline-style: none;
+  background: var(--token-6UMkLHVJVcyu);
+  min-width: 0;
+  border-radius: var(--token-yroZtVIm8M5J);
+  padding: 0px;
+  border-width: 1px;
+  border-style: none;
+}
+.ariaSelect[data-focus-visible] .ariaButton:global(.__wab_instance) {
+  outline-style: solid;
+  outline-width: var(--token-QFxDBRQXEXr9);
+  outline-offset: 1px;
+  outline-color: var(--token-44UAQLqmNL2U);
+}
+.ariaButtontype_clear:global(.__wab_instance) {
+  background: none;
+  box-shadow: none;
+  color: var(--token-fV96sRNpObtN);
+  border-width: 0px;
+}
+.ariaSelectedValue:global(.__wab_instance) {
+  font-size: var(--token-4fy1RqEhuloM);
+  line-height: var(--token-8trGw-uqv2Wk);
+  padding-top: var(--token-yroZtVIm8M5J);
+  padding-bottom: var(--token-yroZtVIm8M5J);
+  padding-left: var(--token-WvznPge3Moti);
+}
+.text {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  color: var(--token-SKxaxJIHtmWd);
+  min-width: 0;
+}
+.freeBox {
+  display: flex;
+  position: relative;
+  width: var(--token-15ShiuU3Xrln);
+  height: var(--token-15ShiuU3Xrln);
+  justify-content: center;
+  align-items: center;
+}
+.svg {
+  width: var(--token-zwcBTlrtmMzt);
+  height: var(--token-zwcBTlrtmMzt);
+  flex-shrink: 0;
+}
+.description2:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+}
+.menuPopover2:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+  top: auto;
+  left: auto;
+}
+.menuSection3__ohyBn:global(.__wab_instance):global(.__wab_instance) {
+  max-width: 100%;
+}
+.text__e43Ij {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+}

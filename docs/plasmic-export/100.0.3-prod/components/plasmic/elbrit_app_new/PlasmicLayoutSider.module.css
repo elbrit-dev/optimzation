@@ -1,0 +1,132 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  position: relative;
+  background: var(--token-_uBFDS4Us6tr);
+  min-width: 0;
+}
+.freeBox__al7E {
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 3vh;
+  max-width: 100%;
+  padding-right: 18px;
+  padding-top: 10px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.button___7AYjH:global(.__wab_instance):global(.__wab_instance) {
+  max-width: 100%;
+}
+.svg__lgh3H {
+  position: relative;
+  height: 1em;
+}
+.svg {
+  animation: none;
+  object-fit: cover;
+  max-width: 100%;
+  color: var(--token-fV96sRNpObtN);
+  height: 1em;
+}
+@media (max-width: 768px) {
+  .svg {
+    animation: none;
+  }
+}
+.freeBox__yuuno {
+  position: relative;
+  align-items: center;
+  justify-content: flex-start;
+  max-width: 100%;
+  height: 5vh;
+  width: 100%;
+  flex-direction: row;
+  display: flex;
+  background: none;
+  column-gap: var(--token-IUVIp1DHBSFd);
+  overflow-x: auto;
+  padding-left: 4px;
+  padding-right: 4px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .freeBox__yuuno {
+    overflow-y: hidden;
+  }
+}
+.button___8AbjA:global(.__wab_instance) {
+  width: auto;
+}
+.text {
+  position: relative;
+  height: auto;
+  max-width: 100%;
+}
+.svg__eXcWg {
+  position: relative;
+  object-fit: cover;
+  width: auto;
+  height: 1em;
+}
+.svg___3CBLx {
+  position: relative;
+  object-fit: cover;
+  width: auto;
+  height: 1em;
+}
+.freeBox__l36Is {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+.sliderCarousel:global(.__wab_instance) {
+  animation: none;
+  width: 100%;
+  max-width: 100%;
+  flex-direction: column;
+  object-fit: cover;
+  background: none;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.freeBox__btGoo {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  min-width: 0;
+}
+.freeBox__aSqxn {
+  animation: none;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 92vh;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 0;
+}

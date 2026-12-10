@@ -1,0 +1,34 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 150px;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  box-shadow: none;
+  position: relative;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 8px;
+  border-width: 2px;
+  border-style: solid;
+}
+.text___0Hfov {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  color: var(--token-SKxaxJIHtmWd);
+  font-size: var(--token-4fy1RqEhuloM);
+  min-width: 0;
+}
+.text__kPnzc {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  font-weight: 700;
+  font-size: var(--token-4fy1RqEhuloM);
+  min-width: 0;
+}

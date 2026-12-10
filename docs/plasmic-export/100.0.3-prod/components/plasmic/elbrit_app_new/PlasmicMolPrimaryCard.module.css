@@ -1,0 +1,108 @@
+.root {
+  display: inline-flex;
+  flex-direction: column;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  position: relative;
+  justify-self: flex-start;
+  border-radius: 15px;
+  padding: 10px 0px 3px;
+}
+@media (max-width: 768px) {
+  .root {
+    width: auto;
+    justify-self: flex-start;
+    display: inline-flex;
+  }
+}
+.atomMainCard:global(.__wab_instance) {
+  max-width: 100%;
+}
+.freeBox__kGAz {
+  animation: none;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  align-items: stretch;
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  row-gap: 8px;
+  column-gap: 5px;
+  align-content: stretch;
+  min-width: 0;
+  border-radius: 15px;
+  padding: 8px 15px 4px;
+}
+@media (max-width: 768px) {
+  .freeBox__kGAz {
+    animation: none;
+    flex-wrap: wrap;
+    align-items: stretch;
+    justify-content: space-between;
+    align-self: flex-end;
+    padding: 8px;
+  }
+}
+.freeBox___3U58H {
+  animation: none;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  align-items: stretch;
+  justify-content: space-between;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  column-gap: 10px;
+  padding: 0px;
+}
+@media (max-width: 768px) {
+  .freeBox___3U58H {
+    animation: none;
+    column-gap: 0px;
+    row-gap: 0px;
+    padding: 0px 15px 0px 0px;
+  }
+}
+.atomCard:global(.__wab_instance) {
+  max-width: 100%;
+}
+@media (max-width: 768px) {
+  .atomCard:global(.__wab_instance) {
+    flex-shrink: 0;
+  }
+}
+.label2:global(.__wab_instance):global(.__wab_instance) {
+  animation: none;
+  max-width: 100%;
+}
+@media (max-width: 768px) {
+  .label2:global(.__wab_instance):global(.__wab_instance) {
+    animation: none;
+  }
+}
+.text__e7VjZ {
+  position: relative;
+  max-width: 100%;
+  font-size: var(--token-4fy1RqEhuloM);
+  font-weight: 500;
+}
+.text__rdfiY {
+  position: relative;
+  max-width: 100%;
+  font-size: var(--token-4fy1RqEhuloM);
+  font-weight: 500;
+}
+.text__yWAt {
+  position: relative;
+  max-width: 100%;
+  font-size: var(--token-A1HmiQ1HKR_a);
+  font-weight: 500;
+  align-self: center;
+}

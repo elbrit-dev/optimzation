@@ -1,0 +1,119 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  padding: 0px;
+}
+.freeBox___9Kdd {
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  align-items: stretch;
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  cursor: pointer;
+  min-width: 0;
+  padding: 0px;
+}
+.freeBoxwithoutSelect___9KddKgga1 {
+  padding-left: 10px;
+}
+.freeBox___4CUo3 {
+  display: flex;
+  position: relative;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  column-gap: 5px;
+  padding: 0px;
+}
+.avatar:global(.__wab_instance) {
+  max-width: 100%;
+  object-fit: cover;
+  align-self: center;
+}
+.avatarwithoutSelect:global(.__wab_instance) {
+  display: none;
+}
+.freeBox__awCJj {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 0px;
+}
+.text__eqEAa {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  font-weight: 700;
+  font-size: var(--token-75OZTdvxfxc3);
+  min-width: 0;
+}
+.text___9HlNh {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.freeBox__zMh0O {
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  column-gap: 20px;
+  padding: 0px 4px 0px 0px;
+}
+.freeBox__nfl7Q {
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  padding: 0px;
+}
+.checkbox:global(.__wab_instance):global(.__wab_instance) {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+}
+.checkboxwithoutSelect:global(.__wab_instance):global(.__wab_instance) {
+  display: none;
+}
+.text__myyxw {
+  color: var(--token-44UAQLqmNL2U);
+  white-space: pre;
+}
+.freeBox__nypGj {
+  display: flex;
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px;
+}
+.freeBoxwithoutSelect__nypGjKgga1 {
+  display: none;
+}
