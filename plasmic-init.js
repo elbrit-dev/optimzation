@@ -2544,10 +2544,10 @@ PLASMIC.registerComponent(EmployeeProfileCard, {
       type: "boolean",
       displayName: "Show team",
       defaultValue: true,
-      description: "A 'Team · N' row under the details. Tap to see who reports to this employee; anyone with their own team opens the same way (ABM → BEs, RBM → ABMs → BEs…). Nobody reports to them (a BE) = the row is not shown.",
+      description: "A 'Team · N' row under Reports to, on the signed-in person's own card. Tap to open a sheet with everyone under their seat in the Role Profile tree, grouped by manager (RBM → ABMs → BEs…), each with name, employee code, date of joining, phone and a call button; empty seats show as Vacant seat. N = everyone below, all levels. Nobody below (a BE) = the row is not shown.",
     },
     teamLabel: { type: "string", displayName: "Team label", defaultValue: "Team", advanced: true, description: "Text of the team row." },
-    teamOpen: { type: "boolean", displayName: "Team open at start", defaultValue: false, advanced: true, description: "Show the first level of the team already opened." },
+    teamOpen: { type: "boolean", displayName: "Team open at start", defaultValue: false, advanced: true, description: "Open the team sheet as soon as the card loads." },
     onTeamMemberClick: {
       type: "eventHandler",
       displayName: "On team member click",

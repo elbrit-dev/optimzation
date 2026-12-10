@@ -29,9 +29,11 @@ import EmployeeTeamTree from "./EmployeeTeamTree";
  *
  * While loading it shows a shimmer; a bad token or a refused read says so.
  *
- * TEAM: with a token, a "Team · N" row sits under the details. It opens the people
- * who report to this employee (Employee.reports_to), and anyone with their own team
- * opens the same way, level by level. Nobody under them (a BE) = no row at all.
+ * TEAM: on the signed-in person's own card (show="self"), a "Team · N" row sits
+ * under "Reports to". Tapping it opens a sheet with everyone under their seat in
+ * the Role Profile tree (not Employee.reports_to), grouped by manager, each with
+ * name, employee code, date of joining, phone and a call button; empty seats show
+ * as "Vacant seat". Nobody under them (a BE, or no seat) = no row at all.
  *
  * Rows with an empty value hide themselves, so the card never shows a blank field.
  *
@@ -479,11 +481,11 @@ export default function EmployeeProfileCard({
         </div>
       ) : null}
 
-      {showTeam && clean(token) && clean(employeeCode) ? (
+      {showTeam && show !== "manager" && clean(token) && clean(employeeCode) ? (
         <EmployeeTeamTree
           url={url}
           token={token}
-          employeeId={clean(employeeCode)}
+          ownerName={clean(name)}
           label={teamLabel}
           defaultOpen={teamOpen}
           onMemberClick={onTeamMemberClick}
