@@ -291,7 +291,7 @@ export function beCount(ix, scope) {
   let all = 0;
   let filled = 0;
   for (const s of scope.seats) {
-    if (ix.tree[s]?.tier !== 'BE') continue;
+    if (!['BE', 'KAE'].includes(ix.tree[s]?.tier)) continue; // a KAE counts as a BE
     all += 1;
     if (!ix.tree[s].vacant) filled += 1;
   }

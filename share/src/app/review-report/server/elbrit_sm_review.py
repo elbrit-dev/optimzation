@@ -143,6 +143,12 @@ def tier_of(seat):
     return t
 
 
+# Key accounts sit level with the field line: a KAE is a BE (holds a
+# department + HQ pair, as the targets are set) and a KAM is an ABM.
+def is_leaf(t):
+    return t in ["BE", "KAE"]
+
+
 def is_vacant_name(n):
     return (n or "")[:6].lower() == "vacant"
 
@@ -370,10 +376,10 @@ else:
                     return c
             return root
 
-        # BE seats (the leaves the ERP's targets are set for) own the pairs.
+        # BE / KAE seats (the leaves the ERP's targets are set for) own the pairs.
         pair_seats = {}
         for s in seats:
-            if tier_of(s) != "BE":
+            if not is_leaf(tier_of(s)):
                 continue
             prof = profiles.get(s) or {}
             d = prof.get("custom_department")
@@ -383,11 +389,11 @@ else:
                 if k not in pair_seats:
                     pair_seats[k] = []
                 pair_seats[k].append(s)
-        # Every pair any BE seat in the company has, to tell "outside this
-        # scope" from "no one's".
+        # Every pair any BE / KAE seat in the company has, to tell "outside
+        # this scope" from "no one's".
         known = {}
         for n in profiles:
-            if tier_of(n) == "BE":
+            if is_leaf(tier_of(n)):
                 prof = profiles[n]
                 if prof.get("custom_department") and prof.get("custom_territory"):
                     known[prof.get("custom_department") + "|" + prof.get("custom_territory")] = 1
@@ -649,7 +655,7 @@ else:
             return 3
         if t in ["RBM", "SRBM"]:
             return 2
-        if t == "ABM":
+        if t in ["ABM", "KAM"]:
             return 1
         return 0
 
