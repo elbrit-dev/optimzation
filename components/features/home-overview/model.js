@@ -327,7 +327,7 @@ export function buildView({ primary, invoiced, secondary, visit, support, asOf }
 
   const TD = invoiced && P ? (() => {
     const by = level === "dept" ? invoiced.dept : invoiced.hq;
-    const rows = Object.entries(by || {}).map(([name, x]) => ({ key: name, name: level === "dept" ? shortName(name) : name, val: num(x.v), n: num(x.n) })).filter((r) => r.val || r.n).sort((a, b) => b.val - a.val);
+    const rows = Object.entries(by || {}).map(([name, x]) => ({ key: name, name: level === "dept" ? shortName(name) : name, val: num(x.v), n: num(x.n), inv: [...(x.inv || [])].sort((a, b) => b.v - a.v) })).filter((r) => r.val || r.n).sort((a, b) => b.val - a.val);
     const top = rows[0]?.val || 1;
     return {
       title: invoiced.back === 0 ? "Invoiced today" : "Invoiced " + invoiced.label, dateLabel: invoiced.dateLabel,
@@ -371,8 +371,15 @@ export function primaryPanel(view, key, extra) {
         { l: TD.title, v: TD.total, s: TD.count }, { l: "Average invoice", v: cr(ratio(TD.totalV, TD.countN)), s: "per invoice" },
         { l: "Top " + kl, v: topR ? cr(topR.val) : "—", s: topR ? topR.name : "" }, { l: "Month so far", v: cr(P.achT), s: pc(P.rT) + " of target" },
       ],
-      tables: [{ t: kind + "-wise", s: "value", gtc: gtc(3), head: [H(kind, "left"), H("Invoices"), H("Share"), H("Value")],
-        rows: TD.rows.map((r) => { const u = P.units.find((x) => x.key === r.key); return { name: r.name, sub: u ? "Month " + u.pctTxt + " of target" : "", cells: [cell(r.n), cell(pc(ratio(r.val, tot)) + ""), cell(cr(r.val), null, 600)], w: pct(ratio(r.val, TD.rows[0].val)), wc: "#93b4f5" }; }) }],
+      tables: [{ t: kind + "-wise", s: "tap to see invoices", gtc: gtc(3), head: [H(kind, "left"), H("Invoices"), H("Share"), H("Value")],
+        rows: TD.rows.map((r) => {
+          const u = P.units.find((x) => x.key === r.key);
+          return {
+            name: r.name, sub: u ? "Month " + u.pctTxt + " of target" : "", cells: [cell(r.n), cell(pc(ratio(r.val, tot)) + ""), cell(cr(r.val), null, 600)], w: pct(ratio(r.val, TD.rows[0].val)), wc: "#93b4f5",
+            // The unit's invoices: who it was for, its number (and HQ when the rows are departments), how much.
+            kids: (r.inv || []).map((x) => ({ name: x.customer || "Customer not set", sub: [x.id, level === "dept" ? x.hq : ""].filter(Boolean).join(" · "), v: cr(x.v) })),
+          };
+        }) }],
     };
   }
   /* "__all__" is the All teams card: the totals, with a by-unit table in

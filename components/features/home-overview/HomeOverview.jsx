@@ -649,6 +649,38 @@ function Kpis({ kpis }) {
   );
 }
 
+/* One table row. A row with `kids` (the invoices under a department or HQ
+   in the Invoiced drawer) is a button that opens them underneath:
+   customer, invoice number, value. */
+function TableRow({ r, gtc }) {
+  const [open, setOpen] = useState(false);
+  const can = r.kids?.length > 0;
+  const Row = can ? "button" : "div";
+  return (
+    <div style={{ borderTop: "1px solid #f2f4f7" }}>
+      <Row {...(can ? { type: "button", "aria-expanded": open, onClick: () => setOpen(!open) } : {})}
+        style={{ display: "grid", gridTemplateColumns: gtc, gap: "4px 10px", alignItems: "center", width: "100%", padding: "9px 0", border: 0, background: "transparent", font: "inherit", color: "inherit", textAlign: "left", cursor: can ? "pointer" : "default" }}>
+        <span style={{ minWidth: 0, display: "flex", gap: 6 }}>
+          {can && <span aria-hidden="true" style={{ flex: "none", width: 10, fontSize: 11, lineHeight: "18px", color: "#5b6576" }}>{open ? "▾" : "▸"}</span>}
+          <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 500, ...ell }}>{r.name}</span>{r.sub && <span style={{ display: "block", fontSize: 11, color: "#8a93a3", ...ell }}>{r.sub}</span>}</span>
+        </span>
+        {r.cells.map((c, j) => <span key={j} style={{ textAlign: "right", fontSize: 13, fontWeight: c.fw, color: c.c, ...tabNum, whiteSpace: "nowrap" }}>{c.v}</span>)}
+        {r.w && <span style={{ gridColumn: "1/-1", ...track(4) }}><span style={{ ...fill(r.w, r.wc), borderRadius: 0 }} /></span>}
+      </Row>
+      {can && open && (
+        <div style={{ margin: "0 0 10px 16px", padding: "2px 0 2px 10px", borderLeft: "2px solid #dbe5f7" }}>
+          {r.kids.map((k, i) => (
+            <div key={k.sub + i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "7px 0", borderTop: i ? "1px solid #f2f4f7" : 0 }}>
+              <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, ...ell }}>{k.name}</span><span style={{ display: "block", fontSize: 11, color: "#8a93a3", ...ell }}>{k.sub}</span></span>
+              <span style={{ flex: "none", fontSize: 13, fontWeight: 600, ...tabNum }}>{k.v}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailBody({ spec }) {
   return (
     <>
@@ -705,13 +737,7 @@ function DetailBody({ spec }) {
             <div style={{ display: "grid", gridTemplateColumns: tb.gtc, gap: 10, padding: "0 0 6px", fontSize: 11, fontWeight: 600, color: "#8a93a3" }}>{tb.head.map((c) => <span key={c.t} style={{ textAlign: c.a }}>{c.t}</span>)}</div>
             {tb.loading && <div style={{ padding: "14px 0", borderTop: "1px solid #f2f4f7", fontSize: 12, color: "#8a93a3" }}>Loading…</div>}
             {!tb.loading && !tb.rows.length && <div style={{ padding: "14px 0", borderTop: "1px solid #f2f4f7", fontSize: 12, color: "#8a93a3" }}>Nothing on file.</div>}
-            {tb.rows.map((r, i) => (
-              <div key={r.name + i} style={{ display: "grid", gridTemplateColumns: tb.gtc, gap: "4px 10px", alignItems: "center", padding: "9px 0", borderTop: "1px solid #f2f4f7" }}>
-                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 500, ...ell }}>{r.name}</span>{r.sub && <span style={{ display: "block", fontSize: 11, color: "#8a93a3", ...ell }}>{r.sub}</span>}</span>
-                {r.cells.map((c, j) => <span key={j} style={{ textAlign: "right", fontSize: 13, fontWeight: c.fw, color: c.c, ...tabNum, whiteSpace: "nowrap" }}>{c.v}</span>)}
-                {r.w && <span style={{ gridColumn: "1/-1", ...track(4) }}><span style={{ ...fill(r.w, r.wc), borderRadius: 0 }} /></span>}
-              </div>
-            ))}
+            {tb.rows.map((r, i) => <TableRow key={spec.title + r.name + i} r={r} gtc={tb.gtc} />)}
           </div>
         ))}
       </div>
