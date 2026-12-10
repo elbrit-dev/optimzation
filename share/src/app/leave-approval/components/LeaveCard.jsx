@@ -25,25 +25,31 @@ const TYPE_TONE = {
 };
 export const typeTone = (t) => TYPE_TONE[t] ?? 'neutral';
 
+/* the quick reasons offered when rejecting (the bulk sheet and the peek card) */
+export const QUICK_REASONS = ['Team is short that day', 'Clashes with a review / meeting', 'Please apply as a different leave type', 'Apply earlier next time'];
+
+/* a tap on the card (not on its box, buttons or link) opens it as a peek card */
+const INTERACTIVE = 'button,a,input,label,textarea,select,form,[role="button"]';
+
 /* "Casual Leave" → "Casual"; the balance line names types without the noun. */
-const typeWord = (t) => String(t ?? '').replace(/\s+leave$/i, '').trim() || t;
-const num = (n) => String(Math.round(n * 10) / 10);
+export const typeWord = (t) => String(t ?? '').replace(/\s+leave$/i, '').trim() || t;
+export const num = (n) => String(Math.round(n * 10) / 10);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-function daysText(l) {
+export function daysText(l) {
   if (l.halfDay) return 'Half day';
   return plural(l.days, 'day');
 }
 
 /* The strip across the top: only when timing is the news. */
-function urgencyStrip(l) {
+export function urgencyStrip(l) {
   if (l.startsIn < 0) return { tone: 'warning', text: `Overdue · leave ${l.days > 1 && l.startsIn + l.days > 0 ? 'started' : 'was taken'} ${plural(-l.startsIn, 'day')} ago` };
   if (l.startsIn === 0) return { tone: 'warning', text: 'Starts today' };
   if (l.urgency === 'soon') return { tone: 'neutral', text: l.startsIn === 1 ? 'Starts tomorrow' : `Starts in ${l.startsIn} days` };
   return null;
 }
 
-function Fact({ label, children }) {
+export function Fact({ label, children }) {
   return (
     <>
       <dt className="text-ds-muted">{label}</dt>
@@ -55,7 +61,7 @@ function Fact({ label, children }) {
 /* "Casual 6 → 5 after approval", then every other balance on a quiet line.
    Red when approving would take it below zero. An unpaid type with no
    allocation reads as the days this leave adds. */
-function Balance({ balance, leave: l, waiting }) {
+export function Balance({ balance, leave: l, waiting }) {
   if (balance === undefined) return <span className="block h-4 w-40 rounded bg-sunken" aria-label="Loading leave balances" />;
   if (!balance) return <span className="text-ds-muted">Not available</span>;
   const own = balance.types.find((b) => b.type === l.leaveType);
@@ -90,7 +96,7 @@ function Balance({ balance, leave: l, waiting }) {
 }
 
 /* Why this leave is in front of the viewer, or who it waits on. */
-function whyText(l) {
+export function whyText(l) {
   const who = l.approverName ?? l.approver ?? 'the approver';
   if (l.role === 'escalation') {
     return l.waitingDays
@@ -182,6 +188,7 @@ export function LeaveCard({
   canDecide,
   viewer,
   balance,
+  onOpen,
 }) {
   const decided = l.status === 'Approved' || l.status === 'Rejected';
   const watching = l.role === 'watcher';
@@ -196,7 +203,9 @@ export function LeaveCard({
       padding="none"
       role="article"
       aria-label={`Leave request from ${l.employeeName}`}
-      className={cx('flex flex-col overflow-hidden', selected && 'ring-2 ring-brand')}
+      data-peek={l.name}
+      onClickCapture={onOpen && !rejecting ? (e) => { if (!e.target.closest?.(INTERACTIVE)) onOpen(); } : undefined}
+      className={cx('flex flex-col overflow-hidden', onOpen && !rejecting && 'cursor-pointer', selected && 'ring-2 ring-brand')}
     >
       {strip ? (
         <div
@@ -238,7 +247,13 @@ export function LeaveCard({
 
         <div className="flex flex-col gap-1 rounded-lg bg-sunken px-4 py-3">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-20 font-bold leading-7 text-heading">{fullRangeLabel(l.from, l.to)}</span>
+            {onOpen && !rejecting ? (
+              <button type="button" onClick={onOpen} aria-label={`${fullRangeLabel(l.from, l.to)}, ${l.employeeName}: open`} className="text-left text-20 font-bold leading-7 text-heading">
+                {fullRangeLabel(l.from, l.to)}
+              </button>
+            ) : (
+              <span className="text-20 font-bold leading-7 text-heading">{fullRangeLabel(l.from, l.to)}</span>
+            )}
             <Tag tone={typeTone(l.leaveType)} className="shrink-0">
               {l.leaveType}
             </Tag>

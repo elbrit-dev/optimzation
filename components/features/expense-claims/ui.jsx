@@ -30,6 +30,7 @@ export const CSS = `
 .ec-root .ec-card:hover{box-shadow:0 0 0 1px #b2c8f7,0 8px 20px -14px rgba(37,99,235,.5)!important}
 .ec-root .ec-ghost:hover{background:#f2f4f7!important}
 .ec-root .ec-link:hover{background:#eef3fe!important}
+.ec-root .ec-adv{transition:background-color .15s,transform .1s}.ec-root .ec-adv:hover{background:#eef3fe!important}.ec-root .ec-adv:active{transform:scale(.97)}
 .ec-root .ec-cta:hover{background:#1d4ed8!important}
 .ec-root .ec-row:hover td{background:#f9fafb}
 .ec-root .ec-marq:hover{animation-play-state:paused!important}

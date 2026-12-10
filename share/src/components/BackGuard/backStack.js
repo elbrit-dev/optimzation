@@ -564,6 +564,11 @@ export function normalisePath(pathname) {
 
 /** Re-arms whatever holds the press at the bottom or the top. Call after a
     navigation: landing back on a guarded route has to leave the guard up. */
+/** Whether the layer `id` is the top one -- nothing opened over it since. */
+export function isTopLayer(id) {
+  return topLayer()?.id === id;
+}
+
 export function rearmTop() {
   armTop();
   syncBase();

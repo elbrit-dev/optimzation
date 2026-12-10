@@ -6,7 +6,8 @@ import { getEndpointConfigFromUrlKeyAsync } from '@/app/graphql-playground/const
 import { PinnedBar, PinnedBarSpacer } from '@/app/secondary-entry/components/PinnedBar';
 import { groupWaiting, rangeLabel, shapeLeaves } from '../data/shape';
 import { createErpLeaveSource } from '../data/erp';
-import { DecidedNotice, LeaveCard } from './LeaveCard';
+import { DecidedNotice, LeaveCard, QUICK_REASONS } from './LeaveCard';
+import { LeavePeek } from './LeavePeek';
 
 /* Leave approvals — every leave waiting on the signed-in approver, in one
  * place, decided like the other approvals: a card per request, Approve /
@@ -29,8 +30,6 @@ function localToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-
-const QUICK_REASONS = ['Team is short that day', 'Clashes with a review / meeting', 'Please apply as a different leave type', 'Apply earlier next time'];
 
 function RejectSheet({ open, leaves, busy, error, onClose, onConfirm }) {
   const [reason, setReason] = useState('');
@@ -212,6 +211,15 @@ export function LeaveApproval({
   const [othersOpen, setOthersOpen] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
+  /* the leave open as a peek card (10 Dec 2026), and the list it swipes through: the tab's own */
+  const [peek, setPeek] = useState(null);
+  const openPeek = (name) => {
+    setError(null);
+    setRejectingOne(null);
+    setPeek(name);
+  };
+  const fileSource = writerProp?.file ? writerProp : erp?.file ? erp : null;
+  const loadFile = useMemo(() => (fileSource ? (p) => fileSource.file(p) : null), [fileSource]);
 
   const canDecide = Boolean(writer?.decide);
   const decide = useCallback(
@@ -262,7 +270,8 @@ export function LeaveApproval({
   const barGap = bottomGap ?? 'var(--space-12)';
   const loading = sourceRows == null && !loaded.error;
   const sel = [...selected];
-  const showBar = canDecide && tab === 'waiting' && waiting.length > 0 && !rejecting && !rejectingOne;
+  const showBar = canDecide && tab === 'waiting' && waiting.length > 0 && !rejecting && !rejectingOne && !peek;
+  const peekList = tab === 'waiting' ? [...waiting, ...(othersOpen ? others : [])] : decided;
   const rejectLeaves = (rejecting ?? []).map((n) => waiting.find((l) => l.name === n)).filter(Boolean);
 
   return (
@@ -341,6 +350,7 @@ export function LeaveApproval({
                       canDecide={canDecide}
                       selected={selected.has(l.name)}
                       onToggle={() => toggle(l.name)}
+                      onOpen={() => openPeek(l.name)}
                       busy={busy}
                       onApprove={() => decide([l.name], 'approve')}
                       rejecting={rejectingOne === l.name}
@@ -379,14 +389,14 @@ export function LeaveApproval({
                     <Icon name={othersOpen ? 'chevron-up' : 'chevron-down'} />
                   </button>
                   {othersOpen
-                    ? others.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} />)
+                    ? others.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} />)
                     : null}
                 </>
               ) : null}
             </>
           ) : (
             decided.length ? (
-              decided.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} />)
+              decided.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} />)
             ) : (
               <Card className="py-6 text-center text-12 text-ds-secondary">Nothing decided in the last 30 days.</Card>
             )
@@ -438,6 +448,21 @@ export function LeaveApproval({
           </PinnedBar>
         </>
       ) : null}
+
+      <LeavePeek
+        frameRef={rootRef}
+        list={peekList}
+        id={peek}
+        onId={setPeek}
+        canDecide={canDecide}
+        busy={busy}
+        error={error}
+        viewer={viewer}
+        balOf={balOf}
+        decide={decide}
+        loadFile={loadFile}
+        onClearError={() => setError(null)}
+      />
 
       <RejectSheet
         open={Boolean(rejecting)}

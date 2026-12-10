@@ -2,12 +2,12 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Router from "next/router";
-import { Dialog } from "@/design-system";
 import { useClaims } from "./data/useClaims";
-import { CASH_REQUESTS, cashAdvancesOf, checkSettlementBills, fetchMySettlements, fetchSettlementSettings, listBillHelp, removeSettlementBill, sendBillsForApproval } from "./data/claimsApi";
+import { CASH_REQUESTS, cashAdvancesOf, fetchMySettlements, fetchSettlementSettings, listBillHelp, removeSettlementBill, sendBillsForApproval, withdrawSettlement } from "./data/claimsApi";
 import { AskHelpSheet, HelpRequestsSheet, askHighlight, helpHighlight } from "./helpRequests";
-import { BillPhoto, MyRequestSheet, MyRequests, SendBar, StepLine, serviceHeld, typeLine, waitingOn } from "./settlement";
-import { CSS, FONT_HREF, Highlights, IC, Icon, Note, Rail, Sheet, Spinner, billFile, btn, card, ell, tabNum, useFileUrl } from "./ui";
+import { ChainFlow, MyRequests, StepLine, serviceHeld, typeLine, waitingOn } from "./settlement";
+import { ClaimPeek } from "./claimPeek";
+import { CSS, FONT_HREF, FilePreview, Highlights, IC, Icon, Note, Rail, Spinner, billFile, btn, card, ell, tabNum } from "./ui";
 import { BillSheet, CashSheet } from "./sheets";
 import { BILL_STATE, MON, WD, billState, dateOf, inr, ledger, monthKey, monthLabel, salaryWord, shortDate, weeksOf } from "./model";
 
@@ -70,7 +70,7 @@ function Step({ k, v, color, soft, dashed, small }) {
 const arrow = (k) => <span key={k} aria-hidden style={{ alignSelf: "center", color: "#c0c5cf", display: "flex", flex: "none" }}><Icon d={IC.next} size={14} /></span>;
 
 /* One line of the ledger: a bill (−), cash paid (+), cash asked for, or a pay-back. */
-function Entry({ e, held, req, onOpen }) {
+function Entry({ e, held, req, onOpen, peek }) {
   const dt = dateOf(e.date);
   const day = (
     <span style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1, gap: 3 }}>
@@ -113,7 +113,7 @@ function Entry({ e, held, req, onOpen }) {
     : st;
   const side = counted ? after : back ? "not valid" : e.state === "Checking" || e.state === "Checked" ? "not sent" : "pending";
   return (
-    <button type="button" className="ec-ghost" onClick={onOpen} style={{ ...rowStyle, cursor: "pointer" }}>
+    <button type="button" className="ec-ghost" data-peek={peek} onClick={onOpen} style={{ ...rowStyle, cursor: "pointer" }}>
       {day}
       <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={{ display: "block", fontSize: 14, fontWeight: 600, ...ell }}>{e.line.note || e.line.type}</span>
@@ -177,60 +177,6 @@ function trackOf(e) {
   return steps;
 }
 
-const TRACK = { done: ["#067647", IC.check], now: ["#2563eb", null], flag: ["#b54708", IC.eye], fail: ["#b42318", IC.x], next: ["#c0c5cf", null] };
-function Track({ steps }) {
-  return (
-    <ol aria-label="Bill status" style={{ ...card, listStyle: "none", margin: 0, padding: "14px 16px 4px" }}>
-      {steps.map((s, i) => {
-        const [c, ic] = TRACK[s.at];
-        const last = i === steps.length - 1;
-        return (
-          <li key={s.k} aria-current={s.at === "now" ? "step" : undefined} style={{ display: "grid", gridTemplateColumns: "22px minmax(0,1fr)", columnGap: 12 }}>
-            <span style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-              <span style={{ width: 22, height: 22, borderRadius: 99, flex: "none", display: "grid", placeItems: "center", color: "#fff", background: s.at === "next" ? "#fff" : s.at === "now" ? "#fff" : c, boxShadow: s.at === "next" ? `inset 0 0 0 2px ${c}` : s.at === "now" ? `inset 0 0 0 2px ${c}, 0 0 0 4px color-mix(in srgb,${c} 18%,transparent)` : "none" }}>
-                {ic ? <Icon d={ic} size={12} sw={2.6} /> : s.at === "now" ? <span style={{ width: 8, height: 8, borderRadius: 99, background: c }} /> : null}
-              </span>
-              {!last && <span style={{ flex: 1, width: 2, minHeight: 14, margin: "3px 0", borderRadius: 2, background: s.at === "next" ? "#e4e7ec" : `color-mix(in srgb,${c} 45%,#e4e7ec)` }} />}
-            </span>
-            <span style={{ display: "flex", flexDirection: "column", gap: 2, paddingBottom: last ? 10 : 14, minWidth: 0 }}>
-              <b style={{ fontSize: 14, lineHeight: "22px", color: s.at === "next" ? "#8a93a3" : "#0b1220" }}>{s.k}</b>
-              <span style={{ fontSize: 13, color: s.at === "next" ? "#98a2b3" : s.at === "fail" ? "#b42318" : "#475467", lineHeight: 1.4 }}>{s.v}</span>
-              {s.note && <span style={{ fontSize: 12.5, color: "#5b6576", lineHeight: 1.45, padding: "7px 10px", marginTop: 4, borderRadius: 10, background: "#f7f8fa" }}>{s.note}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/* The bill's photo (or PDF) in a popup over the page -- never a new tab. A
-   nested dialog, so it sits above the bill's own popup (Esc / back / the X
-   close it alone) on a solid dark backdrop. */
-function BillViewer({ src, pdf, error, onClose }) {
-  return (
-    <Dialog.Root open onOpenChange={(next) => { if (!next) onClose(); }} backName="expense-claims-bill">
-      <Dialog.Portal>
-        {/* forceRender: Base UI leaves a nested dialog's backdrop out by default. */}
-        <Dialog.Backdrop forceRender style={{ background: "rgba(8,11,18,.94)", backdropFilter: "blur(4px)", opacity: 1 }} />
-        <Dialog.Viewport>
-          <Dialog.Popup aria-label="The bill" style={{ inlineSize: "100vw", blockSize: "100dvh", maxInlineSize: "none", maxBlockSize: "none", margin: 0, padding: "56px 16px 16px", borderRadius: 0, background: "rgba(8,11,18,.94)", boxShadow: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Dialog.Close aria-label="Close" style={{ ...btn.icon, position: "absolute", top: 12, right: 12, background: "rgba(255,255,255,.16)", color: "#fff", borderRadius: 99 }}><Icon d={IC.x} size={20} /></Dialog.Close>
-            {/* opens at once: the photo is already loading (or loaded) since the bill opened */}
-            {error ? <Note>{error}</Note>
-              : !src ? <Spinner size={28} />
-              : pdf
-                ? <iframe title="The bill" src={src} style={{ width: "min(900px,100%)", height: "100%", border: 0, borderRadius: 12, background: "#fff" }} />
-                : <img src={src} alt="The bill" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 10, boxShadow: "0 20px 50px -20px rgba(0,0,0,.7)" }} />}
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-/* A bill, opened: its amount, where it is in its journey, what the bill
-   says against what was entered, and the photo. */
 /* A bill not sent (or sent back, or taken back): the rep may still remove it
    (settlement_api remove_bill: Checking / Checked, not in a request). */
 const removable = (e) => !!e?.claim?.settlement && (e.state === "Checking" || e.state === "Checked") && !e.line?.settlement;
@@ -258,48 +204,81 @@ function RemoveBill({ busy, onRemove, compact }) {
   );
 }
 
-function BillDetail({ conn, e, onClose, busy, onRemove, onResend }) {
+/* 10 Dec 2026 (the user): the rep's own bills as peek cards, as on the
+   approval pages -- tap a bill: its card grows out of the row, swipe to the
+   next bill, the photo on top (tap to fill), under it where it stands (the
+   approver chain once sent, else the bill's steps), and in the bar what the
+   rep can still do: Send again / Remove (not sent), Take back (nobody has
+   approved yet). */
+function billChip(e, req) {
   const l = e.line;
-  const st = BILL_STATE[e.state] || BILL_STATE.Checking;
-  const steps = trackOf(e);
-  // 26 Nov 2026 (the user: "the preview needs to be instant"): the photo is
-  // fetched the moment the bill opens (into the shared cache), so View shows it
-  // at once -- before, it was fetched only on the tap
-  const bf = useMemo(() => billFile(l.bill), [l.bill]);
-  const photo = useFileUrl(l.bill ? conn : null, bf);
-  const [shown, setShown] = useState(false);
-  const view = () => setShown(true);
-  const row = (k, v) => v ? <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", fontSize: 14, borderTop: "1px solid #eef1f5" }}><span style={{ color: "#5b6576" }}>{k}</span><b style={{ textAlign: "right", ...tabNum }}>{v}</b></div> : null;
+  if (e.state === "Rejected" || (l.state === "Checked" && l.review)) return ["bad", "Not valid"];
+  if (e.state === "Verified") return ["ok", l.paid ? "Paid" : "Approved"];
+  if (req?.status === "waiting") return ["need", e.held ? "Doctor service" : (waitingOn(req) || "In approval").replace(/^with /i, "With ")];
+  if (e.state === "Checking" || e.state === "Checked") return ["wait", "Not sent"];
+  return ["wait", e.state || ""];
+}
+function MyBillsPeek({ conn, frameRef, list, open, busy, onOpen, onAct, onTakeBack }) {
+  const [file, setFile] = useState(null);
+  const entries = useMemo(() => list.map((x) => {
+    const { e, req } = x;
+    const l = e.line;
+    const sent = req && (req.status === "waiting" || req.status === "approved");
+    // 10 Dec 2026 (review): the chip + chain say where it is; only how it is paid is added
+    const pay = e.state === "Verified" ? trackOf(e).at(-1).v : "";
+    const read = [l.ai?.amount ? inr(l.ai.amount) : null, l.ai?.date ? shortDate(l.ai.date) : null, l.ai?.vendor].filter(Boolean).join(" · ");
+    const differs = !!l.ai && ((!!l.ai.amount && Number(l.ai.amount) !== Number(l.amount)) || (!!l.ai.date && l.ai.date !== l.date));
+    const row = (k, v) => v ? <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", fontSize: 14, borderTop: "1px solid #eef1f5" }}><span style={{ color: "#5b6576" }}>{k}</span><b style={{ textAlign: "right", ...tabNum }}>{v}</b></div> : null;
+    return {
+      id: x.id,
+      title: l.note || l.type || "Bill",
+      sub: [shortDate(l.date), e.claim.settlement ? typeLine(l) : ""].filter(Boolean).join(" · "),
+      amount: l.amount,
+      chip: billChip(e, req),
+      files: l.bill ? [billFile(l.bill)].filter(Boolean) : [],
+      body: () => (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {e.held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Waiting on doctor service</Note>}
+          {l.review && <span style={{ fontSize: 13, color: "#b42318", padding: "10px 12px", borderRadius: 12, background: "#fef3f2", lineHeight: 1.45 }}>{l.review}</span>}
+          {sent && <ChainFlow r={req} />}
+          {pay && <Note tone="info" style={{ color: "#067647", background: "#ecfdf3" }}>{pay}</Note>}
+          {(read || differs) && <div style={{ ...card, padding: "0 14px" }}>
+            {row("On the bill", read)}
+            {differs && row("You entered", `${inr(l.amount)} · ${shortDate(l.date)}`)}
+          </div>}
+        </div>
+      ),
+      bar: () => {
+        const canBack = req?.status === "waiting" && req.step === 0;
+        if (removable(e)) {
+          return (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", width: "100%" }}>
+              {/* sent back, or taken back (Checked, no review: nothing else sends it -- review, 10 Dec 2026) */}
+              {(l.review || e.state === "Checked") && (
+                <button type="button" className="ec-cta" disabled={busy} onClick={() => onAct(l, "send")} style={{ ...btn.primary, flex: 1, height: 48, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  {busy ? <Spinner size={14} /> : <Icon d={IC.arrow} size={16} />}{l.review ? "Send again" : "Send"}
+                </button>
+              )}
+              <RemoveBill busy={busy} onRemove={() => onAct(l, "remove")} />
+            </div>
+          );
+        }
+        if (canBack) {
+          return (
+            <button type="button" className="ec-ghost" disabled={busy} onClick={() => onTakeBack(req)} style={{ ...btn.ghost, width: "100%", height: 48, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              {busy ? <><Spinner size={14} />Taking back…</> : "Take back"}
+            </button>
+          );
+        }
+        return null;
+      },
+    };
+  }), [list, busy, onAct, onTakeBack]);
   return (
-    <Sheet title={l.note || "Bill"} sub={e.claim.settlement ? shortDate(l.date) : `${shortDate(l.date)} · ${e.claim.id}`} onClose={onClose} desktop="dialog" maxWidth={480}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "16px 20px 22px" }}>
-        {/* the bill first (10 Dec 2026, the user), as on the approval pages */}
-        {l.bill && <BillPhoto conn={conn} file={bf} caption={shortDate(l.date)} onOpen={view} />}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <span style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.04em", ...tabNum }}>{inr(l.amount)}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 5, flex: "none", padding: "4px 10px", borderRadius: 99, fontSize: 12.5, fontWeight: 700, color: st.tone, background: `color-mix(in srgb,${st.tone} 10%,#fff)` }}><Icon d={IC[st.icon]} size={13} />{st.text}</span>
-        </div>
-        {e.held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Waiting on doctor service</Note>}
-        <Track steps={steps} />
-        <div style={{ ...card, padding: "0 14px" }}>
-          {e.claim.settlement && row("For", typeLine(l))}
-          {row("On the bill", [l.ai?.amount ? inr(l.ai.amount) : null, l.ai?.date ? shortDate(l.ai.date) : null, l.ai?.vendor].filter(Boolean).join(" · ") || null)}
-          {row("You entered", `${inr(l.amount)} · ${shortDate(l.date)}`)}
-        </div>
-        {removable(e) && (onRemove || onResend) && (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {/* sent back: it goes again only when the rep says so */}
-            {l.review && onResend && (
-              <button type="button" className="ec-cta" disabled={busy} onClick={onResend} style={{ ...btn.primary, flex: 1, height: 48, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                {busy ? <Spinner size={14} /> : <Icon d={IC.arrow} size={16} />}Send again
-              </button>
-            )}
-            {onRemove && <RemoveBill busy={busy} onRemove={onRemove} />}
-          </div>
-        )}
-      </div>
-      {shown && <BillViewer src={photo.status === "ready" ? photo.url : null} pdf={bf?.kind === "pdf"} error={photo.status === "error" ? photo.error : ""} onClose={() => setShown(false)} />}
-    </Sheet>
+    <>
+      <ClaimPeek conn={conn} frameRef={frameRef} entries={entries} id={open} onId={onOpen} onBill={(f) => setFile(f)} />
+      {file && <FilePreview conn={conn} file={file} files={[file]} onClose={() => setFile(null)} />}
+    </>
   );
 }
 
@@ -320,7 +299,6 @@ export default function ClaimReport({
 
   // settlement approval (16 Nov 2026): the requests and the chain they go up
   const [settle, setSettle] = useState({ requests: [], chain: [], loaded: false, error: "" });
-  const [sending, setSending] = useState(false);
   const [settleTick, setSettleTick] = useState(0);
   useEffect(() => {
     if (!conn) return undefined;
@@ -377,15 +355,14 @@ export default function ClaimReport({
 
   // every added bill not sent yet (a "Checking" one is scored as it goes)
   const unsent = (L.open?.lines || []).filter((l) => l.bill && (!l.state || l.state === "Checking" || l.state === "Checked") && !l.settlement);
-  // a sent-back bill goes again only when the rep says so ("Send again" on it);
-  // the send bar sends the others
-  const fresh = unsent.filter((l) => !l.review);
+  // a sent-back bill goes again only when the rep says so ("Send again" on it).
+  // 10 Dec 2026 (the user): no "Send for approval" bar any more -- adding a bill
+  // sends it, and one the server refused (no permission) cannot be sent from here
   const sentBack = unsent.filter((l) => l.review);
   const [acting, setActing] = useState(""); // the bill being removed / sent again
 
-  const [bill, setBill] = useState(null);
-  // a bill's request, opened from its row (the chain, Take back)
-  const [reqOpen, setReqOpen] = useState(null);
+  // the bill open as a peek card (10 Dec 2026): "b:<line id>"
+  const [peek, setPeek] = useState(null);
   const [sheet, setSheet] = useState(null); // "bill" | "cash"
   const [toast, setToast] = useState(null);
   const tt = useRef(null);
@@ -435,27 +412,6 @@ export default function ClaimReport({
     return out;
   }, [bills, inMonth, help]);
 
-  const send = async () => {
-    // never an empty list: the server would then send every checked bill,
-    // the sent-back ones too
-    if (!fresh.length) return;
-    setSending(true);
-    try {
-      // a bill whose score never got written: score it now, quietly
-      const left = fresh.filter((l) => !l.state || l.state === "Checking").map((l) => l.id);
-      if (left.length) await checkSettlementBills(conn, left).catch((e) => console.warn("[expense-claims] bill score:", e.message));
-      const r = await sendBillsForApproval(conn, fresh.map((l) => l.id));
-      data.reload();
-      setSettleTick((t) => t + 1);
-      const sent = r?.count ? `${r.count} ${r.count === 1 ? "bill" : "bills"} sent for approval · ${inr(r.amount)}` : "Sent for approval";
-      // the bills the server would not send, in its words
-      if (r?.refused?.length) say(`${sent}. Not sent: ${r.refused.join(" ")}`, "error");
-      else say(sent);
-    } catch (e) {
-      say(e.message, "error");
-    }
-    setSending(false);
-  };
   // one bill: sent again as it is (sent back), or removed
   const act = async (l, what) => {
     setActing(l.id);
@@ -465,10 +421,26 @@ export default function ClaimReport({
         const r = await sendBillsForApproval(conn, [l.id]);
         if (r?.refused?.length && !r.count) throw new Error(r.refused.join(" "));
       }
-      setBill(null);
       data.reload();
       setSettleTick((t) => t + 1);
-      say(what === "remove" ? "Bill removed" : "Sent again for approval");
+      say(what === "remove" ? "Bill removed" : "Sent for approval");
+    } catch (e) {
+      say(e.message, "error");
+    }
+    setActing("");
+  };
+  // the bills in the list's order, for the peek cards
+  const peekList = useMemo(() => weeks.flatMap((wk) => wk.es.filter((e) => e.kind === "bill" && e.line?.id).map((e) => {
+    const req = e.line.settlement ? reqById.get(e.line.settlement) : null;
+    return { id: `b:${e.line.id}`, e: { ...e, held: heldOf(e.line), req }, req };
+  })), [weeks, reqById]); // eslint-disable-line react-hooks/exhaustive-deps
+  const takeBack = async (r) => {
+    setActing(r.id);
+    try {
+      await withdrawSettlement(conn, r.id);
+      data.reload();
+      setSettleTick((t) => t + 1);
+      say("Taken back");
     } catch (e) {
       say(e.message, "error");
     }
@@ -531,8 +503,14 @@ export default function ClaimReport({
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <span style={{ fontSize: isDesk ? 44 : 40, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1, color: over ? "#b42318" : "#0b1220", ...tabNum }}>{inr(over || L.balance)}</span>
               <span style={{ fontSize: 14, color: "#5b6576" }}>{over ? "owed to you" : "in hand"}</span>
-              {/* 10 Dec 2026 (the user): beside the amount, not under the button */}
-              {canCash && <button type="button" className="ec-link" onClick={() => setSheet("cash")} style={{ ...link, marginLeft: "auto", alignSelf: "center", flex: "none", padding: "0 12px", borderRadius: 99, background: "#eef3fe" }}><Icon d={IC.wallet} size={14} />Request advance</button>}
+              {/* 10 Dec 2026 (the user): beside the amount, not under the button; a real
+                  button (outlined, with a chevron), not a tag */}
+              {canCash && (
+                <button type="button" className="ec-adv" onClick={() => setSheet("cash")}
+                  style={{ marginLeft: "auto", alignSelf: "center", flex: "none", display: "inline-flex", alignItems: "center", gap: 6, height: 40, padding: "0 8px 0 12px", borderRadius: 12, border: "1.5px solid #2563eb", background: "#fff", color: "#1d4ed8", fontSize: 14, fontWeight: 700, boxShadow: "0 1px 2px rgba(16,24,40,.08)", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  <Icon d={IC.wallet} size={16} />Request advance<Icon d={IC.next} size={16} />
+                </button>
+              )}
             </div>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "#344054" }}>{say1}</p>
             {/* What is still being checked shows as the tag above, not as a step here. */}
@@ -568,16 +546,15 @@ export default function ClaimReport({
                   </div>
                   <span style={{ fontSize: 12.5, color: "#b42318", lineHeight: 1.45 }}>{l.review}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" className="ec-cta" disabled={!!acting || sending} onClick={() => act(l, "send")} style={{ ...btn.primary, height: 44, borderRadius: 12, display: "flex", alignItems: "center", gap: 6 }}>
+                    <button type="button" className="ec-cta" disabled={!!acting} onClick={() => act(l, "send")} style={{ ...btn.primary, height: 44, borderRadius: 12, display: "flex", alignItems: "center", gap: 6 }}>
                       {acting === l.id ? <Spinner size={14} /> : <Icon d={IC.arrow} size={15} />}Send again
                     </button>
-                    <RemoveBill compact busy={!!acting || sending} onRemove={() => act(l, "remove")} />
+                    <RemoveBill compact busy={!!acting} onRemove={() => act(l, "remove")} />
                   </div>
                 </div>
               ))}
             </section>
           )}
-          <SendBar bills={fresh} busy={sending} onSend={send} />
           {settle.error && (
             <Note style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <span>Couldn’t load your requests.</span>
@@ -599,10 +576,9 @@ export default function ClaimReport({
                   </div>
                   {wk.es.map((e, i) => {
                     const req = e.line?.settlement ? reqById.get(e.line.settlement) : null;
-                    // in approval / approved: open its request (the chain, Take back); else the bill
-                    const toReq = req && (req.status === "waiting" || req.status === "approved");
-                    return <Entry key={`${e.kind}|${e.line?.id || e.adv?.id || e.claim?.id}|${i}`} e={e} held={heldOf(e.line)} req={req}
-                      onOpen={() => (toReq ? setReqOpen(req) : setBill({ ...e, held: heldOf(e.line), req }))} />;
+                    const pid = e.kind === "bill" && e.line?.id ? `b:${e.line.id}` : undefined;
+                    return <Entry key={`${e.kind}|${e.line?.id || e.adv?.id || e.claim?.id}|${i}`} e={e} held={heldOf(e.line)} req={req} peek={pid}
+                      onOpen={() => pid && setPeek(pid)} />;
                   })}
                 </div>
               ))}
@@ -615,9 +591,7 @@ export default function ClaimReport({
         </div>}
       </main>
 
-      {reqOpen && conn && <MyRequestSheet conn={conn} r={reqOpen} onClose={() => setReqOpen(null)} onChanged={(m) => { setReqOpen(null); data.reload(); setSettleTick((t) => t + 1); say(m); }} />}
-      {bill && <BillDetail conn={conn} e={bill} onClose={() => setBill(null)} busy={!!acting || sending}
-        onRemove={removable(bill) ? () => act(bill.line, "remove") : null} onResend={removable(bill) && bill.line.review ? () => act(bill.line, "send") : null} />}
+      {conn && <MyBillsPeek conn={conn} frameRef={rootRef} list={peekList} open={peek} busy={!!acting} onOpen={setPeek} onAct={act} onTakeBack={takeBack} />}
       {sheet === "bill" && conn && me && <BillSheet conn={conn} me={me} claims={claims} advances={advances} cashAdvances={cashAdv} today={today} desk={isDesk} onClose={() => setSheet(null)} onSaved={saved} onChecked={data.reload} onHelp={() => setHelpTick((t) => t + 1)} />}
       {helpOpen && conn && <HelpRequestsSheet key={helpFocus || "list"} conn={conn} list={help} desk={isDesk} focus={helpFocus} onClose={() => setHelpOpen(false)} onChanged={loadHelp} />}
       {askOpen && conn && <AskHelpSheet conn={conn} me={me} desk={isDesk} onClose={() => setAskOpen(false)}

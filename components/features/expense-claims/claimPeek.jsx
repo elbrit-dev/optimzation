@@ -9,7 +9,9 @@
  *   entries  [{ id, title, sub, amount, chip: [cls, word], files: [billFile], body(ctx), bar(ctx) }]
  *            ctx = { me, photo(url) } -- photo(url) shows that bill filled in the card
  *   id / onId  the card open (null = closed); rows carry data-peek={id} inside frameRef
- *   onBill(file, files)  a PDF's "Open" (the page's own full-screen viewer) */
+ *   onBill(file, files)  a PDF's "Open" (the page's own full-screen viewer)
+ *   z  set when opened from inside a sheet: "var(--z-sheet)" (the card over the sheet)
+ *   overlay / onOverlayClose  a panel over the card (an edit line), PeekCards' own */
 
 import { useEffect, useMemo, useState } from "react";
 import { PeekCards } from "@/app/survey/components/PeekCards";
@@ -30,6 +32,15 @@ function BillHero({ conn, files, index, grown, onGrow, onIndex, onBill }) {
   const urls = useFileUrls(conn, imgs);
   const pdf = files.find((f) => f.kind !== "image");
   if (!files.length) return <div className="h-14" aria-hidden="true" />;
+  // no photo, only a PDF: a slim strip, not half the card (10 Dec 2026)
+  if (!imgs.length) {
+    return (
+      <button type="button" onClick={(e) => { e.stopPropagation(); if (pdf) onBill?.(pdf, files); }} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white">
+        <span className="grid size-12 place-items-center rounded-xl bg-white/10 text-13 font-extrabold">{pdf?.kind === "pdf" ? "PDF" : "File"}</span>
+        <span className="rounded-full bg-white/15 px-3.5 py-1.5 text-13 font-semibold">Open</span>
+      </button>
+    );
+  }
   return (
     <PeekPhoto
       photos={imgs.map((f) => ({ id: f.url, src: urls[f.url], alt: f.name }))}
@@ -49,7 +60,7 @@ function BillHero({ conn, files, index, grown, onGrow, onIndex, onBill }) {
   );
 }
 
-export function ClaimPeek({ conn, frameRef, entries, id, onId, onBill }) {
+export function ClaimPeek({ conn, frameRef, entries, id, onId, onBill, z = null, overlay = null, onOverlayClose }) {
   const [mi, setMi] = useState({}); // id -> the photo shown
   const [big, setBig] = useState(null); // the card whose photo fills it
   const idx = entries.findIndex((e) => e.id === id);
@@ -66,6 +77,9 @@ export function ClaimPeek({ conn, frameRef, entries, id, onId, onBill }) {
   return (
     <PeekCards
       open={idx >= 0}
+      z={z}
+      overlay={overlay}
+      onOverlayClose={onOverlayClose}
       frame={frameRef}
       originOf={(eid) => frameRef.current?.querySelector(`[data-peek="${CSS.escape(eid)}"]`) || null}
       entries={entries}
@@ -82,8 +96,8 @@ export function ClaimPeek({ conn, frameRef, entries, id, onId, onBill }) {
       body={(e, me) => (
         <div className="flex flex-col gap-3 px-1 pb-4 pt-1">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="min-w-0 text-[19px] font-bold leading-6 text-heading">{e.title}</h3>
-            {e.amount != null ? <span className="mt-0.5 shrink-0 text-[17px] font-bold tabular-nums text-heading">{inr(e.amount)}</span> : null}
+            <h3 className="min-w-0 text-[19px] font-bold leading-6 text-[#0b1220]">{e.title}</h3>
+            {e.amount != null ? <span className="mt-0.5 shrink-0 text-[17px] font-bold tabular-nums text-[#0b1220]">{inr(e.amount)}</span> : null}
           </div>
           {(e.sub || e.chip?.[1]) && (
             <p className="-mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-ds-secondary">

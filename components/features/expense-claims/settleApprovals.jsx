@@ -480,7 +480,7 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
   const [sheet, setSheet] = useState(null); // { k: "req" | "advances" | "bulk", r, reject }
   const [peek, setPeek] = useState(null); // a bill open as a peek card: { id, reject }
   const frameRef = useRef(null);
-  const seq = []; // the bills in the order the list shows them (the peek cards swipe through these)
+  const seq = []; // the bills and advances in the order the list shows them (the peek cards swipe through these)
 
   const inMonth = (r) => !month || dayOf(r).startsWith(month);
   const scope = all.filter(inMonth);
@@ -550,9 +550,10 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
       : groupBy === "person" ? `${dayName(dayOf(r))} · ${typeKey(r)[1]}${r.doctorName ? ` · ${drName(r.doctorName)}` : ""}`
       : groupBy === "day" ? `${r.employeeName} · ${r.hq || r.team} · ${typeKey(r)[1]}`
       : `${dayName(dayOf(r))} · ${r.employeeName} · ${typeKey(r)[1]}`;
-    if (r.kind !== "cash") seq.push(r);
-    const open = () => (r.kind === "cash" ? setSheet({ k: "req", r }) : setPeek({ id: r.id }));
-    const openReject = (e) => { e.stopPropagation(); if (r.kind === "cash") setSheet({ k: "req", r, reject: true }); else setPeek({ id: r.id, reject: true }); };
+    // 10 Dec 2026 (the user): advances open as peek cards too, in the same run as the bills
+    seq.push(r);
+    const open = () => setPeek({ id: r.id });
+    const openReject = (e) => { e.stopPropagation(); setPeek({ id: r.id, reject: true }); };
     if (desk) {
       // desktop: one dense line per bill -- who / what, the check, amount, action
       const s = scoreOf(r);
@@ -831,14 +832,10 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
       {mainCol}
       </>}
 
-      {sheet?.k === "req" && (
-        <RequestSheet key={sheet.r.id} conn={conn} r={sheet.r} me={me} ceo={ceoMode} desk={desk} startReject={!!sheet.reject} onBill={onBill}
-          onClose={() => setSheet(null)} onDone={(m) => { setSheet(null); onDone?.(m); }} />
-      )}
       <SettlePeek conn={conn} frameRef={frameRef} list={seq} open={peek} me={me} onOpen={setPeek} onBill={onBill} onDone={onDone} />
       {sheet?.k === "advances" && (
-        <AdvancesSheet list={selAdv} busy={busy} desk={desk} onClose={() => setSheet(null)}
-          onOpen={(r, reject) => setSheet({ k: "req", r, reject })} onApprove={(rs) => approve(rs, "")} />
+        <AdvancesSheet conn={conn} me={me} list={selAdv} busy={busy} desk={desk} onClose={() => setSheet(null)}
+          onApprove={(rs) => approve(rs, "")} onBill={onBill} onDone={onDone} />
       )}
       {sheet?.k === "bulk" && (
         <BulkSheet list={scopeBills.filter((r) => r._v === "need")} where={month ? monthName(month) : "your list"} ceo={ceoMode} busy={busy} desk={desk}
@@ -851,6 +848,7 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
 /* ------------------------------- sheets ---------------------------------- */
 
 const REASONS = ["Personal expense", "Duplicate bill", "Amount does not match", "Not a company expense", "Bill unreadable", "Other"];
+const CASH_REASONS = ["Not needed", "Too high", "Cash in hand", "Other"];
 
 /* the bill's photo, in the design's striped box; "Full size" opens the preview */
 function BillBox({ conn, r, onBill }) {
@@ -873,45 +871,6 @@ function BillBox({ conn, r, onBill }) {
         <button type="button" onClick={() => onBill(f, files)}>Full size</button>
       </div>
     </div>
-  );
-}
-
-function RequestSheet({ conn, r, me, ceo, desk, startReject, onBill, onClose, onDone }) {
-  const [rejecting, setRejecting] = useState(startReject);
-  const [reason, setReason] = useState("");
-  const [other, setOther] = useState("");
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const need = r._v === "need";
-  const held = serviceHeld(r);
-  const cash = r.kind === "cash";
-  const why = reason === "Other" ? other.trim() : reason;
-
-  const go = async (decision) => {
-    setError("");
-    if (decision === "Reject" && !why) return setError("Pick a reason.");
-    setBusy(decision === "Approve" ? "Approving…" : "Rejecting…");
-    try {
-      onDone(await decideOne(conn, r, decision, why));
-    } catch (e) {
-      setBusy("");
-      setError(e.message);
-    }
-  };
-
-  const footer = !need ? (
-    <button type="button" className="ec-ghost" onClick={onClose} style={{ ...btn.ghost, flex: 1 }}>Close</button>
-  ) : <DecideButtons r={r} rejecting={rejecting} busy={busy} why={why} held={held} onBack={() => { setRejecting(false); setError(""); }} onReject={() => setRejecting(true)} onGo={go} />;
-
-  return (
-    <Sheet title={rejecting ? "Reject" : cash ? "Advance request" : need ? "Your decision" : "Bill"} sub={`${r.id} · sent ${when(r.created)}`} onClose={busy ? () => {} : onClose}
-      maxWidth={desk ? 600 : 560} footer={footer}>
-      <div className="sa-sh">
-        {rejecting ? <RejectPick r={r} reason={reason} setReason={setReason} other={other} setOther={setOther} />
-          : <ReqInfo conn={conn} r={r} me={me} onBill={onBill} />}
-        {error && <Note>{error}</Note>}
-      </div>
-    </Sheet>
   );
 }
 
@@ -947,10 +906,10 @@ function RejectPick({ r, reason, setReason, other, setOther }) {
   return <>
     <div className="approval bad">
       <span className="sev" style={{ color: "#b42318" }}><Icon d={IC.x} size={20} /></span>
-      <div><strong>{cash ? r.purpose || "Advance request" : r.bills[0]?.title || "Bill"} · {inr(r.amount)}</strong><p>{r.employeeName} sees the reason. Final.</p></div>
+      <div><strong>Pick a reason</strong><p>{r.employeeName} sees it · final</p></div>
     </div>
     <div className="reasons">
-      {REASONS.map((x) => <button key={x} type="button" aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}
+      {(cash ? CASH_REASONS : REASONS).map((x) => <button key={x} type="button" aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}
     </div>
     {reason === "Other" && (
       <div className="field">
@@ -984,7 +943,7 @@ function ReqInfo({ conn, r, me, onBill, photo = true }) {
         p: b?.reason ? proofOf(b.reason).text : score >= 90 ? "Total and date match the bill." : "" };
 
   return <>
-    {cash ? (
+    {cash ? (photo &&
       <div className="advhead"><small>Advance request</small><strong>{inr(r.amount)}</strong><span>{r.purpose || "—"} · sent {shortDate(String(r.created).slice(0, 10))}</span></div>
     ) : photo ? <BillBox conn={conn} r={r} onBill={onBill} /> : null}
     <ChainLine r={r} me={me} />
@@ -994,14 +953,16 @@ function ReqInfo({ conn, r, me, onBill, photo = true }) {
         <p>{[cash ? "" : r.employeeName, r.hq, byTeamName(r), cash ? "" : typeKey(r)[1]].filter(Boolean).join(" · ")}</p>
       </div>
     )}
-    <div className={`approval ${box.cls}`}>
-      <span className="sev" style={{ color: box.color }}><Icon d={box.icon} size={20} /></span>
-      <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}</div>
-    </div>
+    {!(cash && !photo && box.cls === "adv") && (
+      <div className={`approval ${box.cls}`}>
+        <span className="sev" style={{ color: box.color }}><Icon d={box.icon} size={20} /></span>
+        <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}</div>
+      </div>
+    )}
     {need && held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>{HELD_NOTE}{r.service?.state ? ` · ${r.service.state.toLowerCase()}` : ""}</Note>}
     {r.resent && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Sent again · rejected before{r.resent.by ? ` by ${r.resent.by}` : ""}{r.resent.note ? `: “${r.resent.note}”` : ""}</Note>}
     {r.type === "Doctor service" && (r.service || held) && <TypeInfo r={r} />}
-    <div className="kvt" aria-label="Details">
+    {!(cash && !photo) && <div className="kvt" aria-label="Details">
       {cash ? <>
         <div><small>Purpose</small><b>{r.purpose || "—"}</b><span /></div>
         <div><small>Amount</small><b>{inr(r.amount)}</b><span /></div>
@@ -1013,7 +974,7 @@ function ReqInfo({ conn, r, me, onBill, photo = true }) {
         <div><small>Type</small><b>{typeLine(r) || "Own"}</b><span /></div>
       </>}
       <div><small>Sent</small><b>{when(r.created)}</b><span /></div>
-    </div>
+    </div>}
     {r.steps.some((s) => s.note) && (
       <div className="steps">
         {r.steps.filter((s) => s.note).map((s, i) => <span key={i}><b>{s.name}</b> ({shortLevel(s.level)}): {s.note}</span>)}
@@ -1027,8 +988,8 @@ const byTeamName = (r) => (r.team && r.team !== r.hq ? r.team : "");
 
 /* 10 Dec 2026 (the user): a bill opens as a Blinkit peek card (claimPeek.jsx) -- the photo on top,
    the same details as the sheet under it, Reject / Approve in the bar; swipe for the next bill in
-   the list. A decision moves on to the next card. Advance requests keep their sheet. */
-function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone }) {
+   the list. A decision moves on to the next card still waiting on you; none left, it closes. */
+function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone, z = null }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [other, setOther] = useState("");
@@ -1042,12 +1003,13 @@ function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone }) 
     setError("");
     if (decision === "Reject" && !why) return setError("Pick a reason.");
     const at = list.findIndex((x) => x.id === r.id);
-    const next = list[at + 1]?.id || list[at - 1]?.id || null;
+    const mine = (x) => x._v === "need";
+    const next = list.slice(at + 1).find(mine)?.id || list.slice(0, at).reverse().find(mine)?.id || null;
     setBusy(decision === "Approve" ? "Approving…" : "Rejecting…");
     try {
       const msg = await decideOne(conn, r, decision, why);
       setBusy("");
-      onOpen(next ? { id: next } : null);
+      onOpen((cur) => (cur?.id === r.id ? (next ? { id: next } : null) : cur)); // closed or swiped meanwhile: left alone
       onDone(msg);
     } catch (e) {
       setBusy("");
@@ -1058,8 +1020,9 @@ function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone }) 
     const [cls, txt] = statusText(r);
     return {
       id: r.id,
-      title: r.bills[0]?.title || "Bill",
-      sub: [r.employeeName, dayName(dayOf(r)), typeKey(r)[1]].filter(Boolean).join(" · "),
+      title: r.kind === "cash" ? r.purpose || "Advance request" : r.bills[0]?.title || "Bill",
+      sub: r.kind === "cash" ? [r.employeeName, "Advance", `sent ${shortDate(String(r.created).slice(0, 10))}`].filter(Boolean).join(" · ")
+        : [r.employeeName, dayName(dayOf(r)), typeKey(r)[1]].filter(Boolean).join(" · "),
       amount: r.amount,
       chip: [cls, txt],
       files: r.bills.map((x) => billFile(x.bill)).filter(Boolean),
@@ -1080,10 +1043,14 @@ function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone }) 
       )),
     };
   });
-  return <ClaimPeek conn={conn} frameRef={frameRef} entries={entries} id={oid} onId={(id) => onOpen(id ? { id } : null)} onBill={onBill} />;
+  return <ClaimPeek conn={conn} frameRef={frameRef} entries={entries} id={oid} onId={(id) => onOpen(id ? { id } : null)} onBill={onBill} z={z} />;
 }
 
-function AdvancesSheet({ list, busy, desk, onClose, onOpen, onApprove }) {
+/* 10 Dec 2026 (the user): an advance opens as a peek card over this sheet (z = the sheet's layer), swiping
+   through the advances in this list */
+function AdvancesSheet({ conn, me, list, busy, desk, onClose, onApprove, onBill, onDone }) {
+  const [peek, setPeek] = useState(null);
+  const frameRef = useRef(null);
   const sorted = list.slice().sort((x, y) => (y._v === "need") - (x._v === "need") || String(y.created).localeCompare(String(x.created)));
   const need = sorted.filter((r) => r._v === "need");
   return (
@@ -1093,12 +1060,12 @@ function AdvancesSheet({ list, busy, desk, onClose, onOpen, onApprove }) {
           {busy ? <><Spinner />{busy}</> : <><Icon d={IC.check} size={18} sw={2.4} />{need.every(toCeo) ? "Send" : "Approve"} all {need.length} · {inrS(sum(need))}</>}
         </button>
       ) : <button type="button" className="ec-ghost" onClick={onClose} style={{ ...btn.ghost, flex: 1 }}>Close</button>}>
-      <div className="sa-sh">
+      <div className="sa-sh" ref={frameRef}>
         <div className="sa advlist" style={{ display: "block", maxWidth: "none" }}>
           {sorted.map((r, i) => {
             const [st, txt] = statusText(r);
             return (
-              <div key={r.id} className="brow" role="button" tabIndex={0} style={{ gridTemplateColumns: "36px 1fr auto", borderTop: i ? undefined : 0 }} onClick={() => onOpen(r)} onKeyDown={(e) => { if (e.key === "Enter") onOpen(r); }}>
+              <div key={r.id} data-peek={r.id} className="brow" role="button" tabIndex={0} style={{ gridTemplateColumns: "36px 1fr auto", borderTop: i ? undefined : 0 }} onClick={() => setPeek({ id: r.id })} onKeyDown={(e) => { if (e.key === "Enter") setPeek({ id: r.id }); }}>
                 <Av name={r.employeeName} size={36} />
                 <span className="m">
                   <strong>{r.purpose || "Advance request"}</strong>
@@ -1108,7 +1075,7 @@ function AdvancesSheet({ list, busy, desk, onClose, onOpen, onApprove }) {
                   <b>{inr(r.amount)}</b>
                   {r._v === "need" ? (
                     <span className="pair">
-                      <button type="button" className="quick rej" disabled={!!busy} aria-label="Reject" onClick={(e) => { e.stopPropagation(); onOpen(r, true); }}><Icon d={IC.x} size={13} sw={2.5} /></button>
+                      <button type="button" className="quick rej" disabled={!!busy} aria-label="Reject" onClick={(e) => { e.stopPropagation(); setPeek({ id: r.id, reject: true }); }}><Icon d={IC.x} size={13} sw={2.5} /></button>
                       <button type="button" className="quick" style={{ height: 28, padding: "0 10px", fontSize: 12.5 }} disabled={!!busy} aria-label="Approve" onClick={(e) => { e.stopPropagation(); onApprove([r]); }}><Icon d={IC.check} size={13} sw={2.5} />{toCeo(r) ? "Send" : "Approve"}</button>
                     </span>
                   ) : <small className={st}>{txt}</small>}
@@ -1119,6 +1086,8 @@ function AdvancesSheet({ list, busy, desk, onClose, onOpen, onApprove }) {
           {!sorted.length && <div className="empty flat">No advance requests in this view.</div>}
         </div>
       </div>
+      {/* inside the sheet (its React tree): a tap on the card is not a tap outside the sheet */}
+      <SettlePeek conn={conn} frameRef={frameRef} list={sorted} open={peek} me={me} onOpen={setPeek} onBill={onBill} onDone={onDone} z="var(--z-sheet)" />
     </Sheet>
   );
 }
