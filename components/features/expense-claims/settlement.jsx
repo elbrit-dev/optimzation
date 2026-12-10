@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { approveSettlements, decideSettlement, rejectSettlements, withdrawSettlement } from "./data/claimsApi";
 import { RISK, inr, salaryWord, shortDate } from "./model";
-import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, card, ell, label, tabNum } from "./ui";
+import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, card, ell, label, tabNum, useFileUrl } from "./ui";
 
 /* Settlement approval (16 Nov 2026), the app's side: a request -- the rep's
  * AI-checked bills, or a cash advance -- goes up their reporting line, BE >
@@ -254,7 +254,7 @@ export function MyRequests({ conn, requests, onChanged }) {
 /* A request in four steps (26 Nov 2026, the user): Submitted -> Approval (the
    managers; who has it now) -> Verified (the CEO; a doctor bill's one approval
    verifies it) -> Settlement (paid). */
-function fourSteps(r) {
+export function fourSteps(r) {
   const steps = r.steps || [];
   const ceoAt = steps.length && steps[steps.length - 1].level === "CEO" ? steps.length - 1 : -1;
   const mgrs = ceoAt >= 0 ? steps.slice(0, ceoAt) : steps;
@@ -288,6 +288,61 @@ function fourSteps(r) {
   return out;
 }
 
+/* The four steps in one line on a bill's row (10 Dec 2026, the user: the
+   status timeline outside, no approver chain): Submitted › Approval ›
+   Verified › Settlement, each ticked, now (with the approver's level) or to come.
+   Short words so the four fit one line on a phone: Sent › Approved › Verified › Paid. */
+const STEP_WORD = {
+  Submitted: { done: "Sent" },
+  Approval: { done: "Approved", fail: "Rejected", next: "Approval" },
+  Verified: { done: "Verified", now: "With CEO", next: "Verified" },
+  Settlement: { done: "Paid", now: "To pay", next: "Paid" },
+};
+export function StepLine({ r }) {
+  const cur = r.steps?.[r.step];
+  const nowApproval = serviceHeld(r) ? "Waiting" : cur?.level && cur.level !== "CEO" ? `With ${cur.level}` : "Approval";
+  return (
+    <ol aria-label="Bill status" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", alignItems: "center", rowGap: 4 }}>
+      {fourSteps(r).map((s, i) => {
+        const ok = s.at === "done", no = s.at === "fail", now = s.at === "now";
+        const tone = ok ? "#067647" : no ? "#b42318" : now ? "#b54708" : "#98a2b3";
+        const word = s.k === "Approval" && now ? nowApproval : STEP_WORD[s.k]?.[s.at] || s.k;
+        return (
+          <li key={s.k} aria-current={now ? "step" : undefined} title={`${s.k}: ${s.v}`} style={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {i > 0 && <span aria-hidden style={{ width: 4, height: 1.5, borderRadius: 1, background: ok || now ? "#a6f4c5" : "#e4e7ec" }} />}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: "2px 5px", borderRadius: 99, fontSize: 10.5, fontWeight: 700, color: tone, background: ok ? "#ecfdf3" : no ? "#fef3f2" : now ? "#fffaeb" : "#f2f4f7", boxShadow: now ? "0 0 0 1.5px #f79009" : "none", whiteSpace: "nowrap" }}>
+              {ok ? <Icon d={IC.check} size={10} sw={3} /> : no ? <Icon d={IC.x} size={10} sw={3} /> : now ? <span style={{ width: 6, height: 6, borderRadius: 99, background: "#f79009" }} /> : null}
+              {word}<span style={SR}>{`, ${s.v}`}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/* The bill first (10 Dec 2026, the user: as on the approval pages): the photo,
+   big, at the top of an opened bill; a tap opens it full size. */
+export function BillPhoto({ conn, file, count = 1, caption, onOpen }) {
+  const img = file?.kind === "image";
+  const { status, url } = useFileUrl(img ? conn : null, img ? file : null);
+  if (!file) return null;
+  return (
+    <div style={{ ...card, padding: 0, overflow: "hidden" }}>
+      <button type="button" onClick={onOpen} aria-label="Open the bill" style={{ display: "grid", placeItems: "center", width: "100%", height: 220, padding: 10, border: 0, cursor: "zoom-in", background: "repeating-linear-gradient(45deg,#f7f8fa 0 10px,#eaecf0 10px 11px)" }}>
+        {img && status === "ready" ? <img src={url} alt="The bill" style={{ maxWidth: "100%", maxHeight: 200, objectFit: "contain", borderRadius: 4, background: "#fff", boxShadow: "0 8px 20px -10px rgba(0,0,0,.5)" }} />
+          : img && status === "loading" ? <Spinner size={20} />
+          : img && status === "error" ? <span style={{ fontSize: 13, color: "#b42318" }}>Couldn’t load the photo</span>
+          : <span style={{ fontSize: 14, fontWeight: 800, color: file.kind === "pdf" ? "#b42318" : "#475467" }}>{file.kind === "pdf" ? "PDF" : <Icon d={IC.file} size={24} />}</span>}
+      </button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 8px 6px 12px", fontSize: 12.5, color: "#5b6576", borderTop: "1px solid #eaecf0" }}>
+        <span style={{ minWidth: 0, ...ell }}>{[caption, count > 1 ? `${count} photos` : ""].filter(Boolean).join(" · ")}</span>
+        <button type="button" onClick={onOpen} style={{ flex: "none", height: 32, padding: "0 8px", border: 0, borderRadius: 8, background: "transparent", color: "#1d4ed8", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Full size</button>
+      </div>
+    </div>
+  );
+}
+
 /* One of my requests, opened: the chain as a timeline, the bills (no score --
    that is for the approvers), the reason it came back, and Take back while
    nobody has approved it yet. */
@@ -307,7 +362,8 @@ export function MyRequestSheet({ conn, r, onClose, onChanged }) {
       setBusy(false);
     }
   };
-  const files = r.bills.map((b) => billFile(b.bill)).filter(Boolean);
+  // built once: a fresh file object each render re-runs useFileUrl (the 9 Dec freeze)
+  const files = useMemo(() => r.bills.map((b) => billFile(b.bill)).filter(Boolean), [r.bills]);
   return (
     <>
       <Sheet title={kindWord(r)} sub={`${inr(r.amount)} · sent ${when(r.created)}`} onClose={busy ? () => {} : onClose} desktop="dialog" maxWidth={560} body="#f4f5f7"
@@ -316,6 +372,8 @@ export function MyRequestSheet({ conn, r, onClose, onChanged }) {
           <button type="button" className="ec-cta" disabled={busy} onClick={onClose} style={{ ...btn.primary, flex: 1 }}>Close</button>
         </> : <button type="button" className="ec-cta" onClick={onClose} style={{ ...btn.primary, flex: 1 }}>Close</button>}>
         <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+          {/* the bill first (10 Dec 2026, the user), then the rest */}
+          {r.kind !== "cash" && files[0] && <BillPhoto conn={conn} file={files[0]} count={files.length} caption={r.bills[0]?.date ? shortDate(r.bills[0].date) : ""} onOpen={() => setPreview(files[0])} />}
           {err && <Note>{err}</Note>}
           {serviceHeld(r) && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Waiting on doctor service</Note>}
           {r.status === "rejected" && r.note && (
@@ -362,7 +420,7 @@ export function MyRequestSheet({ conn, r, onClose, onChanged }) {
                 const f = billFile(b.bill);
                 return (
                   <div key={b.row || i} style={{ display: "flex", gap: 12, padding: "10px 0", borderTop: i ? "1px solid #eef1f5" : 0, alignItems: "center" }}>
-                    {f ? <BillThumb conn={conn} file={f} w={44} h={54} onOpen={() => setPreview(f)} /> : <span style={{ width: 44, height: 54, borderRadius: 8, background: "#f2f4f7", display: "grid", placeItems: "center", color: "#98a2b3" }}><Icon d={IC.file} size={16} /></span>}
+                    {r.bills.length === 1 ? null : f ? <BillThumb conn={conn} file={f} w={44} h={54} onOpen={() => setPreview(f)} /> : <span style={{ width: 44, height: 54, borderRadius: 8, background: "#f2f4f7", display: "grid", placeItems: "center", color: "#98a2b3" }}><Icon d={IC.file} size={16} /></span>}
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                       <b style={{ fontSize: 13.5, ...ell }}>{b.title}</b>
                       <span style={{ fontSize: 12, color: "#5b6576" }}>{shortDate(b.date)}</span>

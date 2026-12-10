@@ -156,7 +156,11 @@ DEFAULTS = {
     # the bill -- any kind, no doctor, and may ask for cash up front. The TA/DA
     # block (a hotel, food, fuel or travel bill is not an own expense) is only up to RBM.
     "field_levels": ["BE", "ABM", "RBM", "SRBM", "DEPUTY RBM", "SM", "ZSM", "GM"],
-    "ta_da_levels": ["BE", "ABM", "RBM", "SRBM", "DEPUTY RBM"],
+    # 9 Dec 2026 (the user): settlement is for RBM and above -- a BE or ABM adds
+    # no bill, sends none and asks for no cash (bills already sent still finish
+    # their approvals); RBM, SRBM and DEPUTY RBM claim any kind, as SM / ZSM do
+    "ta_da_levels": ["BE", "ABM"],
+    "no_settle_levels": ["BE", "ABM"],
     # the bill kinds: own = a rep may claim it as their own expense; ta_da =
     # paid in the monthly TA/DA claim, so never as an own settlement (only
     # when spent on a doctor). First word match wins (whole words).
@@ -960,6 +964,18 @@ if emp:
     MY_LEVEL = str(level_of(sd_emp.get("custom_role_profile"), sd_emp.get("designation"), me, CEO_USER, CEO_DESIGNATION, LEVELS)).upper()
 FIELD = MY_LEVEL in BOOKING["field_levels"]
 TA_DA_BLOCK = MY_LEVEL in BOOKING["ta_da_levels"]
+# 9 Dec 2026 (the user): no settlement for a BE or ABM -- RBM and above only
+NO_SETTLE = MY_LEVEL in BOOKING["no_settle_levels"]
+if NO_SETTLE and action in ("add_bill", "send_bills", "send_cash"):
+    frappe.throw("Settlement is for RBM and above.", frappe.PermissionError)
+# 2 Dec 2026 (the user): the bills' date window (Bills from / Bills to) is for the
+# field staff only -- office staff (PMT, HR, IT, ...) add and send a bill of the
+# last 2 months and this month up to today (on 2 Dec: 1 Oct - 2 Dec), never a
+# future date; it goes through the approvals as usual
+if not FIELD:
+    BILLS_FROM = str(frappe.utils.add_months(frappe.utils.get_first_day(frappe.utils.today()), -2))[:10]
+    BILLS_TO = ""
+    WINDOW_TEXT = "Settlement is open only for bills dated " + frappe.utils.formatdate(BILLS_FROM, "d MMM yyyy") + " to today."
 
 
 def new_request(emp, me, kind, amount, purpose, claim, advance, bills, chain, extra=None):
@@ -1530,7 +1546,7 @@ elif action == "settings":
                                   "service_needs_record": bool(BOOKING["service_needs_record"]), "max_amount": BILL_MAX_AMOUNT,
                                   "paid_with_salary": not BOOKING.get("book_on_approval"),
                                   "max_age_days": BILL_MAX_AGE_DAYS, "bills_from": BILLS_FROM or None, "bills_to": BILLS_TO or None, "window_text": WINDOW_TEXT or None, "can_request_cash": bool(emp) and (str(lv).upper() in BOOKING["advance_levels"] or not FIELD),
-                                  "level": lv, "field": FIELD, "ta_da_block": TA_DA_BLOCK, "all_kinds": every, "doctor_ready": {"activity": bool(BOOKING["activity_account"]), "service": bool(BOOKING["service_account"])}}
+                                  "level": lv, "field": FIELD, "ta_da_block": TA_DA_BLOCK, "settle_open": not NO_SETTLE, "all_kinds": every, "doctor_ready": {"activity": bool(BOOKING["activity_account"]), "service": bool(BOOKING["service_account"])}}
 
 elif action == "doctors":
     # the caller's doctors matching q (the Lead permission rules apply)

@@ -158,7 +158,7 @@ export function BillSheet({ conn, me, claims = [], advances = [], cashAdvances =
     if (settings?.billsTo && date === todayIso && todayIso > hiIso) setDate(hiIso);
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   /* BY ROLE (26 Nov 2026, the user): only the field roles (BE to SM / ZSM, and
-     GM) pick Own / For a doctor; the TA/DA block is only up to RBM. Everyone
+     GM) pick Own / For a doctor; the TA/DA block was up to RBM (since 9 Dec 2026 the server sends it for nobody who can add a bill: RBM claims any kind, as SM). Everyone
      else (back office, CEO) just adds the bill -- no tabs, any kind (still
      picked off the bill), no TA/DA block. An older server sends neither: as before. */
   // the tabs wait for the settings, so a back-office login never sees them flash
@@ -230,7 +230,7 @@ export function BillSheet({ conn, me, claims = [], advances = [], cashAdvances =
     if (!read || read.busy || read.wrong || !settings) return;
     // picked by hand: kept, unless the other tab does not offer it
     if (kindPicked.current) { if (kind && !kindList.includes(kind)) { setKind(""); kindPicked.current = false; } else return; }
-    // a TA/DA bill: no own kind up to RBM (it cannot be sent anyway); for a doctor, from SM up and off the field, its TA/DA kind
+    // a TA/DA bill: no own kind where the server blocks TA/DA (since 9 Dec 2026 nobody who can add a bill); for a doctor, from SM up and off the field, its TA/DA kind
     const td = taDaKindOf([read.readerKind, read.readTitle], settings.taDaKinds);
     if (td && !kindList.includes(td)) { setKind(""); setKindAuto(false); return; }
     if (td) { setKind(td); setKindAuto(true); return; }

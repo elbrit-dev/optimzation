@@ -6,7 +6,7 @@ import { Dialog } from "@/design-system";
 import { useClaims } from "./data/useClaims";
 import { CASH_REQUESTS, cashAdvancesOf, checkSettlementBills, fetchMySettlements, fetchSettlementSettings, listBillHelp, removeSettlementBill, sendBillsForApproval } from "./data/claimsApi";
 import { AskHelpSheet, HelpRequestsSheet, askHighlight, helpHighlight } from "./helpRequests";
-import { ChainTrack, MyRequestSheet, MyRequests, SendBar, serviceHeld, typeLine, waitingOn } from "./settlement";
+import { BillPhoto, MyRequestSheet, MyRequests, SendBar, StepLine, serviceHeld, typeLine, waitingOn } from "./settlement";
 import { CSS, FONT_HREF, Highlights, IC, Icon, Note, Rail, Sheet, Spinner, billFile, btn, card, ell, tabNum, useFileUrl } from "./ui";
 import { BillSheet, CashSheet } from "./sheets";
 import { BILL_STATE, MON, WD, billState, dateOf, inr, ledger, monthKey, monthLabel, salaryWord, shortDate, weeksOf } from "./model";
@@ -119,18 +119,19 @@ function Entry({ e, held, req, onOpen }) {
         <span style={{ display: "block", fontSize: 14, fontWeight: 600, ...ell }}>{e.line.note || e.line.type}</span>
         {/* the settlement type (23 Nov 2026): Own · kind, or the doctor */}
         {e.claim.settlement && <span style={{ display: "block", fontSize: 12, color: "#5b6576", ...ell }}>{typeLine(e.line)}</span>}
-        {/* 26 Nov 2026 (the user): the chain below already shows who has it -- no "With X" line */}
-        {!(who && req.steps?.length > 0) && (
+        {/* 10 Dec 2026 (the user): the status timeline below (no approver chain) -- no status line beside it */}
+        {!(req && req.steps?.length > 0 && !back && !held) && (
         <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: status.tone, minWidth: 0 }}>
           <span style={{ flex: "none", display: "flex" }}><Icon d={IC[status.icon]} size={12} /></span><span style={{ minWidth: 0, ...ell }}>{status.text}{status.where ? <span style={{ color: "#8a93a3", fontWeight: 500 }}> · {status.where}</span> : null}</span>
         </span>
         )}
-        {req && req.steps?.length > 0 && !back && <span style={{ marginTop: 2 }}><ChainTrack r={req} compact /></span>}
       </span>
       <span style={{ textAlign: "right" }}>
         <b style={{ display: "block", fontSize: 15, whiteSpace: "nowrap", color: back ? "#98a2b3" : "#0b1220", textDecoration: back ? "line-through" : "none", ...tabNum }}>− {inr(e.amount)}</b>
         <span style={{ fontSize: 11, whiteSpace: "nowrap", color: back ? "#b42318" : counted && e.bal < 0 ? "#b42318" : "#8a93a3" }}>{side}</span>
       </span>
+      {/* the four steps under the bill, the row's full width (one line on a phone) */}
+      {req && req.steps?.length > 0 && !back && <span style={{ gridColumn: "2 / -1", marginTop: -4 }}><StepLine r={req} /></span>}
     </button>
   );
 }
@@ -272,6 +273,8 @@ function BillDetail({ conn, e, onClose, busy, onRemove, onResend }) {
   return (
     <Sheet title={l.note || "Bill"} sub={e.claim.settlement ? shortDate(l.date) : `${shortDate(l.date)} · ${e.claim.id}`} onClose={onClose} desktop="dialog" maxWidth={480}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "16px 20px 22px" }}>
+        {/* the bill first (10 Dec 2026, the user), as on the approval pages */}
+        {l.bill && <BillPhoto conn={conn} file={bf} caption={shortDate(l.date)} onOpen={view} />}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <span style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.04em", ...tabNum }}>{inr(l.amount)}</span>
           <span style={{ display: "flex", alignItems: "center", gap: 5, flex: "none", padding: "4px 10px", borderRadius: 99, fontSize: 12.5, fontWeight: 700, color: st.tone, background: `color-mix(in srgb,${st.tone} 10%,#fff)` }}><Icon d={IC[st.icon]} size={13} />{st.text}</span>
@@ -283,11 +286,6 @@ function BillDetail({ conn, e, onClose, busy, onRemove, onResend }) {
           {row("On the bill", [l.ai?.amount ? inr(l.ai.amount) : null, l.ai?.date ? shortDate(l.ai.date) : null, l.ai?.vendor].filter(Boolean).join(" · ") || null)}
           {row("You entered", `${inr(l.amount)} · ${shortDate(l.date)}`)}
         </div>
-        {l.bill && (
-          <button type="button" className="ec-ghost" onClick={view} style={{ ...btn.ghost, height: 48, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-            <Icon d={IC.eye} size={16} />View the bill
-          </button>
-        )}
         {removable(e) && (onRemove || onResend) && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             {/* sent back: it goes again only when the rep says so */}
@@ -533,6 +531,8 @@ export default function ClaimReport({
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <span style={{ fontSize: isDesk ? 44 : 40, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1, color: over ? "#b42318" : "#0b1220", ...tabNum }}>{inr(over || L.balance)}</span>
               <span style={{ fontSize: 14, color: "#5b6576" }}>{over ? "owed to you" : "in hand"}</span>
+              {/* 10 Dec 2026 (the user): beside the amount, not under the button */}
+              {canCash && <button type="button" className="ec-link" onClick={() => setSheet("cash")} style={{ ...link, marginLeft: "auto", alignSelf: "center", flex: "none", padding: "0 12px", borderRadius: 99, background: "#eef3fe" }}><Icon d={IC.wallet} size={14} />Request advance</button>}
             </div>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "#344054" }}>{say1}</p>
             {/* What is still being checked shows as the tag above, not as a step here. */}
@@ -543,11 +543,6 @@ export default function ClaimReport({
               {L.requested > 0 && <Step k="Requested" v={`+ ${inr(L.requested)}`} color="#b54708" soft="#fffaeb" dashed small="waiting for approval" />}
             </Rail>
             <button type="button" className="ec-cta" onClick={() => setSheet("bill")} style={{ ...btn.primary, height: 52, borderRadius: 14, fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 2 }}><Icon d={IC.camera} size={20} />Scan a bill</button>
-            {canCash && (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, color: "#c0c5cf" }}>
-                <button type="button" className="ec-link" onClick={() => setSheet("cash")} style={link}><Icon d={IC.wallet} size={14} />Request advance</button>
-              </div>
-            )}
           </section>
 
           {/* the Highlights right after the hero (24 Nov 2026, the user) -- the
