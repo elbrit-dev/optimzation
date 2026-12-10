@@ -196,6 +196,8 @@ function setModel(list, teams) {
       title: sv.title,
       short: rx ? rx.label || rx.product : shortTitle(sv.title),
       product: rx ? rx.label || rx.product : "",
+      /* 10 Dec 2026 (user) · the survey's target, when Survey Center gives one: at least N prescriptions per rep */
+      target: rx ? Number(rx.min) || 0 : 0,
       party,
       Parties:
         party === "self"
@@ -230,14 +232,29 @@ function statsOf(sid, id) {
 /* 9 Dec 2026 (user) · A PRESCRIPTIONS SURVEY: the doctors come from the photos — a rep's rows are only the doctors they
    sent for. A rep is Done (sent, nothing waiting), Part-way (photos taken but not sent) or Not started (nothing taken);
    a team's % is its reps who are done. */
+/* 10 Dec 2026 (user) · with a target (at least N prescriptions each): Done only at N sent and nothing waiting; some sent
+   but fewer than N = Part-way */
 function rxStats(sid, id) {
   const reps = LEAVES(id);
+  const target = SURVEYS.find((v) => v.id === sid)?.target || 0;
   const rows = reps.flatMap((r) => ROWS[sid][r] || []);
   const pres = rows.flatMap((r) => r.rx || []);
   const found = pres.filter((p) => p.found);
   const wait = (r) => WAITING[sid]?.[r]?.photos || 0;
+  const sentOf = (r) =>
+    (ROWS[sid][r] || []).reduce((t, row) => t + (row.rx || []).length, 0);
   const states = reps.map((r) =>
-    wait(r) ? "progress" : (ROWS[sid][r] || []).length ? "done" : "todo",
+    wait(r)
+      ? "progress"
+      : target
+        ? sentOf(r) >= target
+          ? "done"
+          : sentOf(r)
+            ? "progress"
+            : "todo"
+        : (ROWS[sid][r] || []).length
+          ? "done"
+          : "todo",
   );
   const done = states.filter((v) => v === "done").length;
   return {
@@ -248,6 +265,10 @@ function rxStats(sid, id) {
     p: pct(done, reps.length),
     docs: rows.length,
     waiting: reps.reduce((t, r) => t + wait(r), 0),
+    target,
+    toGo: target
+      ? reps.reduce((t, r) => t + Math.max(0, target - sentOf(r)), 0)
+      : 0,
     pres: pres.length,
     found: found.length,
     qty: found.reduce((t, q) => t + (q.qty || 0), 0),
@@ -671,8 +692,10 @@ const initials = (n) =>
 const rxLine = (s) =>
   [
     s.docs
-      ? `${s.docs} ${s.docs === 1 ? "doctor" : "doctors"} · ${s.pres} Rx`
-      : "",
+      ? `${s.docs} ${s.docs === 1 ? "doctor" : "doctors"} · ${s.target ? `${s.pres} of ${s.target}` : s.pres} Rx`
+      : s.target && !s.waiting
+        ? `0 of ${s.target} Rx`
+        : "",
     s.waiting
       ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
       : "",
@@ -762,7 +785,11 @@ function LeftPill({ rs }) {
         WARN,
       )}
     >
-      {rs.rx ? `${rs.waiting} not sent` : `${rs.total - rs.sent} left`}
+      {rs.rx
+        ? rs.waiting
+          ? `${rs.waiting} not sent`
+          : `${rs.toGo} to go`
+        : `${rs.total - rs.sent} left`}
     </span>
   );
 }
@@ -885,8 +912,10 @@ function RepDoctors({ x, id, why, onScope }) {
             <>
               <b className="text-heading">
                 {rows.length
-                  ? `${rows.length} ${word(rows.length)} · ${rows.reduce((t, r) => t + (r.rx || []).length, 0)} prescriptions sent`
-                  : "Nothing sent yet"}
+                  ? `${rows.length} ${word(rows.length)} · ${rows.reduce((t, r) => t + (r.rx || []).length, 0)}${x.target ? ` of ${x.target}` : ""} prescriptions sent`
+                  : x.target
+                    ? `Nothing sent yet · target ${x.target}`
+                    : "Nothing sent yet"}
               </b>
               {WAITING[x.id]?.[id]?.photos ? (
                 <span className={cx("ml-2 font-semibold", WARN)}>
@@ -1225,7 +1254,9 @@ function TeamRows({ x, id, why, onScope }) {
           const label =
             k.rep && st === "progress"
               ? k.s.rx
-                ? `${k.s.waiting} not sent`
+                ? k.s.waiting
+                  ? `${k.s.waiting} not sent`
+                  : `${k.s.toGo} to go`
                 : `${k.s.total - k.s.sent} left`
               : STATE[st][0];
           return (
@@ -1617,10 +1648,12 @@ function Insight({ x, id, onScope, flat }) {
               ? isRep
                 ? s.waiting
                   ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
-                  : s.docs
-                    ? "everything sent"
-                    : "nothing taken yet"
-                : `${s.sent} of ${s.total} reps done`
+                  : s.target
+                    ? `${s.pres} of ${s.target} prescriptions`
+                    : s.docs
+                      ? "everything sent"
+                      : "nothing taken yet"
+                : `${s.sent} of ${s.total} reps done${s.target ? ` · target ${s.target} each` : ""}`
               : `${s.sent} of ${s.total} ${party}`
           }
           tone={x.kind === "rx" && isRep ? undefined : s.p}
