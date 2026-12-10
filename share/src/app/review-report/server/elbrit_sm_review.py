@@ -40,6 +40,8 @@
 #                          invoices not sample / internal / whg-ignored /
 #                          Draft / Cancelled / Internal Transfer
 #              rows: [pair, month, target, primary]
+#              ahead: [pair, target] — the FY's months after `upto`, summed
+#                (the Overview's FY option: achievement against the year)
 #              unmapped: pairs in the scope's departments that NO seat in the
 #              company has — their figures are in no one's total.
 #   secondary  stockist secondary per month × seat × distributor, from the
@@ -411,11 +413,14 @@ else:
 
         cells = {}      # pairIdx|monthIdx -> [target, primary]
         unmapped = {}   # dept|hq -> [target, primary] summed over the window
+        ahead = {}      # pairIdx -> target of the FY months after upto
 
         def put(d, h, m, t, p):
-            if mi.get(m) is None:
-                return
             k = (d or "") + "|" + (h or "")
+            if mi.get(m) is None:
+                if t and m > upto and m <= fy_end and pi.get(k) is not None:
+                    ahead[pi[k]] = ahead.get(pi[k], 0) + t
+                return
             if pi.get(k) is not None:
                 c = str(pi[k]) + "|" + str(mi[m])
                 if c not in cells:
@@ -431,7 +436,7 @@ else:
         if depts:
             # The child's fiscal_year is the calendar year of its own month.
             years = []
-            for m in months:
+            for m in months + [fy_end]:
                 if m[:4] not in years:
                     years.append(m[:4])
             for r in frappe.db.sql("""
@@ -476,7 +481,8 @@ else:
         for k in unmapped:
             d = k.split("|")[0]
             um.append({"dept": d, "hq": k[len(d) + 1:], "target": num(unmapped[k][0]), "primary": num(unmapped[k][1])})
-        answer["sales"] = {"pairs": pairs, "rows": rows, "unmapped": um}
+        answer["sales"] = {"pairs": pairs, "rows": rows, "unmapped": um,
+                           "ahead": [[k, num(ahead[k])] for k in ahead]}
 
     mark("sales")
 
@@ -871,7 +877,8 @@ else:
 
     mark("products")
 
-    # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM)
+    # ---- COVERAGE (asked for alone, one month: &parts=coverage&month=YYYY-MM;
+    # a period: &from=YYYY-MM as well — visited = seen in ANY of its months)
     # The doctors on each seat's list — the Lead's Sales Team role profiles
     # (custom_role_profile), Active Leads only (~8k Inactive ones still list a
     # seat) — that the seat's holder did NOT visit that month.
@@ -887,6 +894,9 @@ else:
         cm = form.get("month") or ""
         if not valid_month(cm) or mi.get(cm) is None:
             cm = months[-1]
+        cf = form.get("from") or ""
+        if not valid_month(cf) or mi.get(cf) is None or cf > cm:
+            cf = cm
         listed = {}            # seat|doctor -> 1
         per_seat = {}
         lead_of = {}           # doctor -> [id, name, code, specialty, category, hq]
@@ -931,7 +941,7 @@ else:
         for part in chunks(cov_emps):
             users = [u for u in users_of if users_of[u] in part]
             q = {"emps": part, "users": users or ["-"],
-                 "a": first_day(cm) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
+                 "a": first_day(cf) + " 00:00:00", "b": last_day(cm) + " 23:59:59",
                  "today": today + " 00:00:00"}
             for r in frappe.db.sql("""
                 SELECT p.reference_doctype AS rt, p.reference_docname AS rn, e.custom_employee_id AS own,
@@ -979,7 +989,7 @@ else:
         cseats = {}
         for s in per_seat:
             cseats[str(si_of[s])] = [per_seat[s], visited.get(s, 0)]
-        answer["coverage"] = {"month": cm, "seats": cseats, "doctors": cinfo, "rows": crow}
+        answer["coverage"] = {"month": cm, "from": cf, "seats": cseats, "doctors": cinfo, "rows": crow}
 
     mark("coverage")
 

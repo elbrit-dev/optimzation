@@ -12,6 +12,9 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
+  effortTone,
+  periodCard,
+  periodLabel,
   scopeOf,
   scorecard,
   sharedAt,
@@ -210,7 +213,7 @@ describe('children and attention', () => {
 });
 
 /* ---- effort, investment, products, doctor status ---- */
-import { cadenceOf, doctorExtra, doctorStatus, effortGrid, hqDayTable, investment, productList, workingDays } from '../selectors';
+import { cadenceOf, doctorExtra, doctorStatus, effortGrid, effortSpan, hqDayTable, investment, productList, scopeRow, workingDays } from '../selectors';
 
 const rich = indexAnswer({
   ...answer,
@@ -271,6 +274,7 @@ describe('investment', () => {
     const up = inv.doctors.find((d) => d.doctor === 'DR-up');
     expect(up).toMatchObject({ service: 8000, support: 40000, months: ['2026-07', '2026-08'] });
     expect(up.roi).toBe(5);
+    expect(inv.primaryYtd).toBe(scorecard(rich, SM, M('2026-09')).ytdPrimary);
   });
 });
 
@@ -438,5 +442,99 @@ describe('not visited', () => {
     ]);
     expect(n.rows[0]).toMatchObject({ planned: 2, missed: 1 });
     expect(n.summary).toMatchObject({ doctors: 3, planned: 1, unplanned: 1, vacant: 1, notVisited: 11 });
+  });
+});
+
+describe('overview period', () => {
+  const withAhead = indexAnswer({ ...answer, sales: { ...answer.sales, ahead: [[0, 6000], [1, 400]] } });
+  const sm = scopeOf(withAhead, { kind: 'seat', id: 'SM1' });
+  const aug = M('2026-08');
+  it('month equals the scorecard', () => {
+    expect(periodCard(withAhead, sm, aug, 'month')).toMatchObject({ target: 1900, primary: 1700, months: 1 });
+  });
+  it('QTD and YTD sum their months; growth against the same months last year', () => {
+    expect(periodCard(withAhead, sm, aug, 'qtd')).toMatchObject({ target: 2900, primary: 2700, months: 2, pcpm: 2700 / 8 });
+    const ytd = periodCard(withAhead, sm, aug, 'ytd');
+    expect(ytd).toMatchObject({ target: 2900, primary: 2700, months: 5, primaryLy: 750 });
+    expect(ytd.growth).toBeCloseTo(2.6);
+  });
+  it('FY: against the whole year, with what is left to go', () => {
+    const fy = periodCard(withAhead, sm, aug, 'fy');
+    expect(fy).toMatchObject({ target: 2900 + 6400, primary: 2700, toGo: 9300 - 2700, monthsLeft: 7 });
+    // a BE of a shared HQ takes its share of the year ahead too
+    const be3 = periodCard(withAhead, scopeOf(withAhead, { kind: 'seat', id: 'BE3' }), aug, 'fy');
+    expect(be3.fyTarget).toBe(250 + 200);
+  });
+  it('labels', () => {
+    expect(periodLabel(withAhead, aug, 'month')).toBe('Aug 26');
+    expect(periodLabel(withAhead, aug, 'qtd')).toBe('Q2 · Jul–Aug 26');
+    expect(periodLabel(withAhead, aug, 'ytd')).toBe('Apr–Aug 26');
+    expect(periodLabel(withAhead, aug, 'fy')).toBe('FY26-27');
+  });
+});
+
+describe('effort colours', () => {
+  it('days of the workable days, calls against the level norm, visits of the plan', () => {
+    expect(effortTone('days', { dayShare: 0.92 })).toBe('good');
+    expect(effortTone('days', { dayShare: 0.85 })).toBe('fair');
+    expect(effortTone('days', { dayShare: 0.5 })).toBe('poor');
+    expect(effortTone('call', { callAvg: 9, callNorm: 9 })).toBe('good');
+    expect(effortTone('call', { callAvg: 8.2, callNorm: 9 })).toBe('fair');
+    expect(effortTone('call', { callAvg: 6.6, callNorm: 6.5 })).toBe('good');
+    expect(effortTone('call', { callAvg: 7, callNorm: 9 })).toBe('poor');
+    expect(effortTone('plan', { planShare: 0.7 })).toBe('poor');
+    expect(effortTone('plan', { planShare: null })).toBe(null);
+  });
+  it('the grid carries the share of workable days and the call norm', () => {
+    const own = effortGrid(rich, SM, true).rows.find((r) => r.month === '2026-08');
+    expect(own.dayShare).toBeCloseTo(9 / 25);
+    expect(own.callNorm).toBe(6.5);
+  });
+});
+
+describe('every tab over a period', () => {
+  it('doctor support: the month average across the period’s months with support', () => {
+    const b = doctorBuckets(ix, all, M('2026-09'), undefined, M('2026-06'));
+    expect(b.span.map((i) => months[i])).toEqual(['2026-06', '2026-07', '2026-09']);
+    const up = b.rows.find((r) => r.doctor === 'DR-up');
+    expect(up.current).toBeCloseTo(40000 / 3);
+  });
+  it('doctor support over YTD reads its baseline from before April (not every doctor "new")', () => {
+    const withFeb = indexAnswer({ ...answer, doctors: { ...answer.doctors, rows: [...answer.doctors.rows, [M('2026-02'), 2, 4, 50000, 1]] } });
+    const b = doctorBuckets(withFeb, scopeOf(withFeb, { kind: 'seat', id: 'SM1' }), M('2026-09'), undefined, M('2026-04'));
+    expect(b.baseline.map((i) => months[i])).toEqual(['2026-02']);
+    expect(b.rows.find((r) => r.doctor === 'DR-flat')).toMatchObject({ baseline: 50000 });
+    expect(b.rows.find((r) => r.doctor === 'DR-flat').bucket).not.toBe('new');
+  });
+  it('stockists: sold a month across the period, closing at its end', () => {
+    const s = stockists(ix, all, M('2026-08'), undefined, M('2026-06'));
+    const x = s.rows.find((r) => r.name === 'Dist X');
+    expect(x).toMatchObject({ sold: 100, closing: 260, over: true, excess: 60 });
+  });
+  it('products: the period’s sum, change against the same length before', () => {
+    const l = productList(rich, SM, M('2026-08'), M('2026-07'));
+    const a = l.items.find((x) => x.code === 'A1');
+    expect(a.sec).toBe(6700);
+    expect(l).toMatchObject({ months: 2, hasPrev: true });
+    expect(productList(rich, SM, M('2026-08'), M('2026-04')).hasPrev).toBe(false);
+  });
+  it('investment: spend in the period, FY to date kept beside it', () => {
+    const fy = investment(rich, SM, M('2026-09'));
+    const aug = investment(rich, SM, M('2026-09'), M('2026-08'));
+    expect(aug.fyToDate).toBe(fy.ytd);
+    expect(aug.ytd).toBeLessThan(fy.ytd);
+    expect(aug.ytd).toBe(fy.months.filter((m) => m.i >= M('2026-08') && m.i <= M('2026-09')).reduce((t, m) => t + m.amount, 0));
+  });
+  it('effort: a period column adds the months up', () => {
+    const g = effortGrid(rich, SM, false);
+    const sp = effortSpan(g, M('2026-07'), M('2026-08'));
+    const rows = g.rows.filter((r) => r.i >= M('2026-07') && r.i <= M('2026-08'));
+    expect(sp.visits).toBe(rows.reduce((t, r) => t + r.visits, 0));
+    expect(sp.callAvg).toBeCloseTo(sp.visits / sp.days);
+  });
+  it('the team list row works out only what its tab needs', () => {
+    const r = scopeRow(ix, all, M('2026-09'), null, 'ytd', 'overview');
+    expect(r.doctors).toBeNull();
+    expect(r.scorecard.months).toBe(6);
   });
 });

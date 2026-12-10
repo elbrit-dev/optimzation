@@ -32,7 +32,10 @@ function Bars({ series }) {
   );
 }
 
-export function StockistsSection({ stock, months, mi, open }) {
+/* Over a period (from … mi): sold is the stockist's month average across
+   it, closing the stock at its last entered month (selectors.stockists). */
+export function StockistsSection({ stock, months, mi, from: pa = mi, periodName, open }) {
+  const long = pa !== mi;
   const [view, setView] = useState('over');
   const [pick, setPick] = useState(null);
   const shownPick = useRetained(pick);
@@ -43,9 +46,9 @@ export function StockistsSection({ stock, months, mi, open }) {
     return stock.rows;
   }, [stock, view]);
 
-  if (!stock || stock.missing) return <Empty>No secondary entered for {monthShort(months[mi])} in this scope.</Empty>;
+  if (!stock || stock.missing) return <Empty>No secondary entered for {periodName ?? monthShort(months[mi])} in this scope.</Empty>;
   const s = stock.summary;
-  const from = Math.max(0, mi - 5);   // as selectors.stockists builds `series`
+  const from = Math.max(0, Math.min(pa, mi - 5));   // as selectors.stockists builds `series`
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,10 +84,10 @@ export function StockistsSection({ stock, months, mi, open }) {
               />
             ))
           ) : (
-            <Empty>None this month.</Empty>
+            <Empty>None in {periodName ?? 'this month'}.</Empty>
           )}
         </Card>
-        <p className="mt-1.5 text-11 text-ds-muted">Closing / sold for {monthShort(months[mi])}. Bars: sold (blue) and closing (grey), last 6 months.</p>
+        <p className="mt-1.5 text-11 text-ds-muted">{long ? `Closing at the end of ${periodName} / sold a month across it` : `Closing / sold for ${monthShort(months[mi])}`}. Bars: sold (blue) and closing (grey), {long ? 'month by month' : 'last 6 months'}.</p>
       </div>
 
       <Sheet.Root open={pick != null} onOpenChange={(open) => !open && setPick(null)}>

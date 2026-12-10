@@ -93,7 +93,10 @@ function DoctorCard({ r, extra, months, from, onOpen }) {
   );
 }
 
-export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, loading = false }) {
+/* Over a period, each doctor's month average across it (the months with
+   support) against the months before it — selectors.doctorBuckets. */
+export function DoctorsSection({ ix, scope, buckets, months, mi, from: pa = mi, periodName, open, onMonth, loading = false }) {
+  const long = pa !== mi;
   const [bucket, setBucket] = useState('down');
   const [q, setQ] = useState('');
   const [doc, setDoc] = useState(null);
@@ -116,7 +119,7 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
   if (buckets.missing) {
     return (
       <div className="flex flex-col gap-3">
-        <Notice>No doctor support has been entered for {monthShort(months[mi])} in this scope.</Notice>
+        <Notice>No doctor support has been entered for {periodName ?? monthShort(months[mi])} in this scope.</Notice>
         {buckets.lastWithData != null ? (
           <div>
             <Button type="primary" onClick={() => onMonth(buckets.lastWithData)}>
@@ -146,7 +149,7 @@ export function DoctorsSection({ ix, scope, buckets, months, mi, open, onMonth, 
         ))}
       </div>
       <p className="-mt-2 text-11 text-ds-muted">
-        {monthShort(months[mi])} against the average of {base || 'no earlier month'} · a move under 10% or ₹2,000 is &ldquo;stable&rdquo;.
+        {long ? `${periodName}, a month on average (${count(buckets.span.length, 'month')} with support),` : monthShort(months[mi])} against the average of {base || 'no earlier month'} · a move under 10% or ₹2,000 is &ldquo;stable&rdquo;.
       </p>
 
       <div>

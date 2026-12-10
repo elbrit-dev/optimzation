@@ -5,14 +5,22 @@ import { count, monthShort, pct, ratio, rupees } from '../data/format';
 import { MonthRows } from './MonthRows';
 import { Notice } from './bits';
 
-/* The page a review opens on: the month in eight numbers, the year in one
+/* The page a review opens on: the period in eight numbers, the year in one
    chart, and what to look at first. Every number is also in a tab — this
-   only picks the headlines. */
-export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, coverage, coverageLoading = false, onCoverage, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
+   only picks the headlines.
+
+   THE PERIOD (Month · QTD · YTD · FY, picked in the month picker, all
+   ending at the picked month) moves every card. FY is achievement against
+   the whole year's target, with what is left to go. */
+const achTone = (a) => (a == null ? 'neutral' : a >= 1 ? 'success' : a >= 0.9 ? 'warning' : 'danger');
+
+export function OverviewSection({ sc, period = 'month', periodName, shared, doctors, doctorsLoading = false, coverage, coverageLoading = false, onCoverage, stock, trendData, month, mi, open, onMonth, attention, onPick }) {
   const net = doctors && !doctors.missing
     ? Object.values(doctors.summary).reduce((t, b) => t + b.delta, 0)
     : null;
   const lost = doctors && !doctors.missing ? doctors.summary.down.count + doctors.summary.dropped.count : null;
+  const long = period !== 'month';
+  const fy = period === 'fy';
   return (
     <div className="flex flex-col gap-4">
       {shared ? (
@@ -24,21 +32,30 @@ export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, c
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app">
           <Metric
-            label="Achievement"
+            label={fy ? 'FY achievement' : long ? `${period.toUpperCase()} achievement` : 'Achievement'}
             value={sc.hasSales ? pct(sc.ach) : '—'}
-            caption={sc.hasSales ? `${rupees(sc.primary)} of ${rupees(sc.target)}` : 'Shown at the manager'}
-            tone={sc.ach == null ? 'neutral' : sc.ach >= 1 ? 'success' : sc.ach >= 0.9 ? 'warning' : 'danger'}
+            caption={sc.hasSales ? `${rupees(sc.primary)} of ${rupees(sc.target)}${fy ? ' FY target' : ''}` : 'Shown at the manager'}
+            tone={sc.hasSales ? achTone(fy ? sc.ytdAch : sc.ach) : 'neutral'}
             progress={sc.hasSales && sc.target ? { value: Math.round(Math.min(sc.primary, sc.target)), max: Math.round(sc.target) } : undefined}
           />
         </Card>
         <Card padding="app">
-          <Metric label="YTD achievement" value={sc.hasSales ? pct(sc.ytdAch) : '—'} caption={`${rupees(sc.ytdPrimary)} of ${rupees(sc.ytdTarget)}`} tone="neutral" />
+          {period === 'month' || period === 'qtd' ? (
+            <Metric label="YTD achievement" value={sc.hasSales ? pct(sc.ytdAch) : '—'} caption={`${rupees(sc.ytdPrimary)} of ${rupees(sc.ytdTarget)}`} tone="neutral" />
+          ) : (
+            <Metric
+              label="To go this FY"
+              value={sc.hasSales ? rupees(sc.toGo) : '—'}
+              caption={!sc.hasSales ? '' : !sc.toGo ? 'FY target reached' : sc.perMonthToGo != null ? `${rupees(sc.perMonthToGo)} a month · ${count(sc.monthsLeft, 'month')} left` : 'FY over'}
+              tone="neutral"
+            />
+          )}
         </Card>
         <Card padding="app">
-          <Metric label="Growth vs last year" value={pct(sc.growth, { sign: true })} caption={`LY ${rupees(sc.primaryLy)}`} tone="neutral" />
+          <Metric label="Growth vs last year" value={pct(sc.growth, { sign: true })} caption={`LY ${rupees(sc.primaryLy)}${long ? ', same months' : ''}`} tone="neutral" />
         </Card>
         <Card padding="app">
-          <Metric label="PCPM" value={rupees(sc.pcpm)} caption={`${count(sc.be, 'BE')} · ${sc.beFilled} filled`} tone="neutral" />
+          <Metric label="PCPM" value={rupees(sc.pcpm)} caption={`${count(sc.be, 'BE')} · ${sc.beFilled} filled${long ? ' · a month' : ''}`} tone="neutral" />
         </Card>
         <Card padding="app">
           <Metric
@@ -58,9 +75,9 @@ export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, c
         </Card>
         <Card padding="app">
           <Metric
-            label="Doctor support"
+            label={long ? 'Doctor support · a month' : 'Doctor support'}
             value={doctorsLoading ? '…' : doctors?.missing ? 'Not entered' : net == null ? '—' : rupees(net, { sign: true })}
-            caption={doctorsLoading ? 'loading' : doctors?.missing ? `No entries for ${monthShort(month)}` : lost != null ? `${lost} doctors down or dropped` : ''}
+            caption={doctorsLoading ? 'loading' : doctors?.missing ? `No entries for ${periodName}` : lost != null ? `${lost} doctors down or dropped` : ''}
             tone="neutral"
           />
         </Card>
@@ -79,7 +96,7 @@ export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, c
             label="Doctors visited"
             value={coverage?.listed ? pct(coverage.share) : coverage ? '—' : '…'}
             caption={coverage?.listed
-              ? `${coverage.notVisited.toLocaleString('en-IN')} of ${coverage.listed.toLocaleString('en-IN')} listed doctors not visited in ${monthShort(month)}`
+              ? `${coverage.notVisited.toLocaleString('en-IN')} of ${coverage.listed.toLocaleString('en-IN')} listed doctors not visited in ${periodName}`
               : coverage ? 'No doctor lists in this scope' : coverageLoading ? 'loading the doctor lists' : 'Doctor lists could not be loaded'}
             tone={coverage?.share == null ? 'neutral' : coverage.share >= 0.9 ? 'success' : coverage.share >= 0.7 ? 'warning' : 'danger'}
             progress={coverage?.listed ? { value: coverage.visited, max: coverage.listed } : undefined}
@@ -118,7 +135,7 @@ export function OverviewSection({ sc, shared, doctors, doctorsLoading = false, c
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-6 text-center text-12 text-ds-muted">Nothing stands out for {monthShort(month)}.</p>
+            <p className="px-4 py-6 text-center text-12 text-ds-muted">Nothing stands out for {periodName}.</p>
           )}
         </Card>
       </div>

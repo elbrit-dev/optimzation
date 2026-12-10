@@ -14,11 +14,13 @@ import {
   doctorBuckets,
   hqRows,
   indexAnswer,
+  PERIODS,
+  periodCard,
+  periodLabel,
+  periodSpan,
   resolvePicks,
-  salesGrid,
   scopeOf,
   scopeOfPicks,
-  scorecard,
   sharedAt,
   stockists,
   trend,
@@ -62,12 +64,21 @@ const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'sales', label: 'Sales' },
   { id: 'effort', label: 'Effort' },
-  { id: 'doctors', label: 'Doctors' },
-  { id: 'missed', label: 'Not visited' },
+  { id: 'doctors', label: 'Doctor Support' },
+  { id: 'missed', label: 'Missed Call' },
   { id: 'stockists', label: 'Stockists' },
   { id: 'investment', label: 'Investment' },
   { id: 'products', label: 'Products' },
 ];
+/* How many of the tabs (in TABS order) each level sees: a BE the first five
+   (Overview … Missed Call), an ABM six (+ Stockists), RBM and above — and
+   IT, who holds no seat — all. KAE reads as a BE, KAM as an ABM. Decided
+   by the caller's OWN seat, not the seat being looked at. */
+const TAB_COUNT = { BE: 5, KAE: 5, ABM: 6, KAM: 6 };
+function tabsFor(tier) {
+  return TABS.slice(0, TAB_COUNT[tier] ?? TABS.length);
+}
+
 /* Institutions, Trip doctors, Default stockists: no ERP source yet. The tab
    exists on MOCK data (data/mocks.js) and shows only with showMockSheets. */
 const MOCK_TAB = { id: 'more', label: 'Other sheets · mock' };
@@ -127,6 +138,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   const [dept, setDept] = useState(null);
   const [mi, setMi] = useState(null);
   const [tab, setTab] = useState('overview');
+  const [period, setPeriod] = useState('month');
   /* The tree panel on a phone: closed shows only the current pick, so the
      numbers are not pushed below the fold. From @5xl it is always open. */
   const [treeOpen, setTreeOpen] = useState(false);
@@ -134,10 +146,16 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   /* Not visited: each seat's doctor list against its holder's visits, one
      month per call (whole company ≈7 s). Started with the page — the
      Overview shows its headline — and kept up with the month. */
+  /* THE PERIOD: Month · QTD · YTD · FY, picked in the month picker, ends at
+     the picked month (mi) and starts at pa. Every tab reads it; all but
+     Missed Call work it out from the answers already here, so switching
+     period costs no call. Missed Call asks for the period (from … month). */
+  const pa = ix && mi != null ? periodSpan(ix, mi, period).a : null;
   const covMonth = ix && mi != null ? ix.months[mi] : null;
-  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, enabled: Boolean(covMonth) });
-  const cov = covCall.data?.coverage?.month === covMonth ? covCall.data : null;
-  const docVisits = useDocVisits(ask, covMonth);
+  const covFrom = ix && pa != null ? ix.months[pa] : null;
+  const covCall = useReview({ ...ask, parts: 'tree,coverage', month: covMonth, from: covFrom, enabled: Boolean(covMonth) });
+  const cov = covCall.data?.coverage?.month === covMonth && (covCall.data?.coverage?.from ?? covMonth) === covFrom ? covCall.data : null;
+  const docVisits = useDocVisits(ask, covFrom);
 
   /* Another root, FY or month range starts over at its top. The background
      answer (same root, more blocks) must NOT: it would throw away a pick
@@ -161,18 +179,17 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
     const scope = deptLens ? scopeOf(ix, { kind: 'dept', id: dept }) : scopeOfPicks(ix, selection);
     return {
       scope,
-      sc: scorecard(ix, scope, mi),
+      sc: periodCard(ix, scope, mi, period),
       shared: sharedAt(ix, scope),
       trend: trend(ix, scope),
-      grid: salesGrid(ix, scope),
-      doctors: doctorBuckets(ix, scope, mi),
+      doctors: doctorBuckets(ix, scope, mi, undefined, pa),
       coverage: cov ? coverageSummary(ix, cov, scope) : null,
-      stock: stockists(ix, scope, mi),
-      hqs: hqRows(ix, scope, mi),
-      attention: attention(ix, scope, mi),
+      stock: stockists(ix, scope, mi, undefined, pa),
+      hqs: hqRows(ix, scope, mi, period),
+      attention: attention(ix, scope, mi, undefined, period),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ix, ready, deptLens, dept, pickKey, mi, cov]);
+  }, [ix, ready, deptLens, dept, pickKey, mi, cov, period]);
 
   const seatOnly = (id) => setPicks([{ id, includeSubtree: true }]);
   const pick = (s) => {
@@ -213,6 +230,10 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
   }
 
   const month = ix.months[mi];
+  const periodName = periodLabel(ix, mi, period);
+  const tabs = tabsFor(ix.me != null ? ix.tree[ix.me]?.tier : null);
+  const tabItems = showMockSheets && tabs.length === TABS.length ? [...tabs, MOCK_TAB] : tabs;
+  const tabNow = tabItems.some((t) => t.id === tab) ? tab : 'overview';
   const one = selection.length === 1 ? selection[0] : null;
   /* "All teams" heads the breadcrumb when the default is every branch (IT). */
   const everyone = ix.me == null && ix.roots.length > 1;
@@ -247,7 +268,7 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
       {/* Header + controls: stacked on a phone, one bar from @2xl. */}
       <div className="flex flex-col gap-3 @2xl/report:flex-row @2xl/report:items-start @2xl/report:justify-between">
         <div className="min-w-0">
-          <div className="text-11 font-medium uppercase tracking-wide text-ds-muted">{title} · {monthLong(month)}</div>
+          <div className="text-11 font-medium uppercase tracking-wide text-ds-muted">{title} · {period === 'month' ? monthLong(month) : periodName}</div>
           <h1 className="truncate text-20 font-semibold text-heading">{picked}</h1>
           <div className="text-12 text-ds-secondary">{subtitle}</div>
         </div>
@@ -255,6 +276,9 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
           <SegmentedControl items={LENSES} value={lens} onChange={setLens} block ariaLabel="Group by" />
           <FyMonthPicker
             single
+            periods={PERIODS}
+            period={period}
+            onPeriod={setPeriod}
             min={monthDate(ix.months[ix.fyStart])}
             max={monthDate(lastMonth, true)}
             value={[monthDate(month), monthDate(month, true)]}
@@ -292,14 +316,15 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
               <ScopeTree
                 ix={ix}
                 mi={mi}
-                tab={tab}
+                period={period}
+                tab={tabNow}
                 lens={lens}
                 picked={selection.map((p) => p.id)}
                 dept={dept}
                 onSeat={choose(seatOnly)}
                 onDept={choose(setDept)}
                 cov={cov}
-                pending={(tab === 'doctors' && doctorsLoading) || (tab === 'missed' && !cov)}
+                pending={(tabNow === 'doctors' && doctorsLoading) || (tabNow === 'missed' && !cov)}
               />
             </div>
           </Card>
@@ -329,21 +354,23 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
 
           {/* Eight tabs do not fit a phone: the row scrolls sideways. */}
           <div className="-mx-1 overflow-x-auto px-1">
-            <Tabs items={showMockSheets ? [...TABS, MOCK_TAB] : TABS} value={tab} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
+            <Tabs items={tabItems} value={tabNow} onChange={setTab} ariaLabel="Section" className="w-max min-w-full" />
           </div>
-          {docs.error && ['overview', 'doctors', 'investment'].includes(tab) ? (
+          {docs.error && ['overview', 'doctors', 'investment'].includes(tabNow) ? (
             <Notice>Doctor support and service could not be loaded: {docs.error.message ?? String(docs.error)}</Notice>
           ) : null}
-          {eff.error && tab === 'effort' ? (
+          {eff.error && tabNow === 'effort' ? (
             <Notice>Visits and leave could not be loaded: {eff.error.message ?? String(eff.error)}</Notice>
           ) : null}
-          {prod.error && tab === 'products' ? (
+          {prod.error && tabNow === 'products' ? (
             <Notice>Products could not be loaded: {prod.error.message ?? String(prod.error)}</Notice>
           ) : null}
           <div>
-            {tab === 'overview' ? (
+            {tabNow === 'overview' ? (
               <OverviewSection
                 sc={view.sc}
+                period={period}
+                periodName={periodName}
                 shared={view.shared}
                 doctors={view.doctors}
                 doctorsLoading={doctorsLoading}
@@ -360,43 +387,47 @@ export function ReviewReport({ gqlEnvironment = 'ERP', gqlToken, root, fy, upto,
                 onPick={pick}
               />
             ) : null}
-            {tab === 'sales' ? (
-              <SalesSection grid={view.grid} mi={mi} open={ix.open} shared={view.shared} hqs={view.hqs} onMonth={setMi} />
+            {tabNow === 'sales' ? (
+              <SalesSection sc={view.sc} period={period} periodName={periodName} shared={view.shared} hqs={view.hqs} />
             ) : null}
-            {tab === 'doctors' ? (
+            {tabNow === 'doctors' ? (
               <DoctorsSection
                 ix={ix}
                 scope={view.scope}
                 buckets={view.doctors}
                 months={ix.months}
                 mi={mi}
+                from={pa}
+                periodName={periodName}
                 open={ix.open}
                 onMonth={setMi}
                 loading={doctorsLoading}
               />
             ) : null}
-            {tab === 'missed' ? (
+            {tabNow === 'missed' ? (
               <NotVisitedSection
                 ix={ix}
                 cov={cov}
                 scope={view.scope}
                 months={ix.months}
                 mi={mi}
+                from={pa}
+                periodName={periodName}
                 error={covCall.error}
                 onRetry={covCall.reload}
               />
             ) : null}
-            {tab === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} open={ix.open} /> : null}
-            {tab === 'effort' ? (
-              <EffortSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={effortLoading} />
+            {tabNow === 'stockists' ? <StockistsSection stock={view.stock} months={ix.months} mi={mi} from={pa} periodName={periodName} open={ix.open} /> : null}
+            {tabNow === 'effort' ? (
+              <EffortSection ix={ix} scope={view.scope} mi={mi} from={pa} periodName={periodName} open={ix.open} onMonth={setMi} loading={effortLoading} />
             ) : null}
-            {tab === 'investment' ? (
-              <InvestmentSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
+            {tabNow === 'investment' ? (
+              <InvestmentSection ix={ix} scope={view.scope} mi={mi} from={pa} period={period} periodName={periodName} open={ix.open} onMonth={setMi} loading={doctorsLoading} />
             ) : null}
-            {tab === 'products' ? (
-              <ProductsSection ix={ix} scope={view.scope} mi={mi} open={ix.open} onMonth={setMi} loading={productsLoading} />
+            {tabNow === 'products' ? (
+              <ProductsSection ix={ix} scope={view.scope} mi={mi} from={pa} periodName={periodName} open={ix.open} onMonth={setMi} loading={productsLoading} />
             ) : null}
-            {tab === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
+            {tabNow === 'more' && showMockSheets ? <MoreSection ix={ix} scope={view.scope} mi={mi} /> : null}
           </div>
         </div>
       </div>

@@ -332,6 +332,109 @@ export function scorecard(ix, scope, mi) {
   };
 }
 
+/* ---- the page's period: Month, QTD or YTD --------------------------------
+ *
+ * Every period ends at the selected month. QTD starts at its FY quarter
+ * (Apr, Jul, Oct, Jan); YTD at April, and also carries the WHOLE year's
+ * target (fyTarget — the months after the answer's last come from
+ * sales.ahead) with what is left to go. ('fy' — achievement against the
+ * whole year — still computes; the picker no longer offers it.) Growth
+ * compares the same months a year before; PCPM is a month's average over
+ * the period. */
+export const PERIODS = [
+  { id: 'month', label: 'Month' },
+  { id: 'qtd', label: 'QTD' },
+  { id: 'ytd', label: 'YTD' },
+];
+
+export function periodSpan(ix, mi, period) {
+  if (period === 'qtd') return { a: ix.fyStart + Math.floor((mi - ix.fyStart) / 3) * 3, b: mi };
+  if (period === 'ytd' || period === 'fy') return { a: ix.fyStart, b: mi };
+  return { a: mi, b: mi };
+}
+
+export function periodLabel(ix, mi, period) {
+  const { a, b } = periodSpan(ix, mi, period);
+  const fy = `FY${String(ix.raw?.fy ?? '').slice(2)}-${String(Number(ix.raw?.fy ?? 0) + 1).slice(2)}`;
+  if (period === 'fy') return fy;
+  if (a === b) return monthShort(ix.months[b]);
+  const span = `${monthShort(ix.months[a]).split(' ')[0]}–${monthShort(ix.months[b])}`;
+  return period === 'qtd' ? `Q${Math.floor((b - ix.fyStart) / 3) + 1} · ${span}` : span;
+}
+
+/* The target of the FY's months after the answer's last, this scope's
+   part: its own pairs whole, a shared pair by its share of the BEs (as
+   salesSeries splits target). */
+function aheadTarget(ix, scope) {
+  const rows = ix.raw?.sales?.ahead ?? [];
+  if (!rows.length) return 0;
+  const want = new Set(scope.pairs);
+  let t = 0;
+  for (const [p, v] of rows) {
+    if (want.has(p)) t += v;
+    else if (scope.sel?.kind !== 'dept') {
+      const seats = ix.pairs[p]?.seats ?? [];
+      if (seats.length > 1) t += v * (seats.filter((st) => scope.seats.has(st)).length / seats.length);
+    }
+  }
+  return t;
+}
+
+export function periodCard(ix, scope, mi, period) {
+  const S = salesSeries(ix, scope);
+  const X = secondarySeries(ix, scope);
+  const be = beCount(ix, scope);
+  const { a, b } = periodSpan(ix, mi, period);
+  const n = b - a + 1;
+  const lastFy = ix.fyStart + 11;
+  const fullFy = period === 'fy';
+  const target = fullFy
+    ? sum(S.target, ix.fyStart, Math.min(lastFy, ix.months.length - 1)) + aheadTarget(ix, scope)
+    : sum(S.target, a, b);
+  const primary = sum(S.primary, a, b);
+  const primaryLy = a - 12 >= 0 ? sum(S.primary, a - 12, b - 12) : null;
+  let sec = null;
+  let secLy = null;
+  for (let i = a; i <= b; i += 1) {
+    if (X.has[i]) sec = (sec ?? 0) + X.sold[i];
+    if (i - 12 >= 0 && X.has[i - 12]) secLy = (secLy ?? 0) + X.sold[i - 12];
+  }
+  const ytdT = sum(S.target, ix.fyStart, mi);
+  const ytdP = sum(S.primary, ix.fyStart, mi);
+  const fyTarget = sum(S.target, ix.fyStart, Math.min(lastFy, ix.months.length - 1)) + aheadTarget(ix, scope);
+  const left = lastFy - mi;
+  const toGo = Math.max(0, fyTarget - ytdP);
+  return {
+    period,
+    months: n,
+    hasSales: S.hasPairs,
+    allocated: S.allocated,
+    target,
+    primary,
+    ach: div(primary, target),
+    ytdTarget: ytdT,
+    ytdPrimary: ytdP,
+    ytdAch: div(ytdP, ytdT),
+    fyTarget,
+    toGo,
+    monthsLeft: left,
+    perMonthToGo: left > 0 ? toGo / left : null,
+    primaryLy,
+    growth: primaryLy ? primary / primaryLy - 1 : null,
+    be: be.all,
+    beFilled: be.filled,
+    pcpm: div(primary, be.all * n),
+    ytdPcpm: div(ytdP, be.all * (mi - ix.fyStart + 1)),
+    /* How it is going: the achievement to judge by. FY against the whole
+       year reads low all year, so it is judged on the year to date. */
+    pace: fullFy ? div(ytdP, ytdT) : div(primary, target),
+    secondary: sec,
+    secondaryLy: secLy,
+    secGrowth: sec != null && secLy ? sec / secLy - 1 : null,
+    priSec: sec ? primary / sec : null,
+  };
+}
+
 /* A BE whose (department, HQ) another BE shares has no pair of its own: its
    target and primary are counted at the manager who owns the pair. */
 /* The shared HQ(s) whose target and primary this scope holds only a share
@@ -413,16 +516,24 @@ export function bucketOf(cur, base, T = THRESHOLDS) {
   return d > 0 ? 'up' : 'down';
 }
 
-export function doctorBuckets(ix, scope, mi, T = THRESHOLDS) {
+/* Over a period (p0 … mi): the doctor's month average across the period's
+   months that have support, against the baseline before the period. A
+   month is the period of one. */
+export function doctorBuckets(ix, scope, mi, T = THRESHOLDS, p0 = mi) {
   const { has } = supportSeries(ix, scope);
-  const base = baselineMonths(has, mi, T);
+  const base = baselineMonths(has, p0, T);
   const empty = Object.fromEntries(BUCKETS.map((b) => [b.id, { count: 0, delta: 0 }]));
-  if (!has[mi]) return { missing: true, baseline: base, summary: empty, rows: [], lastWithData: lastWith(has, mi) };
-  const window = new Set([mi, ...base]);
-  const from = Math.max(0, mi - 5);
+  const inSpan = [];
+  for (let j = p0; j <= mi; j += 1) if (has[j]) inSpan.push(j);
+  if (!inSpan.length) return { missing: true, baseline: base, summary: empty, rows: [], lastWithData: lastWith(has, mi), span: inSpan };
+  const window = new Set([...inSpan, ...base]);
+  const from = Math.max(0, Math.min(p0, mi - 5));
+  /* Read from the baseline's first month too: for a long period (YTD) the
+     baseline lies before the sparkline's start. */
+  const readFrom = Math.min(from, ...base);
   const per = new Map();
   for (const [m, s, d, a] of ix.supRows) {
-    if (!scope.seats.has(s) || m < from || m > mi) continue;
+    if (!scope.seats.has(s) || m < readFrom || m > mi) continue;
     let r = per.get(d);
     if (!r) {
       r = { amounts: new Map(), seats: new Set() };
@@ -434,7 +545,7 @@ export function doctorBuckets(ix, scope, mi, T = THRESHOLDS) {
   const rows = [];
   const summary = structuredClone(empty);
   for (const [d, r] of per) {
-    const cur = r.amounts.get(mi) ?? 0;
+    const cur = inSpan.reduce((t, j) => t + (r.amounts.get(j) ?? 0), 0) / inSpan.length;
     const avg = base.length ? base.reduce((t, j) => t + (r.amounts.get(j) ?? 0), 0) / base.length : 0;
     const b = bucketOf(cur, avg, T);
     if (!b) continue;
@@ -458,7 +569,7 @@ export function doctorBuckets(ix, scope, mi, T = THRESHOLDS) {
     summary[b].delta += row.delta;
   }
   rows.sort((x, y) => x.delta - y.delta);
-  return { missing: false, baseline: base, summary, rows, seriesFrom: from };
+  return { missing: false, baseline: base, summary, rows, seriesFrom: from, span: inSpan };
 }
 
 function lastWith(has, mi) {
@@ -468,8 +579,11 @@ function lastWith(has, mi) {
 
 /* ---- stockists: overstock ------------------------------------------------ */
 
-export function stockists(ix, scope, mi, T = THRESHOLDS) {
-  const from = Math.max(0, mi - 5);
+/* Over a period (a … mi): sold is the month average across the period's
+   months the stockist entered; closing is the stock at the period's last
+   entered month — what is left against what moves in a month. */
+export function stockists(ix, scope, mi, T = THRESHOLDS, a = mi) {
+  const from = Math.max(0, Math.min(a, mi - 5));
   const per = new Map();
   for (const [m, s, c, sv, cv] of ix.secRows) {
     if (!scope.seats.has(s) || m < from || m > mi) continue;
@@ -480,14 +594,16 @@ export function stockists(ix, scope, mi, T = THRESHOLDS) {
     }
     r.sold.set(m, (r.sold.get(m) ?? 0) + sv);
     r.closing.set(m, (r.closing.get(m) ?? 0) + cv);
-    if (m === mi) r.seats.add(s);
+    if (m >= a) r.seats.add(s);
   }
   const over = (s, c) => s > 0 && c >= T.overstock * s;
   const rows = [];
   for (const [c, r] of per) {
-    if (!r.sold.has(mi)) continue;
-    const sold = r.sold.get(mi);
-    const closing = r.closing.get(mi);
+    const got = [];
+    for (let j = a; j <= mi; j += 1) if (r.sold.has(j)) got.push(j);
+    if (!got.length) continue;
+    const sold = got.reduce((t, j) => t + r.sold.get(j), 0) / got.length;
+    const closing = r.closing.get(got[got.length - 1]);
     let streak = 0;
     for (let j = mi; j >= from && r.sold.has(j) && over(r.sold.get(j), r.closing.get(j)); j -= 1) streak += 1;
     rows.push({
@@ -534,37 +650,41 @@ export function childScopes(ix, scope) {
 
 /* One row per child seat: the headline of each tab, so the list can sort by
    whatever the page is looking at. */
-export function childRows(ix, scope, mi) {
-  return childScopes(ix, scope).map((c) => scopeRow(ix, c, mi));
+export function childRows(ix, scope, mi, period = 'month') {
+  return childScopes(ix, scope).map((c) => scopeRow(ix, c, mi, null, period));
 }
 
 /* The headline numbers of one scope — a tree node, a child, a department. */
-export function scopeRow(ix, c, mi, cov = null) {
-  const db = doctorBuckets(ix, c, mi);
-  const st = stockists(ix, c, mi);
+/* `only` (a tab id): work out just what that tab's headline needs — the
+   team list asks for one row per visible seat, every time the period or
+   month moves. Without it, everything (the attention list). */
+export function scopeRow(ix, c, mi, cov = null, period = 'month', only = null) {
+  const { a } = periodSpan(ix, mi, period);
+  const db = !only || only === 'doctors' ? doctorBuckets(ix, c, mi, THRESHOLDS, a) : { missing: true };
+  const st = !only || only === 'stockists' ? stockists(ix, c, mi, THRESHOLDS, a) : { missing: true };
   return {
     sel: c.sel,
     node: c.node,
     label: c.label,
-    scorecard: scorecard(ix, c, mi),
+    scorecard: periodCard(ix, c, mi, period),
     shared: sharedAt(ix, c),
     doctors: db.missing ? null : db.summary,
     stock: st.missing ? null : st.summary,
     gap: entryGap(ix, c, mi),
-    coverage: coverageSummary(ix, cov, c),
+    coverage: !only || only === 'missed' ? coverageSummary(ix, cov, c) : null,
     leaf: c.sel?.kind === 'dept' || !(ix.kids.get(ix.byId.get(c.sel.id)) ?? []).length,
   };
 }
 
 /* A department's HQs — the department lens has no seats to drill into, but
    the paper review lists its HQs. */
-export function hqRows(ix, scope, mi) {
+export function hqRows(ix, scope, mi, period = 'month') {
   if (scope.sel?.kind !== 'dept') return [];
   return scope.pairs.map((p) => {
     const pair = ix.pairs[p];
     const sc = { sel: null, seats: new Set(), pairs: [p] };
     ix.tree.forEach((t, i) => { if (t.dept === pair.dept && t.hq === pair.hq) sc.seats.add(i); });
-    return { hq: pair.hq, owner: ix.tree[pair.owner], scorecard: scorecard(ix, sc, mi) };
+    return { hq: pair.hq, owner: ix.tree[pair.owner], scorecard: periodCard(ix, sc, mi, period) };
   });
 }
 
@@ -582,7 +702,7 @@ export function entryGap(ix, scope, mi, T = THRESHOLDS) {
 
 /* ---- attention: the overview's "look here first" list -------------------- */
 
-export function attention(ix, scope, mi, T = THRESHOLDS) {
+export function attention(ix, scope, mi, T = THRESHOLDS, period = 'month') {
   const out = [];
   const month = ix.months[mi];
   const sup = supportSeries(ix, scope);
@@ -602,16 +722,17 @@ export function attention(ix, scope, mi, T = THRESHOLDS) {
         text: `Visits for ${monthShort(month)} look incomplete in ERP: ${at(mi).toLocaleString('en-IN')} against a usual ${Math.round(usual).toLocaleString('en-IN')}` });
     }
   }
-  for (const c of childRows(ix, scope, mi)) {
+  for (const c of childRows(ix, scope, mi, period)) {
     const name = c.node?.vacant ? `Vacant ${c.node.id}` : c.node?.name;
     const sc = c.scorecard;
     if (c.gap) {
       out.push({ kind: 'gap', tone: 'warning', sel: c.sel, value: c.gap.current - c.gap.usual,
         text: `${name}: secondary ${fmtRs(c.gap.current)} against a usual ${fmtRs(c.gap.usual)} — entry missing?` });
     }
-    if (sc.hasSales && sc.ach != null && sc.ach < T.lowAch) {
-      out.push({ kind: 'ach', tone: 'danger', sel: c.sel, value: sc.ach,
-        text: `${name}: ${(sc.ach * 100).toFixed(1)}% of target (${fmtRs(sc.primary)} of ${fmtRs(sc.target)})` });
+    if (sc.hasSales && sc.pace != null && sc.pace < T.lowAch) {
+      const p = period === 'fy' ? { v: sc.pace, pr: sc.ytdPrimary, t: sc.ytdTarget } : { v: sc.ach, pr: sc.primary, t: sc.target };
+      out.push({ kind: 'ach', tone: 'danger', sel: c.sel, value: p.v,
+        text: `${name}: ${(p.v * 100).toFixed(1)}% of target (${fmtRs(p.pr)} of ${fmtRs(p.t)})` });
     }
     if (c.stock?.chronic) {
       out.push({ kind: 'stock', tone: 'warning', sel: c.sel, value: -c.stock.excess,
@@ -641,6 +762,35 @@ export function workingDays(month) {
   return n;
 }
 
+/* The effort colours. Call average is held to the level's own norm (set
+   near each level's median on production, Apr–Nov 2026: BE 8.9, ABM 8.6,
+   RBM 7.8, SM 6.8 visits a reporting day) — a manager's day has joint
+   work and fewer calls. Green at or above the norm, amber within one call
+   of it, red below. Reporting days: of the days that could be worked
+   (Mon–Sat less approved leave), green from 90 %, amber from 80 %. Visits:
+   of the plan, green from 90 %, amber from 75 %. */
+export const EFFORT_NORMS = {
+  call: { BE: 9, KAE: 9, KAM: 9, ABM: 8.5, RBM: 7.5, SRBM: 7.5, SM: 6.5, GM: 6.5 },
+  callBand: 1,
+  days: [0.9, 0.8],
+  plan: [0.9, 0.75],
+};
+export function callNorm(tier) {
+  return EFFORT_NORMS.call[tier] ?? EFFORT_NORMS.call.BE;
+}
+/* 'good' | 'fair' | 'poor' | null */
+export function effortTone(kind, row) {
+  if (!row) return null;
+  const band = (v, [good, fair]) => (v == null ? null : v >= good ? 'good' : v >= fair ? 'fair' : 'poor');
+  if (kind === 'days') return band(row.dayShare, EFFORT_NORMS.days);
+  if (kind === 'plan') return band(row.planShare, EFFORT_NORMS.plan);
+  if (kind === 'call') {
+    if (row.callAvg == null || row.callNorm == null) return null;
+    return row.callAvg >= row.callNorm ? 'good' : row.callAvg >= row.callNorm - EFFORT_NORMS.callBand ? 'fair' : 'poor';
+  }
+  return null;
+}
+
 /* Whose effort: `own` — the people holding the scope's own seat (the paper
    sheet is the SM's / RBM's own effort); otherwise everyone in scope. */
 function effortPeople(ix, scope, own) {
@@ -660,9 +810,10 @@ export function effortGrid(ix, scope, own) {
   const { E, want } = P;
   const n = ix.months.length;
   const z = () => Array(n).fill(0);
-  const acc = { planned: z(), visits: z(), coverage: z(), days: z(), joint: z(), newDocs: z(), leave: z(), people: z() };
+  const acc = { planned: z(), visits: z(), coverage: z(), days: z(), joint: z(), newDocs: z(), leave: z(), people: z(), normDays: z() };
   for (const [m, e, planned, visits, coverage, days, joint, newDocs, leave] of E.rows) {
     if (!want.has(e)) continue;
+    acc.normDays[m] += callNorm(ix.tree[E.employees[e][1]]?.tier) * days;
     acc.planned[m] += planned;
     acc.visits[m] += visits;
     acc.coverage[m] += coverage;
@@ -685,12 +836,40 @@ export function effortGrid(ix, scope, own) {
       planned: acc.planned[i],
       visits: acc.visits[i],
       callAvg: acc.days[i] ? acc.visits[i] / acc.days[i] : null,
+      /* For the colours (EFFORT_NORMS): the share of the days that could be
+         worked (working − leave) that were, the call norm of the people
+         who reported (weighted by their days) and the plan kept. */
+      dayShare: div(acc.days[i], workingDays(ix.months[i]) * (own ? 1 : Math.max(people, 1)) - acc.leave[i]),
+      callNorm: acc.days[i] ? acc.normDays[i] / acc.days[i] : null,
+      planShare: div(acc.visits[i], acc.planned[i]),
       coverage: acc.coverage[i],
       newDocs: acc.newDocs[i],
       joint: acc.joint[i],
     });
   }
   return { people: want.size, rows: out };
+}
+
+/* The effort grid's rows a … b added up: one row, for the period column. */
+export function effortSpan(grid, a, b) {
+  const rows = grid.rows.filter((r) => r.i >= a && r.i <= b);
+  if (!rows.length) return null;
+  const add = (k) => rows.reduce((t, r) => t + (r[k] ?? 0), 0);
+  const days = add('days');
+  const visits = add('visits');
+  const planned = add('planned');
+  const normDays = rows.reduce((t, r) => t + (r.callNorm ?? 0) * (r.days ?? 0), 0);
+  const working = add('working');
+  const leave = add('leave');
+  return {
+    people: Math.max(...rows.map((r) => r.people ?? 0)),
+    working, days, leave, visits, planned,
+    coverage: add('coverage'), newDocs: add('newDocs'), joint: add('joint'),
+    callAvg: div(visits, days),
+    dayShare: div(days, working - leave),
+    callNorm: days ? normDays / days : null,
+    planShare: div(visits, planned),
+  };
 }
 
 /* HQ × month day counts — `hqDays` (days visiting in each HQ: the SM sheet's
@@ -752,7 +931,7 @@ export function coverageSummary(ix, cov, scope) {
   return { listed, visited, notVisited: listed - visited, share: listed ? visited / listed : null };
 }
 
-export function notVisited(ix, cov, scope, mi) {
+export function notVisited(ix, cov, scope, mi, a0 = mi) {
   const C = cov?.coverage;
   if (!C) return null;
   const map = seatsOf(ix, cov);
@@ -771,10 +950,10 @@ export function notVisited(ix, cov, scope, mi) {
     r.missed += missed;
   }
 
-  /* This month's doctor support in scope, to put the valuable doctors first. */
+  /* The period's doctor support in scope, to put the valuable doctors first. */
   const support = new Map();
   for (const [m, s, d, a] of ix.supRows) {
-    if (m === mi && scope.seats.has(s)) support.set(d, (support.get(d) ?? 0) + a);
+    if (m >= a0 && m <= mi && scope.seats.has(s)) support.set(d, (support.get(d) ?? 0) + a);
   }
 
   const rows = [];
@@ -849,7 +1028,9 @@ function serviceMonthsByDoctor(ix, scope) {
   return by;
 }
 
-export function investment(ix, scope, mi) {
+/* Over a period (a … mi, the FY to the month by default): what was spent,
+   on what and on whom, and the support those doctors gave in it. */
+export function investment(ix, scope, mi, p0 = ix.fyStart) {
   const n = ix.months.length;
   const amount = Array(n).fill(0);
   const count = Array(n).fill(0);
@@ -863,7 +1044,7 @@ export function investment(ix, scope, mi) {
     amount[m] += a;
     count[m] += c;
     if (cadence.get(d)?.recurring) recurring[m] += a;
-    if (m >= ix.fyStart && m <= mi) {
+    if (m >= p0 && m <= mi) {
       /* One service however it was typed: "Cash" / "cash", "cheque" /
          "Cheque" are the same line. Shown as its most-used spelling. */
       const raw = (ix.services[sv] || 'Unnamed').trim();
@@ -886,7 +1067,7 @@ export function investment(ix, scope, mi) {
     }
   }
   for (const [m, s, d, a] of ix.supRows) {
-    if (!scope.seats.has(s) || m < ix.fyStart || m > mi) continue;
+    if (!scope.seats.has(s) || m < p0 || m > mi) continue;
     const r = byDoctor.get(d);
     if (r) {
       r.support += a;
@@ -923,8 +1104,10 @@ export function investment(ix, scope, mi) {
         recurring: recurring[i], regular: amount[i] - recurring[i],
       };
     }),
-    ytd: ytd(amount, ix.fyStart, mi),
-    ytdLy: mi >= 12 ? ytd(amount, ix.fyStart - 12, mi - 12) : null,
+    ytd: ytd(amount, p0, mi),
+    ytdLy: p0 >= 12 ? ytd(amount, p0 - 12, mi - 12) : null,
+    count: ytd(count, p0, mi),
+    fyToDate: ytd(amount, ix.fyStart, mi),
     byService: [...byService.values()].map((t) => ({
       name: [...t.spellings.entries()].sort((x, y) => y[1] - x[1])[0][0],
       value: t.value,
@@ -936,9 +1119,12 @@ export function investment(ix, scope, mi) {
     })).sort((a, b) => b.value - a.value),
     doctors,
     supportYtd: doctors.reduce((t, r) => t + r.support, 0),
+    /* The scope's primary (INC_PRIMARY, as the Sales tab) over the same
+       months: the Investment headline is primary ÷ service. */
+    primaryYtd: ytd(salesSeries(ix, scope).primary, p0, mi),
     split: {
-      recurring: ytd(recurring, ix.fyStart, mi),
-      regular: ytd(amount, ix.fyStart, mi) - ytd(recurring, ix.fyStart, mi),
+      recurring: ytd(recurring, p0, mi),
+      regular: ytd(amount, p0, mi) - ytd(recurring, p0, mi),
       recurringDoctors: doctors.filter((x) => x.cadence?.recurring).length,
       regularDoctors: doctors.filter((x) => x.cadence && !x.cadence.recurring).length,
     },
@@ -1106,7 +1292,10 @@ function pairKeyMap(ix, P) {
   return PAIR_KEYS.get(ix);
 }
 
-export function productList(ix, scope, mi) {
+/* Over a period (a … mi): the period's figures, its change against the
+   period of the same length before it (null when that reaches before
+   April — products are read from April), and FY to date. */
+export function productList(ix, scope, mi, a = mi) {
   const P = ix.raw?.products;
   if (!P) return null;
   const pairs = new Set(scope.pairs);
@@ -1134,20 +1323,22 @@ export function productList(ix, scope, mi) {
   const sumOf = (map) => [...map.values()].reduce((t, v) => t + v, 0);
   const items = [...by.entries()].map(([k, r]) => {
     const [code, name, brand] = P.items[k] ?? [String(k), String(k), null];
-    const sec = r.sec.get(mi) ?? 0;
-    const prev = r.sec.get(mi - 1) ?? 0;
-    const pri = r.pri.get(mi) ?? 0;
+    const n = mi - a + 1;
+    const over = (map, x, y) => { let t = 0; for (let j = x; j <= y; j += 1) t += map.get(j) ?? 0; return t; };
+    const sec = over(r.sec, a, mi);
+    const prev = a - n >= ix.fyStart ? over(r.sec, a - n, a - 1) : 0;
+    const pri = over(r.pri, a, mi);
     return {
       code,
       name,
       brand,
       sec,
-      secQty: r.secQ.get(mi) ?? 0,
+      secQty: over(r.secQ, a, mi),
       prev,
       change: prev ? sec / prev - 1 : null,
       secYtd: sumOf(r.sec),
       pri,
-      priQty: r.priQ.get(mi) ?? 0,
+      priQty: over(r.priQ, a, mi),
       priYtd: sumOf(r.pri),
       priSec: sec ? pri / sec : null,
       series: Array.from({ length: mi - ix.fyStart + 1 }, (_, j) => r.sec.get(ix.fyStart + j) ?? 0),
@@ -1160,5 +1351,8 @@ export function productList(ix, scope, mi) {
     total,
     totalPri: items.reduce((t, x) => t + x.pri, 0),
     brands: [...new Set(items.map((x) => x.brand).filter(Boolean))].sort(),
+    months: mi - a + 1,
+    /* the period before (same length) is inside the data, so change means something */
+    hasPrev: a - (mi - a + 1) >= ix.fyStart,
   };
 }

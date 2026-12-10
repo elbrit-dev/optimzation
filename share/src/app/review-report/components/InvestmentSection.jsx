@@ -11,7 +11,8 @@ import { MonthGrid } from './MonthGrid';
 
 /* The Tot. Invest. sheet and the investment side of SERVICE DETAILS, from
  * ERP Doctor Service: ₹ by month against last year, by service, and per
- * doctor against the support that doctor gave (support ÷ service).
+ * doctor against the support that doctor gave (support ÷ service). The
+ * headline is the scope's primary ÷ service over the page's period.
  *
  * Every FY 26-27 service on production is still Draft, so Drafts count here
  * (the script drops only Rejected). Recurring / Regular is by how often the
@@ -107,8 +108,12 @@ function SpendCard({ d, extra, onOpen }) {
   );
 }
 
-export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = false }) {
-  const inv = useMemo(() => investment(ix, scope, mi), [ix, scope, mi]);
+/* Everything over the page's period (from … mi): spend, by service, by
+   doctor, and primary ÷ service. */
+export function InvestmentSection({ ix, scope, mi, from: pa = mi, period = 'month', periodName, open, onMonth, loading = false }) {
+  const inv = useMemo(() => investment(ix, scope, mi, pa), [ix, scope, mi, pa]);
+  const when = periodName ?? monthShort(ix.months[mi]);
+  const toDate = period === 'ytd' || period === 'fy';
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [pick, setPick] = useState(null);
@@ -123,7 +128,8 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
   const months = inv.months.map((m) => ({ i: m.i, month: m.month }));
   useEffect(() => setShown(PAGE), [q, inv]);
   const at = (i) => inv.months.find((m) => m.i === i);
-  const roi = inv.ytd ? inv.supportYtd / inv.ytd : null;
+  const roi = inv.ytd ? inv.primaryYtd / inv.ytd : null;
+  const supportRoi = inv.ytd ? inv.supportYtd / inv.ytd : null;
   const dv = useWantVisits([...doctors.slice(0, shown).map((d) => d.doctor), ...(shownPick ? [shownPick.doctor] : [])]);
 
   if (loading) return <Empty>Loading doctor service…</Empty>;
@@ -132,16 +138,25 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 @2xl/report:grid-cols-4">
         <Card padding="app">
-          <Metric label="Service YTD" value={rupees(inv.ytd)} caption={inv.ytdLy ? `LY ${rupees(inv.ytdLy)} · ${pct(inv.ytd / inv.ytdLy - 1, { sign: true })}` : ''} tone="neutral" />
+          <Metric label={`Service · ${when}`} value={inv.ytd ? rupees(inv.ytd) : 'Not entered'} caption={inv.ytdLy ? `LY ${rupees(inv.ytdLy)} · ${pct(inv.ytd / inv.ytdLy - 1, { sign: true })}` : inv.count ? count(inv.count, 'service') : ''} tone="neutral" />
         </Card>
         <Card padding="app">
-          <Metric label={`Service · ${monthShort(ix.months[mi])}`} value={at(mi)?.amount ? rupees(at(mi).amount) : 'Not entered'} caption={at(mi)?.count ? count(at(mi).count, 'service') : ''} tone="neutral" />
+          {toDate ? (
+            <Metric label={`Service · ${monthShort(ix.months[mi])}`} value={at(mi)?.amount ? rupees(at(mi).amount) : 'Not entered'} caption={at(mi)?.count ? count(at(mi).count, 'service') : ''} tone="neutral" />
+          ) : (
+            <Metric label="Service YTD" value={rupees(inv.fyToDate)} caption={`FY to ${monthShort(ix.months[mi])}`} tone="neutral" />
+          )}
         </Card>
         <Card padding="app">
-          <Metric label="Support ÷ service" value={ratio(roi)} caption={`${rupees(inv.supportYtd)} support from serviced doctors`} tone="neutral" />
+          <Metric
+            label="Primary ÷ service"
+            value={ratio(roi)}
+            caption={`${rupees(inv.primaryYtd)} primary · support ÷ service ${ratio(supportRoi)}`}
+            tone="neutral"
+          />
         </Card>
         <Card padding="app">
-          <Metric label="Doctors serviced" value={String(inv.doctors.length)} caption="this FY to the month" tone="neutral" />
+          <Metric label="Doctors serviced" value={String(inv.doctors.length)} caption={`in ${when}`} tone="neutral" />
         </Card>
       </div>
 
@@ -150,6 +165,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
         <MonthGrid
           months={months}
           mi={mi}
+          from={pa}
           open={open}
           onMonth={onMonth}
           rows={[
@@ -163,7 +179,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionLabel>Recurring vs regular · FY to {monthShort(ix.months[mi])}</SectionLabel>
+        <SectionLabel>Recurring vs regular · {when}</SectionLabel>
         <div className="grid grid-cols-2 gap-3">
           <Card padding="app">
             <Metric
@@ -189,7 +205,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
 
       <div>
         <div className="mb-2 flex items-end justify-between gap-3">
-          <SectionLabel className="mb-0">By service · FY to {monthShort(ix.months[mi])}</SectionLabel>
+          <SectionLabel className="mb-0">By service · {when}</SectionLabel>
           <span className="text-11 text-ds-secondary">
             <span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle bg-brand" />recurring
             <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: 'var(--status-draft)' }} />regular
@@ -235,7 +251,7 @@ export function InvestmentSection({ ix, scope, mi, open, onMonth, loading = fals
       </div>
 
       <div>
-        <SectionLabel>Doctors by service · FY to {monthShort(ix.months[mi])}</SectionLabel>
+        <SectionLabel>Doctors by service · {when}</SectionLabel>
         <div className="mb-2">
           <Field placeholder="Doctor, speciality or HQ" value={q} onChange={setQ} prefix={<Icon name="search" size="sm" />} />
         </div>

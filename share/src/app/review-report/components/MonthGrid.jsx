@@ -9,9 +9,11 @@ import { monthShort } from '../data/format';
  *
  *   months  [{ i, month }]
  *   rows    [{ key, label, value: (i) => any, fmt?: (v) => string,
- *              strong?, tone?: (v) => className, sub? }]
- *   total   optional (row) => string — a last "FY" column */
-export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', total, dense = false }) {
+ *              strong?, tone?: (v, i) => className, sub? }]
+ *   total   optional (row) => string — a last column, headed totalLabel
+ *   from    the period's first month: from … mi are washed, not mi alone */
+export function MonthGrid({ months, rows, mi, from = mi, open, onMonth, first = 'Measure', total, totalLabel = 'FY', totalTone, dense = false }) {
+  const inSpan = (i) => i >= from && i <= mi;
   const pad = dense ? 'py-1' : 'py-1.5';
   return (
     <Card padding="none" className="overflow-hidden">
@@ -28,7 +30,7 @@ export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', 
                       onClick={() => onMonth(g.i)}
                       className={cx(
                         'rounded px-1.5 py-0.5',
-                        g.i === mi ? 'bg-brand text-on-brand' : '[@media(hover:hover)]:hover:bg-brand-tint-weak',
+                        g.i === mi ? 'bg-brand text-on-brand' : inSpan(g.i) ? 'bg-brand-tint-weak' : '[@media(hover:hover)]:hover:bg-brand-tint-weak',
                       )}
                     >
                       {monthShort(g.month)}
@@ -39,7 +41,7 @@ export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', 
                   )}
                 </th>
               ))}
-              {total ? <th className="px-3 py-2 text-right font-medium">FY</th> : null}
+              {total ? <th className="whitespace-nowrap px-3 py-2 text-right font-medium">{totalLabel}</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -58,22 +60,23 @@ export function MonthGrid({ months, rows, mi, open, onMonth, first = 'Measure', 
                 </th>
                 {months.map((g) => {
                   const v = r.value(g.i);
+                  const tone = v == null ? null : r.tone?.(v, g.i);
                   return (
                     <td
                       key={g.month}
                       className={cx(
                         'whitespace-nowrap px-2 text-right',
                         pad,
-                        g.i === mi && 'bg-brand-tint-weak',
-                        r.strong && 'font-semibold text-heading',
-                        r.tone?.(v),
+                        inSpan(g.i) && 'bg-brand-tint-weak',
+                        r.strong && 'font-semibold',
+                        tone || (r.strong && 'text-heading'),
                       )}
                     >
                       {v == null || v === '' ? <span className="text-ds-muted">—</span> : r.fmt ? r.fmt(v) : String(v)}
                     </td>
                   );
                 })}
-                {total ? <td className={cx('whitespace-nowrap px-3 text-right font-semibold text-heading', pad)}>{total(r)}</td> : null}
+                {total ? <td className={cx('whitespace-nowrap px-3 text-right font-semibold', pad, totalTone?.(r) || 'text-heading')}>{total(r)}</td> : null}
               </tr>
             ))}
           </tbody>
