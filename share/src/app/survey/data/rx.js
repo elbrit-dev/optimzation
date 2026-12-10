@@ -112,13 +112,27 @@ export const rxFirst = (label) => {
   return w[0].replace(/\./g, '').length <= 2 && w.length > 1 ? w[w.length - 1] : w[0];
 };
 
-/* the rep's sent prescriptions, one per photo, from survey_my_list's rows (each row = one doctor's answer) */
+/* the rep's sent prescriptions, one per photo, from survey_my_list's rows (each row = one doctor's answer).
+   10 Dec 2026 · an answer the ERP sent to nobody (no approval on it: the survey's approval is off) is 'sent' — done,
+   not waiting for anyone */
 export function rxSent(rows) {
   const out = [];
   for (const r of rows ?? []) {
     const files = Array.isArray(r?.answers?.[RX_Q]) ? r.answers[RX_Q] : [];
     const ap = r.approval?.status || '';
-    const status = r.returned ? 'returned' : ap === 'Approved' ? 'approved' : ap === 'Rejected' ? 'rejected' : r.state === 'done' ? 'waiting' : r.state === 'missed' ? 'missed' : 'waiting';
+    const status = r.returned
+      ? 'returned'
+      : ap === 'Approved'
+        ? 'approved'
+        : ap === 'Rejected'
+          ? 'rejected'
+          : r.state === 'done'
+            ? ap
+              ? 'waiting'
+              : 'sent'
+            : r.state === 'missed'
+              ? 'missed'
+              : 'waiting';
     if (!files.length && r.returned) {
       out.push({ key: `${r.response}|`, row: r, file: null, status });
       continue;
@@ -132,7 +146,7 @@ export function rxSent(rows) {
 
 /* the counts on top: every photo taken (sent or not), the doctors, and how many are in each state */
 export function rxCounts(items, rows) {
-  const c = { photos: 0, doctors: 0, ready: 0, need: 0, reading: 0, waiting: 0, approved: 0, back: 0, rejected: 0, sent: 0 };
+  const c = { photos: 0, doctors: 0, ready: 0, need: 0, reading: 0, waiting: 0, approved: 0, done: 0, back: 0, rejected: 0, sent: 0 };
   const docs = new Set();
   for (const it of items ?? []) {
     c.photos += 1;
@@ -153,6 +167,7 @@ export function rxCounts(items, rows) {
     c.sent += 1;
     if (p.status === 'approved') c.approved += 1;
     else if (p.status === 'rejected') c.rejected += 1;
+    else if (p.status === 'sent') c.done += 1;
     else c.waiting += 1;
   }
   c.doctors = docs.size;
@@ -162,6 +177,7 @@ export function rxCounts(items, rows) {
 /* the bar's parts, in order, with their colour and words */
 export const RX_BAR = [
   ['approved', 'bg-approved-text', 'approved'],
+  ['done', 'bg-approved-text', 'sent'],
   ['waiting', 'bg-brand-fill', 'waiting for manager'],
   ['ready', 'bg-[#95de64]', 'ready to send'],
   ['need', 'bg-[#d48806]', 'need you'],
