@@ -118,21 +118,29 @@ const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
    invoices -- a Saturday morning or a holiday has none yet, and a card that
    vanishes then reads as a broken one. The values are the engine's
    INC_PRIMARY for that day, so they follow Primary's rules; the invoice
-   count is the invoices under each unit. */
+   count is the invoices under each unit. Each unit also carries its
+   invoices -- number, customer, HQ, value -- for the drawer's expandable
+   rows. An invoice split across HQs shows under each with that HQ's part. */
 export async function fetchInvoiced(conn, today) {
   for (let back = 0; back < INV_LOOKBACK; back++) {
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
     const d = isoDay(day);
     const count = (await gql(conn, INV_COUNT_QUERY, { f: [{ fieldname: "posting_date", operator: "EQ", value: d }, { fieldname: "docstatus", operator: "EQ", value: "1" }] })).SalesInvoices.totalCount;
     if (!count) continue;
-    const { rows } = await runReport(conn, { report: "SALES", date_range: { from_date: d, to_date: d }, group_by: ["DEPARTMENT", "HQ", "INVOICE"], metrics: ["INC_PRIMARY"] });
+    const { rows } = await runReport(conn, { report: "SALES", date_range: { from_date: d, to_date: d }, group_by: ["DEPARTMENT", "HQ", "CUSTOMER", "INVOICE"], metrics: ["INC_PRIMARY"] });
     const dept = {}, hq = {};
-    let cur = null, curHq = null, total = 0, n = 0;
+    let cur = null, curHq = null, cust = "", total = 0, n = 0;
     for (const r of rows) {
       const lv = depth(r), label = text(r.label);
-      if (lv === 0) { cur = label; dept[cur] = { v: val(r.inc_primary), n: 0 }; total += val(r.inc_primary); }
-      else if (lv === 1) { curHq = label; hq[curHq] = hq[curHq] || { v: 0, n: 0, dept: cur }; hq[curHq].v += val(r.inc_primary); }
-      else { if (cur) dept[cur].n += 1; if (curHq) hq[curHq].n += 1; n += 1; }
+      if (lv === 0) { cur = label; dept[cur] = { v: val(r.inc_primary), n: 0, inv: [] }; total += val(r.inc_primary); }
+      else if (lv === 1) { curHq = label; hq[curHq] = hq[curHq] || { v: 0, n: 0, dept: cur, inv: [] }; hq[curHq].v += val(r.inc_primary); }
+      else if (lv === 2) cust = label;
+      else {
+        const inv = { id: label, customer: known(cust) ? cust : "", hq: curHq || "", v: val(r.inc_primary) };
+        if (cur) { dept[cur].n += 1; dept[cur].inv.push(inv); }
+        if (curHq) { hq[curHq].n += 1; hq[curHq].inv.push(inv); }
+        n += 1;
+      }
     }
     if (!n) continue;
     const label = back === 0 ? "today" : back === 1 ? "yesterday" : `${DOW[day.getDay()]}, ${day.getDate()} ${MON[day.getMonth()]}`;
