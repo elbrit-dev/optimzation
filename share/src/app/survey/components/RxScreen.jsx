@@ -327,19 +327,13 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
           {has ? changeLabel : 'Choose doctor'}
         </button>
       ) : showChips ? (
-        /* 4 Dec 2026 · no doctor yet: what the photo says on one line, then the closest doctors as tiles in one row (swipe
+        /* 4 Dec 2026 · no doctor yet: "No doctor matched" (10 Dec) on one line, then the closest doctors as tiles in one row (swipe
            it sideways; the AI's closest first), and Search at the end — one tap, no scrolling down the card */
         <div className="flex flex-col gap-2">
           <div className="flex min-w-0 items-center gap-2 rounded-xl bg-warning-wash px-2.5 py-1.5">
             <Icon name="user-plus" size="var(--fs-14, 14px)" className="shrink-0 text-pending-text" />
             <span className="min-w-0 truncate text-12 font-medium leading-4 text-pending-text">
-              {read ? (
-                <>
-                  Says <b className="font-semibold">“{read}”</b> · not one of your doctors
-                </>
-              ) : (
-                'Name not readable on the photo'
-              )}
+              {read ? 'No doctor matched' : 'Name not readable on the photo'}
             </span>
           </div>
           <div role="listbox" aria-label="Your closest doctors" className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -635,7 +629,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   const say =
     s === 'doctor'
       ? read
-        ? `It says “${read}”, but none of your doctors fit. Choose the doctor:`
+        ? 'No doctor matched. Choose the doctor:'
         : 'Name not readable. Choose the doctor:'
       : aiPick && fit > 1 && read
         ? `It says “${read}”. Change the doctor if it’s wrong.`
@@ -2067,7 +2061,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           : st === 'notfound'
             ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
-              ? ['text-pending-text', 'user-plus', read ? `Says “${read}”` : 'Name not readable']
+              ? ['text-pending-text', 'user-plus', read ? 'No doctor matched' : 'Name not readable']
               : it.anyway && found !== true
                 ? ['text-pending-text', 'flag', 'Sending anyway']
                 : ['text-approved-text', 'check-circle', product];
