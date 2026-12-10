@@ -18,7 +18,7 @@ import { connect, loadSeatTeam } from "./features/my-profile/data/employeeApi";
  *     "N in team" and a chevron, and tapping them opens their team in the same sheet;
  *   - a back arrow and a trail (Kamal D › Amjath Basha H) lead back up;
  *   - a search box finds anyone in the whole tree by name or employee code.
- * Every person shows name + seat tier, employee code (with copy) and date of
+ * Every person shows name + designation, employee code (with copy) and date of
  * joining, and a call button (no number or location shown). A seat nobody holds
  * shows as "Vacant seat" and still opens if people sit under it. Nobody below
  * (a BE, or no seat) = no row at all.
@@ -88,10 +88,7 @@ function ensureStyles() {
     .etts-av.etts-vac { background: #f1f5f9; color: #94a3b8; }
     .etts-who { flex: 1 1 auto; min-width: 0; }
     .etts-name { font-size: 15px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .etts-tier {
-      font-size: 11px; font-weight: 600; color: #2563eb; background: #e8efff;
-      border-radius: 6px; padding: 2px 6px; margin-left: 6px; vertical-align: 2px;
-    }
+    .etts-desig { font-size: 12.5px; color: #2563eb; font-weight: 500; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .etts-l2 { font-size: 12.5px; color: #6b7280; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .etts-under { font-size: 12px; color: #94a3b8; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .etts-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #374151; }
@@ -134,20 +131,21 @@ function vacantCount(members) {
   return (members || []).reduce((n, m) => n + (m.vacant ? 1 : 0) + vacantCount(m.team), 0);
 }
 
-/* "32 people · 3 RBMs · 4 vacant seats" -- tiers counted at this level only. */
+/* "32 people · 3 Regional Business Managers · 4 vacant seats" -- the two most common
+   designations at this level only, so a mixed back-office team doesn't spill over. */
 function summary(members) {
   const people = headcount(members);
   const parts = [`${people} ${people === 1 ? "person" : "people"}`];
   const tiers = new Map();
-  for (const m of members) if (!m.vacant && m.tier) tiers.set(m.tier, (tiers.get(m.tier) || 0) + 1);
-  for (const [tier, n] of tiers) parts.push(`${n} ${tier}${n === 1 ? "" : "s"}`);
+  for (const m of members) if (!m.vacant && m.designation) tiers.set(m.designation, (tiers.get(m.designation) || 0) + 1);
+  for (const [tier, n] of [...tiers].sort((a, b) => b[1] - a[1]).slice(0, 2)) parts.push(`${n} ${tier}${n === 1 ? "" : "s"}`);
   const vac = vacantCount(members);
   if (vac) parts.push(`${vac} vacant seat${vac === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
 const keyOf = (m) => `${m.seat}|${m.id}`;
-const labelOf = (m) => (m.vacant ? `Vacant ${m.tier || "seat"}` : m.name);
+const labelOf = (m) => (m.vacant ? "Vacant seat" : m.name);
 
 /* Everyone in the tree with the chain of people above them (for search and the trail). */
 function flatten(members, above = [], out = []) {
@@ -257,14 +255,14 @@ function Row({ member, under, onOpen, onMemberClick }) {
         {member.vacant ? (
           <>
             <div className="etts-vac-name">Vacant seat</div>
-            <div className="etts-l2">{member.seat}</div>
+            <div className="etts-l2">{member.designation ? `${member.designation} · ` : ""}{member.seat}</div>
           </>
         ) : (
           <>
             <div className="etts-name">
               {member.name}
-              {member.tier ? <span className="etts-tier">{member.tier}</span> : null}
             </div>
+            {member.designation ? <div className="etts-desig">{member.designation}</div> : null}
             <div className="etts-l2">
               <span className="etts-code">{member.code}</span>
               <CopyCode code={member.code} />
