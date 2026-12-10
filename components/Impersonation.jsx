@@ -69,6 +69,12 @@ function readToken() {
 }
 
 /** The person really signed in (Firebase), whoever's ERP token is in use. */
+/** The real person's ERP token: the one saved on the first switch, or the
+    current one when nobody is being impersonated. */
+export function actorToken() {
+  return readRecord()?.originalToken || (typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN) : null);
+}
+
 export function currentActor() {
   try {
     const user = app.auth().currentUser;
