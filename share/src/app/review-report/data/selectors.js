@@ -184,7 +184,10 @@ const zeros = (n) => Array.from({ length: n }, () => 0);
  * ABM's) gets those BEs' SHARE of it:
  *   target   split EQUALLY between the BEs of the pair (the same job there)
  *   primary  by each BE's share of the secondary sold that month (their
- *            lines carry their seat); equally when none entered any
+ *            lines carry their seat); equally when none entered any —
+ *            except seats in a KAM's branch (key accounts enter no
+ *            secondary): each of those takes an equal 1/n of the pair, and
+ *            the other BEs split the rest by their secondary
  * — so a BE's achievement follows their own sell-out. (Splitting both by
  * the same share made every BE of an HQ show the HQ's achievement.) Shares
  * of a pair add up to the pair, so every manager's and department's total
@@ -196,14 +199,28 @@ function allocation(ix) {
   if (ALLOC.has(ix)) return ALLOC.get(ix);
   const sold = new Map(); // "seat|month" → secondary ₹
   for (const [m, s2, , sv] of ix.secRows) sold.set(`${s2}|${m}`, (sold.get(`${s2}|${m}`) ?? 0) + sv);
+  const underKam = (st) => {
+    for (let i = st, hops = 0; i != null && hops < 20; hops += 1) {
+      if (ix.tree[i]?.tier === 'KAM') return true;
+      const up = ix.tree[i]?.reportsTo;
+      i = up == null ? null : ix.byId.get(up);
+    }
+    return false;
+  };
   const out = new Map();
   ix.pairs.forEach((p, k) => {
     if (p.seats.length < 2) return;
+    const n = p.seats.length;
+    const key = new Set(p.seats.filter(underKam));
+    const rest = p.seats.filter((st) => !key.has(st));
+    const left = rest.length / n; // what the non-key seats share between them
     const byMonth = new Map();
     for (let m = 0; m < ix.months.length; m += 1) {
-      const w = p.seats.map((st) => Math.max(0, sold.get(`${st}|${m}`) ?? 0));
+      const w = rest.map((st) => Math.max(0, sold.get(`${st}|${m}`) ?? 0));
       const total = w.reduce((a, b) => a + b, 0);
-      byMonth.set(m, new Map(p.seats.map((st, j) => [st, total ? w[j] / total : 1 / p.seats.length])));
+      const share = new Map(rest.map((st, j) => [st, left * (total ? w[j] / total : 1 / rest.length)]));
+      for (const st of key) share.set(st, 1 / n);
+      byMonth.set(m, share);
     }
     out.set(k, byMonth);
   });
