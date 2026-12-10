@@ -252,7 +252,8 @@ export function MyRequests({ conn, requests, onChanged }) {
 }
 
 /* A request in four steps (26 Nov 2026, the user): Submitted -> Approval (the
-   managers; who has it now) -> Verified (the CEO; a doctor bill's one approval
+   managers; who has it now) -> Verified (the last approval: the GM since 10 Dec
+   2026, the CEO only where no GM is above; a doctor bill's one approval
    verifies it) -> Settlement (paid). */
 export function fourSteps(r) {
   const steps = r.steps || [];
@@ -263,7 +264,8 @@ export function fourSteps(r) {
   const atCeo = waiting && r.step === ceoAt;
   const mgrsDone = r.status === "approved" || atCeo || (mgrs.length > 0 && mgrs.every((s) => s.decision === "Approved" || s.decision === "Skipped"));
   const lastMgr = [...mgrs].reverse().find((s) => s.decision === "Approved");
-  const ceo = ceoAt >= 0 ? steps[ceoAt] : null;
+  // 10 Dec 2026: the chain stops at the GM -- no CEO step, so the last approval verifies it
+  const ceo = ceoAt >= 0 ? steps[ceoAt] : lastMgr;
   const out = [{ k: "Submitted", v: when(r.created), at: "done" }];
   if (no) {
     out.push({ k: "Approval", v: `Rejected by ${no.name || "an approver"}${no.at ? ` · ${when(no.at)}` : ""}`, at: "fail" });

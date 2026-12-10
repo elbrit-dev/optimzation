@@ -1,6 +1,8 @@
 # Server Script "Settlement API" -- type API, method settlement (16 Nov 2026).
 # Settlement approval: a request goes up the requester's reporting line --
-# BE > ABM > RBM > SM/ZSM > GM > CEO -- one approver at a time.
+# BE > ABM > RBM > SM/ZSM > GM -- one approver at a time; the GM's approval is
+# final (10 Dec 2026, the user). The CEO approves only where no GM is in the
+# line: the GM's own bills and the back-office heads who report to him.
 #
 # THE CEO GETS BATCHES (18 Nov 2026, management): the approver right before
 # the CEO (the GM; the SM where no GM is above) sends the bills they approve
@@ -270,7 +272,9 @@ def level_of(seat, designation, user, ceo_user, ceo_designation, levels):
 
 
 def chain_of(emp_name, ceo_user, ceo_designation, levels):
-    # [{user, name, level}] up the reporting line, ending with the CEO
+    # [{user, name, level}] up the reporting line, ending with the GM -- or,
+    # with no GM in the line (the GM's own bill, a back-office head reporting
+    # straight to the CEO), with the CEO (10 Dec 2026, the user)
     out = []
     # the requester is never their own approver (a reports_to loop, or a
     # record that reports to itself)
@@ -291,7 +295,7 @@ def chain_of(emp_name, ceo_user, ceo_designation, levels):
         if live:
             lv = level_of(m.custom_role_profile, m.designation, m.user_id, ceo_user, ceo_designation, levels)
             out.append({"user": m.user_id, "name": m.employee_name, "level": lv})
-            if lv == "CEO":
+            if lv == "CEO" or lv == "GM":
                 ceo = True
         cur = m.reports_to
     if not ceo:
@@ -791,6 +795,10 @@ def approve_one(d, me, cfg, book):
     step = d.steps[i]
     step.decided_on = frappe.utils.now()
     step.decision = "Approved"
+    # 10 Dec 2026 (the user): the chain stops at the GM -- the GM's approval is
+    # final; a request sent before keeps a CEO step after the GM: dropped here
+    if str(step.level or "").upper() == "GM" and i + 1 < len(d.steps):
+        d.set("steps", d.steps[:i + 1])
     if i + 1 < len(d.steps):
         d.step = i + 1
         d.next_approver = d.steps[i + 1].user

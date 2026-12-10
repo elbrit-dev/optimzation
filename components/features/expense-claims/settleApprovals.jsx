@@ -20,8 +20,9 @@
  * reject_many -- as before. Theme: the app's (blue #2563eb, the status
  * colours, Advance purple), not the design's own tokens. */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { approveSettlements, decideSettlement, rejectSettlements } from "./data/claimsApi";
+import { ClaimPeek } from "./claimPeek";
 import { MON, WD, inr, salaryWord, shortDate } from "./model";
 import { IC, Icon, Note, Sheet, Spinner, billFile, btn, useFileUrl } from "./ui";
 import { DupCompare, HELD_NOTE, TypeInfo, drName, proofOf, serviceHeld, toCeo, typeLine } from "./settlement";
@@ -272,6 +273,7 @@ const SA_CSS = fitPx(`
 
 /* sheets */
 .sa-sh{display:flex;flex-direction:column;gap:10px;padding:14px}
+.sa-sh.peek{padding:0}
 .sa-sh .billbox{border-radius:14px;background:#f7f8fa;box-shadow:0 0 0 1px #e4e7ec;overflow:hidden}
 .sa-sh .billbox .bv{display:grid;place-items:center;padding:10px;background:repeating-linear-gradient(45deg,#f7f8fa 0 10px,#eaecf0 10px 11px);height:188px;cursor:zoom-in;width:100%}
 .sa-sh .billbox .bv img{max-width:100%;max-height:168px;border-radius:4px;box-shadow:0 8px 20px -10px rgba(0,0,0,.5);background:#fff;object-fit:contain}
@@ -476,6 +478,9 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
   const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState("");
   const [sheet, setSheet] = useState(null); // { k: "req" | "advances" | "bulk", r, reject }
+  const [peek, setPeek] = useState(null); // a bill open as a peek card: { id, reject }
+  const frameRef = useRef(null);
+  const seq = []; // the bills in the order the list shows them (the peek cards swipe through these)
 
   const inMonth = (r) => !month || dayOf(r).startsWith(month);
   const scope = all.filter(inMonth);
@@ -545,12 +550,14 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
       : groupBy === "person" ? `${dayName(dayOf(r))} · ${typeKey(r)[1]}${r.doctorName ? ` · ${drName(r.doctorName)}` : ""}`
       : groupBy === "day" ? `${r.employeeName} · ${r.hq || r.team} · ${typeKey(r)[1]}`
       : `${dayName(dayOf(r))} · ${r.employeeName} · ${typeKey(r)[1]}`;
-    const open = () => setSheet({ k: "req", r });
+    if (r.kind !== "cash") seq.push(r);
+    const open = () => (r.kind === "cash" ? setSheet({ k: "req", r }) : setPeek({ id: r.id }));
+    const openReject = (e) => { e.stopPropagation(); if (r.kind === "cash") setSheet({ k: "req", r, reject: true }); else setPeek({ id: r.id, reject: true }); };
     if (desk) {
       // desktop: one dense line per bill -- who / what, the check, amount, action
       const s = scoreOf(r);
       return (
-        <div key={r.id} className="brow" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+        <div key={r.id} data-peek={r.id} className="brow" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
           <Av name={r.employeeName} size={32} />
           <span className="m">
             <strong><span className={`src ${tcls}`}>{tag}</span>{r.kind === "cash" ? "Advance request" : r.bills[0]?.title || "Bill"}</strong>
@@ -564,14 +571,14 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
           <b className="amt">{inr(r.amount)}</b>
           <span className="act">
             {r._v === "need"
-              ? <button type="button" className="quick rej" disabled={!!busy} aria-label={`Reject ${inr(r.amount)}`} onClick={(e) => { e.stopPropagation(); setSheet({ k: "req", r, reject: true }); }}><Icon d={IC.x} size={13} sw={2.5} />Reject</button>
+              ? <button type="button" className="quick rej" disabled={!!busy} aria-label={`Reject ${inr(r.amount)}`} onClick={openReject}><Icon d={IC.x} size={13} sw={2.5} />Reject</button>
               : <small className={st}>{txt}</small>}
           </span>
         </div>
       );
     }
     return (
-      <div key={r.id} className="brow" role="button" tabIndex={0} onClick={() => setSheet({ k: "req", r })} onKeyDown={(e) => { if (e.key === "Enter") setSheet({ k: "req", r }); }}>
+      <div key={r.id} data-peek={r.id} className="brow" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
         <Av name={r.employeeName} />
         <span className="m">
           <strong><span className={`src ${tcls}`}>{tag}</span>{r.kind === "cash" ? "Advance request" : r.bills[0]?.title || "Bill"}</strong>
@@ -582,7 +589,7 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
         <span className="r">
           <b>{inr(r.amount)}</b>
           {r._v === "need"
-            ? <button type="button" className="quick rej" disabled={!!busy} aria-label={`Reject ${inr(r.amount)}`} onClick={(e) => { e.stopPropagation(); setSheet({ k: "req", r, reject: true }); }}><Icon d={IC.x} size={13} sw={2.5} />Reject</button>
+            ? <button type="button" className="quick rej" disabled={!!busy} aria-label={`Reject ${inr(r.amount)}`} onClick={openReject}><Icon d={IC.x} size={13} sw={2.5} />Reject</button>
             : <small className={st}>{txt}</small>}
         </span>
       </div>
@@ -733,7 +740,7 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
   );
 
   return (
-    <div className={`sa${desk ? " desk" : ""}`}>
+    <div ref={frameRef} className={`sa${desk ? " desk" : ""}`}>
       <style>{SA_CSS}</style>
 
       <div className="ttl">
@@ -828,6 +835,7 @@ export function SettleApprovals({ conn, data, ceo, desk, onBill, onDone, onError
         <RequestSheet key={sheet.r.id} conn={conn} r={sheet.r} me={me} ceo={ceoMode} desk={desk} startReject={!!sheet.reject} onBill={onBill}
           onClose={() => setSheet(null)} onDone={(m) => { setSheet(null); onDone?.(m); }} />
       )}
+      <SettlePeek conn={conn} frameRef={frameRef} list={seq} open={peek} me={me} onOpen={setPeek} onBill={onBill} onDone={onDone} />
       {sheet?.k === "advances" && (
         <AdvancesSheet list={selAdv} busy={busy} desk={desk} onClose={() => setSheet(null)}
           onOpen={(r, reject) => setSheet({ k: "req", r, reject })} onApprove={(rs) => approve(rs, "")} />
@@ -877,31 +885,91 @@ function RequestSheet({ conn, r, me, ceo, desk, startReject, onBill, onClose, on
   const need = r._v === "need";
   const held = serviceHeld(r);
   const cash = r.kind === "cash";
-  const b = r.bills[0];
-  const score = scoreOf(r);
-  const d = dupOf(r);
   const why = reason === "Other" ? other.trim() : reason;
-  const lastStep = r.step === r.steps.length - 1;
 
   const go = async (decision) => {
     setError("");
     if (decision === "Reject" && !why) return setError("Pick a reason.");
     setBusy(decision === "Approve" ? "Approving…" : "Rejecting…");
     try {
-      if (decision === "Reject") {
-        await rejectSettlements(conn, [r.id], why);
-        return onDone(`${r.employeeName}: rejected · ${inr(r.amount)}`);
-      }
-      const x = await decideSettlement(conn, r.id, "Approve", "");
-      const nx = x && x.status === "waiting" ? x.steps[x.step] : null;
-      onDone((x ? x.status === "approved" : lastStep) ? `${r.employeeName}: approved and verified · ${inr(r.amount)}`
-        : `${r.employeeName}: approved — on to ${nx ? (nx.level === "CEO" ? "the CEO" : nx.name) : "the next approver"}`);
+      onDone(await decideOne(conn, r, decision, why));
     } catch (e) {
       setBusy("");
       setError(e.message);
     }
   };
 
+  const footer = !need ? (
+    <button type="button" className="ec-ghost" onClick={onClose} style={{ ...btn.ghost, flex: 1 }}>Close</button>
+  ) : <DecideButtons r={r} rejecting={rejecting} busy={busy} why={why} held={held} onBack={() => { setRejecting(false); setError(""); }} onReject={() => setRejecting(true)} onGo={go} />;
+
+  return (
+    <Sheet title={rejecting ? "Reject" : cash ? "Advance request" : need ? "Your decision" : "Bill"} sub={`${r.id} · sent ${when(r.created)}`} onClose={busy ? () => {} : onClose}
+      maxWidth={desk ? 600 : 560} footer={footer}>
+      <div className="sa-sh">
+        {rejecting ? <RejectPick r={r} reason={reason} setReason={setReason} other={other} setOther={setOther} />
+          : <ReqInfo conn={conn} r={r} me={me} onBill={onBill} />}
+        {error && <Note>{error}</Note>}
+      </div>
+    </Sheet>
+  );
+}
+
+/* one decision on one request: the toast's words once it is done */
+async function decideOne(conn, r, decision, why) {
+  if (decision === "Reject") {
+    await rejectSettlements(conn, [r.id], why);
+    return `${r.employeeName}: rejected · ${inr(r.amount)}`;
+  }
+  const x = await decideSettlement(conn, r.id, "Approve", "");
+  const nx = x && x.status === "waiting" ? x.steps[x.step] : null;
+  return (x ? x.status === "approved" : r.step === r.steps.length - 1) ? `${r.employeeName}: approved and verified · ${inr(r.amount)}`
+    : `${r.employeeName}: approved — on to ${nx ? (nx.level === "CEO" ? "the CEO" : nx.name) : "the next approver"}`;
+}
+
+/* Reject / Approve (or Back / Reject ₹X while picking the reason) -- the sheet's footer and the peek card's bar */
+function DecideButtons({ r, rejecting, busy, why, held, onBack, onReject, onGo }) {
+  return rejecting ? <>
+    <button type="button" className="ec-ghost" disabled={!!busy} onClick={onBack} style={{ ...btn.ghost, flex: "none" }}>Back</button>
+    <button type="button" disabled={!!busy || !why} onClick={() => onGo("Reject")} style={{ ...btn.primary, flex: 1, height: 50, borderRadius: 14, fontSize: 15.5, background: why ? "#d92d20" : "#f2f4f7", color: why ? "#fff" : "#98a2b3", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+      {busy ? <><Spinner />{busy}</> : `Reject ${inr(r.amount)}`}
+    </button>
+  </> : <>
+    <button type="button" disabled={!!busy} onClick={onReject} style={{ ...btn.ghost, flex: "0 0 38%", height: 50, borderRadius: 14, fontSize: 15.5, border: 0, background: "#fef3f2", color: "#b42318" }}>Reject</button>
+    <button type="button" className="ec-cta" disabled={!!busy || held} onClick={() => onGo("Approve")} style={{ ...btn.primary, flex: 1, height: 50, borderRadius: 14, fontSize: 15.5, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, ...(held ? { opacity: 0.5 } : null) }}>
+      {busy ? <><Spinner />{busy}</> : <><Icon d={IC.check} size={18} sw={2.4} />{toCeo(r) ? "Send to the CEO" : "Approve"}</>}
+    </button>
+  </>;
+}
+
+function RejectPick({ r, reason, setReason, other, setOther }) {
+  const cash = r.kind === "cash";
+  return <>
+    <div className="approval bad">
+      <span className="sev" style={{ color: "#b42318" }}><Icon d={IC.x} size={20} /></span>
+      <div><strong>{cash ? r.purpose || "Advance request" : r.bills[0]?.title || "Bill"} · {inr(r.amount)}</strong><p>{r.employeeName} sees the reason. Final.</p></div>
+    </div>
+    <div className="reasons">
+      {REASONS.map((x) => <button key={x} type="button" aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}
+    </div>
+    {reason === "Other" && (
+      <div className="field">
+        <label htmlFor={`sa-other-${r.id}`}>Reason</label>
+        <input id={`sa-other-${r.id}`} type="text" maxLength={140} autoFocus value={other} onChange={(e) => setOther(e.target.value)} placeholder="In a line" autoComplete="off" />
+      </div>
+    )}
+  </>;
+}
+
+/* the request's details: the bill (photo = false on a peek card: its photo is the card's top), the chain,
+   the check, the details table, notes, duplicates */
+function ReqInfo({ conn, r, me, onBill, photo = true }) {
+  const need = r._v === "need";
+  const held = serviceHeld(r);
+  const cash = r.kind === "cash";
+  const b = r.bills[0];
+  const score = scoreOf(r);
+  const d = dupOf(r);
   const rejectedBy = r.steps.find((s) => s.decision === "Rejected");
   const box = r._v === "rejected"
     ? { cls: "bad", icon: IC.x, color: "#b42318", t: `Rejected${rejectedBy ? ` by ${rejectedBy.name}` : ""}`, p: r.note || rejectedBy?.note || "" }
@@ -915,81 +983,105 @@ function RequestSheet({ conn, r, me, ceo, desk, startReject, onBill, onClose, on
         t: `${need ? "Needs your decision" : `With ${shortLevel(levelAt(r))} first`}${score >= 0 ? ` · ${Math.round(score)}% match` : " · not checked"}`,
         p: b?.reason ? proofOf(b.reason).text : score >= 90 ? "Total and date match the bill." : "" };
 
-  const footer = !need ? (
-    <button type="button" className="ec-ghost" onClick={onClose} style={{ ...btn.ghost, flex: 1 }}>Close</button>
-  ) : rejecting ? <>
-    <button type="button" className="ec-ghost" disabled={!!busy} onClick={() => { setRejecting(false); setError(""); }} style={{ ...btn.ghost, flex: "none" }}>Back</button>
-    <button type="button" disabled={!!busy || !why} onClick={() => go("Reject")} style={{ ...btn.primary, flex: 1, height: 50, borderRadius: 14, fontSize: 15.5, background: why ? "#d92d20" : "#f2f4f7", color: why ? "#fff" : "#98a2b3", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-      {busy ? <><Spinner />{busy}</> : `Reject ${inr(r.amount)}`}
-    </button>
-  </> : <>
-    <button type="button" disabled={!!busy} onClick={() => setRejecting(true)} style={{ ...btn.ghost, flex: "0 0 38%", height: 50, borderRadius: 14, fontSize: 15.5, border: 0, background: "#fef3f2", color: "#b42318" }}>Reject</button>
-    <button type="button" className="ec-cta" disabled={!!busy || held} onClick={() => go("Approve")} style={{ ...btn.primary, flex: 1, height: 50, borderRadius: 14, fontSize: 15.5, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, ...(held ? { opacity: 0.5 } : null) }}>
-      {busy ? <><Spinner />{busy}</> : <><Icon d={IC.check} size={18} sw={2.4} />{toCeo(r) ? "Send to the CEO" : "Approve"}</>}
-    </button>
-  </>;
-
-  return (
-    <Sheet title={rejecting ? "Reject" : cash ? "Advance request" : need ? "Your decision" : "Bill"} sub={`${r.id} · sent ${when(r.created)}`} onClose={busy ? () => {} : onClose}
-      maxWidth={desk ? 600 : 560} footer={footer}>
-      <div className="sa-sh">
-        {rejecting ? <>
-          <div className="approval bad">
-            <span className="sev" style={{ color: "#b42318" }}><Icon d={IC.x} size={20} /></span>
-            <div><strong>{cash ? r.purpose || "Advance request" : b?.title || "Bill"} · {inr(r.amount)}</strong><p>{r.employeeName} sees the reason. Final.</p></div>
-          </div>
-          <div className="reasons">
-            {REASONS.map((x) => <button key={x} type="button" aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}
-          </div>
-          {reason === "Other" && (
-            <div className="field">
-              <label htmlFor="sa-other">Reason</label>
-              <input id="sa-other" type="text" maxLength={140} autoFocus value={other} onChange={(e) => setOther(e.target.value)} placeholder="In a line" autoComplete="off" />
-            </div>
-          )}
-        </> : <>
-          {cash ? (
-            <div className="advhead"><small>Advance request</small><strong>{inr(r.amount)}</strong><span>{r.purpose || "—"} · sent {shortDate(String(r.created).slice(0, 10))}</span></div>
-          ) : <BillBox conn={conn} r={r} onBill={onBill} />}
-          <ChainLine r={r} me={me} />
-          <div className="head">
-            <strong>{cash ? r.employeeName : `${b?.title || "Bill"} · ${inr(r.amount)}`}</strong>
-            <p>{[cash ? "" : r.employeeName, r.hq, byTeamName(r), cash ? "" : typeKey(r)[1]].filter(Boolean).join(" · ")}</p>
-          </div>
-          <div className={`approval ${box.cls}`}>
-            <span className="sev" style={{ color: box.color }}><Icon d={box.icon} size={20} /></span>
-            <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}</div>
-          </div>
-          {need && held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>{HELD_NOTE}{r.service?.state ? ` · ${r.service.state.toLowerCase()}` : ""}</Note>}
-          {r.resent && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Sent again · rejected before{r.resent.by ? ` by ${r.resent.by}` : ""}{r.resent.note ? `: “${r.resent.note}”` : ""}</Note>}
-          {r.type === "Doctor service" && (r.service || held) && <TypeInfo r={r} />}
-          <div className="kvt" aria-label="Details">
-            {cash ? <>
-              <div><small>Purpose</small><b>{r.purpose || "—"}</b><span /></div>
-              <div><small>Amount</small><b>{inr(r.amount)}</b><span /></div>
-            </> : <>
-              <div><small>Bill date</small><b>{shortDate(b?.date) || "—"}</b><span /></div>
-              <div><small>Amount</small><b>{inr(r.amount)}</b><span /></div>
-              <div className={score >= 0 && score < 70 ? "bad" : ""}><small>Bill check</small><b>{score >= 0 ? `${Math.round(score)}%` : "Not checked"}</b>{score >= 90 ? <span className="ok"><Icon d={IC.check} size={16} sw={2.5} /></span> : score >= 0 ? <span className="no"><Icon d={IC.x} size={16} sw={2.5} /></span> : <span />}</div>
-              <div className={d ? "bad" : ""}><small>Duplicate</small><b>{d ? (d.sure ? "Claimed before" : "Looks claimed") : "None found"}{d?.employeeName && <em>{d.employeeName}</em>}</b>{d ? <span className="no"><Icon d={IC.x} size={16} sw={2.5} /></span> : <span className="ok"><Icon d={IC.check} size={16} sw={2.5} /></span>}</div>
-              <div><small>Type</small><b>{typeLine(r) || "Own"}</b><span /></div>
-            </>}
-            <div><small>Sent</small><b>{when(r.created)}</b><span /></div>
-          </div>
-          {r.steps.some((s) => s.note) && (
-            <div className="steps">
-              {r.steps.filter((s) => s.note).map((s, i) => <span key={i}><b>{s.name}</b> ({shortLevel(s.level)}): {s.note}</span>)}
-            </div>
-          )}
-          {!cash && r.bills.filter((x) => x.dup).map((x, i) => <DupCompare key={i} conn={conn} b={x} employee={r.employeeName} onBill={onBill} />)}
-          {need && <p className="note">Reject is final · not paid.</p>}
-        </>}
-        {error && <Note>{error}</Note>}
+  return <>
+    {cash ? (
+      <div className="advhead"><small>Advance request</small><strong>{inr(r.amount)}</strong><span>{r.purpose || "—"} · sent {shortDate(String(r.created).slice(0, 10))}</span></div>
+    ) : photo ? <BillBox conn={conn} r={r} onBill={onBill} /> : null}
+    <ChainLine r={r} me={me} />
+    {photo && (
+      <div className="head">
+        <strong>{cash ? r.employeeName : `${b?.title || "Bill"} · ${inr(r.amount)}`}</strong>
+        <p>{[cash ? "" : r.employeeName, r.hq, byTeamName(r), cash ? "" : typeKey(r)[1]].filter(Boolean).join(" · ")}</p>
       </div>
-    </Sheet>
-  );
+    )}
+    <div className={`approval ${box.cls}`}>
+      <span className="sev" style={{ color: box.color }}><Icon d={box.icon} size={20} /></span>
+      <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}</div>
+    </div>
+    {need && held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>{HELD_NOTE}{r.service?.state ? ` · ${r.service.state.toLowerCase()}` : ""}</Note>}
+    {r.resent && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>Sent again · rejected before{r.resent.by ? ` by ${r.resent.by}` : ""}{r.resent.note ? `: “${r.resent.note}”` : ""}</Note>}
+    {r.type === "Doctor service" && (r.service || held) && <TypeInfo r={r} />}
+    <div className="kvt" aria-label="Details">
+      {cash ? <>
+        <div><small>Purpose</small><b>{r.purpose || "—"}</b><span /></div>
+        <div><small>Amount</small><b>{inr(r.amount)}</b><span /></div>
+      </> : <>
+        <div><small>Bill date</small><b>{shortDate(b?.date) || "—"}</b><span /></div>
+        <div><small>Amount</small><b>{inr(r.amount)}</b><span /></div>
+        <div className={score >= 0 && score < 70 ? "bad" : ""}><small>Bill check</small><b>{score >= 0 ? `${Math.round(score)}%` : "Not checked"}</b>{score >= 90 ? <span className="ok"><Icon d={IC.check} size={16} sw={2.5} /></span> : score >= 0 ? <span className="no"><Icon d={IC.x} size={16} sw={2.5} /></span> : <span />}</div>
+        <div className={d ? "bad" : ""}><small>Duplicate</small><b>{d ? (d.sure ? "Claimed before" : "Looks claimed") : "None found"}{d?.employeeName && <em>{d.employeeName}</em>}</b>{d ? <span className="no"><Icon d={IC.x} size={16} sw={2.5} /></span> : <span className="ok"><Icon d={IC.check} size={16} sw={2.5} /></span>}</div>
+        <div><small>Type</small><b>{typeLine(r) || "Own"}</b><span /></div>
+      </>}
+      <div><small>Sent</small><b>{when(r.created)}</b><span /></div>
+    </div>
+    {r.steps.some((s) => s.note) && (
+      <div className="steps">
+        {r.steps.filter((s) => s.note).map((s, i) => <span key={i}><b>{s.name}</b> ({shortLevel(s.level)}): {s.note}</span>)}
+      </div>
+    )}
+    {!cash && r.bills.filter((x) => x.dup).map((x, i) => <DupCompare key={i} conn={conn} b={x} employee={r.employeeName} onBill={onBill} />)}
+    {need && <p className="note">Reject is final · not paid.</p>}
+  </>;
 }
 const byTeamName = (r) => (r.team && r.team !== r.hq ? r.team : "");
+
+/* 10 Dec 2026 (the user): a bill opens as a Blinkit peek card (claimPeek.jsx) -- the photo on top,
+   the same details as the sheet under it, Reject / Approve in the bar; swipe for the next bill in
+   the list. A decision moves on to the next card. Advance requests keep their sheet. */
+function SettlePeek({ conn, frameRef, list, open, me, onOpen, onBill, onDone }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const oid = open?.id || null;
+  const startReject = !!open?.reject;
+  useEffect(() => { setRejecting(startReject); setReason(""); setOther(""); setError(""); setBusy(""); }, [oid, startReject]);
+  const why = reason === "Other" ? other.trim() : reason;
+  const go = async (r, decision) => {
+    setError("");
+    if (decision === "Reject" && !why) return setError("Pick a reason.");
+    const at = list.findIndex((x) => x.id === r.id);
+    const next = list[at + 1]?.id || list[at - 1]?.id || null;
+    setBusy(decision === "Approve" ? "Approving…" : "Rejecting…");
+    try {
+      const msg = await decideOne(conn, r, decision, why);
+      setBusy("");
+      onOpen(next ? { id: next } : null);
+      onDone(msg);
+    } catch (e) {
+      setBusy("");
+      setError(e.message);
+    }
+  };
+  const entries = list.map((r) => {
+    const [cls, txt] = statusText(r);
+    return {
+      id: r.id,
+      title: r.bills[0]?.title || "Bill",
+      sub: [r.employeeName, dayName(dayOf(r)), typeKey(r)[1]].filter(Boolean).join(" · "),
+      amount: r.amount,
+      chip: [cls, txt],
+      files: r.bills.map((x) => billFile(x.bill)).filter(Boolean),
+      body: ({ me: on }) => (
+        <div className="sa-sh peek">
+          {on && rejecting ? <RejectPick r={r} reason={reason} setReason={setReason} other={other} setOther={setOther} />
+            : <ReqInfo conn={conn} r={r} me={me} onBill={onBill} photo={false} />}
+          {on && error && <Note>{error}</Note>}
+        </div>
+      ),
+      bar: ({ me: on }) => (r._v !== "need" ? (
+        <p className="m-0 py-2 text-center text-13 font-semibold text-ds-secondary">{txt}</p>
+      ) : (
+        <div className="flex items-center gap-2">
+          <DecideButtons r={r} rejecting={on && rejecting} busy={on ? busy : ""} why={why} held={serviceHeld(r)}
+            onBack={() => { setRejecting(false); setError(""); }} onReject={() => setRejecting(true)} onGo={(dcs) => go(r, dcs)} />
+        </div>
+      )),
+    };
+  });
+  return <ClaimPeek conn={conn} frameRef={frameRef} entries={entries} id={oid} onId={(id) => onOpen(id ? { id } : null)} onBill={onBill} />;
+}
 
 function AdvancesSheet({ list, busy, desk, onClose, onOpen, onApprove }) {
   const sorted = list.slice().sort((x, y) => (y._v === "need") - (x._v === "need") || String(y.created).localeCompare(String(x.created)));

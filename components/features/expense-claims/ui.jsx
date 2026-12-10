@@ -340,6 +340,27 @@ export function useFileUrl(conn, file) {
   return s;
 }
 
+/* several files at once (10 Dec 2026, the peek cards' photo strip): url -> object URL as each
+   arrives, from the same cache as useFileUrl. Keyed on the urls, so a fresh array of the same
+   files never re-fetches or loops. */
+export function useFileUrls(conn, files) {
+  const key = (files || []).map((f) => f?.url || "").join("\n");
+  const [map, setMap] = useState({});
+  useEffect(() => {
+    if (!conn || !key) return undefined;
+    let alive = true;
+    for (const url of key.split("\n")) {
+      if (!url) continue;
+      const hit = blobCache.get(url);
+      const p = hit || fetchFileBlob(conn, url).then((b) => URL.createObjectURL(b));
+      if (!hit) { blobCache.set(url, p); p.catch(() => blobCache.delete(url)); }
+      p.then((u) => alive && setMap((m) => (m[url] === u ? m : { ...m, [url]: u }))).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [conn, key]);
+  return map;
+}
+
 function Thumb({ conn, file, onOpen }) {
   const { status, url } = useFileUrl(file.kind === "image" ? conn : null, file.kind === "image" ? file : null);
   return (

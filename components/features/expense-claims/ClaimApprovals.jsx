@@ -556,7 +556,7 @@ function historyText(c) {
   const when = c.modified ? ` · ${shortDate(String(c.modified).slice(0, 10))}` : "";
   const first = String(c.employeeName || "the employee").split(" ")[0];
   if (c.status === "Rejected") return `Sent back to ${first}${when} — with them until they fix it and send it again.`;
-  if (c.status === "Approved") return `Approved${when} — waiting for the final check (Accounts / the CEO), then payroll.`;
+  if (c.status === "Approved") return `Approved${when} — waiting for the final check (Accounts), then payroll.`;
   if (c.status === "In Review") return `Approved${when} — Accounts are checking it.`;
   return `Finalised${when} — in payroll${c.payrollEntry ? ` (${c.payrollEntry})` : ""}.`;
 }
@@ -978,7 +978,7 @@ function FieldClaimPanel({ conn, claim: c, canAct, history, desk, picked, canPic
           <span style={{ fontSize: 12.5, color: "#475467", lineHeight: 1.45 }}>
             {n.rejected
               ? `${first} sees your reasons and fixes the rejected ${n.rejected === 1 ? "trip" : "trips"}; the approved trips stay approved.`
-              : `${n.pending ? `${plural(n.pending, "trip")} not decided yet will be approved with it. ` : ""}It then goes for the final check (Accounts / the CEO) and into the ${payrollMonth()} payroll.`}
+              : `${n.pending ? `${plural(n.pending, "trip")} not decided yet will be approved with it. ` : ""}It then goes for the final check (Accounts) and into the ${payrollMonth()} payroll.`}
             {!n.rejected && lowDays > 0 && <b style={{ color: "#b54708" }}> ⚠ {plural(lowDays, "travel day")} with {LOW_VISITS} visits or fewer.</b>}
             {!n.rejected && changed && <> TA changed by you: {inr(c.claimed)} → {inr(total)}.</>}
           </span>
@@ -1811,7 +1811,7 @@ function ReviewSheet({ conn, claim: c, kind, canAct = true, desk, onClose, onDon
           <Note tone={fc.final ? "ok" : "info"}>
             {/* 12 Nov 2026: the officer approves; the final check (Accounts / the
                 CEO, on the field-expenses dashboard) finalises the month for payroll */}
-            After you approve, {inr(c.claimed)} goes for the <b>final check</b> (Accounts / the CEO, on the field-expenses page), then into the {payrollMonth()} payroll. TA and DA were worked out by the ERP from the visits
+            After you approve, {inr(c.claimed)} goes for the <b>final check</b> (Accounts, on the field-expenses page), then into the {payrollMonth()} payroll. TA and DA were worked out by the ERP from the visits
             {fc.bills ? `; ${fc.bills} ${fc.bills === 1 ? "bill was" : "bills were"} checked when scanned` : ""}
             {fc.flagged.length ? ` · ${fc.flagged.length} possible repeat${fc.flagged.length > 1 ? "s" : ""}` : ""}
             {fc.unchecked ? ` · ${fc.unchecked} not checked yet` : ""}.
