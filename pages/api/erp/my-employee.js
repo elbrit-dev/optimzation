@@ -123,7 +123,10 @@ async function card(origin, auth, e) {
 
 const TEAM_FIELDS = ["name", "employee_name", "designation", "fsl_hq", "custom_role_profile", "date_of_joining", "cell_number", "image"];
 const isPlaceholder = (e) => /^v\d/i.test(text(e.name)) || /^vacant\s*_/i.test(text(e.employee_name));
-const seatTier = (seat) => text(seat).split("-")[0].replace(/\d+$/, "").toUpperCase();
+// Rows show the holder's designation. An empty back-office seat (BO-<dept>-<designation code><n>)
+// gets its designation from Designation.custom_code; an empty sales seat shows just its seat name.
+const isBoSeat = (seat) => /^BO-/i.test(text(seat));
+const boDesigCode = (seat) => text(seat).split("-").slice(2).join("-").replace(/\d+$/, "").toUpperCase();
 
 async function seatTeam(origin, auth, rootSeat) {
   if (!rootSeat) return { seat: "", count: 0, members: [] };
@@ -161,6 +164,15 @@ async function seatTeam(origin, auth, rootSeat) {
     holdersOf.get(seat).push(e);
   }
 
+  // Designation names for empty BO- seats (field missing on an older site -> no names, still "Vacant seat").
+  const vacantBo = [...below].some((s) => isBoSeat(s) && !holdersOf.has(s));
+  const desigByCode = new Map();
+  if (vacantBo) {
+    const desigs = await list(origin, auth, "Designation", { fields: ["name", "custom_code"], limit: 1000 }).catch(() => []);
+    for (const d of desigs) if (text(d.custom_code)) desigByCode.set(text(d.custom_code).toUpperCase(), d.name);
+  }
+  const vacantDesig = (seat) => (isBoSeat(seat) ? desigByCode.get(boDesigCode(seat)) || "" : "");
+
   let count = 0;
   const build = (seat, path) => {
     const kids = (childrenOf.get(seat) || []).filter((s) => below.has(s) && !path.has(s));
@@ -169,7 +181,7 @@ async function seatTeam(origin, auth, rootSeat) {
       const under = build(s, next);
       const holders = holdersOf.get(s) || [];
       if (!holders.length) {
-        return [{ id: s, vacant: true, name: "Vacant", seat: s, tier: seatTier(s), team: under }];
+        return [{ id: s, vacant: true, name: "Vacant", seat: s, designation: vacantDesig(s), team: under }];
       }
       count += holders.length;
       return holders.map((e, i) => ({
@@ -177,7 +189,6 @@ async function seatTeam(origin, auth, rootSeat) {
         name: text(e.employee_name) || e.name,
         code: e.name,
         designation: text(e.designation),
-        tier: seatTier(s),
         hq: text(e.fsl_hq),
         seat: s,
         doj: text(e.date_of_joining),
