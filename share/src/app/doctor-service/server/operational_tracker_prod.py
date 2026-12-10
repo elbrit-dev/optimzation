@@ -20,6 +20,18 @@ reftarget = refmap.get(doc.reference_doctype)
 if reftarget and doc.reference:
     doc.set(reftarget, doc.reference)
 
+# ---- 0.1 Doctor Service: department + HQ are the SERVICE's ----
+# department / hq fetch from role_profile on every save, and an SM / ZSM seat
+# has no department -- so the GM's approval blanked the department and the
+# MIS "carry out" ToDo (section 2 needs it) was never made (10 Dec 2026).
+# Fill them back from the service before anything reads them.
+if doc.reference_doctype == "Doctor Service" and doc.reference:
+    ds_place = frappe.db.get_value("Doctor Service", doc.reference, ["department", "hq"], as_dict=True) or {}
+    if ds_place.get("department"):
+        doc.department = ds_place.get("department")
+    if ds_place.get("hq"):
+        doc.hq = ds_place.get("hq")
+
 # ---- helpers (must be self-contained: may use frappe, but NOT each other / module vars) ----
 def find_role_user(start_rp, target_role):
     rp = start_rp
