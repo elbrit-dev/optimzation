@@ -1,0 +1,28 @@
+.ariaRadioGroup:global(.__wab_instance) {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  row-gap: var(--token-yrxFHXjNOgrS);
+  min-width: 0;
+}
+.ariaRadioGroup[data-disabled][data-disabled]:global(.__wab_instance) {
+  opacity: 0.5;
+}
+.freeBox__vvLq0 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--token-yrxFHXjNOgrS);
+}
+.radio2__rTeg:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+}
+.radio2__zIKrb:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+}
+.radio2__b7Jx6:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+}
+.description2:global(.__wab_instance):global(.__wab_instance) {
+  position: relative;
+}

@@ -1,0 +1,16 @@
+.root:global(.__wab_instance) {
+  object-fit: cover;
+  position: relative;
+  color: var(--token-0-6rmf6xkBzF);
+  font-family: var(--token-YC0zTAIhE3ib);
+  font-size: var(--token-4fy1RqEhuloM);
+  line-height: var(--token-8trGw-uqv2Wk);
+}
+.freeBox {
+  display: flex;
+  flex-direction: row;
+  padding: var(--token-GnnHSxh-xNFi) var(--token-WvznPge3Moti);
+}
+.slotTargetHeader {
+  font-weight: 600;
+}

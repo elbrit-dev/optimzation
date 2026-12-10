@@ -1,0 +1,20 @@
+.root:global(.__wab_instance) {
+  position: relative;
+  background: var(--token-6UMkLHVJVcyu);
+  cursor: pointer;
+  box-sizing: border-box;
+  display: flex;
+  height: var(--token-yGKiwrtfNhlP);
+  width: var(--token-yGKiwrtfNhlP);
+  border-radius: 99px;
+  border: 1px solid var(--token-44UAQLqmNL2U);
+}
+.root[data-hovered][data-hovered]:global(.__wab_instance) {
+  border-width: 2px;
+}
+.root[data-focus-visible][data-focus-visible]:global(.__wab_instance) {
+  outline-width: 2px;
+  outline-style: solid;
+  outline-color: var(--token-44UAQLqmNL2U);
+  outline-offset: 1px;
+}
