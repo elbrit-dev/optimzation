@@ -14,7 +14,8 @@
 # RE-ROUTES WAITING APPROVALS (Secondary Data Entry and Doctor Support
 # trackers in "<Level> Approval Waiting") to who should have them now, by
 # the rule the tracker scripts raise them with (secondary_tracker_on_save.py):
-# the first person above the seat, up reports_to, who is Active, not a
+# the first person above the seat, up the Role Profile tree (never
+# Employee.reports_to, 11 Dec 2026), who is Active, not a
 # "Vacant_" placeholder, has an enabled user and holds an approval role —
 # waiting at THEIR level. A tracker already raised stays its seat's work: a
 # BE who leaves after submitting is still approved by their ABM. It moves
@@ -54,57 +55,40 @@ def next_level(seat):
 
 
 def owner_seat(seat):
-    # The seat whose tracker carries `seat`'s lines.
+    # The seat whose tracker carries `seat`'s lines: the seat itself while a
+    # live person (Active, not a "Vacant_" placeholder) holds it, else the
+    # first seat above it in the ROLE PROFILE tree that one holds (never
+    # Employee.reports_to, 11 Dec 2026).
     if seat in OWNERS:
         return OWNERS[seat]
     found = seat
-    holders = frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
-                             fields=["employee_name", "reports_to"], limit=20)
-    live = False
-    climb = None
-    for h in holders:
-        if not is_placeholder(h.employee_name):
-            live = True
+    cur = seat
+    hops = 0
+    while cur and hops < 15:
+        hops = hops + 1
+        live = False
+        for h in frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
+                                fields=["employee_name"], limit=20):
+            if (h.employee_name or "")[:6].lower() != "vacant":
+                live = True
+        if live:
+            found = cur
             break
-        if climb is None:
-            climb = h.reports_to
-    if not live and holders:
-        cur = climb
-        hops = 0
-        while cur and hops < 15:
-            hops = hops + 1
-            m = frappe.db.get_value("Employee", cur,
-                                    ["employee_name", "status", "reports_to", "custom_role_profile"], as_dict=True)
-            if not m:
-                break
-            if m.status == "Active" and not is_placeholder(m.employee_name) and m.custom_role_profile:
-                found = m.custom_role_profile
-                break
-            cur = m.reports_to
-    elif not live:
-        cur = frappe.db.get_value("Role Profile", seat, "parent_role_profile")
-        hops = 0
-        while cur and hops < 15 and found == seat:
-            hops = hops + 1
-            for h in frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
-                                    fields=["employee_name"], limit=20):
-                if not is_placeholder(h.employee_name):
-                    found = cur
-                    break
-            cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
+        cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
     OWNERS[seat] = found
     return found
 
 
 def route(owner, prefer):
-    # { user, level } — who approves the owner seat's tracker, and at which
-    # level it waits for them. A seat may have more than one live holder, so
-    # every live holder's chain is walked (up reports_to, past anyone who
-    # cannot act) to its first approver; of those, the one at or above the
-    # seat's normal next level wins — the lowest such — and `prefer` (the
-    # tracker's current approver) whenever it is one of them, so a valid
-    # approver is never moved. With only placeholder holders, the chain from
-    # the first of them; with no one above, nobody, at the normal level.
+    # { user, level } -- who approves the owner seat's tracker, and at which
+    # level it waits for them: the first seat ABOVE the owner, up the ROLE
+    # PROFILE tree (parent_role_profile -- never Employee.reports_to, 11 Dec
+    # 2026), with a live holder (Active, not a "Vacant_" placeholder) who has
+    # an enabled user and an approval role; past the top of the Sales tree,
+    # the CEO's seat ("Admin"). A seat may have several such holders: the one
+    # at or above the seat's normal next level wins -- the lowest such -- and
+    # `prefer` (the tracker's current approver) whenever it is one of them, so
+    # a valid approver is never moved. With no one, nobody, at the normal level.
     sales_map = {"BE": "ABM", "ABM": "RBM", "RBM": "SM", "SRBM": "SM", "SM": "GM", "GM": "CEO"}
     ladder = ["ABM", "RBM", "SM", "GM", "CEO"]
     base = "ABM"
@@ -112,44 +96,49 @@ def route(owner, prefer):
         if (owner or "").startswith(p):
             base = sales_map[p]
             break
-    holders = frappe.get_all("Employee", filters={"custom_role_profile": owner, "status": "Active"},
-                             fields=["employee_name", "reports_to"], limit=20)
-    starts = []
-    for h in holders:
-        if (h.employee_name or "")[:6].lower() != "vacant" and h.reports_to and h.reports_to not in starts:
-            starts.append(h.reports_to)
-    if not starts:
-        for h in holders:
-            if h.reports_to:
-                starts.append(h.reports_to)
-                break
+    # A seat no one real holds is not routed itself: its work is its owner's
+    # (owner_seat -- the covering seat above), and the caller routes that.
+    live_owner = False
+    for h in frappe.get_all("Employee", filters={"custom_role_profile": owner, "status": "Active"},
+                            fields=["employee_name"], limit=20):
+        if (h.employee_name or "")[:6].lower() != "vacant":
+            live_owner = True
+    if not live_owner:
+        return {"user": None, "level": base}
+    seats = []
+    cur = frappe.db.get_value("Role Profile", owner, "parent_role_profile") if owner else None
+    hops = 0
+    while cur and hops < 15 and cur not in seats:
+        hops = hops + 1
+        seats.append(cur)
+        cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
+    if "Admin" not in seats and owner != "Admin":
+        seats.append("Admin")
     cands = []
-    for rt in starts:
-        hops = 0
-        while rt and hops < 15:
-            hops = hops + 1
-            m = frappe.db.get_value("Employee", rt, ["employee_name", "status", "user_id", "reports_to"], as_dict=True)
-            if not m:
-                break
-            if m.status == "Active" and (m.employee_name or "")[:6].lower() != "vacant" and m.user_id \
-                    and frappe.db.get_value("User", m.user_id, "enabled"):
-                held = frappe.get_all("Has Role", filters={"parent": m.user_id, "parenttype": "User",
-                                                           "role": ["in", ladder]}, pluck="role")
-                if held:
-                    level = None
-                    for r in ladder:
-                        if r in held and ladder.index(r) >= ladder.index(base):
-                            level = r
-                            break
-                    rank = ladder.index(level) if level else 0
-                    if not level:
-                        for r in ladder:
-                            if r in held:
-                                level = r
-                        rank = 100 - ladder.index(level)
-                    cands.append({"user": m.user_id, "level": level, "rank": rank})
+    for s in seats:
+        for m in frappe.get_all("Employee", filters={"custom_role_profile": s, "status": "Active"},
+                                fields=["employee_name", "user_id"], limit=20):
+            if (m.employee_name or "")[:6].lower() == "vacant" or not m.user_id \
+                    or not frappe.db.get_value("User", m.user_id, "enabled"):
+                continue
+            held = frappe.get_all("Has Role", filters={"parent": m.user_id, "parenttype": "User",
+                                                       "role": ["in", ladder]}, pluck="role")
+            if not held:
+                continue
+            level = None
+            for r in ladder:
+                if r in held and ladder.index(r) >= ladder.index(base):
+                    level = r
                     break
-            rt = m.reports_to
+            rank = ladder.index(level) if level else 0
+            if not level:
+                for r in ladder:
+                    if r in held:
+                        level = r
+                rank = 100 - ladder.index(level)
+            cands.append({"user": m.user_id, "level": level, "rank": rank})
+        if cands:
+            break
     if not cands:
         return {"user": None, "level": base}
     for c in cands:
@@ -163,19 +152,26 @@ def route(owner, prefer):
 
 
 def fallback_of(user):
-    # The approver's own live manager — who the Restriction also lets see it.
+    # The approver's own live manager -- who the Restriction also lets see it:
+    # the holder of the next held seat above the approver's, up the Role
+    # Profile tree (never Employee.reports_to); past the top, the CEO's seat.
     if not user:
         return None
-    rt = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "reports_to")
+    seat = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "custom_role_profile")
+    cur = frappe.db.get_value("Role Profile", seat, "parent_role_profile") if seat else None
+    seats = []
     hops = 0
-    while rt and hops < 15:
+    while cur and hops < 15 and cur not in seats:
         hops = hops + 1
-        m = frappe.db.get_value("Employee", rt, ["employee_name", "status", "user_id", "reports_to"], as_dict=True)
-        if not m:
-            break
-        if m.status == "Active" and not is_placeholder(m.employee_name) and m.user_id:
-            return m.user_id
-        rt = m.reports_to
+        seats.append(cur)
+        cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
+    if "Admin" not in seats and seat != "Admin":
+        seats.append("Admin")
+    for s in seats:
+        for m in frappe.get_all("Employee", filters={"custom_role_profile": s, "status": "Active"},
+                                fields=["employee_name", "user_id"], limit=20):
+            if (m.employee_name or "")[:6].lower() != "vacant" and m.user_id and m.user_id != user:
+                return m.user_id
     return None
 
 
