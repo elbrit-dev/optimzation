@@ -3,26 +3,28 @@
 /**
  * Doctor · Hero card — a component in its own right.
  *
- * The identity card, whole: initials avatar, name, speciality | qualification |
- * city · HQ, the doctor code and category chips, the ROI plate and the
- * pharmacies button, the clinic chips with map and directions, and the Add POB
- * / Notes / Request service row.
+ * The identity card, whole, in the doctor popup's look: initials tile, name,
+ * speciality / degree / category pills, the ROI chip, the City | HQ | Code
+ * strip, the popup's "Clinics & hospitals" section, the stat strip and the
+ * Add POB / Add service / Notes row.
  *
  * This is normally the card a page binds the doctor on, because it is the one
- * that must have one. The other four then attach to the same reading.
+ * that must have one. The other cards then attach to the same reading.
  *
- * The modals this card can open — the map, the pharmacy list, the note composer
- * and the POB dialog — are rendered here rather than by some page-level layer,
- * so a page that places only the hero still gets every button on it working.
+ * The note composer and the POB dialog are rendered here rather than by some
+ * page-level layer, so a page that places only the hero still gets every
+ * button on it working.
  */
 
 import React from "react";
 import dynamic from "next/dynamic";
 
 import Hero from "../ui/Hero";
-import { MapModal, NoteModal, PharmacyModal } from "../ui/Modals";
-import { FEATURES } from "../lib/features";
+import { NoteModal } from "../ui/Modals";
 import { CardShell, Unbound, useContainerMode } from "./shell";
+import { PeekStyles } from "../../DoctorPeekDialog";
+import { useClinics } from "../../DoctorLocationsSheet";
+import { useToast } from "../../doctorToast";
 
 // The POB capture drags in the calendar's form kit, its ERP services and the
 // item master. The card renders fine without any of it, so it arrives the first
@@ -32,7 +34,7 @@ const DoctorPobDialog = dynamic(() => import("../../DoctorPobDialog"), { ssr: fa
 export default function DoctorHeroCard(props) {
   const {
     showRoi = true, showActions = true, layout = "auto",
-    onAddClinic, onAddPharmacy, onRequestService, onPobSaved, onAddService,
+    onRequestService, onPobSaved, onAddService,
     className, style,
   } = props;
 
@@ -40,70 +42,48 @@ export default function DoctorHeroCard(props) {
   const { c } = props;
   const [ref, measured] = useContainerMode(720);
 
+  // The doctor popup's "Clinics & hospitals" section, the same hook and the
+  // same rule: saveToErp off means Save shows "Demo – not saved" and writes
+  // nothing, exactly as the popup on the doctor list does today.
+  const [toastNode, flash] = useToast(null);
+  const erpUrl = props.url || props.erpUrl;
+  const authToken = props.token || props.authToken;
+  const clinics = useClinics({
+    code: c?.doctorId ?? "", doctorName: c?.doctor?.name ?? "",
+    erpUrl, authToken, saveToErp: false, flash, dense: true,
+  });
+
   if (!c) return <Unbound what="The doctor hero card" innerRef={ref} className={className} style={style} />;
 
   const compact = layout === "auto" ? measured : layout === "compact";
   const { on, ui } = c;
-  // Both switched off for now — see lib/features.js.
-  const showClinics = FEATURES.clinics;
-  const showPharmacies = FEATURES.pharmacies;
-  const clinicIndex = Math.min(ui.clinicIdx, Math.max(0, c.clinics.length - 1));
   const ident = { doctor: c.doctor, code: c.doctorId };
 
   return (
     <CardShell innerRef={ref} compact={compact} className={className} style={style}>
+      <PeekStyles />
       {c.fatal ? <div className="dx-warn" role="alert"><span>{c.fatal}</span></div> : null}
 
       <Hero
         doctor={c.doctor}
         compact={compact}
         loading={c.loading}
-        roiTill={c.heroRoiTill}
-        // `showRoi` can only HIDE it. Whether the reader may see service figures
-        // at all is decided by their ERP token, never by a prop — otherwise
-        // anyone with Studio access could reveal them.
-        canSeeService={c.canSeeService && showRoi}
+        // `showRoi` can only HIDE the figures. Which ones the reader may see at
+        // all (ROI and service, or support alone) is decided by their ERP token
+        // in lib/console.js, never by a prop.
         stats={showRoi ? c.stats : []}
-        clinics={showClinics ? c.clinics : []}
-        clinicIndex={clinicIndex}
-        onPickClinic={on.pickClinic}
-        // Always handed down, so the button SHOWS before anything is wired to
-        // it. The ERP clinic-creation flow comes later; until it does, pressing
-        // it raises the event for whatever the page has bound and does nothing
-        // otherwise.
-        onAddClinic={showClinics ? () => onAddClinic?.(ident) : undefined}
-        onOpenMap={() => on.openModal("map")}
-        showClinics={showClinics}
-        showPharmacies={showPharmacies}
-        pharmacyCount={c.pharmacies.length}
-        onOpenRx={() => on.openModal("rx")}
+        clinicsSection={c.doctorId && erpUrl && authToken ? (
+          <>
+            {clinics.section}
+            {clinics.editing ? <div className="dx-clinic-foot">{clinics.footer}</div> : null}
+          </>
+        ) : null}
         onAddPob={showActions ? on.openPob : undefined}
         onAddNote={showActions ? on.noteOpen : undefined}
         onRequestService={showActions && onRequestService ? () => onRequestService(ident) : undefined}
         onAddService={showActions ? onAddService : undefined}
       />
-
-      {showClinics && ui.modal === "map" ? (
-        <MapModal
-          clinics={c.clinics}
-          index={clinicIndex}
-          onPick={on.pickClinic}
-          onClose={on.closeModal}
-          // Same gate as the chip in the hero: the action exists only once the
-          // page has wired a handler. It carries the doctor's identity so the
-          // flow on the other side knows which Lead to attach the address to.
-          onAdd={showClinics ? () => onAddClinic?.(ident) : undefined}
-        />
-      ) : null}
-
-      {showPharmacies && ui.modal === "rx" ? (
-        <PharmacyModal
-          rows={c.pharmacies}
-          money={c.money}
-          onAdd={onAddPharmacy ? () => onAddPharmacy(ident) : undefined}
-          onClose={on.closeModal}
-        />
-      ) : null}
+      {toastNode}
 
       {ui.modal === "note" ? (
         <NoteModal

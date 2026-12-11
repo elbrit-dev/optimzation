@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Router from "next/router";
 import { toast } from "sonner";
-import { Briefcase, CalendarDays, CalendarX2, Check, ChevronRight, Home, Loader2, MapPin, MapPinned, Palmtree, Stethoscope } from "lucide-react";
+import { Briefcase, CalendarDays, CalendarX2, Check, ChevronRight, Home, Loader2, MapPin, MapPinned, Palmtree, Search, Stethoscope, X } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
 import { Modal, ModalContent, ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
@@ -480,8 +480,8 @@ function SendBar({ month, date, tasks, draft, onSent, onClose = null }) {
   return (
     <div className="border-t border-gray-100 bg-white/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
       {tried && (err || !list.length) && <p className="mb-2 text-[12px] font-semibold text-rose-700">{err || "Tick what you did that day"}</p>}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
           <span className="block truncate text-[12.5px] text-gray-500">
             {dayLabel(date)}
             {route?.approver_names ? ` · to ${route.approver_names}` : ""}
@@ -856,6 +856,106 @@ function DayOffBlock({ offs }) {
   );
 }
 
+/* "Another HQ": search-as-you-type, in the sheet. The phone's own <select> was a
+   full-screen list of every town in India with no search. */
+function TownSearch({ hqs, value, onPick, suggest = [] }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(!value);
+  const towns = useMemo(() => hqs.map((h) => ({ value: h.value, name: hqName(h.label) })), [hqs]);
+  const byName = useMemo(() => new Map(towns.map((t) => [t.name.toLowerCase(), t])), [towns]);
+  const picks = [...new Set(suggest.map((s) => String(s).toLowerCase()))].map((s) => byName.get(s)).filter(Boolean);
+  const term = q.trim().toLowerCase();
+  const hits = useMemo(() => {
+    if (!term) return towns;
+    const starts = towns.filter((t) => t.name.toLowerCase().startsWith(term));
+    const has = towns.filter((t) => !t.name.toLowerCase().startsWith(term) && t.name.toLowerCase().includes(term));
+    return [...starts, ...has];
+  }, [towns, term]);
+  const chosen = towns.find((t) => t.value === value);
+  const pick = (t) => {
+    onPick(t.value);
+    setQ("");
+    setOpen(false);
+  };
+
+  if (!open && chosen) {
+    return (
+      <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2">
+        <MapPinned className="h-4 w-4 shrink-0 text-blue-600" aria-hidden />
+        <b className="min-w-0 flex-1 truncate text-[14px] font-bold text-gray-900">{chosen.name}</b>
+        <button type="button" onClick={() => setOpen(true)} className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-bold text-blue-700 active:bg-blue-100">
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600">
+        <Search className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search town"
+          aria-label="Search town"
+          autoComplete="off"
+          enterKeyHint="search"
+          className="min-w-0 flex-1 bg-transparent py-2.5 text-[16px] font-semibold text-gray-900 outline-none placeholder:font-normal placeholder:text-gray-400 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {q && (
+          <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 active:bg-gray-100">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </label>
+      {!term && picks.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picks.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => pick(t)}
+              className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-bold active:scale-[.98]", t.value === value ? "border-blue-600 bg-blue-600 text-white" : "border-blue-200 bg-blue-50 text-blue-700")}
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden />
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-gray-200" role="listbox" aria-label="Towns">
+        {!towns.length ? (
+          <p className="flex items-center gap-2 px-3 py-3 text-[13px] text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Loading towns…
+          </p>
+        ) : !hits.length ? (
+          <p className="px-3 py-3 text-[13px] text-gray-500">No town matches “{q.trim()}”</p>
+        ) : (
+          hits.map((t) => {
+            const on = t.value === value;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="option"
+                aria-selected={on}
+                onClick={() => pick(t)}
+                className={cn("flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2.5 text-left text-[14px] last:border-b-0", on ? "bg-blue-50 font-bold text-blue-700" : "font-semibold text-gray-900 active:bg-gray-50")}
+              >
+                <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                {on && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
 function DayOffSheet({ offs, onClose }) {
   // how many there were when the sheet opened: the bar fills as they are answered
   const [total] = useState(offs.length);
@@ -982,19 +1082,14 @@ function DayOffSheet({ offs, onClose }) {
                 </button>
                 {o.id === "hq" && on && (
                   <div className="px-3 pb-3">
-                    <select
+                    <TownSearch
+                      key={cur.date}
+                      hqs={hqs}
                       value={ans.hq || ""}
-                      onChange={(e) => setAns({ hq: e.target.value })}
-                      className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-[14px] font-semibold text-gray-900"
-                      aria-label="Town"
-                    >
-                      <option value="">{hqs.length ? "Choose the town" : "Loading…"}</option>
-                      {hqs.map((h) => (
-                        <option key={h.value} value={h.value}>
-                          {hqName(h.label)}
-                        </option>
-                      ))}
-                    </select>
+                      onPick={(hq) => setAns({ hq })}
+                      // the towns either side of the day off come first: the usual answer
+                      suggest={[cur.after?.town, cur.before?.town].filter((t) => t && t !== homeTown)}
+                    />
                   </div>
                 )}
               </div>
@@ -1003,8 +1098,8 @@ function DayOffSheet({ offs, onClose }) {
         </div>
       </div>
       <div className="border-t border-gray-100 bg-white/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
             <span className="block truncate text-[12.5px] text-gray-500">
               {dLong(cur.date)} · {String(cur.kind || "day off").toLowerCase()}
             </span>
