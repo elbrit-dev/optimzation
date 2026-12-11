@@ -8,13 +8,21 @@
  *                           Live ERP keeps doctors' older addresses as
  *                           "Doctor" (48,502 on 2026-12-09; 675 Clinic, 0
  *                           Hospital); new ones are saved as Clinic or Hospital.
- *   searchPlaces     READ   The design's own free search (main.dc.html
- *                           poiSearch): Photon (OpenStreetMap), health places
- *                           first, then any place; 7s at most.
+ *   searchPlaces     READ   Google's place search (Places API New) when the
+ *                           Google key is set (googleMaps.js): health places
+ *                           in India, near the rep. Without the key, or when
+ *                           Google fails, the design's own free search
+ *                           (main.dc.html poiSearch): Photon (OpenStreetMap),
+ *                           health places first, then any place; 7s at most.
+ *   pickPlace        READ   A Google result's details (address, map point),
+ *                           read only when the rep picks it.
  *   locateMe         READ   The phone's location, asked the first time the rep
  *                           searches. Without it the search keeps to India and
  *                           shows no distance (the design measured from its
- *                           map; this popup has none).
+ *                           map; this popup has none). { precise: true } is the
+ *                           "Use my current location" button: GPS, 10s.
+ *   reverseTown      READ   The town and street at a point (Photon reverse;
+ *                           never Google's Geocoding, which is off for us).
  *
  *   plusCode         The Google Plus Code (Open Location Code) of a point,
  *                           saved with a new clinic (doctorSave.js).
@@ -25,8 +33,10 @@
 
 import { fetchAddresses } from "./DoctorDetail/lib/source";
 import { makeConn } from "./features/support-report/data/erpClient";
+import { googleFailed, googleOn, googlePlace, googleSuggest } from "./googleMaps";
 
 const PHOTON = "https://photon.komoot.io/api/";
+const PHOTON_REVERSE = "https://photon.komoot.io/reverse";
 // India, as Photon's box (west, south, east, north).
 const INDIA_BOX = "68.1,6.5,97.5,35.7";
 const TIMEOUT_MS = 7000;
@@ -209,14 +219,91 @@ function readResults(json, here) {
     .filter(Boolean);
 }
 
+/* ------------------------------------------------------ Google's search */
+
+const textOf = (t) => (typeof t === "string" ? t : t?.text != null ? String(t.text) : t ? String(t) : "");
+const noIndia = (s) => String(s ?? "").replace(/,?\s*India\s*$/i, "").trim();
+
 /**
- * Hospitals and clinics matching `q` (3 letters or more), near `here` when it
- * is known. -> { failed: true } when the search could not be reached, else
- * { results } (up to 6).
+ * Hospital or Clinic, the read-only tag: "Hospital" when Google types the
+ * place as a hospital (hospital, general_hospital, ...) or its name says
+ * hospital; anything else is a Clinic.
  */
-export async function searchPlaces(q, here) {
-  const s = String(q ?? "").trim();
-  if (s.length < 3) return { results: [] };
+export function kindOf(types, name) {
+  const t = Array.isArray(types) ? types : [];
+  return t.some((x) => /hospital/i.test(String(x))) || /hospital/i.test(String(name ?? "")) ? "Hospital" : "Clinic";
+}
+
+/**
+ * One Google suggestion as a search result. Only the name, the address line
+ * and the type are known until it is picked (pickPlace reads the rest).
+ */
+export function suggestionResult(p) {
+  const name = textOf(p?.mainText) || textOf(p?.text);
+  const m = Number(p?.distanceMeters);
+  return {
+    name,
+    addr: noIndia(textOf(p?.secondaryText)),
+    kind: kindOf(p?.types, name),
+    ll: null,
+    dist: Number.isFinite(m) && m > 0 ? distText(m / 1000) : "",
+    placeId: String(p?.placeId ?? ""),
+    google: true,
+    pred: p,
+  };
+}
+
+const latOf = (loc) => (typeof loc?.lat === "function" ? loc.lat() : Number(loc?.lat));
+const lngOf = (loc) => (typeof loc?.lng === "function" ? loc.lng() : Number(loc?.lng));
+
+/**
+ * A picked Google place (its Essentials fields) in the same shape Photon's
+ * results have, plus Google's place id:
+ *   { name, kind, addr, street, line1, line2, city, state, pin, ll: [lat, lng], placeId }
+ * The name is the suggestion's own (`name`): Google's displayName is a paid
+ * "Pro" field and is not read.
+ *   city   locality, else administrative_area_level_3, else sublocality
+ *   state  administrative_area_level_1     pin  postal_code
+ */
+export function placeFromGoogle(place, name) {
+  const parts = Array.isArray(place?.addressComponents) ? place.addressComponents : [];
+  const part = (...types) => {
+    for (const ty of types) {
+      const c = parts.find((x) => Array.isArray(x?.types) && x.types.includes(ty));
+      const v = c ? String(c.longText ?? c.long_name ?? "").trim() : "";
+      if (v) return v;
+    }
+    return "";
+  };
+  const nm = String(name ?? "").trim();
+  const street = [part("street_number"), part("route")].filter(Boolean).join(" ");
+  const area = part("sublocality_level_1", "sublocality", "neighborhood");
+  const city = part("locality", "administrative_area_level_3", "sublocality_level_1", "sublocality");
+  const lat = latOf(place?.location);
+  const lng = lngOf(place?.location);
+  const ll = Number.isFinite(lat) && Number.isFinite(lng) ? [+lat.toFixed(6), +lng.toFixed(6)] : null;
+  const shown = noIndia(place?.formattedAddress)
+    .split(",")
+    .map((x) => x.trim());
+  return {
+    name: nm,
+    kind: kindOf(place?.types, nm),
+    addr: joinOnce(shown, nm),
+    street: joinOnce([street, area === city ? "" : area], nm),
+    line1: joinOnce([street], nm),
+    line2: joinOnce([area === city ? "" : area], nm),
+    city,
+    state: part("administrative_area_level_1"),
+    pin: part("postal_code"),
+    ll,
+    placeId: String(place?.id ?? ""),
+  };
+}
+
+/* ------------------------------------------------------------ the search */
+
+/** Photon's hospitals and clinics for `s`: { results } or { failed: true }. */
+async function photonSearch(s, here) {
   const near = here ? `&lat=${here[0].toFixed(4)}&lon=${here[1].toFixed(4)}` : `&bbox=${INDIA_BOX}`;
   const base = `${PHOTON}?q=${encodeURIComponent(s)}${near}&limit=10&lang=en`;
   const tags = ["amenity:hospital", "amenity:clinic", "amenity:doctors", "healthcare"]
@@ -228,12 +315,99 @@ export async function searchPlaces(q, here) {
   return { results: readResults(json, here).slice(0, 6) };
 }
 
+/**
+ * Hospitals and clinics matching `q` (3 letters or more), near `here` when it
+ * is known. -> { failed: true } when the search could not be reached, else
+ * { results, google } (up to 6). With the Google key it is Google's search
+ * (`session` is the search's { token }, kept by the caller); when Google fails
+ * for this search, Photon answers it.
+ */
+export async function searchPlaces(q, here, session = {}) {
+  const s = String(q ?? "").trim();
+  if (s.length < 3) return { results: [] };
+  if (googleOn()) {
+    try {
+      const preds = await googleSuggest(s, here, session);
+      return { results: preds.map(suggestionResult).filter((r) => r.name && r.placeId), google: true };
+    } catch (e) {
+      googleFailed(e, "Google place search");
+    }
+  }
+  return photonSearch(s, here);
+}
+
+/**
+ * The place a picked result is saved as. A Google result reads its details
+ * now (ending the search's session); a Photon one already has them.
+ * -> the place, or null when Google could not give the details.
+ */
+export async function pickPlace(r, session) {
+  if (!r?.google) return r;
+  try {
+    const place = await googlePlace(r.pred, session);
+    return { ...placeFromGoogle(place, r.name), dist: r.dist };
+  } catch (e) {
+    googleFailed(e, "Google place details");
+    return null;
+  }
+}
+
+/* ------------------------------------------------- "my current location" */
+
+/** "Dr Ramesh Kumar Clinic": the doctor's name in Title Case, one "Dr" only. */
+export function gpsClinicName(doctorName) {
+  const bare = String(doctorName ?? "")
+    .trim()
+    .replace(/^(?:dr\b\.?\s*)+/i, "")
+    .trim()
+    .toLowerCase()
+    .replace(/(^|[\s.\-(])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  return bare ? `Dr ${bare} Clinic` : "Clinic";
+}
+
+/** The town and street at `ll` ([lat, lng]) from Photon: its properties, or null. */
+export async function reverseTown(ll) {
+  if (!ll) return null;
+  const json = await get(`${PHOTON_REVERSE}?lat=${ll[0].toFixed(6)}&lon=${ll[1].toFixed(6)}&lang=en`);
+  return json?.features?.[0]?.properties ?? null;
+}
+
+/**
+ * The clinic at the rep's own spot: named after the doctor, a Clinic, the
+ * GPS point (6 decimals) and Photon's town and street. No place id.
+ * -> null when Photon names no town there.
+ */
+export function gpsPlace(doctorName, ll, pr) {
+  if (!ll || !pr) return null;
+  const v = String(pr.osm_value ?? pr.type ?? "");
+  const town = /^(city|town|village|hamlet|suburb)$/.test(v) ? pr.name : "";
+  const city = String(pr.city || town || pr.county || pr.district || "")
+    .replace(/\s+district$/i, "")
+    .trim();
+  if (!city) return null;
+  const name = gpsClinicName(doctorName);
+  const street = [pr.housenumber, pr.street].filter(Boolean).join(" ");
+  const area = String(pr.locality || pr.district || "").replace(/\s+district$/i, "");
+  const line2 = area.toLowerCase() === city.toLowerCase() ? "" : area;
+  return {
+    name,
+    kind: "Clinic",
+    addr: joinOnce([street, line2, city, pr.postcode], name),
+    ll: [+Number(ll[0]).toFixed(6), +Number(ll[1]).toFixed(6)],
+    dist: "",
+    street: joinOnce([street, line2], name),
+    line1: joinOnce([street], name),
+    line2: joinOnce([line2], name),
+    city,
+    state: String(pr.state ?? ""),
+    pin: String(pr.postcode ?? ""),
+  };
+}
+
 let located = null;
 
-/** The phone's location as [lat, lng], or null (refused, off, or too slow). Asked once. */
-export function locateMe() {
-  if (located) return located;
-  located = new Promise((resolve) => {
+function askGps(opts) {
+  return new Promise((resolve) => {
     const g = typeof navigator !== "undefined" ? navigator.geolocation : null;
     if (!g) {
       resolve(null);
@@ -243,12 +417,24 @@ export function locateMe() {
       g.getCurrentPosition(
         (p) => resolve([p.coords.latitude, p.coords.longitude]),
         () => resolve(null),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 },
+        opts,
       );
     } catch {
       resolve(null);
     }
   });
+}
+
+/**
+ * The phone's location as [lat, lng], or null (refused, off, or too slow).
+ * Asked once, roughly (for the search's "near me"). { precise: true } asks
+ * the GPS afresh every time, for up to 10 s: the "Use my current location"
+ * button, where the point itself is saved.
+ */
+export function locateMe({ precise = false } = {}) {
+  if (precise) return askGps({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  if (located) return located;
+  located = askGps({ enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 });
   // Refused or failed: not asked again until the page reloads.
   return located;
 }

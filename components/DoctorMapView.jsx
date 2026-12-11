@@ -16,6 +16,7 @@ import {
   sortAz,
   withDistance,
 } from "./doctorMap";
+import { googleMapOn, onGoogleDown } from "./googleMaps";
 
 /**
  * DoctorMapView — the Doctor page's Map view, as the design draws it
@@ -40,9 +41,14 @@ import {
  *                 selected row opens to View details and Directions. A pin
  *                 tapped selects its row, a row tapped selects its pin.
  *
- * The map (Leaflet 1.9.4, Esri street tiles, as the design) is loaded on the
- * phone only. The phone's location is asked for once when the map opens:
- * with it the doctors are ordered nearest first and each shows its distance;
+ * The map is Google's when the Google key and map id are set
+ * (doctorMapGoogle.js: the page's one Google map, the same pins and
+ * clusters); otherwise, or when Google fails on this visit, Leaflet 1.9.4
+ * with Esri street tiles, as the design (doctorMap.js). On the phone the
+ * Google map stops just above the bottom card, so Google's logo stays in
+ * view; the Leaflet map runs under it, as before. Either map is loaded in
+ * the browser only. The phone's location is asked for once when the map
+ * opens: with it the doctors are ordered nearest first and each shows its distance;
  * without it they keep the list's order (A to Z in the side list) and no
  * distance is shown.
  */
@@ -78,32 +84,74 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(null);
   const [note, setNote] = useState("");
+  // Which map draws: Google's when it is set up and has not failed on this
+  // visit, else Leaflet. Google failing later (its key refused, a quota used
+  // up) switches this view to Leaflet at once.
+  const [engine, setEngine] = useState(() => (googleMapOn() ? "google" : "leaflet"));
 
-  // Make the map when the box is on screen; Leaflet needs `window`, so it is
-  // loaded here and never on the server.
+  // Make the map when the box is on screen. Both maps need `window`, so they
+  // are loaded here and never on the server.
   useEffect(() => {
     if (!show) return undefined;
     let dead = false;
     let ctl = null;
-    import("leaflet")
-      .then((mod) => {
-        if (dead || !mapElRef.current) return;
-        const L = mod.default ?? mod;
-        ctl = createDoctorMap(L, mapElRef.current, { onPick: (key) => setSelKey(key) });
-        ctlRef.current = ctl;
-        setReady(true);
-      })
-      .catch(() => {
-        // Leaflet failed to load (offline on a first visit): the card and its
-        // buttons still work, the box stays the map's plain grey.
-      });
+    let off = null;
+    const host = mapElRef.current;
+    const onPick = (key) => setSelKey(key);
+    const toLeaflet = () => {
+      if (!dead) setEngine("leaflet");
+    };
+    if (engine === "google") {
+      off = onGoogleDown(toLeaflet);
+      import("./doctorMapGoogle")
+        .then(({ loadGoogleDoctorMap }) => loadGoogleDoctorMap(host, { onPick, alive: () => !dead }))
+        .then((c) => {
+          if (dead || !c) {
+            if (c) c.destroy();
+            return;
+          }
+          ctl = c;
+          ctlRef.current = c;
+          setReady(true);
+        })
+        // Google did not load (googleMaps.js has said why in the console).
+        .catch(toLeaflet);
+    } else {
+      import("leaflet")
+        .then((mod) => {
+          if (dead || !host) return;
+          const L = mod.default ?? mod;
+          ctl = createDoctorMap(L, host, { onPick });
+          ctlRef.current = ctl;
+          setReady(true);
+        })
+        .catch(() => {
+          // Leaflet failed to load (offline on a first visit): the card and its
+          // buttons still work, the box stays the map's plain grey.
+        });
+    }
     return () => {
       dead = true;
+      if (off) off();
       if (ctl) ctl.destroy();
       ctlRef.current = null;
       setReady(false);
     };
-  }, [show]);
+  }, [show, engine]);
+
+  // Google's map ends where the phone's card begins (its logo must show).
+  const cardRef = useRef(null);
+  const [cardH, setCardH] = useState(0);
+  const cardShown = show && !wide && rows.length > 0;
+  useEffect(() => {
+    const el = cardRef.current;
+    if (engine !== "google" || !cardShown || !el || typeof ResizeObserver !== "function") return undefined;
+    const ro = new ResizeObserver(() => setCardH(el.offsetHeight));
+    ro.observe(el);
+    setCardH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [engine, cardShown]);
+  const mapFill = engine === "google" && cardShown && cardH ? { ...S.fill, bottom: cardH + CARD_GAP } : S.fill;
 
   // Hand every change to the map.
   useEffect(() => {
@@ -213,7 +261,7 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
         />
       ) : null}
       <div className="ad-fade mp-map" style={{ ...S.box, ...(wide ? S.boxWide : height ? { height } : null) }}>
-        <div ref={mapElRef} role="application" aria-label="Map of your doctors" style={S.fill} />
+        <div ref={mapElRef} role="application" aria-label="Map of your doctors" style={mapFill} />
 
         <div className="mp-zoom" role="group" aria-label="Zoom" style={S.zoom}>
           <button type="button" onClick={() => ctlRef.current?.zoomIn()} aria-label="Zoom in" className="mp-zb" style={S.zoomBtn}>
@@ -239,7 +287,7 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
         <span aria-live="polite" style={S.srOnly}>{note}</span>
 
         {cur && !wide ? (
-          <div role="region" aria-label="Selected doctor" className="mp-card" style={S.card}>
+          <div ref={cardRef} role="region" aria-label="Selected doctor" className="mp-card" style={S.card}>
             <div style={S.cardTop}>
               <button type="button" onClick={open} aria-label="Open doctor details" style={S.who}>
                 <span aria-hidden="true" style={{ ...S.avatar, background: tone.avatar, color: tone.text }}>
@@ -652,6 +700,10 @@ const ROOT = { ...DOCTOR_FONT, color: "#1d293d" };
 
 // Side list and map, when wide: never shorter than this.
 const WIDE_MIN_HEIGHT = 560;
+
+// The card's distance from the box's foot (10px; 16px from 768px wide): the
+// Google map stops this far plus the card's height above the foot.
+const CARD_GAP = 16;
 
 const S = {
   // Side list 440px | map the rest, 16px apart, the same height.
