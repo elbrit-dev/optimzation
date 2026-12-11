@@ -21,6 +21,7 @@ import Navigation from '../../share/src/app/navigation/components/Navigation';
 import { actorToken, isAllowed, useImpersonation } from '../Impersonation';
 import { CORE_VERSION } from '../../lib/coreVersion';
 import { fetchPeople } from '../../lib/session/me';
+import { getToken } from '../../lib/erp/client';
 import { LayoutDataContext, useSessionLoader } from '../../lib/session/useSession';
 import { useIsMobile } from '../../lib/useIsMobile';
 import sty from './AppShell.module.css';
@@ -300,8 +301,13 @@ export default function AppShell({ children, className, pageName = 'Approval', s
                       onViewProfile={() => go('/profile')}
                       reportsTo={me.reports_to?.employee_name}
                       reportsToLabel="Reports to"
+                      show="self"
                       showButton
                       showCopy
+                      showTeam
+                      teamLabel="Team"
+                      teamOpen={false}
+                      token={getToken()}
                       status={me.status}
                       statusTone="auto"
                       territory={me.fsl_hq__name}
