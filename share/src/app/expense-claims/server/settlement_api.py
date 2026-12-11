@@ -107,10 +107,14 @@
 #   GET  action=ceo_batches                  the CEO's batches (waiting, and the last 30 days)
 #   POST action=decide_batch name            the CEO approves what is still waiting in a batch
 #
-# The chain: Employee.reports_to from the requester up, skipping anyone not
-# Active, with no enabled login, or a "Vacant" placeholder, until the CEO. A
-# line that never reaches the CEO gets the CEO added last: the CEO always
-# decides last, on a batch.
+# The chain: for a SALES seat (one whose Role Profile line reaches "Sales"),
+# up the Role Profile tree (parent_role_profile) from the requester's seat --
+# never Employee.reports_to (11 Dec 2026, the user) -- one step per seat that
+# has a live holder (Active, an enabled login, not a "Vacant" placeholder, not
+# the requester), ending with the GM. A seat held by two people gives the one
+# in the requester's reports_to line, else the first by login. Head office
+# (and anyone with no seat) still goes up Employee.reports_to. With no GM in
+# the line the CEO is added last.
 #
 # safe_exec: no import, no .format(), no set literals, no tuple unpacking,
 # no underscore-prefixed names, no frappe.parse_json -- the chain and the
@@ -271,33 +275,77 @@ def level_of(seat, designation, user, ceo_user, ceo_designation, levels):
     return str(designation or g or "Approver")
 
 
+def seat_line(seat):
+    # [seat, parent, ...] up the Role Profile tree; [] unless it reaches "Sales"
+    out = []
+    n = 0
+    while seat and n < 25 and seat not in out:
+        out.append(seat)
+        seat = frappe.db.get_value("Role Profile", seat, "parent_role_profile", cache=True)
+        n = n + 1
+    if "Sales" not in out:
+        return []
+    return out
+
+
 def chain_of(emp_name, ceo_user, ceo_designation, levels):
-    # [{user, name, level}] up the reporting line, ending with the GM -- or,
-    # with no GM in the line (the GM's own bill, a back-office head reporting
-    # straight to the CEO), with the CEO (10 Dec 2026, the user)
+    # [{user, name, level}] up the line, ending with the GM -- or, with no GM
+    # in the line (the GM's own bill, a back-office head reporting straight
+    # to the CEO), with the CEO (10 Dec 2026, the user)
     out = []
     # the requester is never their own approver (a reports_to loop, or a
     # record that reports to itself)
     seen = {emp_name: 1}
-    own = frappe.db.get_value("Employee", emp_name, "user_id")
-    cur = frappe.db.get_value("Employee", emp_name, "reports_to")
-    hops = 0
+    me_emp = frappe.db.get_value("Employee", emp_name, ["user_id", "custom_role_profile", "reports_to"], as_dict=True) or {}
+    own = me_emp.get("user_id")
     ceo = False
-    while cur and hops < 15 and not ceo:
-        hops = hops + 1
-        if seen.get(cur):
-            break
-        seen[cur] = 1
-        m = frappe.db.get_value("Employee", cur, ["name", "employee_name", "user_id", "status", "custom_role_profile", "designation", "reports_to"], as_dict=True)
-        if not m:
-            break
-        live = m.status == "Active" and m.user_id and m.user_id != own and str(m.employee_name or "")[:6].lower() != "vacant" and frappe.db.get_value("User", m.user_id, "enabled")
-        if live:
-            lv = level_of(m.custom_role_profile, m.designation, m.user_id, ceo_user, ceo_designation, levels)
-            out.append({"user": m.user_id, "name": m.employee_name, "level": lv})
+    line = seat_line(me_emp.get("custom_role_profile"))
+    if line:
+        # the requester's reports_to line, to pick between two holders of a seat
+        mine = {}
+        cur = me_emp.get("reports_to")
+        hops = 0
+        while cur and hops < 15 and not mine.get(cur):
+            mine[cur] = 1
+            cur = frappe.db.get_value("Employee", cur, "reports_to")
+            hops = hops + 1
+        for seat in line[1:]:
+            if ceo:
+                break
+            best = None
+            for m in frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
+                                    fields=["name", "employee_name", "user_id", "custom_role_profile", "designation"],
+                                    order_by="user_id asc", limit_page_length=0):
+                live = m.user_id and m.user_id != own and str(m.employee_name or "")[:6].lower() != "vacant" and frappe.db.get_value("User", m.user_id, "enabled")
+                if not live or seen.get(m.name):
+                    continue
+                if not best or (mine.get(m.name) and not mine.get(best.name)):
+                    best = m
+            if not best:
+                continue
+            seen[best.name] = 1
+            lv = level_of(best.custom_role_profile, best.designation, best.user_id, ceo_user, ceo_designation, levels)
+            out.append({"user": best.user_id, "name": best.employee_name, "level": lv})
             if lv == "CEO" or lv == "GM":
                 ceo = True
-        cur = m.reports_to
+    else:
+        cur = me_emp.get("reports_to")
+        hops = 0
+        while cur and hops < 15 and not ceo:
+            hops = hops + 1
+            if seen.get(cur):
+                break
+            seen[cur] = 1
+            m = frappe.db.get_value("Employee", cur, ["name", "employee_name", "user_id", "status", "custom_role_profile", "designation", "reports_to"], as_dict=True)
+            if not m:
+                break
+            live = m.status == "Active" and m.user_id and m.user_id != own and str(m.employee_name or "")[:6].lower() != "vacant" and frappe.db.get_value("User", m.user_id, "enabled")
+            if live:
+                lv = level_of(m.custom_role_profile, m.designation, m.user_id, ceo_user, ceo_designation, levels)
+                out.append({"user": m.user_id, "name": m.employee_name, "level": lv})
+                if lv == "CEO" or lv == "GM":
+                    ceo = True
+            cur = m.reports_to
     if not ceo:
         name = frappe.db.get_value("Employee", {"user_id": ceo_user, "status": "Active"}, "employee_name") or "CEO"
         out.append({"user": ceo_user, "name": name, "level": "CEO"})
