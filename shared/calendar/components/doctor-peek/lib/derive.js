@@ -197,9 +197,10 @@ export function deriveSupport(payload) {
     const t = T(r.date);
     if (t == null) return;
     const amt = toNumber(r.amount);
-    const { division } = parseDepartment(r.department);
+    const { division, label: dept } = parseDepartment(r.department);
     rows.push({
       k: "support",
+      dept,
       id: r.name + "#" + i,
       parent: r.name,
       d: String(r.date).slice(0, 10),
@@ -267,20 +268,22 @@ export function seatDepartments(rows, seats) {
 /**
  * Service: the one doctype that attributes itself.
  *
- * Same date + same amount under two seats is one cost split equally between two
- * teams, so each team's share is kept. Only a true double entry — same seat,
- * date, service and amount — is shown once.
+ * EVERY row is shown — nothing is skipped as a "duplicate". Each is its own ERP
+ * document, and repeats are real: two ₹10,000 gift cards to one doctor on one
+ * day by one seat (DR-39077, Telangana, 20 Nov 2025) carry two different card
+ * numbers. The old same seat + date + service + amount skip hid 27 such rows
+ * (11 Dec 2026, user).
  */
 export function deriveServices(rows) {
-  const seen = new Set();
   return (rows ?? [])
     .map((r) => {
       const raw = r.service_date ?? r.date;
       const t = T(raw);
       if (t == null) return null;
-      const { division } = parseDepartment(r.department);
+      const { division, label: dept } = parseDepartment(r.department);
       return {
         k: "service",
+        dept,
         id: r.name,
         d: String(raw).slice(0, 10),
         t,
@@ -296,13 +299,7 @@ export function deriveServices(rows) {
       };
     })
     .filter(Boolean)
-    .sort((a, b) => b.t - a.t)
-    .filter((r) => {
-      const key = [r.roleId || r.by || "", r.d, r.kind, r.amt].join("|");
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    .sort((a, b) => b.t - a.t);
 }
 
 /**
