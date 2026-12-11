@@ -1,0 +1,71 @@
+/* / — was the Plasmic page "Homepage" (v100.0.1). */
+
+import { useRouter } from 'next/router';
+import AppShell from '../shell/AppShell';
+import PageRoot from '../shell/PageRoot';
+import RingNav from '../../share/src/app/ring-nav/components/RingNav';
+import { HomeOverview } from '../features/home-overview';
+import { ERP_GRAPHQL_URL, getToken } from '../../lib/erp/client';
+import { useLayoutData } from '../../lib/session/useSession';
+import sty from './Homepage.module.css';
+
+const REVIEW_DEPARTMENTS = ['IT - ELPL', 'MIS - ELPL', 'Marketing - ELPL'];
+const REVIEW_DESIGNATIONS = ['general manager', 'chief executive officer', 'sales manager', 'regional business manager'];
+
+function canSeeReview(me) {
+  const department = String(me?.department__name ?? '').trim();
+  const designation = String(me?.designation__name ?? '').trim().toLowerCase();
+  return REVIEW_DEPARTMENTS.includes(department) || REVIEW_DESIGNATIONS.some((d) => designation.includes(d));
+}
+
+function Home() {
+  const router = useRouter();
+  const me = useLayoutData();
+  return (
+    <>
+      <RingNav
+        className={sty.elbritRingNav}
+        ariaLabel="Shortcuts"
+        gqlEnvironment="ERP"
+        gqlToken={getToken()}
+        inset
+        stickyBar={false}
+        surveyHref="/survey"
+        surveys
+      />
+      <div className={`all ${sty.freeBox}`}>
+        <HomeOverview
+          className={sty.homeOverview}
+          claimsPath="/claims"
+          onOpenClaims={() => router.push('/claims')}
+          onOpenPrimary={() => router.push('/primary')}
+          onOpenSecondary={() => router.push('/secondary')}
+          onOpenSupport={() => router.push('/support')}
+          onOpenVisit={() => router.push('/visit')}
+          primaryPath="/primary"
+          reviewPath="/review-report"
+          sampleData
+          secondaryPath="/secondary"
+          showClaims
+          showReview={canSeeReview(me)}
+          supportPath="/support"
+          token={getToken()}
+          url={ERP_GRAPHQL_URL}
+          userName={me.employee_name}
+          viewport="auto"
+          visitPath="/visit"
+        />
+      </div>
+    </>
+  );
+}
+
+export default function HomepageScreen() {
+  return (
+    <PageRoot className={sty.root}>
+      <AppShell className={sty.mainLayout}>
+        <Home />
+      </AppShell>
+    </PageRoot>
+  );
+}

@@ -84,6 +84,24 @@ export function createErpLeaveSource({ endpointUrl, token, fetchImpl = fetch }) 
   return {
     whoAmI: () => method('frappe.auth.get_logged_user'),
 
+    /* An attachment the browser can show: the ERP sends no CORS header on a
+       file, so it comes through the app's /api/erp/claim-file with the user's
+       own token (the ERP decides if they may see it). A blob URL, or null. */
+    async file(path) {
+      let p = String(path ?? '').trim();
+      if (/^https?:/i.test(p)) {
+        const u = new URL(p);
+        if (u.origin !== origin) return p;
+        p = u.pathname;
+      }
+      if (!/^\/(private\/)?files\//.test(p)) return null;
+      const res = await fetchImpl(`/api/erp/claim-file?endpoint=${encodeURIComponent(endpointUrl)}&path=${encodeURIComponent(decodeURI(p))}`, {
+        headers: { 'x-erp-token': String(token ?? '') },
+      });
+      if (!res.ok) throw new Error(`File not available (${res.status})`);
+      return URL.createObjectURL(await res.blob());
+    },
+
     /* An employee's leave balances today, every leave type they hold an
        allocation for (HRMS's own get_leave_details, the one the leave form
        uses): { types: [{ type, left }], lwps: ['Leave Without Pay'] }. */

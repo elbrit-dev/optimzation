@@ -1,0 +1,52 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 310px;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  row-gap: 15px;
+  box-shadow: 0px 4px 16px 0px rgba(0, 0, 0, 0.2);
+  position: relative;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 20px 10px;
+}
+@media (max-width: 768px) {
+  .root {
+    width: 100%;
+    padding-right: 20px;
+    padding-left: 20px;
+    box-shadow: none;
+    row-gap: 18px;
+    column-gap: 0px;
+    min-width: 0;
+  }
+}
+.text {
+  position: relative;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  text-align: right;
+  color: var(--token-zXou5HA2hb1R);
+  align-self: flex-end;
+  display: none;
+}
+@media (max-width: 768px) {
+  .text {
+    display: none;
+  }
+}
+.atomInput:global(.__wab_instance) {
+  position: relative;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .atomInput:global(.__wab_instance) {
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+}

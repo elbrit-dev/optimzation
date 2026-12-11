@@ -338,6 +338,7 @@ export function buildTable({
 
   const rows = divisions.map((dv) => ({
     key: "dt-" + dv,
+    div: dv,
     // The row is GROUPED by the division key and NAMED by the fuller label,
     // so "Elbrit" reads "Elbrit Chennai" without splitting the row in two.
     label: divisionLabel?.get?.(dv) ?? dv,

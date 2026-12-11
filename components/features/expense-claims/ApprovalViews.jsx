@@ -30,8 +30,9 @@ import {
   sendBackCabClaim,
 } from "./data/claimsApi";
 import { parseTripTag } from "./fieldTrips";
-import { CSS as EC_CSS, FONT_HREF, FilePreview, IC, Icon as SaIcon, Sheet, billFile, useFileUrl } from "./ui";
+import { CSS as EC_CSS, FONT_HREF, FilePreview, IC, Icon as SaIcon, billFile, useFileUrl } from "./ui";
 import { SA_CSS, fitPx, Bar, P as SA_P, avColor, inrS, plural } from "./settleApprovals";
+import { ClaimPeek } from "./claimPeek";
 import { loggedUser } from "../support-report/data/erpClient";
 
 const cn = (...a) => a.filter(Boolean).join(" ");
@@ -550,7 +551,7 @@ function BillTile({ conn, bill, onOpen }) {
   );
 }
 
-function TripBody({ conn, trip: trip0, office = [], busy, onAccept, onBack }) {
+function TripBody({ conn, trip: trip0, office = [], onPhoto }) {
   const [full, setFull] = useState(null);
   // the office's own-car lines over this trip (28 Nov 2026): their bills sit with the trip's bills
   const trip = useMemo(() => {
@@ -653,7 +654,7 @@ function TripBody({ conn, trip: trip0, office = [], busy, onAccept, onBack }) {
           </p>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {trip.bills.map((b) => (
-              <BillTile key={b.url} conn={conn} bill={b} onOpen={() => setFull(files.find((f) => f.url === b.url) || billFile(b.url))} />
+              <BillTile key={b.url} conn={conn} bill={b} onOpen={() => (onPhoto ? onPhoto(b.url) : setFull(files.find((f) => f.url === b.url) || billFile(b.url)))} />
             ))}
           </div>
         </>
@@ -668,7 +669,6 @@ function TripBody({ conn, trip: trip0, office = [], busy, onAccept, onBack }) {
           Accepts the {trip.parts.filter((p) => p.state === "sent").reduce((a, p) => a + p.days.length, 0)} sent day(s); days not sent yet wait.
         </p>
       )}
-      {trip.state === "sent" && <Actions busy={busy} backLabel="Send back trip" okLabel="Accept trip" onOk={onAccept} onBack={onBack} />}
       {trip.state === "notsent" && <p className="mt-2 text-[11.5px] text-gray-500">Not sent yet — accept it once it is sent.</p>}
       {trip.state === "partial" && <p className="mt-2 text-[11.5px] text-gray-500">{trip.partialLabel} yet — the rest are accepted.</p>}
       {full && conn ? <FilePreview conn={conn} file={full} files={files} onClose={() => setFull(null)} /> : null}
@@ -681,7 +681,7 @@ const rangeWords = (from, to) => (!from ? "" : from === to ? dd(from) : from.sli
 /* Lines the office added to the rep's claim under a tag of their own (28 Nov 2026), e.g. the
    own car's fuel "Own car · 16–24 Oct · local km": listed here, no trip actions -- they go
    with the month's approval. */
-function OfficeBody({ conn, group: g }) {
+function OfficeBody({ conn, group: g, onPhoto }) {
   const [full, setFull] = useState(null);
   const lines = useMemo(() => [...g.lines].sort((a, b) => String(a.expense_date).localeCompare(String(b.expense_date))), [g.lines]);
   const files = useMemo(() => lines.map((l) => (l.custom_bill ? billFile(l.custom_bill) : null)).filter(Boolean), [lines]);
@@ -711,7 +711,7 @@ function OfficeBody({ conn, group: g }) {
       {bills.length > 0 && (
         <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1">
           {bills.map((b) => (
-            <BillTile key={b.url} conn={conn} bill={b} onOpen={() => setFull(files.find((f) => f.url === b.url) || billFile(b.url))} />
+            <BillTile key={b.url} conn={conn} bill={b} onOpen={() => (onPhoto ? onPhoto(b.url) : setFull(files.find((f) => f.url === b.url) || billFile(b.url)))} />
           ))}
         </div>
       )}
@@ -764,7 +764,7 @@ function CabRow({ conn, line, onOpen }) {
   );
 }
 
-function CabBody({ conn, claim: c, canAct, busy, onApprove, onBack }) {
+function CabBody({ conn, claim: c, canAct, onPhoto }) {
   const [full, setFull] = useState(null);
   const lines = useMemo(() => [...c.lines].sort((a, b) => a.date.localeCompare(b.date)), [c.lines]);
   const files = useMemo(() => lines.filter((l) => l.bill).map((l) => billFile(l.bill)).filter(Boolean), [lines]);
@@ -780,7 +780,7 @@ function CabBody({ conn, claim: c, canAct, busy, onApprove, onBack }) {
         <span className="text-right">Bill</span>
       </div>
       {lines.map((l) => (
-        <CabRow key={l.id} conn={conn} line={l} onOpen={() => setFull(files.find((f) => f.url === l.bill) || billFile(l.bill))} />
+        <CabRow key={l.id} conn={conn} line={l} onOpen={() => (onPhoto ? onPhoto(l.bill) : setFull(files.find((f) => f.url === l.bill) || billFile(l.bill)))} />
       ))}
       <div className="mt-2 flex justify-between border-t border-dashed border-gray-200 pt-2 text-[12.5px]">
         <span className="text-gray-600">
@@ -790,7 +790,6 @@ function CabBody({ conn, claim: c, canAct, busy, onApprove, onBack }) {
         <b>{inr(total)}</b>
       </div>
       <p className="mt-2 text-[11.5px] text-gray-500">Not TA/DA. Approving is final — Accounts pay cabs outside payroll. The TA/DA Approve below does not cover these.</p>
-      {st === "sent" && canAct && <Actions busy={busy} backLabel="Send back" okLabel="Approve cabs" onOk={onApprove} onBack={onBack} />}
       {st === "sent" && !canAct && <p className="mt-2 text-[11.5px] text-gray-500">Waiting for its own approver.</p>}
       {full && conn ? <FilePreview conn={conn} file={full} files={files} onClose={() => setFull(null)} /> : null}
     </>
@@ -806,7 +805,15 @@ function TaDaView({ conn }) {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null); // { trip, what }
   const [msg, setMsg] = useState(null);
-  const [sheetId, setSheetId] = useState(null); // the trip / cab / office card open in its sheet
+  const [sheetId, setSheetId] = useState(null); // the trip / cab / office open as a peek card
+  const frameRef = useRef(null);
+  const [preview, setPreview] = useState(null); // a PDF bill opened full screen
+  // after a decision the next card slides in (10 Dec 2026, the peek cards); the last one closes
+  const moveOn = (id) => setSheetId((cur) => {
+    if (cur !== id) return cur;
+    const at = list.findIndex((it) => it.id === id);
+    return list[at + 1]?.id || list[at - 1]?.id || null;
+  });
   const load = useCallback(() => {
     setData((s) => ({ ...s, status: s.reps ? "ready" : "loading" }));
     fetchTeamMonth(conn, month)
@@ -874,7 +881,7 @@ function TaDaView({ conn }) {
     try {
       await fn();
       if (ok) setMsg({ ok: true, text: ok });
-      setSheetId(null);
+      if (trip) moveOn(trip.id);
       load();
     } catch (e) {
       setMsg({ ok: false, text: errText(e) });
@@ -922,7 +929,7 @@ function TaDaView({ conn }) {
     try {
       await fn();
       setMsg({ ok: true, text: ok });
-      setSheetId(null);
+      moveOn(`cab:${c.id}`);
       setCabTick((n) => n + 1);
     } catch (e) {
       const t = errText(e);
@@ -964,7 +971,9 @@ function TaDaView({ conn }) {
           sub: `${c.lines.length} bill${c.lines.length === 1 ? "" : "s"} · paid by Accounts`,
           amount: cabTotal(c),
         },
-        body: <CabBody conn={conn} claim={c} canAct={canAct} busy={busy?.trip === `cab:${c.id}` ? busy.what : null} onApprove={() => approveCabs(c)} onBack={(why) => sendBackCabs(c, why)} />,
+        files: c.lines.map((l) => (l.bill ? billFile(l.bill) : null)).filter(Boolean),
+        act: st === "sent" && canAct ? { backLabel: "Send back", okLabel: "Approve cabs", busy: busy?.trip === `cab:${c.id}` ? busy.what : null, onOk: () => approveCabs(c), onBack: (why) => sendBackCabs(c, why) } : null,
+        body: (x) => <CabBody conn={conn} claim={c} canAct={canAct} onPhoto={x?.photo} />,
       };
     });
   const approveMonth = () =>
@@ -1010,7 +1019,9 @@ function TaDaView({ conn }) {
         sub: o.sub,
         amount: o.amount,
       },
-      body: <OfficeBody conn={conn} group={o} />,
+      files: o.lines.map((l) => (l.custom_bill ? billFile(l.custom_bill) : null)).filter(Boolean),
+      act: null,
+      body: (x) => <OfficeBody conn={conn} group={o} onPhoto={x?.photo} />,
     }));
   const exSt = extras.filter((o) => !homed.has(o.id)).map((o) => o.state);
   const cabSt = cabList.map((c) => cabState(c.status));
@@ -1034,13 +1045,14 @@ function TaDaView({ conn }) {
       from: t.from,
       to: t.to,
       card: { state: t.state, label: t.state === "partial" ? t.partialLabel : STATE_LABEL[t.state], tag: t.os ? "OS" : "HQ", title: t.title, sub: t.sub, amount: t.amount },
-      body: <TripBody conn={conn} trip={t} office={officeOver(t)} busy={busy?.trip === t.id ? busy.what : null} onAccept={() => accept(t)} onBack={(why) => sendBack(t, why)} />,
+      files: [...new Set(t.bills.map((b) => b.url).concat(officeOver(t).flatMap((o) => o.lines.map((l) => l.custom_bill))).filter(Boolean))].map(billFile),
+      act: t.state === "sent" ? { backLabel: "Send back trip", okLabel: "Accept trip", busy: busy?.trip === t.id ? busy.what : null, onOk: () => accept(t), onBack: (why) => sendBack(t, why) } : null,
+      body: (x) => <TripBody conn={conn} trip={t} office={officeOver(t)} onPhoto={x?.photo} />,
     }))
     .concat(officeItems)
     .sort((a, b) => String(a.from).localeCompare(String(b.from)))
     .concat(cabItems);
   const list = all.filter((it) => it.ok);
-  const sheetItem = sheetId ? all.find((it) => it.id === sheetId) || null : null;
   const toAcceptAmt = trips.filter((t) => t.state === "sent").reduce((a, t) => a + t.amount, 0);
   const teamToAccept = reps.reduce((a, r) => a + r.toAccept, 0);
   const pick = (id) => {
@@ -1087,7 +1099,7 @@ function TaDaView({ conn }) {
             const [cls, word] = TL_STATE[it.card.state] || ["wait", ""];
             const open = () => setSheetId(it.id);
             return (
-              <div key={it.id} className={`trow e-${it.card.state}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+              <div key={it.id} data-peek={it.id} className={`trow e-${it.card.state}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
                 <span className="dt">
                   <small>{WD[a.getDay()]}</small>
                   <b>{a.getDate()}</b>
@@ -1125,7 +1137,7 @@ function TaDaView({ conn }) {
 
   const mi = month;
   return (
-    <div className={`ec-root sa tda${wide ? " desk" : ""}`}>
+    <div ref={frameRef} className={`ec-root sa tda${wide ? " desk" : ""}`}>
       <link rel="stylesheet" href={FONT_HREF} />
       <style>{EC_CSS + SA_CSS + TL_CSS}</style>
       <div className="ttl">
@@ -1187,16 +1199,29 @@ function TaDaView({ conn }) {
         {mainCol}
       </>)}
 
-      {sheetItem && (
-        <Sheet
-          title={[sheetItem.card.tag, sheetItem.name].filter(Boolean).join(" · ")}
-          sub={[sheetItem.to && sheetItem.to !== sheetItem.from ? `${dd(sheetItem.from)} – ${dd(sheetItem.to)}` : dd(sheetItem.from), sheetItem.card.sub, sheetItem.card.amount != null ? inr(sheetItem.card.amount) : "", sheetItem.card.label].filter(Boolean).join(" · ")}
-          onClose={() => setSheetId(null)}
-          maxWidth={wide ? 720 : 560}
-        >
-          <div className="tda-body">{sheetItem.body}</div>
-        </Sheet>
-      )}
+      {/* 10 Dec 2026 (the user): each trip / cab opens as a Blinkit peek card -- its bills on top, the
+          days under them, Accept / Send back in the bar; swipe for the next one */}
+      <ClaimPeek
+        conn={conn}
+        frameRef={frameRef}
+        id={sheetId}
+        onId={setSheetId}
+        onBill={(file, files) => setPreview({ file, files })}
+        entries={list.map((it) => {
+          const [cls, word] = TL_STATE[it.card.state] || ["wait", ""];
+          return {
+            id: it.id,
+            title: [it.card.tag, it.name].filter(Boolean).join(" · "),
+            sub: [it.to && it.to !== it.from ? `${dd(it.from)} – ${dd(it.to)}` : dd(it.from), it.card.sub].filter(Boolean).join(" · "),
+            amount: it.card.amount,
+            chip: [cls, it.card.label || word],
+            files: it.files,
+            body: (x) => <div className="tda-body peek">{it.body(x)}</div>,
+            bar: () => (it.act ? <Actions key={it.id} {...it.act} /> : <p className="m-0 py-2 text-center text-13 font-semibold text-ds-secondary">{it.card.label || word || "Nothing to decide"}</p>),
+          };
+        })}
+      />
+      {preview && conn ? <FilePreview conn={conn} file={preview.file} files={preview.files} onClose={() => setPreview(null)} /> : null}
     </div>
   );
 }
@@ -1229,6 +1254,7 @@ const TL_CSS = fitPx(`
 .sa .gi .av{display:grid;place-items:center;color:#fff;font-weight:800}
 .sa .rhead{padding-bottom:0}
 .tda-body{padding:6px 16px 16px;font-family:Inter,system-ui,sans-serif;color:#101828}
+.tda-body.peek{padding:0}
 @media (max-width:420px){.sa .trow{grid-template-columns:40px minmax(0,1fr) auto 14px;gap:10px;padding-right:10px}}
 `);
 

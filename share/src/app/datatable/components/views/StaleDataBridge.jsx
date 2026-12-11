@@ -1,6 +1,6 @@
 'use client';
 
-import { DataProvider as PlasmicDataProvider } from '@plasmicapp/loader-nextjs';
+import { DataProvider as PlasmicDataProvider } from '../../../../lib/dataCtx';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { TableOperationsContext } from '../../contexts/TableOperationsContext';
 

@@ -1,27 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Router from 'next/router';
-import { isOtherCore, plasmicVersionOf } from '../lib/coreVersion';
+import { isOtherCore } from '../lib/coreVersion';
 
 /**
  * Notices a new release while the app is open, and gets it onto the screen.
  *
- * A release is either part changing: the Core Version (the app's code) or the
- * Plasmic version (the published design). An installed app can sit in memory
- * for days without loading a page, so the service worker's fresh-page fetch
- * (public/sw.js) never gets a chance to help. This asks /api/version what the
- * server has now whenever the app comes back to the foreground or online,
- * after each navigation, and every 5 minutes while it is on screen.
- *
- * A NEW DESIGN IS CONFIRMED ON THE PAGE BEING SHOWN before it is offered.
- * Pages are ISR, and after a Plasmic publish every page catches up on its
- * own: each CDN edge and each server instance keeps its own copy of each page
- * for up to ~15 minutes. Home can already be new while the page on screen is
- * still old — and a reload of THAT page then shows the old screen and offers
- * again (seen on a handset, 21 Oct 2026: the bar came back after every
- * reload). So the check reads the data of the page on screen, past the CDN,
- * and offers only once that already carries the new version. A new build
- * needs no such wait.
+ * A release is a new Core Version (the app's code). An installed app can sit
+ * in memory for days without loading a page, so the service worker's
+ * fresh-page fetch (public/sw.js) never gets a chance to help. This asks
+ * /api/version what the server has now whenever the app comes back to the
+ * foreground or online, after each navigation, and every 5 minutes while it
+ * is on screen.
  *
  * Then, without costing anyone their work:
  *   - back from the background after a minute or more, on home, with nothing
@@ -38,7 +28,6 @@ import { isOtherCore, plasmicVersionOf } from '../lib/coreVersion';
 
 const POLL_MS = 5 * 60_000;
 const AWAY_MS = 60_000;
-const PROBE_GAP_MS = 2 * 60_000;
 /* After a reload that came back on the old version, how long the same release
    is left alone on that page. */
 const RETRY_MS = 10 * 60_000;
@@ -101,53 +90,11 @@ function reloadFresh(target) {
   window.location.replace(url.toString());
 }
 
-/* The data URL Next fetches for a page on an in-app navigation:
-   "/" -> /_next/data/<build>/index.json, "/planner" -> …/planner.json. */
-function dataUrl(buildId, pathname) {
-  let path = pathname || '/';
-  if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
-  if (path === '/') path = '/index';
-  return `/_next/data/${buildId}${path}.json`;
-}
-
-/* The Plasmic version the server renders `pathname` with right now, or null.
-   A one-off query makes it a CDN miss, so the answer is the server's, not an
-   edge's; `no-store` keeps it out of the browser's cache. */
-async function servedPlasmicVersion(pathname) {
-  const buildId = window.__NEXT_DATA__?.buildId;
-  if (!buildId) return null;
-  const res = await fetch(`${dataUrl(buildId, pathname)}?_probe=${Date.now()}`, { cache: 'no-store' });
-  if (!res.ok) return null;
-  const data = await res.json();
-  return plasmicVersionOf(data?.pageProps);
-}
-
-export default function UpdateCheck({ plasmicVersion }) {
+export default function UpdateCheck() {
   const [available, setAvailable] = useState(false);
   const hiddenAt = useRef(null);
   const busy = useRef(false);
-  const lastProbe = useRef({ key: null, at: 0, served: null });
-  const pagePlasmic = useRef(plasmicVersion);
-  if (plasmicVersion) pagePlasmic.current = plasmicVersion;
   const target = useRef(null);
-
-  /* Whether the page on screen is served with `published` now. Pages whose
-     data cannot be read (no Plasmic page data, a server error) fall back to
-     home's, as before. */
-  const newDesignServed = useCallback(async (published, pathname) => {
-    const key = `${published}|${pathname}`;
-    const probe = lastProbe.current;
-    if (probe.key === key && Date.now() - probe.at < PROBE_GAP_MS) return probe.served === published;
-    let served = null;
-    try {
-      served = await servedPlasmicVersion(pathname);
-      if (served == null && pathname !== '/') served = await servedPlasmicVersion('/');
-    } catch {
-      served = null;
-    }
-    lastProbe.current = { key, at: Date.now(), served };
-    return served === published;
-  }, []);
 
   const check = useCallback(
     async ({ cameBack = false } = {}) => {
@@ -157,14 +104,9 @@ export default function UpdateCheck({ plasmicVersion }) {
         const res = await fetch('/api/version', { cache: 'no-store' });
         if (!res.ok) return;
         const server = await res.json();
-        const page = pagePlasmic.current;
-        const pathname = window.location.pathname;
-
         let next = null;
         if (isOtherCore(server)) {
           next = { key: `code:${server.commit}:${server.builtAt}`, label: server.commit || 'build' };
-        } else if (server.plasmic && page && server.plasmic !== page && (await newDesignServed(server.plasmic, pathname))) {
-          next = { key: `design:${server.plasmic}@${pathname}`, label: server.plasmic };
         }
 
         if (!next || triedRecently(next.key)) {
@@ -183,13 +125,10 @@ export default function UpdateCheck({ plasmicVersion }) {
         busy.current = false;
       }
     },
-    [newDesignServed],
+    [],
   );
 
   useEffect(() => {
-    // Plasmic Studio loads the app in an iframe through /plasmic-host.
-    if (window.location.pathname.startsWith('/plasmic-host')) return undefined;
-
     /* Arrived through reloadFresh: take the parameter off the URL again,
        without a reload or a new history entry. */
     const here = new URL(window.location.href);

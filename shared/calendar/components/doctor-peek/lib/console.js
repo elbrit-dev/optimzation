@@ -392,8 +392,9 @@ export function buildConsole(data, ui, on) {
         if (!byItem.has(name)) byItem.set(name, { sup: 0, pob: 0 });
         return byItem.get(name);
       };
-      support.filter((x) => x.div === r.label).forEach((x) => { touch(x.item).sup += x.amt; });
-      pobs.filter((p) => p.div === r.label).forEach((p) => { touch(p.item).pob += p.amt; });
+      // Matched on the division KEY: the label is "Vasco Karnataka", the rows say "Vasco".
+      support.filter((x) => x.div === r.div).forEach((x) => { touch(x.item).sup += x.amt; });
+      pobs.filter((p) => p.div === r.div).forEach((p) => { touch(p.item).pob += p.amt; });
 
       const items = [...byItem.entries()]
         .sort((a, b) => (b[1].sup + b[1].pob) - (a[1].sup + a[1].pob))
@@ -404,7 +405,7 @@ export function buildConsole(data, ui, on) {
             if (head.metric !== "pob") return { v: "" };
             if (!head.role) return { v: totals.pob ? money(totals.pob) : "" };
             const roleAmt = pobs
-              .filter((p) => p.div === r.label && p.item === label && p.role === head.role)
+              .filter((p) => p.div === r.div && p.item === label && p.role === head.role)
               .reduce((a, p) => a + p.amt, 0);
             return { v: roleAmt ? money(roleAmt) : "" };
           }),

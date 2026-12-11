@@ -27,6 +27,7 @@
  */
 
 import React from "react";
+import Link from "next/link";
 
 import DoctorHeroCard from "./sections/Hero";
 import DoctorTotalsCard from "./sections/Totals";
@@ -96,7 +97,7 @@ function DoctorDetailPage(props) {
   return (
     <div
       ref={wrapRef}
-      className={"dx-root" + (compact ? " dx-root--compact" : "") + (className ? " " + className : "")}
+      className={"dx-root dx-page" + (compact ? " dx-root--compact" : "") + (className ? " " + className : "")}
       style={style}
     >
       <ConsoleStyles />
@@ -113,17 +114,21 @@ function DoctorDetailPage(props) {
           * what happens, which also means middle-click and open-in-new-tab
           * work, as they should on something that reads as a link.
           */}
-        <a
+        <Link
           className="dx-crumb-btn"
           href="/doctor"
           onClick={onBack ? (e) => { e.preventDefault(); onBack({ doctor: c.doctor, code: c.doctorId }); } : undefined}
         >
           Doctor lists
-        </a>
+        </Link>
         <span className="dx-sep">▸</span>
         <span className="dx-here">{c.doctor?.name ?? c.doctorId}</span>
       </div>
 
+      {/* One column on a phone. From 1080px the doctor card is a left column
+          and the figures fill the right (.dx-layout, a container query). */}
+      <div className="dx-layout">
+      <div className="dx-side">
       <Section name="doctor summary" resetKey={resetKey} onRetry={retry}>
         <DoctorHeroCard
           {...props}
@@ -137,6 +142,8 @@ function DoctorDetailPage(props) {
         doctor={svcOpen ? { id: c.doctorId, name: c.doctor?.name ?? c.doctorId } : null}
         onClose={() => setSvcOpen(false)}
       />
+      </div>
+      <div className="dx-main">
       <Section name="totals" resetKey={resetKey} onRetry={retry}>
         <DoctorTotalsCard {...props} c={c} className="" />
       </Section>
@@ -151,6 +158,8 @@ function DoctorDetailPage(props) {
         <Section name="trend and activity" resetKey={resetKey} onRetry={retry}>
           <DoctorInsightsCard {...props} c={c} className="" />
         </Section>
+      </div>
+      </div>
       </div>
     </div>
   );

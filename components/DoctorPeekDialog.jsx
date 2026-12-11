@@ -102,7 +102,7 @@ const PEEK_CSS = `
 }
 `;
 
-function PeekStyles() {
+export function PeekStyles() {
   return <style href="elbrit-doctor-peek" precedence="default">{PEEK_CSS}</style>;
 }
 

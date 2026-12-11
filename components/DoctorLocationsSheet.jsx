@@ -78,10 +78,6 @@ const tone = (kind) =>
 const lc = (v) => String(v ?? "").trim().toLowerCase();
 const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
 
-/**
- * The section's state and pieces for DoctorPeekDialog.
- * -> { section, footer (only while the form is open), editing }
- */
 /** The toast for one place the helper saved. */
 function savedText(status, name) {
   if (status === "linked") return `Linked to existing ${name}`;
@@ -89,7 +85,15 @@ function savedText(status, name) {
   return "Location added";
 }
 
-export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash }) {
+/**
+ * The section's state and pieces for DoctorPeekDialog.
+ * -> { section, footer (only while the form is open), editing }
+ *
+ * `dense`: the doctor detail page's version. That page carries far more than
+ * the popup, so each location is one slim row (icon, name, address, actions)
+ * instead of the popup's tall card, and the heading and gaps shrink with it.
+ */
+export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash, dense = false }) {
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
   const [load, setLoad] = useState({ status: "loading", list: [] });
@@ -370,11 +374,11 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
   const section = (
     <section
       aria-labelledby="dcl-t"
-      style={{ padding: "10px 0 4px", borderTop: "1px solid #f1f2f6", display: "flex", flexDirection: "column", gap: 6 }}
+      style={{ padding: dense ? "4px 0 2px" : "10px 0 4px", borderTop: "1px solid #f1f2f6", display: "flex", flexDirection: "column", gap: dense ? 2 : 6 }}
     >
       <style href="elbrit-doctor-clinics" precedence="default">{SHEET_CSS}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 20px" }}>
-        <h3 id="dcl-t" style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 800, lineHeight: "22px", letterSpacing: "-.01em", color: "#1e2a5a" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: dense ? 36 : 44, padding: dense ? "0 14px" : "0 20px" }}>
+        <h3 id="dcl-t" style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8, fontSize: dense ? 14 : 16, fontWeight: 800, lineHeight: "22px", letterSpacing: "-.01em", color: "#1e2a5a" }}>
           <span aria-hidden="true" style={{ width: 4, height: 16, borderRadius: 2, background: "#432dd7", flex: "none" }} />
           {heading}
         </h3>
@@ -387,7 +391,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
           </span>
         ) : null}
         <span style={{ flex: 1 }} />
-        {!edit && load.status === "ready" && !list.length ? (
+        {!edit && load.status === "ready" && (!list.length || dense) ? (
           <button type="button" onClick={openAdd} aria-label="Add clinic or hospital" className="dpk-press" style={{ display: "inline-flex", alignItems: "center", height: 44, padding: 0, marginRight: -2, border: 0, background: "transparent", font: "inherit", cursor: "pointer" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 30, padding: "0 11px 0 9px", boxSizing: "border-box", borderRadius: 999, background: "#eef2ff", border: "1px solid #e0e7ff", color: "#432dd7", fontSize: 13, fontWeight: 600, lineHeight: 1 }}>
               <Svg d="M12 5v14M5 12h14" size={13} stroke={2.6} />
@@ -398,7 +402,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
       </div>
 
       {!edit && load.status === "loading" ? (
-        <div aria-busy="true" style={{ margin: "2px 20px 10px", height: 118, borderRadius: 18, background: "#f4f5f9" }}>
+        <div aria-busy="true" style={{ margin: dense ? "2px 14px 8px" : "2px 20px 10px", height: dense ? 56 : 118, borderRadius: dense ? 14 : 18, background: "#f4f5f9" }}>
           <span className="sr-only">Loading clinics and hospitals…</span>
         </div>
       ) : null}
@@ -413,7 +417,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
       ) : null}
 
       {!edit && load.status === "ready" && !list.length ? (
-        <div className="dpk-fade" style={{ margin: "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "22px 16px", border: "1.5px dashed #c6cbe0", borderRadius: 16, background: "#fafbff", textAlign: "center" }}>
+        <div className="dpk-fade" style={{ margin: dense ? "0 14px 8px" : "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "22px 16px", border: "1.5px dashed #c6cbe0", borderRadius: 16, background: "#fafbff", textAlign: "center" }}>
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", color: "#432dd7" }}>
             <Svg size={18}>{PIN_ICON}</Svg>
           </span>
@@ -432,17 +436,20 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
             gap: 10,
             overflowX: "auto",
             scrollSnapType: "x mandatory",
-            scrollPaddingLeft: 20,
-            scrollPaddingRight: 20,
-            padding: "2px 20px 10px",
+            scrollPaddingLeft: dense ? 14 : 20,
+            scrollPaddingRight: dense ? 14 : 20,
+            padding: dense ? "2px 14px 8px" : "2px 20px 10px",
             overscrollBehaviorX: "contain",
             WebkitMaskImage: "linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 20px),transparent)",
             maskImage: "linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 20px),transparent)",
           }}
         >
           {list.map((c, i) => (
-            <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
+            dense
+              ? <ClinicRow key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
+              : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
           ))}
+          {dense ? null : (
           <div role="listitem" className="dpk-rise" style={{ animationDelay: "200ms", flex: "0 0 96px", display: "flex", scrollSnapAlign: "end" }}>
             <button
               type="button"
@@ -457,6 +464,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
               <span style={{ fontSize: 14, fontWeight: 700, lineHeight: "18px", letterSpacing: "-.005em", color: "#432dd7" }}>Add</span>
             </button>
           </div>
+          )}
         </div>
       ) : null}
 
@@ -581,6 +589,56 @@ function ClinicCard({ c, i, wide, onEdit }) {
           ) : null}
         </div>
       </div>
+    </article>
+  );
+}
+
+/* The dense (doctor detail page) form of ClinicCard: one row, ~56px tall. */
+function ClinicRow({ c, i, wide, onEdit }) {
+  const t = tone(c.kind);
+  const act = { flex: "none", width: 30, height: 30, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 9, background: "#fff", cursor: "pointer" };
+  return (
+    <article
+      role="listitem"
+      className="dpk-rise"
+      style={{
+        animationDelay: `${60 + i * 70}ms`,
+        flex: `0 0 ${wide ? "88%" : "100%"}`,
+        boxSizing: "border-box",
+        minWidth: 0,
+        scrollSnapAlign: "start",
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        padding: "9px 10px",
+        borderRadius: 14,
+        background: `linear-gradient(90deg,${t.tint} 0,#fff 70px) #fff`,
+        border: "1px solid #e3e6f0",
+        boxShadow: "0 1px 2px rgba(16,24,40,.05),0 10px 18px -16px rgba(30,42,90,.45)",
+      }}
+    >
+      <span title={c.kind} aria-label={c.kind} style={{ flex: "none", width: 32, height: 32, borderRadius: 10, display: "grid", placeItems: "center", background: t.grad || t.tint, color: t.grad ? "#fff" : t.ink }}>
+        <Svg d={c.kind === "Hospital" ? HOSP_ICON : CLINIC_ICON} size={15} stroke={2.1} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+        <span title={c.name} style={{ fontSize: 13.5, fontWeight: 700, lineHeight: "18px", color: "#1e2a5a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {c.name || c.kind}
+        </span>
+        {c.addr ? (
+          <span title={c.addr} style={{ fontSize: 12, lineHeight: "16px", color: "#5b6577", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {c.addr}
+          </span>
+        ) : null}
+      </span>
+      <a href={c.map} target="_blank" rel="noopener noreferrer" aria-label="Directions" title="Directions" className="dcl-act dcl-go" style={{ ...act, textDecoration: "none", color: "#432dd7" }}>
+        <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={13} style={{ transform: "translate(-.5px,.5px)" }} />
+      </a>
+      <button type="button" onClick={onEdit} aria-label={`Edit ${c.name || c.kind} location`} title="Edit" className="dcl-act dcl-ed" style={{ ...act, color: "#4a5565" }}>
+        <Svg size={12} stroke={2.1}>
+          <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+          <path d="m13.5 6.5 4 4" />
+        </Svg>
+      </button>
     </article>
   );
 }

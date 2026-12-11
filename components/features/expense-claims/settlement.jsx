@@ -189,6 +189,41 @@ export function ChainTrack({ r, steps: given, compact }) {
   );
 }
 
+/* The approver chain as a flow, left to right (10 Dec 2026, the user): a
+   circle per approver -- tick approved, cross rejected, dot with them now,
+   grey to come -- joined by a line, the level and first name under it. */
+export function ChainFlow({ r }) {
+  const steps = r.steps || [];
+  if (!steps.length) return null;
+  return (
+    <div style={{ ...card, padding: "10px 6px 8px" }}>
+      <ol aria-label="Approval chain" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", overflowX: "auto" }}>
+        {steps.map((s, i) => {
+          const now = r.status === "waiting" && i === r.step;
+          const ok = s.decision === "Approved";
+          const no = s.decision === "Rejected";
+          const skip = s.decision === "Skipped";
+          const prevOk = i > 0 && ["Approved", "Skipped"].includes(steps[i - 1].decision);
+          const thisOk = ok || skip;
+          const tone = ok ? "#067647" : no ? "#b42318" : now ? "#b54708" : "#98a2b3";
+          return (
+            <li key={i} aria-current={now ? "step" : undefined} title={[s.name, s.decision, s.at ? when(s.at) : "", s.note].filter(Boolean).join(" · ")}
+              style={{ flex: "1 0 60px", minWidth: 60, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, position: "relative" }}>
+              {i > 0 && <span aria-hidden style={{ position: "absolute", top: 8, right: "50%", width: "100%", height: 2, background: prevOk ? "#a6f4c5" : "#eaecf0", zIndex: 0 }} />}
+              <span style={{ position: "relative", zIndex: 1, width: 18, height: 18, borderRadius: 99, display: "grid", placeItems: "center", color: "#fff", background: ok ? "#12b76a" : no ? "#d92d20" : now ? "#f79009" : skip ? "#d0d5dd" : "#eaecf0", boxShadow: now ? "0 0 0 3px #fef0c7" : "none" }}>
+                {ok ? <Icon d={IC.check} size={10} sw={3.5} /> : no ? <Icon d={IC.x} size={10} sw={3.5} /> : now ? <span style={{ width: 6, height: 6, borderRadius: 99, background: "#fff" }} /> : <span style={{ width: 5, height: 5, borderRadius: 99, background: skip ? "#fff" : "#c0c5cf" }} />}
+              </span>
+              <b style={{ fontSize: 11.5, lineHeight: 1.2, color: thisOk || no || now ? "#101828" : "#98a2b3", textDecoration: skip ? "line-through" : "none", marginTop: 3 }}>{s.level || "Approver"}</b>
+              <span style={{ fontSize: 10.5, lineHeight: 1.2, color: tone, maxWidth: "100%", padding: "0 2px", ...ell }}>{s.name && s.name !== s.level ? String(s.name).split(" ")[0] : " "}</span>
+              <span style={SR}>{`, ${ok ? "approved" : no ? "rejected" : skip ? "skipped" : now ? "waiting" : "not yet"}`}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 /* On the Settlements page, only when needed (16 Nov 2026): a bill is sent for
    approval the moment it is added, so this is for a bill sent back (fixed,
    to send again) or one that could not be sent at the time. */
@@ -252,7 +287,8 @@ export function MyRequests({ conn, requests, onChanged }) {
 }
 
 /* A request in four steps (26 Nov 2026, the user): Submitted -> Approval (the
-   managers; who has it now) -> Verified (the CEO; a doctor bill's one approval
+   managers; who has it now) -> Verified (the last approval: the GM since 10 Dec
+   2026, the CEO only where no GM is above; a doctor bill's one approval
    verifies it) -> Settlement (paid). */
 export function fourSteps(r) {
   const steps = r.steps || [];
@@ -263,7 +299,8 @@ export function fourSteps(r) {
   const atCeo = waiting && r.step === ceoAt;
   const mgrsDone = r.status === "approved" || atCeo || (mgrs.length > 0 && mgrs.every((s) => s.decision === "Approved" || s.decision === "Skipped"));
   const lastMgr = [...mgrs].reverse().find((s) => s.decision === "Approved");
-  const ceo = ceoAt >= 0 ? steps[ceoAt] : null;
+  // 10 Dec 2026: the chain stops at the GM -- no CEO step, so the last approval verifies it
+  const ceo = ceoAt >= 0 ? steps[ceoAt] : lastMgr;
   const out = [{ k: "Submitted", v: when(r.created), at: "done" }];
   if (no) {
     out.push({ k: "Approval", v: `Rejected by ${no.name || "an approver"}${no.at ? ` · ${when(no.at)}` : ""}`, at: "fail" });
@@ -329,8 +366,8 @@ export function BillPhoto({ conn, file, count = 1, caption, onOpen }) {
   if (!file) return null;
   return (
     <div style={{ ...card, padding: 0, overflow: "hidden" }}>
-      <button type="button" onClick={onOpen} aria-label="Open the bill" style={{ display: "grid", placeItems: "center", width: "100%", height: 220, padding: 10, border: 0, cursor: "zoom-in", background: "repeating-linear-gradient(45deg,#f7f8fa 0 10px,#eaecf0 10px 11px)" }}>
-        {img && status === "ready" ? <img src={url} alt="The bill" style={{ maxWidth: "100%", maxHeight: 200, objectFit: "contain", borderRadius: 4, background: "#fff", boxShadow: "0 8px 20px -10px rgba(0,0,0,.5)" }} />
+      <button type="button" onClick={onOpen} aria-label="Open the bill" style={{ display: "grid", placeItems: "center", width: "100%", minHeight: 180, padding: 10, border: 0, cursor: "zoom-in", background: "repeating-linear-gradient(45deg,#f7f8fa 0 10px,#eaecf0 10px 11px)" }}>
+        {img && status === "ready" ? <img src={url} alt="The bill" style={{ display: "block", maxWidth: "100%", maxHeight: "min(58vh, 480px)", objectFit: "contain", borderRadius: 4, background: "#fff", boxShadow: "0 8px 20px -10px rgba(0,0,0,.5)" }} />
           : img && status === "loading" ? <Spinner size={20} />
           : img && status === "error" ? <span style={{ fontSize: 13, color: "#b42318" }}>Couldn’t load the photo</span>
           : <span style={{ fontSize: 14, fontWeight: 800, color: file.kind === "pdf" ? "#b42318" : "#475467" }}>{file.kind === "pdf" ? "PDF" : <Icon d={IC.file} size={24} />}</span>}
@@ -385,28 +422,9 @@ export function MyRequestSheet({ conn, r, onClose, onChanged }) {
           {r.status === "approved" && <span style={{ fontSize: 13, fontWeight: 600, color: "#067647", padding: "10px 12px", borderRadius: 12, background: "#ecfdf3" }}>
             Approved{!r.booked ? "" : r.booked.paid ? " · paid" : r.booked.withSalary ? ` · with ${salaryWord(r.booked.payrollDate).replace(/^N/, "n")}` : " · to bank"}
           </span>}
-          {/* 26 Nov 2026 (the user): four steps only -- Submitted, Approval,
-              Verified, Settlement; not every approver in the chain */}
-          <div style={{ ...card, padding: 14, display: "flex", flexDirection: "column" }}>
-            {fourSteps(r).map((s, i, all) => {
-              const ok = s.at === "done", no = s.at === "fail", now = s.at === "now";
-              const last = i === all.length - 1;
-              return (
-                <div key={s.k} style={{ display: "flex", gap: 10 }}>
-                  <span style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "none", width: 22 }}>
-                    <span style={{ width: 22, height: 22, borderRadius: 99, display: "grid", placeItems: "center", color: "#fff", background: ok ? "#12b76a" : no ? "#d92d20" : now ? "#f79009" : "#d0d5dd" }}>
-                      {ok ? <Icon d={IC.check} size={12} sw={3} /> : no ? <Icon d={IC.x} size={12} sw={3} /> : <span style={{ width: 6, height: 6, borderRadius: 99, background: "#fff" }} />}
-                    </span>
-                    {!last && <span style={{ flex: 1, width: 2, minHeight: 14, background: ok ? "#a6f4c5" : "#eaecf0" }} />}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1, paddingBottom: last ? 0 : 12 }}>
-                    <b style={{ fontSize: 13.5 }}>{s.k}</b>
-                    <span style={{ fontSize: 12, color: ok ? "#067647" : no ? "#b42318" : now ? "#b54708" : "#98a2b3" }}>{s.v}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          {/* 10 Dec 2026 (the user): the row outside has the four steps, so
+              inside, the approver chain left to right */}
+          <ChainFlow r={r} />
           {r.kind === "cash" ? (
             <div style={{ ...card, padding: 14, display: "flex", flexDirection: "column", gap: 4 }}>
               <span style={label}>Advance asked for</span>

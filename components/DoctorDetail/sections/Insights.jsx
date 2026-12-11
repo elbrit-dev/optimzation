@@ -49,11 +49,15 @@ export default function DoctorInsightsCard(props) {
   const { on, ui, chart, money } = c;
   const view = showSwitch ? ui.view : startOn;
 
-  const lblStep = compact ? 2 : 1;
+  // About six month labels on a phone and fourteen wide, however long the
+  // range: "all time" is 30+ months, and every second label still piled up.
+  const lblStep = Math.max(1, Math.ceil(c.months.length / (compact ? 6 : 14)));
   const cols = c.months.map((r, i) => ({
     short: r.short,
     on: i === chart.selIdx,
-    showLabel: i % lblStep === 0 || i === chart.selIdx,
+    // A step label too close to the selected month would run into it.
+    showLabel: i === chart.selIdx
+      || (i % lblStep === 0 && Math.abs(i - chart.selIdx) >= Math.ceil(lblStep * 0.8)),
     visOn: chart.visOn && r.vis > 0,
     visSize: (r.vis >= 3 ? 11 : r.vis === 2 ? 9 : 7) + "px",
     aria: r.label + " — support " + (r.sup ? money(r.sup) : "none")

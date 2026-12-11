@@ -10,7 +10,6 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { usePlasmicCanvasContext } from "@plasmicapp/loader-nextjs";
 import { TableOperationsContext } from "@/app/datatable/contexts/TableOperationsContext";
 import { useSlotId } from "@/app/datatable/components/DataSlot";
 import { EndOfListDetector } from "@/app/datatable/components/views/InfiniteScroll";
@@ -1302,7 +1301,7 @@ export default function DoctorList({
 }) {
   const list = useListSlot();
   const views = useDataViews();
-  const inCanvas = usePlasmicCanvasContext();
+  const inCanvas = false; // was Plasmic Studio's canvas check
   const isPhone = useMedia(PHONE);
 
   const ownRows = Array.isArray(data);

@@ -29,6 +29,7 @@ import { useBillConn } from "@calendar/components/calendar/field/field-bill-view
 import { syncUploadCabs } from "@calendar/lib/field-expenses/cab-claims";
 import { sendBillHelp } from "@calendar/lib/field-expenses/trip-help";
 import { FilePreview, billFile, useFileUrl } from "../../../../../components/features/expense-claims/ui";
+import { ClaimPeek } from "../../../../../components/features/expense-claims/claimPeek";
 
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -291,7 +292,7 @@ function AmountPill({ kind, amount }) {
 }
 
 /* ---------- the check card (a bill to check, or a checked bill opened again) ---------- */
-function DupBanner({ dup, date }) {
+function DupBanner({ dup }) {
   const who = dup.mine ? "you" : dup.employee_name || "someone else";
   const bits = [dup.bill_date && dayShort(dup.bill_date), dup.amount ? inr(dup.amount) : "", dup.vendor].filter(Boolean).join(" · ");
   return (
@@ -306,48 +307,59 @@ function DupBanner({ dup, date }) {
         {dup.where && !/\bof\s*$/i.test(dup.where) ? ` · ${dup.where}` : ""}.
       </p>
       {dup.ticket ? (
-        <p className="mt-1 text-[11.5px] font-semibold text-gray-700">Ticket {dup.ticket} raised for {dayLong(date)} · the office will reply in Help.</p>
+        <p className="mt-1 text-[11.5px] font-semibold text-gray-700">Ticket {dup.ticket} raised · reply in Help</p>
       ) : (
-        <p className="mt-1 text-[11.5px] text-red-700/80">{`It can't be added. If it's a different bill, raise a ticket for ${dayLong(date)}.`}</p>
+        <p className="mt-1 text-[11.5px] text-red-700/80">Not added · different bill? Raise a ticket</p>
       )}
     </div>
   );
 }
 // the bill's day: a hotel by its first night, a ticket / ride by its journey, else the bill date
 const billDay = (v, dup) => (v.kind === "hotel" && v.check_in) || v.journey_date || v.bill_date || v.check_in || dup?.bill_date || "";
-function CheckCard({ conn, bill, values, onEdit, onOpenFile }) {
+/* 10 Dec 2026 (the user): the bill is a peek card -- its photo is the card's top; under it what the AI
+   read, two columns, a pencil on every line (none on a duplicate or a bill that can't change) */
+function CheckFields({ values, locked, onEdit }) {
   const fs = fieldsOf(values.kind);
-  const dup = bill.duplicate;
   return (
-    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <button type="button" onClick={onOpenFile} className="block h-44 w-full bg-slate-800" aria-label="Open the bill">
-        <Thumb conn={conn} url={bill.file_url} className="h-full w-full bg-slate-800 text-[13px] text-slate-200 [&_img]:object-contain [&_img]:object-center" />
-      </button>
-      {dup && <DupBanner dup={dup} date={billDay(values, dup)} />}
+    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3.5 pt-2.5 text-[11px]">
         <span className="inline-flex items-center gap-1 font-semibold text-violet-600">
           <Sparkles className="h-3.5 w-3.5" aria-hidden /> Read by AI
         </span>
-        {!dup && <span className="text-gray-400">tap the pencil to fix a line</span>}
       </div>
       <div className="grid grid-cols-2 px-3.5 pb-2">
         {fs.map((f, i) => (
           <button
             key={f[0]}
             type="button"
-            onClick={() => !dup && onEdit(f)}
-            disabled={!!dup}
+            onClick={() => !locked && onEdit(f)}
+            disabled={locked}
             className={cn("flex min-w-0 items-center gap-1 border-b border-gray-100 py-2 text-left last:border-b-0", i % 2 ? "pl-3" : "border-r pr-2", i >= fs.length - 2 && "border-b-0")}
           >
             <span className="min-w-0 flex-1">
               <small className="block text-[9.5px] font-bold uppercase tracking-wide text-gray-400">{f[1]}</small>
               <b className="block truncate text-[14px] font-semibold text-gray-900">{show(values, f)}</b>
             </span>
-            {!dup && <Pencil className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden />}
+            {!locked && <Pencil className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden />}
           </button>
         ))}
       </div>
     </div>
+  );
+}
+/* a bill still to check, as a row: tap it, its card opens */
+function CheckRow({ conn, b, values, onOpen }) {
+  return (
+    <button type="button" data-peek={b.name} onClick={onOpen} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
+      <Thumb conn={conn} url={b.file_url} className="h-8 w-8 rounded-md" />
+      <span className="min-w-0 flex-1">
+        <b className="block truncate text-[13px] font-semibold text-gray-900">{values.vendor || KIND_LABEL[values.kind] || "Bill"}</b>
+        <small className={cn("block truncate text-[11px]", b.duplicate ? "font-semibold text-red-600" : "text-gray-400")}>
+          {b.duplicate ? "Duplicate" : [KIND_LABEL[values.kind], dayShort(billDay(values))].filter(Boolean).join(" · ")}
+        </small>
+      </span>
+      <AmountPill kind={values.kind} amount={values.total} />
+    </button>
   );
 }
 
@@ -369,7 +381,7 @@ function EditLine({ field, values, towns, onCancel, onSave }) {
   const input = "h-11 w-full rounded-xl border border-gray-300 px-3 text-[15px] outline-none focus:border-slate-800";
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/30" onClick={onCancel}>
-      <div className="rounded-t-2xl bg-white px-4 pb-4 pt-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="mx-auto w-full max-w-[480px] rounded-t-2xl bg-white px-4 pb-4 pt-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <i className="mx-auto mb-3 block h-1 w-10 rounded-full bg-gray-200" />
         <div className="mb-3 flex items-baseline justify-between">
           <b className="text-[16px] font-bold text-gray-900">{label}</b>
@@ -424,7 +436,7 @@ function EditLine({ field, values, towns, onCancel, onSave }) {
 /* ---------- All bills ---------- */
 function BillRow({ conn, b, onOpen }) {
   return (
-    <button type="button" onClick={() => onOpen(b.name, b.file_url, b.locked)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
+    <button type="button" data-peek={b.name} onClick={() => onOpen(b.name, b.file_url, b.locked)} className="flex w-full items-center gap-2.5 border-t border-gray-100 px-3 py-2 text-left">
       <Thumb conn={conn} url={b.file_url} className="h-8 w-8 rounded-md" />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[13px] font-semibold text-gray-900">{b.title}</b>
@@ -580,7 +592,7 @@ function TicketLine({ bill, values, onCancel, onSent }) {
   };
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/30" onClick={onCancel}>
-      <div className="rounded-t-2xl bg-white px-4 pb-4 pt-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="mx-auto w-full max-w-[480px] rounded-t-2xl bg-white px-4 pb-4 pt-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <i className="mx-auto mb-3 block h-1 w-10 rounded-full bg-gray-200" />
         <div className="mb-1 flex items-baseline justify-between">
           <b className="text-[16px] font-bold text-gray-900">Raise a ticket</b>
@@ -607,79 +619,171 @@ function TicketLine({ bill, values, onCancel, onSent }) {
 }
 
 /* ---------- the sheet ---------- */
+/* the bills of the "All bills" list, in its order (car fuel, cab, each trip's days, not on a trip), each once */
+function allBillsOf(s) {
+  if (!s) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (b) => {
+    if (b?.name && !seen.has(b.name)) {
+      seen.add(b.name);
+      out.push(b);
+    }
+  };
+  (s.car?.bills || []).forEach(add);
+  (s.cab?.bills || []).forEach(add);
+  (s.trips || []).forEach((tr) => (tr.days || []).forEach((dd) => (dd.bills || []).forEach(add)));
+  (s.other || []).forEach(add);
+  return out;
+}
+
 function UploadSheet({ month, u, onCarCab = null }) {
   const conn = useBillConn();
   const pick = useRef(null);
+  const frameRef = useRef(null);
   const [tab, setTab] = useState("check");
   const [edits, setEdits] = useState({}); // name -> changed values
-  const [editing, setEditing] = useState(null); // field
-  const [open, setOpen] = useState(null); // a checked bill opened again
+  // 10 Dec 2026 (the user): every bill opens as a peek card -- To check swipes through the bills still to
+  // check (Remove / Looks right in the card's bar), All bills through the month's bills (Save after a fix)
+  const [peek, setPeek] = useState(null); // the bill open as a card
+  const [editing, setEditing] = useState(null); // { name, field }: a line being fixed, over the card
+  const [ticketing, setTicketing] = useState(null); // a duplicate's name: its ticket line, over the card
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
-  const [skip, setSkip] = useState([]); // duplicates passed over for now ("Next bill")
-  const [ticketing, setTicketing] = useState(false);
   const d = u.data;
   // 9 Dec 2026 (the user): a closed (finalised) month opens read only -- the paid claim's bills and amounts
   // ... and a month whose trips are all approved by the manager reads the same (view only)
   const closed = !!d?.closed || !!d?.monthLocked;
   const lockLabel = d?.closed ? "Closed · view only" : "Approved · view only";
-  const toCheck = d?.to_check || [];
+  const toCheck = useMemo(() => (closed ? [] : d?.to_check || []), [closed, d]);
   const counts = d?.counts || { to_check: 0, checked: 0, total: 0 };
   const towns = d?.towns || [];
   const checkedByName = useMemo(() => Object.fromEntries((d?.checked || []).map((c) => [c.name, c])), [d]);
-  // the bill on the card: a reopened one, else the first still to check
-  // duplicates come last (the ERP sorts them) and never hold up the rest
-  const queue = toCheck.filter((b) => !skip.includes(b.name)).concat(toCheck.filter((b) => skip.includes(b.name)));
-  const cur = closed ? null : open ? checkedByName[open] && { ...checkedByName[open], read: checkedByName[open].values } : queue[0];
-  const isDup = !open && !!cur?.duplicate;
-  const nextBill = () => cur && setSkip((x) => [...x.filter((n) => n !== cur.name), cur.name]);
-  const values = cur ? { ...withDates(cur.read || {}), ...(edits[cur.name] || {}) } : null;
+  const allBills = useMemo(() => allBillsOf(d?.sections), [d]);
+  const fresh = toCheck.filter((b) => !b.duplicate);
+  const dups = toCheck.filter((b) => b.duplicate);
+  const valuesOf = (name, read) => ({ ...withDates(read || {}), ...(edits[name] || {}) });
   const mm = Number(month.slice(5, 7)) - 1;
   useEffect(() => {
-    if (d && (closed || (!toCheck.length && counts.total)) && tab === "check" && !open) setTab("all");
+    if (d && (closed || (!toCheck.length && counts.total)) && tab === "check" && !peek) setTab("all");
   }, [d, toCheck.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const looksRight = async () => {
-    if (!cur) return;
+  // the cards: the open tab's bills
+  const list = tab === "check" ? [...fresh, ...dups] : allBills; // the order the sections show
+  const nextAfter = (name) => {
+    const i = list.findIndex((b) => b.name === name);
+    return list[i + 1]?.name || list[i - 1]?.name || null;
+  };
+  const looksRight = async (b, values, stay) => {
     if (!(values.total > 0)) return toast.error("Add the amount first (tap its pencil).");
+    const next = stay ? b.name : nextAfter(b.name);
     setBusy(true);
     try {
-      await u.check(cur.name, values);
-      setEdits((e) => ({ ...e, [cur.name]: undefined }));
-      setOpen(null);
+      await u.check(b.name, values);
+      setEdits((e) => ({ ...e, [b.name]: undefined }));
+      setPeek((cur) => (cur === b.name ? next : cur)); // closed or swiped meanwhile: left alone
     } catch (e) {
       toast.error(e.message);
     } finally {
       setBusy(false);
     }
   };
-  const remove = async () => {
-    if (!cur) return;
+  const remove = async (b) => {
+    const next = nextAfter(b.name);
     setBusy(true);
     try {
-      await u.remove(cur.name);
-      setOpen(null);
+      await u.remove(b.name);
+      setPeek((cur) => (cur === b.name ? next : cur));
     } catch (e) {
       toast.error(e.message);
     } finally {
       setBusy(false);
     }
   };
-  const card = cur && (
-    <>
-      <CheckCard conn={conn} bill={cur} values={values} onEdit={setEditing} onOpenFile={() => setPreview(billFile(cur.file_url))} />
-      <p className="mt-2 text-center text-[11px] text-gray-400">
-        {open
-          ? "Change anything and your trips are rebuilt · editable until you send"
-          : isDup
-            ? `1 of ${toCheck.length} · a duplicate isn't added — ${toCheck.length > 1 ? "carry on with the other bills" : "raise a ticket or remove it"}`
-            : `1 of ${toCheck.length} · check each line, then Looks right`}
-      </p>
-    </>
-  );
+
+  const BTN_GHOST = "inline-flex h-12 items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 text-[14px] font-semibold text-gray-700 disabled:opacity-50";
+  const BTN_MAIN = "inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[15px] font-semibold text-white disabled:opacity-50";
+  const entries = list.map((b) => {
+    const rec = tab === "check" ? b : checkedByName[b.name];
+    const values = rec ? valuesOf(b.name, tab === "check" ? rec.read || rec.values : rec.values || rec.read) : null; // All bills: the saved (fixed) values
+    const dup = tab === "check" ? b.duplicate : null;
+    // All bills: a closed month, a bill on a sent / approved trip, or one with no check record -- look only
+    const locked = tab === "all" && (closed || !!b.locked || !rec);
+    return {
+      id: b.name,
+      title: values?.vendor || b.title || KIND_LABEL[values?.kind] || "Bill",
+      sub: [KIND_LABEL[values?.kind] || b.sub, dayShort(values ? billDay(values, dup) : b.date)].filter(Boolean).join(" · "),
+      amount: values ? values.total : b.amount,
+      chip: dup ? ["bad", "Duplicate"] : tab === "check" ? ["need", "To check"] : locked ? ["wait", b.locked === "approved" ? "Approved" : b.locked ? "Sent" : closed ? "Closed" : ""] : ["ok", "Checked"],
+      files: b.file_url ? [billFile(b.file_url)].filter(Boolean) : [],
+      body: () => (
+        <div className="flex flex-col gap-3">
+          {dup && <div className="overflow-hidden rounded-2xl border border-red-100"><DupBanner dup={dup} /></div>}
+          {values && <CheckFields values={values} locked={!!dup || locked} onEdit={(field) => setEditing({ name: b.name, field })} />}
+          {tab === "all" && b.locked === "sent" && <p className="text-center text-[11.5px] text-gray-400">Sent · take the trip back to change</p>}
+        </div>
+      ),
+      bar: () => {
+        if (locked || !values) return null;
+        if (dup) {
+          return (
+            <div className="grid grid-cols-[auto_1fr] gap-2">
+              <button type="button" disabled={busy} onClick={() => remove(b)} className={BTN_GHOST}><Trash2 className="h-4 w-4" aria-hidden /> Remove</button>
+              {dup.ticket
+                ? <span className="inline-flex h-12 items-center justify-center rounded-xl bg-gray-100 text-[14px] font-semibold text-gray-500">Ticket raised</span>
+                : <button type="button" disabled={busy} onClick={() => setTicketing(b.name)} className={BTN_MAIN}><LifeBuoy className="h-4 w-4" aria-hidden /> Raise ticket</button>}
+            </div>
+          );
+        }
+        const stay = tab === "all";
+        // All bills: Save shows only once a line is fixed
+        if (stay && !edits[b.name]) return <button type="button" disabled={busy} onClick={() => remove(b)} className={cn(BTN_GHOST, "w-full")}><Trash2 className="h-4 w-4" aria-hidden /> Remove</button>;
+        return (
+          <div className="grid grid-cols-[auto_1fr] gap-2">
+            <button type="button" disabled={busy} onClick={() => remove(b)} className={BTN_GHOST}><Trash2 className="h-4 w-4" aria-hidden /> Remove</button>
+            <button type="button" disabled={busy} onClick={() => looksRight(b, values, stay)} className={BTN_MAIN}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : !stay && <Check className="h-4 w-4" aria-hidden />}
+              {stay ? "Save" : "Looks right"}
+            </button>
+          </div>
+        );
+      },
+    };
+  });
+  const editBill = editing && list.find((b) => b.name === editing.name);
+  const editRec = editBill && (tab === "check" ? editBill : checkedByName[editBill.name]);
+  const ticketBill = ticketing && toCheck.find((b) => b.name === ticketing);
+  const overlay = editRec ? (
+    <EditLine
+      field={editing.field}
+      values={valuesOf(editBill.name, editRec.read || editRec.values)}
+      towns={towns}
+      onCancel={() => setEditing(null)}
+      onSave={(chg) => {
+        setEdits((e) => ({ ...e, [editBill.name]: { ...(e[editBill.name] || {}), ...chg } }));
+        setEditing(null);
+      }}
+    />
+  ) : ticketBill ? (
+    <div className="absolute inset-0">
+      <TicketLine
+        bill={ticketBill}
+        values={valuesOf(ticketBill.name, ticketBill.read)}
+        onCancel={() => setTicketing(null)}
+        onSent={async (task) => {
+          setTicketing(null);
+          try {
+            await u.ticket(ticketBill.name, task);
+          } catch (e) {
+            toast.error(e.message);
+          }
+        }}
+      />
+    </div>
+  ) : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col">
       <input
         ref={pick}
         type="file"
@@ -712,7 +816,7 @@ function UploadSheet({ month, u, onCarCab = null }) {
       </div>
       <div className="flex items-center gap-5 border-b border-gray-100 px-4">
         {(closed ? [["all", "All bills", counts.total]] : [["check", "To check", counts.to_check], ["all", "All bills", counts.total]]).map(([k, l, n]) => (
-          <button key={k} type="button" onClick={() => { setTab(k); setOpen(null); }} className={cn("flex items-center gap-1.5 border-b-2 py-2 text-[13.5px] font-semibold", tab === k ? "border-slate-800 text-gray-900" : "border-transparent text-gray-400")}>
+          <button key={k} type="button" onClick={() => { setTab(k); setPeek(null); }} className={cn("flex items-center gap-1.5 border-b-2 py-2 text-[13.5px] font-semibold", tab === k ? "border-slate-800 text-gray-900" : "border-transparent text-gray-400")}>
             {l}
             <span className={cn("rounded-full px-1.5 text-[10.5px] font-bold", tab === k ? "bg-slate-800 text-white" : "bg-gray-100 text-gray-500")}>{n}</span>
           </button>
@@ -731,8 +835,27 @@ function UploadSheet({ month, u, onCarCab = null }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {!d && u.loading && <p className="flex items-center justify-center gap-2 py-16 text-[13px] text-gray-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading your bills…</p>}
         {u.error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{u.error}</p>}
-        {d && (open ? card : tab === "check" ? (
-          cur ? card : (
+        {d && (tab === "check" ? (
+          toCheck.length ? (
+            <div className="space-y-3">
+              {/* the same sections as All bills (10 Dec 2026, the user: blend in) -- a row opens its card */}
+              {fresh.length > 0 && (
+                <Section
+                  Icon={Receipt}
+                  title="To check"
+                  sub={`${fresh.length} ${fresh.length === 1 ? "bill" : "bills"} · check what was read`}
+                  right={<button type="button" onClick={() => setPeek(fresh[0].name)} className="h-8 shrink-0 rounded-full bg-slate-800 px-3.5 text-[12.5px] font-semibold text-white">Start</button>}
+                >
+                  {fresh.map((b) => <CheckRow key={b.name} conn={conn} b={b} values={valuesOf(b.name, b.read)} onOpen={() => setPeek(b.name)} />)}
+                </Section>
+              )}
+              {dups.length > 0 && (
+                <Section Icon={AlertTriangle} title="Duplicates" sub="not added · remove or raise a ticket">
+                  {dups.map((b) => <CheckRow key={b.name} conn={conn} b={b} values={valuesOf(b.name, b.read)} onOpen={() => setPeek(b.name)} />)}
+                </Section>
+              )}
+            </div>
+          ) : (
             <div className="flex flex-col items-center gap-3 py-14 text-center">
               <span className="grid h-12 w-12 place-items-center rounded-full bg-green-50 text-green-600"><Check className="h-6 w-6" /></span>
               <b className="text-[15px] font-bold text-gray-900">{counts.total ? "Every bill is checked" : "No bills yet"}</b>
@@ -740,81 +863,22 @@ function UploadSheet({ month, u, onCarCab = null }) {
             </div>
           )
         ) : (
-          <AllBills
-            conn={conn}
-            s={d.sections}
-            // closed: a bill opens as its photo only
-            // a closed month, or a bill on a sent / approved trip: its photo only
-            onOpen={(name, url, locked) => (closed || locked ? url && setPreview(billFile(url)) : checkedByName[name] && setOpen(name))}
-            onCarCab={closed ? null : onCarCab}
-          />
+          <AllBills conn={conn} s={d.sections} onOpen={(name) => setPeek(name)} onCarCab={closed ? null : onCarCab} />
         ))}
       </div>
 
-      {d && cur && isDup && tab === "check" && (
-        <div className="grid grid-cols-[auto_1fr] gap-2 border-t border-gray-100 px-4 py-3">
-          <button type="button" disabled={busy} onClick={remove} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-gray-300 px-4 text-[14px] font-semibold text-gray-700 disabled:opacity-50">
-            <Trash2 className="h-4 w-4" aria-hidden /> Remove
-          </button>
-          {cur.duplicate.ticket ? (
-            <button type="button" disabled={toCheck.length < 2} onClick={nextBill} className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[15px] font-semibold text-white disabled:bg-gray-200 disabled:text-gray-500">
-              {toCheck.length < 2 ? "Ticket raised" : "Next bill"}
-            </button>
-          ) : (
-            <span className="grid grid-cols-[1fr_auto] gap-2">
-              <button type="button" disabled={busy} onClick={() => setTicketing(true)} className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-red-600 text-[14.5px] font-semibold text-white disabled:opacity-50">
-                <LifeBuoy className="h-4 w-4" aria-hidden /> Raise ticket
-              </button>
-              {toCheck.length > 1 && (
-                <button type="button" onClick={nextBill} className="h-12 rounded-xl border border-gray-300 px-3 text-[13px] font-semibold text-gray-700">Next</button>
-              )}
-            </span>
-          )}
-        </div>
-      )}
-      {d && cur && !isDup && (open || tab === "check") && (
-        <div className="grid grid-cols-[auto_1fr] gap-2 border-t border-gray-100 px-4 py-3">
-          <button type="button" disabled={busy} onClick={remove} className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-gray-300 px-4 text-[14px] font-semibold text-gray-700 disabled:opacity-50">
-            <Trash2 className="h-4 w-4" aria-hidden /> Remove
-          </button>
-          <button type="button" disabled={busy} onClick={looksRight} className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-slate-800 text-[15px] font-semibold text-white disabled:opacity-50">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : !open && <Check className="h-4 w-4" aria-hidden />}
-            {open ? "Done" : "Looks right"}
-          </button>
-        </div>
-      )}
-      {open && (
-        <button type="button" onClick={() => setOpen(null)} className="absolute right-3 top-14 z-10 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-gray-500 shadow" aria-label="Back to all bills">
-          <X className="h-4 w-4" />
-        </button>
-      )}
-      {editing && values && (
-        <EditLine
-          field={editing}
-          values={values}
-          towns={towns}
-          onCancel={() => setEditing(null)}
-          onSave={(chg) => {
-            setEdits((e) => ({ ...e, [cur.name]: { ...(e[cur.name] || {}), ...chg } }));
-            setEditing(null);
-          }}
-        />
-      )}
-      {ticketing && cur && isDup && (
-        <TicketLine
-          bill={cur}
-          values={values}
-          onCancel={() => setTicketing(false)}
-          onSent={async (task) => {
-            setTicketing(false);
-            try {
-              await u.ticket(cur.name, task);
-            } catch (e) {
-              toast.error(e.message);
-            }
-          }}
-        />
-      )}
+      {/* inside the sheet (its React tree), on the sheet's layer: a tap on the card is not a tap outside the sheet */}
+      <ClaimPeek
+        conn={conn}
+        frameRef={frameRef}
+        entries={entries}
+        id={peek}
+        onId={(id) => { setEditing(null); setTicketing(null); setPeek(id); }}
+        onBill={(file) => setPreview(file)}
+        z="var(--z-sheet)"
+        overlay={overlay}
+        onOverlayClose={() => { setEditing(null); setTicketing(null); }}
+      />
       {preview && <FilePreview conn={conn} file={preview} files={[preview]} onClose={() => setPreview(null)} />}
     </div>
   );

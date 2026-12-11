@@ -13,7 +13,7 @@
  *                    final. Every approval asks for a confirmation first.
  *
  * Both: search, Filter & sort, a list beside the detail on a wide screen
- * (detail as a bottom sheet on a narrow one), "Is this doctor worth it?" on
+ * (on a narrow one the detail is a peek card -- ServicePeek, 10 Dec 2026), "Is this doctor worth it?" on
  * the detail, keyboard on wide screens (J/K move, X select, A approve,
  * R reject).
  *
@@ -34,6 +34,8 @@ import { Detail } from './Detail';
 import { FilterPanel } from './FilterPanel';
 import { Box, Icon, Modal, Toast, useToast } from './parts';
 import { ServiceForm } from './ServiceForm';
+import { ServicePeek } from './ServicePeek';
+import { FilePreview, billFile } from '../../../../../components/features/expense-claims/ui';
 import { ensureStyles } from './styles';
 
 const sum = (a) => a.reduce((s, e) => s + e.amount, 0);
@@ -89,6 +91,12 @@ export function ServiceWorkspace({
   const viewer = data.viewer;
   const E = data.rows;
   const [toast, showToast] = useToast();
+  /* 11 Dec 2026 (the user): the service attachment is seen in the app (photo, PDF pages), never a new tab */
+  const [viewing, setViewing] = useState(null);
+  const viewFile = useCallback((att) => {
+    const f = att ? billFile(att) : null;
+    if (f) setViewing({ ...f, load: () => (client?.fileBlob ? client.fileBlob(att) : client?.fileUrl ? client.fileUrl(att) : att) });
+  }, [client]);
 
   /* ---- reader's choices */
   const [tab, setTab] = useState(null);
@@ -210,13 +218,28 @@ export function ServiceWorkspace({
     const i = Math.max(0, ids.indexOf(cur));
     return rest.length ? rest[Math.min(i, rest.length - 1)] : null;
   };
+  /* The peek card on a phone: a decided service makes way for the next one
+     in the list (or the one before); none left, it closes. */
+  const nextSheet = (removed) => {
+    if (!sheet || !removed.includes(sheet.id)) return sheetId;
+    const ids = items.map((e) => e.id);
+    const i = ids.indexOf(sheet.id);
+    return ids.slice(i + 1).find((x) => !removed.includes(x)) || ids.slice(0, Math.max(0, i)).reverse().find((x) => !removed.includes(x)) || null;
+  };
+  /* after a decision: only the services that went through make way, and only if their card is still the one open
+     (closed or swiped away meanwhile: left alone -- review, 10 Dec 2026) */
+  const moveSheet = (res) => {
+    const opened = sheetId;
+    const nx = nextSheet(res.filter((r) => r.ok).map((r) => r.name));
+    setSheetId((cur) => (cur === opened ? nx : cur));
+  };
   /* A sent-back service: saving it again resubmits it (the guard). */
   async function submit(ids) {
     setBusy('submit');
     const res = await each(ids, (n) => client.resubmit(n));
     setBusy(null);
     setFocusId(nextFocus(ids));
-    if (sheet && ids.includes(sheet.id)) setSheetId(null);
+    moveSheet(res);
     after(res, ids.length === 1 ? `${E.find((e) => e.id === ids[0])?.doctorName} resubmitted · back in approval` : `${ids.length} resubmitted · back in approval`, 'not resubmitted');
   }
   /* kind: approve (GM, on to CEO) | final (GM as final; CEO approves) |
@@ -249,7 +272,7 @@ export function ServiceWorkspace({
     setComment('');
     setModal(null);
     setFocusId(nextFocus(ids));
-    if (sheet && ids.includes(sheet.id)) setSheetId(null);
+    moveSheet(res);
     const one = ids.length === 1 ? E.find((e) => e.id === ids[0]) : null;
     const label = one ? one.doctorName : `${ids.length} services`;
     const msg = {
@@ -427,31 +450,95 @@ export function ServiceWorkspace({
     onNext: () => { const n = items[(idx + 1) % items.length]; if (wide) setFocusId(n.id); else setSheetId(n.id); setComment(''); },
   } : null;
 
-  const detail = shown ? (
-    <Detail
-      e={shown}
+  // me: the card in view (one beside it in the peek: no comment, a skeleton insight)
+  const detailProps = (x, me = true) => ({
+    e: x,
+    viewer,
+    sheet: !wide,
+    insight: me && ins.key === x.doctorId + '|' + x.id ? ins.data : null,
+    insightLoading: me ? ins.loading : true,
+    comment: me ? comment : '',
+    setComment: me ? setComment : () => {},
+    busy,
+    fileUrl: client?.fileUrl,
+    onFile: viewFile,
+    onClose: () => setSheetId(null),
+    onOpenDoctor,
+    mayDecide: approval,
+    mayEnter: !approval,
+    onEdit: () => setForm({ entry: x }),
+    onResubmit: () => submit([x.id]),
+    onApprove: () => confirmApprove([x.id], 'approve', comment.trim()),
+    onFinal: () => confirmApprove([x.id], 'final', comment.trim()),
+    onCeoApprove: () => confirmApprove([x.id], 'ceo', comment.trim()),
+    onReject: () => setModal({ kind: 'reject', ids: [x.id], note: comment }),
+    onRevisit: () => setModal({ kind: 'revisit', ids: [x.id], note: comment }),
+  });
+  const detail = wide && shown ? <Detail {...detailProps(shown)} pos={pos} /> : null;
+
+  /* the reason / confirm modals and the edit form */
+  const reasonEl = modal && REASON_MODAL[modal.kind] ? (() => {
+    const m = REASON_MODAL[modal.kind];
+    return (
+      <Modal
+        title={m.title + (modal.ids.length > 1 ? ` · ${modal.ids.length}` : '')}
+        desc={m.desc}
+        confirm={m.confirm}
+        danger={m.danger}
+        busy={busy === (modal.kind === 'revisit' ? 'revisit' : 'reject')}
+        onClose={() => setModal(null)}
+        onConfirm={() => {
+          if (String(modal.note || '').trim().length < 3) { setModal({ ...modal, error: 'Add a short reason — the MIS team sees this.' }); return; }
+          decide(modal.ids, modal.kind, modal.note.trim());
+        }}
+      >
+        <div className="q">{m.quick.map((t) => <button key={t} type="button" onClick={() => setModal({ ...modal, note: t, error: '' })}>{t}</button>)}</div>
+        <textarea className="dsv-ta" rows={3} value={modal.note || ''} onChange={(e) => setModal({ ...modal, note: e.target.value, error: '' })} placeholder={m.placeholder} aria-label="Reason" style={modal.error ? { borderColor: '#E5484D' } : undefined} />
+        {modal.error ? <span role="alert" style={{ fontSize: 12, color: '#DC2626', marginTop: -6 }}>{modal.error}</span> : null}
+      </Modal>
+    );
+  })() : null;
+  const confirmEl = modal?.kind === 'confirm' ? (() => {
+    const rows = modal.ids.map((id) => E.find((e) => e.id === id)).filter(Boolean);
+    const one = rows.length === 1 ? rows[0] : null;
+    const atGm = rows.every((e) => e.state === GM);
+    const atLower = rows.every(isLowerStep);
+    // The final approval — GM "Approve as final", or the CEO's approve —
+    // ends it and hands it to MIS to carry out: "Ready to execute?".
+    // Send to CEO is only a step on.
+    const isFinal = !(atGm && modal.action === 'approve') && !atLower;
+    const asCeo = modal.action === 'ceo';
+    const what = one ? `${one.doctorName} · ${one.service} · ${money(one.amount)}` : `${rows.length} services · ${money(sum(rows))}`;
+    const by = asCeo ? 'CEO' : atGm ? 'GM' : 'CEO';
+    const title = atLower ? 'Approve and send up?' : isFinal ? 'Ready to execute?' : 'Send to CEO?';
+    const desc = atLower
+      ? `${what}. It goes on to the next approver.`
+      : isFinal
+        ? `${what}. This is the final approval (${by} Approved and Verified)${atGm && !asCeo ? ' — CEO approval is not needed' : ''}. The MIS team then carries it out.`
+        : `${what}. It goes on to the CEO for the final approval.`;
+    return (
+      <Modal
+        title={title}
+        desc={desc}
+        confirm={atLower ? 'Approve' : isFinal ? 'Execute' : 'Send to CEO'}
+        busy={busy === 'approve' || busy === 'final'}
+        onClose={() => setModal(null)}
+        onConfirm={() => decide(modal.ids, modal.action, modal.note)}
+      />
+    );
+  })() : null;
+  const formEl = form ? (
+    <ServiceForm
+      client={client}
+      doctor={{ id: form.entry.doctorId, name: form.entry.doctorName }}
+      entry={form.entry}
       viewer={viewer}
-      sheet={!wide}
-      pos={pos}
-      insight={ins.key === shown.doctorId + '|' + shown.id ? ins.data : null}
-      insightLoading={ins.loading}
-      comment={comment}
-      setComment={setComment}
-      busy={busy}
-      fileUrl={client?.fileUrl}
-      onClose={() => setSheetId(null)}
-      onOpenDoctor={onOpenDoctor}
-      mayDecide={approval}
-      mayEnter={!approval}
-      onEdit={() => setForm({ entry: shown })}
-      onResubmit={() => submit([shown.id])}
-      onApprove={() => confirmApprove([shown.id], 'approve', comment.trim())}
-      onFinal={() => confirmApprove([shown.id], 'final', comment.trim())}
-      onCeoApprove={() => confirmApprove([shown.id], 'ceo', comment.trim())}
-      onReject={() => setModal({ kind: 'reject', ids: [shown.id], note: comment })}
-      onRevisit={() => setModal({ kind: 'revisit', ids: [shown.id], note: comment })}
+      onClose={() => setForm(null)}
+      onSaved={(r) => { setForm(null); cache.current.clear(); reload(); if (!r.quiet) showToast(r.message); }}
     />
   ) : null;
+  const modalEl = reasonEl || confirmEl;
+  const peekOpen = !wide && !!sheet;
 
   const err = clientErr || data.error;
   return (
@@ -574,7 +661,7 @@ export function ServiceWorkspace({
               <div className="dsv-detail"><div className="dsv-nodetail"><b>Nothing selected</b><span>Pick a service from the list to see its details here.</span></div></div>
             )}
           </div>
-        ) : detail}
+        ) : null}
       </div>
 
       {fpOpen ? (
@@ -587,68 +674,26 @@ export function ServiceWorkspace({
         />
       ) : null}
 
-      {modal && REASON_MODAL[modal.kind] ? (() => {
-        const m = REASON_MODAL[modal.kind];
-        return (
-          <Modal
-            title={m.title + (modal.ids.length > 1 ? ` · ${modal.ids.length}` : '')}
-            desc={m.desc}
-            confirm={m.confirm}
-            danger={m.danger}
-            busy={busy === (modal.kind === 'revisit' ? 'revisit' : 'reject')}
-            onClose={() => setModal(null)}
-            onConfirm={() => {
-              if (String(modal.note || '').trim().length < 3) { setModal({ ...modal, error: 'Add a short reason — the MIS team sees this.' }); return; }
-              decide(modal.ids, modal.kind, modal.note.trim());
-            }}
-          >
-            <div className="q">{m.quick.map((t) => <button key={t} type="button" onClick={() => setModal({ ...modal, note: t, error: '' })}>{t}</button>)}</div>
-            <textarea className="dsv-ta" rows={3} value={modal.note || ''} onChange={(e) => setModal({ ...modal, note: e.target.value, error: '' })} placeholder={m.placeholder} aria-label="Reason" style={modal.error ? { borderColor: '#E5484D' } : undefined} />
-            {modal.error ? <span role="alert" style={{ fontSize: 12, color: '#DC2626', marginTop: -6 }}>{modal.error}</span> : null}
-          </Modal>
-        );
-      })() : null}
-
-      {modal?.kind === 'confirm' ? (() => {
-        const rows = modal.ids.map((id) => E.find((e) => e.id === id)).filter(Boolean);
-        const one = rows.length === 1 ? rows[0] : null;
-        const atGm = rows.every((e) => e.state === GM);
-        const atLower = rows.every(isLowerStep);
-        // The final approval — GM "Approve as final", or the CEO's approve —
-        // ends it and hands it to MIS to carry out: "Ready to execute?".
-        // Send to CEO is only a step on.
-        const isFinal = !(atGm && modal.action === 'approve') && !atLower;
-        const asCeo = modal.action === 'ceo';
-        const what = one ? `${one.doctorName} · ${one.service} · ${money(one.amount)}` : `${rows.length} services · ${money(sum(rows))}`;
-        const by = asCeo ? 'CEO' : atGm ? 'GM' : 'CEO';
-        const title = atLower ? 'Approve and send up?' : isFinal ? 'Ready to execute?' : 'Send to CEO?';
-        const desc = atLower
-          ? `${what}. It goes on to the next approver.`
-          : isFinal
-            ? `${what}. This is the final approval (${by} Approved and Verified)${atGm && !asCeo ? ' — CEO approval is not needed' : ''}. The MIS team then carries it out.`
-            : `${what}. It goes on to the CEO for the final approval.`;
-        return (
-          <Modal
-            title={title}
-            desc={desc}
-            confirm={atLower ? 'Approve' : isFinal ? 'Execute' : 'Send to CEO'}
-            busy={busy === 'approve' || busy === 'final'}
-            onClose={() => setModal(null)}
-            onConfirm={() => decide(modal.ids, modal.action, modal.note)}
-          />
-        );
-      })() : null}
-      {form ? (
-        <ServiceForm
-          client={client}
-          doctor={{ id: form.entry.doctorId, name: form.entry.doctorName }}
-          entry={form.entry}
-          viewer={viewer}
-          onClose={() => setForm(null)}
-          onSaved={(r) => { setForm(null); cache.current.clear(); reload(); if (!r.quiet) showToast(r.message); }}
+      {peekOpen ? null : <>{modalEl}{formEl}</>}
+      {!wide ? (
+        <ServicePeek
+          frameRef={ref}
+          items={items}
+          id={sheetId}
+          onId={setSheetId}
+          fileUrl={client?.fileUrl}
+          fileBlob={client?.fileBlob}
+          onFile={viewFile}
+          body={(x, me) => <Detail {...detailProps(x, me)} part="body" />}
+          bar={(x, me) => ((approval && canDecide(x, viewer)) || (!approval && canEdit(x, viewer))
+            ? <div className="dsv dsv-peekbar"><Detail {...detailProps(x, me)} part="actions" /></div>
+            : <p className="dsv dsv-peeknote">{statusOf(x).label} · {stageText(x)}</p>)}
+          overlay={peekOpen ? modalEl || formEl : null}
+          onOverlayClose={() => (modal ? setModal(null) : setForm(null))}
         />
       ) : null}
       <Toast toast={toast} />
+      {viewing && <FilePreview conn={null} file={viewing} files={[viewing]} onClose={() => setViewing(null)} />}
     </div>
   );
 }

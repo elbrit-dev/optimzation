@@ -32,11 +32,10 @@
 #   employees   the RBMs and SMs LINKED TO THIS DOCTOR — the people the MIS
 #               team may enter a service ON BEHALF OF. Linked = the doctor's
 #               Role Profile table (Lead.custom_role_profile) lists a seat,
-#               and walking up reports_to from that seat's holder passes
-#               through them (the seat itself counts when it is an RBM / SM
-#               seat). A vacant seat with no holder climbs the Role Profile
-#               tree to the first held seat and walks from there. "Vacant_"
-#               placeholders are never offered. A ZSM ("SM-" seat,
+#               and they hold that seat or one above it in the ROLE PROFILE
+#               tree (parent_role_profile -- never Employee.reports_to,
+#               10 Dec 2026), when it is an RBM / SM seat. A vacant seat is
+#               passed over. "Vacant_" placeholders are never offered. A ZSM ("SM-" seat,
 #               designation "Zonal Sales Manager") counts as an SM.
 #               Each comes with `pairs`: the doctor's (department, HQ) rows
 #               that reach them — the form sets department and HQ from the
@@ -124,20 +123,31 @@ def grade_of(seat):
     return out.strip().upper()
 
 
-EMP_CACHE = {}
+HOLD_CACHE = {}
 
 
-def emp(eid):
-    if eid not in EMP_CACHE:
-        EMP_CACHE[eid] = frappe.db.get_value("Employee", eid,
-                                             ["name", "employee_name", "status", "reports_to",
-                                              "custom_role_profile", "role_id", "designation"], as_dict=True)
-    return EMP_CACHE[eid]
+def holders(seat):
+    # The live people in a seat: Active, not a "Vacant_" placeholder.
+    if seat not in HOLD_CACHE:
+        out = []
+        for e in frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
+                                fields=["name", "employee_name", "user_id"], limit=20):
+            if not is_vacant_name(e.get("employee_name")):
+                out.append(e)
+        HOLD_CACHE[seat] = out
+    return HOLD_CACHE[seat]
+
+
+def parent_seat(seat):
+    return frappe.db.get_value("Role Profile", seat, "parent_role_profile") if seat else None
 
 
 def linked_managers(doctor, grades=None):
     # -> [{ employee, employee_name, seat, grade, pairs: [{department, hq}] }]
     # grades: the seat grades to collect (default ON_BEHALF_GRADES).
+    # The seats the doctor lists, and every seat above each, up the ROLE
+    # PROFILE tree (parent_role_profile, never Employee.reports_to): each
+    # held seat of a wanted grade offers its holders.
     want = grades or ON_BEHALF_GRADES
     rows = frappe.get_all("Role Profile Multiselect",
                           filters={"parenttype": "Lead", "parent": doctor, "parentfield": "custom_role_profile"},
@@ -150,32 +160,17 @@ def linked_managers(doctor, grades=None):
         if not seat:
             continue
         pair = {"department": r.get("department") or "", "hq": r.get("hq") or ""}
-
-        starts = frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
-                                pluck="name", limit=20)
         cur = seat
         hops = 0
-        while not starts and cur and hops < MAX_HOPS:
+        while cur and hops < MAX_HOPS:
             hops = hops + 1
-            cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
-            if cur:
-                starts = frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
-                                        pluck="name", limit=20)
-
-        for start in starts:
-            eid = start
-            hops = 0
-            while eid and hops < MAX_HOPS:
-                hops = hops + 1
-                e = emp(eid)
-                if not e:
-                    break
-                own = e.get("custom_role_profile") or e.get("role_id") or ""
-                g = grade_of(own)
-                if g in want and e.get("status") == "Active" and not is_vacant_name(e.get("employee_name")):
+            g = grade_of(cur)
+            if g in want:
+                for e in holders(cur):
+                    eid = e.get("name")
                     if eid not in found:
                         found[eid] = {"employee": eid, "employee_name": e.get("employee_name"),
-                                      "seat": own, "grade": g, "pairs": []}
+                                      "seat": cur, "grade": g, "pairs": []}
                         order.append(eid)
                     have = False
                     for p in found[eid]["pairs"]:
@@ -183,14 +178,12 @@ def linked_managers(doctor, grades=None):
                             have = True
                     if not have:
                         found[eid]["pairs"].append(pair)
-                eid = e.get("reports_to")
+            cur = parent_seat(cur)
 
     out = []
     for eid in order:
         out.append(found[eid])
     return out
-
-
 
 
 def gate_dept(seat_dept, pairs):
@@ -429,13 +422,13 @@ def details_of(raw):
 
 # ---- WHO IS ASKING — copied into elbrit_doctor_service_list and
 # elbrit_doctor_service_insight; change all three together.
-VIEW_ROLES = ["IT", "MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "GM", "CEO"]
+VIEW_ROLES = ["IT", "MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "GM", "CEO", "Elbrit Viewer"]  # Elbrit Viewer: read-only external viewers (2026-11-14)
 
 
 def viewer_of(user):
     roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
     admin = user == "Administrator" or "System Manager" in roles
-    profile = frappe.db.get_value("User", user, "role_profile_name") or ""
+    profile = (frappe.db.get_value("Role Profile", frappe.db.get_value("User", user, "role_profile_name") or "-", "custom_role_template") or frappe.db.get_value("User", user, "role_profile_name")) or ""  # BO- seat -> its role template (effective profile)
     can_enter = admin
     for r in ENTRY_ROLES:
         if r in roles:

@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Router from "next/router";
 import { toast } from "sonner";
-import { Briefcase, CalendarX2, Check, ChevronRight, Loader2, Palmtree, Stethoscope } from "lucide-react";
+import { Briefcase, CalendarDays, CalendarX2, Check, ChevronRight, Home, Loader2, MapPin, MapPinned, Palmtree, Search, Stethoscope, X } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
 import { Modal, ModalContent, ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
@@ -31,7 +31,8 @@ import { RHFDoctorCardSelector } from "@calendar/components/RHFDoctorCardSelecto
 import { fetchDoctorsByRoles } from "@calendar/components/calendar/module/event/services/master-data.service";
 import { resolveLoggedInRoleId, resolveSeatHqs } from "@calendar/lib/employeeHeirachy";
 import { dayLabel } from "@calendar/lib/field-expenses/field-days";
-import { DONE, OTHER_KINDS, blockingDays, dayState, fetchHqless, fetchRoute, loadNonReport, sendNonReport, useNonReportTasks, useNrStatus } from "@calendar/lib/field-expenses/nonreport-days";
+import { DONE, OTHER_KINDS, blockingDays, dayOffDays, dayState, fetchHqless, fetchRoute, loadNonReport, sendDayOff, sendNonReport, useNonReportTasks, useNrStatus } from "@calendar/lib/field-expenses/nonreport-days";
+import { useAllHqs } from "@calendar/lib/calendar/allHqs";
 import { HELP_STATUS, askedText, htmlText } from "@calendar/lib/field-expenses/trip-help";
 import { LeaveTypeCards } from "@calendar/components/calendar/leave/LeaveTypeCards";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
@@ -479,8 +480,8 @@ function SendBar({ month, date, tasks, draft, onSent, onClose = null }) {
   return (
     <div className="border-t border-gray-100 bg-white/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
       {tried && (err || !list.length) && <p className="mb-2 text-[12px] font-semibold text-rose-700">{err || "Tick what you did that day"}</p>}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
           <span className="block truncate text-[12.5px] text-gray-500">
             {dayLabel(date)}
             {route?.approver_names ? ` · to ${route.approver_names}` : ""}
@@ -793,8 +794,11 @@ export function NonReportBlock() {
   const st = useNrStatus(!!f.enabled);
   const data = st.data;
   const days = blockingDays(data);
+  const offs = dayOffDays(data);
   const block = useMemo(() => (data?.month ? { month: data.month, days } : null), [data?.month, days.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!f.enabled || !block || !days.length || data?.locked) return null;
+  if (!f.enabled || !block || data?.locked) return null;
+  // the days off come after the non-reported days are sent (11 Dec 2026)
+  if (!days.length) return offs.length ? <DayOffBlock offs={offs} /> : null;
   const lockAt = data.lock_at || 3;
   const run = Math.min(data.run || 0, lockAt);
   const top = data.unlocked_until ? (
@@ -822,5 +826,303 @@ export function NonReportBlock() {
         <NonReportSheet block={block} top={top} onClose={home} />
       </ModalContent>
     </Modal>
+  );
+}
+
+/* ---------- days off after an outstation day (11 Dec 2026, the user) ----------
+   "Where were you on your day off?" -- over the Planner, after the non-reported
+   days: one answer per day off, counted at once (no approval). Close goes home;
+   the Planner stays blocked and this opens again next time. */
+const dShort = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return `${d.toLocaleDateString("en-IN", { weekday: "short" })} ${d.getDate()}`;
+};
+const dLong = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return `${dShort(iso)} ${d.toLocaleDateString("en-IN", { month: "short" })}`;
+};
+const offTag = (kind) => (/holiday/i.test(kind) ? "Holiday" : /leave/i.test(kind) ? "Leave" : "Off");
+
+function DayOffBlock({ offs }) {
+  const home = () => Router.push("/");
+  const cls =
+    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+  return (
+    <Modal open onOpenChange={(o) => !o && home()}>
+      <ModalContent className={cls} hideClose>
+        <DayOffSheet offs={offs} onClose={home} />
+      </ModalContent>
+    </Modal>
+  );
+}
+
+/* "Another HQ": search-as-you-type, in the sheet. The phone's own <select> was a
+   full-screen list of every town in India with no search. */
+function TownSearch({ hqs, value, onPick, suggest = [] }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(!value);
+  const towns = useMemo(() => hqs.map((h) => ({ value: h.value, name: hqName(h.label) })), [hqs]);
+  const byName = useMemo(() => new Map(towns.map((t) => [t.name.toLowerCase(), t])), [towns]);
+  const picks = [...new Set(suggest.map((s) => String(s).toLowerCase()))].map((s) => byName.get(s)).filter(Boolean);
+  const term = q.trim().toLowerCase();
+  const hits = useMemo(() => {
+    if (!term) return towns;
+    const starts = towns.filter((t) => t.name.toLowerCase().startsWith(term));
+    const has = towns.filter((t) => !t.name.toLowerCase().startsWith(term) && t.name.toLowerCase().includes(term));
+    return [...starts, ...has];
+  }, [towns, term]);
+  const chosen = towns.find((t) => t.value === value);
+  const pick = (t) => {
+    onPick(t.value);
+    setQ("");
+    setOpen(false);
+  };
+
+  if (!open && chosen) {
+    return (
+      <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2">
+        <MapPinned className="h-4 w-4 shrink-0 text-blue-600" aria-hidden />
+        <b className="min-w-0 flex-1 truncate text-[14px] font-bold text-gray-900">{chosen.name}</b>
+        <button type="button" onClick={() => setOpen(true)} className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-bold text-blue-700 active:bg-blue-100">
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600">
+        <Search className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search town"
+          aria-label="Search town"
+          autoComplete="off"
+          enterKeyHint="search"
+          className="min-w-0 flex-1 bg-transparent py-2.5 text-[16px] font-semibold text-gray-900 outline-none placeholder:font-normal placeholder:text-gray-400 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {q && (
+          <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 active:bg-gray-100">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </label>
+      {!term && picks.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picks.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => pick(t)}
+              className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-bold active:scale-[.98]", t.value === value ? "border-blue-600 bg-blue-600 text-white" : "border-blue-200 bg-blue-50 text-blue-700")}
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden />
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-gray-200" role="listbox" aria-label="Towns">
+        {!towns.length ? (
+          <p className="flex items-center gap-2 px-3 py-3 text-[13px] text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Loading towns…
+          </p>
+        ) : !hits.length ? (
+          <p className="px-3 py-3 text-[13px] text-gray-500">No town matches “{q.trim()}”</p>
+        ) : (
+          hits.map((t) => {
+            const on = t.value === value;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="option"
+                aria-selected={on}
+                onClick={() => pick(t)}
+                className={cn("flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2.5 text-left text-[14px] last:border-b-0", on ? "bg-blue-50 font-bold text-blue-700" : "font-semibold text-gray-900 active:bg-gray-50")}
+              >
+                <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                {on && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DayOffSheet({ offs, onClose }) {
+  // how many there were when the sheet opened: the bar fills as they are answered
+  const [total] = useState(offs.length);
+  const [picked, setPicked] = useState(null);
+  const cur = offs.find((x) => x.date === picked) || offs[0];
+  const [answers, setAnswers] = useState({}); // date -> { choice, hq }
+  const ans = answers[cur.date] || {};
+  const setAns = (p) => setAnswers((a) => ({ ...a, [cur.date]: { ...(a[cur.date] || {}), ...p } }));
+  const hqs = useAllHqs(ans.choice === "hq");
+  const [busy, setBusy] = useState(false);
+  const done = Math.max(0, total - offs.length);
+  const town = cur.before?.town || "the outstation HQ";
+  const homeTown = cur.home || "your HQ";
+  const month = monthName(cur.date.slice(0, 7));
+  const ready = ans.choice && (ans.choice !== "hq" || ans.hq);
+  const summary = ans.choice === "stayed" ? `Stayed in ${town}` : ans.choice === "home" ? `Base HQ · ${homeTown}` : ans.choice === "hq" ? (ans.hq ? `At ${hqName(ans.hq)}` : "Pick the town") : "Not answered";
+
+  const save = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    try {
+      await sendDayOff({ date: cur.date, choice: ans.choice, hq: ans.choice === "hq" ? ans.hq : null });
+      toast.success(`${dLong(cur.date)} saved`);
+      setPicked(null);
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const opts = [
+    { id: "stayed", icon: MapPin, title: `Stayed in ${town}`, sub: "Part of the trip, no travel" },
+    { id: "home", icon: Home, title: `Base HQ · ${homeTown}`, sub: `Your HQ — trip ended ${dShort(cur.before?.date || cur.date)}` },
+    { id: "hq", icon: MapPinned, title: "Another HQ", sub: "Pick the town" },
+  ];
+
+  return (
+    <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-4 [&>*]:shrink-0">
+        <div className="flex flex-col gap-1.5 rounded-xl bg-amber-50 px-3 py-2">
+          <b className="text-[12.5px] font-bold text-amber-800">Answer to open the Planner · it decides where your trip ends</b>
+          <span className="flex gap-1" aria-label={`${done} of ${total} answered`}>
+            {Array.from({ length: total }, (_, i) => (
+              <i key={i} className={cn("h-1.5 flex-1 rounded-full", i < done ? "bg-amber-500" : "bg-gray-200")} />
+            ))}
+          </span>
+        </div>
+        <div>
+          <ModalTitle className="text-[22px] font-extrabold leading-tight tracking-tight text-gray-900">Where were you on your day off?</ModalTitle>
+          <p className="mt-0.5 text-[13.5px] font-semibold text-gray-500">
+            {month} · {offs.length === 1 ? "1 to answer" : `${offs.indexOf(cur) + 1} of ${offs.length} to answer`}
+          </p>
+        </div>
+        {offs.length > 1 && (
+          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Days off">
+            {offs.map((x) => {
+              const d = new Date(`${x.date}T00:00:00`);
+              const on = x.date === cur.date;
+              return (
+                <button
+                  key={x.date}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setPicked(x.date)}
+                  className={cn(
+                    "relative flex w-12 shrink-0 flex-col items-center rounded-xl border py-1.5 leading-none",
+                    on ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white text-gray-900 active:bg-gray-50"
+                  )}
+                >
+                  <small className={cn("text-[9.5px] font-bold uppercase", on ? "text-blue-100" : "text-gray-500")}>{d.toLocaleDateString("en-IN", { weekday: "short" })}</small>
+                  <b className="mt-0.5 text-[16px] font-extrabold">{d.getDate()}</b>
+                  <small className={cn("mt-0.5 text-[9px] font-bold", on ? "text-blue-100" : "text-gray-500")}>{offTag(x.kind)}</small>
+                  {answers[x.date]?.choice && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-300" aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-[12.5px] text-gray-700">
+          {cur.before?.date && (
+            <span className="flex items-center gap-2">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+              <span className="min-w-0 truncate">
+                {dShort(cur.before.date)} · you ended the day in <b className="font-bold text-gray-900">{town}</b>
+              </span>
+            </span>
+          )}
+          <span className="flex items-center gap-2">
+            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+            <span className="min-w-0 truncate">
+              {dShort(cur.date)} · {String(cur.kind || "day off").toLowerCase()}
+            </span>
+          </span>
+          {cur.after?.date && cur.after?.town && (
+            <span className="flex items-center gap-2">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+              <span className="min-w-0 truncate">
+                {dShort(cur.after.date)} · you started from <b className="font-bold text-gray-900">{cur.after.town}</b>
+              </span>
+            </span>
+          )}
+        </div>
+        <div>
+          <b className="block text-[15px] font-extrabold text-gray-900">Which HQ were you in on {dLong(cur.date)}?</b>
+          <small className="block text-[12px] text-gray-500">Days off count in your trip only if you stayed away.</small>
+        </div>
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Where you were">
+          {opts.map((o) => {
+            const on = ans.choice === o.id;
+            const Icon = o.icon;
+            return (
+              <div key={o.id} className={cn("rounded-2xl border bg-white", on ? "border-blue-600 ring-1 ring-blue-600" : "border-gray-200")}>
+                <button type="button" role="radio" aria-checked={on} onClick={() => setAns({ choice: o.id })} className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-gray-50">
+                  <Icon className={cn("h-5 w-5 shrink-0", on ? "text-blue-600" : "text-gray-500")} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[14px] font-bold text-gray-900">{o.title}</b>
+                    <small className="block truncate text-[12px] text-gray-500">{o.sub}</small>
+                  </span>
+                  <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2", on ? "border-blue-600" : "border-gray-300")} aria-hidden>
+                    {on && <i className="h-2.5 w-2.5 rounded-full bg-blue-600" />}
+                  </span>
+                </button>
+                {o.id === "hq" && on && (
+                  <div className="px-3 pb-3">
+                    <TownSearch
+                      key={cur.date}
+                      hqs={hqs}
+                      value={ans.hq || ""}
+                      onPick={(hq) => setAns({ hq })}
+                      // the towns either side of the day off come first: the usual answer
+                      suggest={[cur.after?.town, cur.before?.town].filter((t) => t && t !== homeTown)}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="border-t border-gray-100 bg-white/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-[12.5px] text-gray-500">
+              {dLong(cur.date)} · {String(cur.kind || "day off").toLowerCase()}
+            </span>
+            <b className="block truncate text-[15px] font-extrabold text-gray-900">{summary}</b>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex min-h-[48px] shrink-0 items-center justify-center rounded-2xl border border-gray-300 bg-white px-4 text-[15px] font-bold text-gray-800 active:scale-[.98]"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            disabled={busy || !ready}
+            onClick={save}
+            className="flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-6 text-[15px] font-bold text-white active:scale-[.98] disabled:bg-gray-200 disabled:text-gray-500"
+          >
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

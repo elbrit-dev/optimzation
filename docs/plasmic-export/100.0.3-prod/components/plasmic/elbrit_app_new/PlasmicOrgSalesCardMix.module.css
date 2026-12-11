@@ -1,0 +1,27 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  justify-content: space-around;
+  align-items: stretch;
+  row-gap: 15px;
+  position: relative;
+  background: none;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 0px;
+}
+@media (max-width: 768px) {
+  .root {
+    padding: 0px;
+  }
+}
+.molSalesCard__jKenx:global(.__wab_instance) {
+  max-width: 100%;
+  align-self: flex-start;
+}
+.molSalesCard__pvPs:global(.__wab_instance) {
+  max-width: 100%;
+}

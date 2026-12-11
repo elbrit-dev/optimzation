@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, cx } from '@/design-system';
+import { isTopLayer, pushLayer } from '@/components/BackGuard';
+
+const androidCloseWatcher = () =>
+  typeof window !== 'undefined' && typeof window.CloseWatcher === 'function' && /Android/i.test(window.navigator?.userAgent ?? '');
 
 /* 5 Dec 2026 · PEEK CARDS — a list's row opened as a card, INSIDE the app's screen (under its top bar, above its bottom
  * nav, as wide as the app). The card grows out of its row; the next one and the one before peek at the sides (none
@@ -18,7 +22,8 @@ import { Icon, cx } from '@/design-system';
  * entries: [{ id }] in the list's order · index / onIndex · onClose
  * title(e) — the name in the pinned top line once zoomed in · hero(e) — the photo at the card's top (it can size itself
  * with var(--peek-h), the screen's height) · body(e) — the card's sections · bar(e) — the bottom bar · tools(e) — round
- * buttons, top right */
+ * buttons, top right · z — its layer when opened from inside a sheet (10 Dec 2026): 'var(--z-sheet)', so it sits over the
+ * sheet (opened after it) and a file viewer opened from the card sits over it */
 
 const GLIDE = 'cubic-bezier(0.22, 1, 0.36, 1)'; /* open, move, snap back: quick, then a long soft landing */
 const SHUT = 'cubic-bezier(0.32, 0.72, 0, 1)'; /* back into the list: quick to start, landing softly on its row */
@@ -54,7 +59,7 @@ export const peekBtn = (look) =>
   );
 
 /* the room the app gives its screens: the scroll area around `frame`, minus the bottom nav over it */
-function useRoom(frame, on) {
+function useRoom(frame, on, whole = false) {
   const [box, setBox] = useState(null);
   useLayoutEffect(() => {
     if (!on) return undefined;
@@ -64,11 +69,12 @@ function useRoom(frame, on) {
       if (o === 'auto' || o === 'scroll') break;
       area = area.parentElement;
     }
-    if (area === document.body || area === document.documentElement) area = null;
+    if (whole || area === document.body || area === document.documentElement) area = null; /* over a sheet: the whole screen */
     const fit = () => {
       const r = area ? area.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, bottom: window.innerHeight };
       let navTop = window.innerHeight;
-      document.querySelectorAll('nav').forEach((n) => {
+      /* over a sheet (whole): the card takes the screen; the nav is under the sheet anyway */
+      if (!whole) document.querySelectorAll('nav').forEach((n) => {
         const nr = n.getBoundingClientRect();
         if (window.getComputedStyle(n).position === 'fixed' && nr.height > 0 && nr.height < 160 && Math.abs(nr.bottom - window.innerHeight) < 3) navTop = Math.min(navTop, nr.top);
       });
@@ -87,12 +93,12 @@ function useRoom(frame, on) {
       ro?.disconnect();
       window.removeEventListener('resize', fit);
     };
-  }, [frame, on]);
+  }, [frame, on, whole]);
   return box;
 }
 
-export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep }) {
-  const box = useRoom(frame, open);
+export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep, z = null }) {
+  const box = useRoom(frame, open, z != null);
   const roomW = box?.w || 390;
   const roomH = box?.h || 700;
   const wide = roomW > CARD_MAX + 120;
@@ -288,24 +294,101 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
   /* the page under it doesn't scroll; Escape closes, the arrows move */
   useEffect(() => {
     if (!open) return undefined;
+    /* over a sheet (z) the sheet already locks the page; a second lock would be put back after the sheet's own release
+       when both close together, leaving the page stuck (review, 10 Dec 2026) */
+    const lock = z == null;
     const was = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (lock) document.body.style.overflow = 'hidden';
     const key = (e) => {
+      if (e.isComposing) return;
+      /* a viewer or sheet opened over the card (a PDF, a picker) holds the keys: its Escape is its own */
+      if (layerRef.current && !isTopLayer(layerRef.current.id)) return;
+      /* an open dropdown inside the card closes first */
+      if (e.key === 'Escape' && e.target.closest?.('[aria-expanded="true"]')) return;
       const typing = e.target.closest?.('input,textarea,select');
       if (overlay) {
-        if (e.key === 'Escape') onOverlayClose?.();
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          e.preventDefault();
+          onOverlayClose?.();
+        }
         return;
       }
-      if (e.key === 'Escape') shut();
-      else if (e.key === 'ArrowRight' && at < n - 1 && !typing) onIndex(at + 1);
+      if (e.key === 'Escape') {
+        /* the card only, not a sheet under it too: stopped here, and cancelled -- a cancelled Escape fires no close
+           watcher (Chrome's, under the sheet) */
+        e.stopPropagation();
+        e.preventDefault();
+        shut();
+      } else if (e.key === 'ArrowRight' && at < n - 1 && !typing) onIndex(at + 1);
       else if (e.key === 'ArrowLeft' && at > 0 && !typing) onIndex(at - 1);
     };
-    window.addEventListener('keydown', key);
+    /* capture, at the window: ahead of a sheet under the card (Base UI hears Escape at the document) */
+    window.addEventListener('keydown', key, true);
     return () => {
-      document.body.style.overflow = was;
-      window.removeEventListener('keydown', key);
+      if (lock) document.body.style.overflow = was;
+      window.removeEventListener('keydown', key, true);
     };
-  }, [open, at, n, onIndex, shut, overlay, onOverlayClose]);
+  }, [open, at, n, onIndex, shut, overlay, onOverlayClose, z]);
+
+  /* 10 Dec 2026 · BACK (the phone's, and Escape on a desktop Chrome, which the app's back guard hears as back) closes
+     the panel over the card, else the card -- never the page under it. A back-stack layer while open, pushed a tick
+     late like the design system's overlays (useOverlayRoot: an eager push and release in React's double effect walks
+     history one entry too far). */
+  const backRef = useRef(null);
+  const layerRef = useRef(null);
+  backRef.current = ({ rearm }) => {
+    if (overlay) {
+      onOverlayClose?.();
+      rearm();
+    } else shut();
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    let layer = null;
+    const timer = window.setTimeout(() => {
+      layer = pushLayer({ name: 'peek-cards', onBack: (ctx) => backRef.current?.(ctx) });
+      layerRef.current = layer;
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      layerRef.current = null;
+      layer?.release();
+    };
+  }, [open]);
+
+  /* OVER A SHEET ON ANDROID: Base UI's Drawer takes the back press through a CloseWatcher, which Android serves before
+     any history entry -- so one back closed the sheet with the card. The card holds a watcher of its own while open;
+     made later, it is served first (as useOverlayRoot's closeWatcher). A fresh one is armed after a panel closes. */
+  const [watcherGen, setWatcherGen] = useState(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (!open || z == null || !androidCloseWatcher()) return undefined;
+    let watcher = new window.CloseWatcher();
+    watcher.onclose = () => {
+      watcher = null;
+      backRef.current?.({ rearm: () => {}, release: () => {} });
+      window.setTimeout(() => {
+        if (openRef.current) setWatcherGen((g) => g + 1);
+      }, 0);
+    };
+    return () => watcher?.destroy();
+  }, [open, z, watcherGen]);
+
+  /* keyboard: focus moves into the card on open (over a modal sheet Tab could not reach it), and back to where it was
+     on close */
+  useEffect(() => {
+    if (!open) return undefined;
+    const prev = document.activeElement;
+    const t = window.setTimeout(() => {
+      if (!rootRef.current?.contains(document.activeElement)) rootRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => {
+      window.clearTimeout(t);
+      if (prev && prev !== document.body && document.contains(prev)) prev.focus?.({ preventScroll: true });
+    };
+  }, [open]);
 
   /* ---- dragging (a finger, or the mouse): sideways moves between cards (peeking only); down at the card's top pulls
      it closed; anything else is the card's own scroll ---- */
@@ -556,10 +639,11 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
   return createPortal(
     <div
       ref={rootRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={title(cur)}
-      className="fixed z-[900] touch-pan-y select-none overflow-hidden"
+      className="fixed z-[900] touch-pan-y select-none overflow-hidden outline-none"
       /* 7 Dec 2026 · focus moving to a button on a side card makes the browser scroll this clipped room sideways (the
          cards then sit off-centre): the room never scrolls — the cards' own transforms are their places */
       onScroll={(ev) => {
@@ -569,7 +653,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
           r.scrollTop = 0;
         }
       }}
-      style={{ top: box.top, left: box.left, width: roomW, height: roomH, '--peek-h': `${h}px` }}
+      style={{ top: box.top, left: box.left, width: roomW, height: roomH, '--peek-h': `${h}px`, ...(z != null ? { zIndex: z } : null) }}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -588,6 +672,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
       {shown.map((i) => {
         const e = entries[i];
         const me = i === at;
+        const b = bar ? bar(e, me) : null;
         return (
           <section
             key={e.id}
@@ -625,8 +710,11 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
             >
               {/* always a little taller than the card, so a short one can still be scrolled (and zoomed in) */}
               <div className="min-h-[calc(100%+72px)]">
-                {hero(e, me)}
-                <div className="flex flex-col gap-2.5 px-3 pb-24 pt-2.5">{body(e, me)}</div>
+                {/* 11 Dec 2026 (the user): no blank card under a short body -- the photo (PeekPhoto) takes the room left */}
+                <div className="flex min-h-[var(--peek-h,700px)] flex-col [&>[data-peek-photo]]:grow">
+                  {hero(e, me)}
+                  <div className={cx('flex flex-col gap-2.5 px-3 pt-2.5', b ? 'pb-24' : 'pb-5')}>{body(e, me)}</div>
+                </div>
               </div>
             </div>
 
@@ -660,7 +748,8 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
             })()}
 
             {/* the bottom bar: what it is, and the one thing to do */}
-            {bar ? <div className="absolute inset-x-0 bottom-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur-xl">{bar(e, me)}</div> : null}
+            {/* a card with nothing to do (bar(e) null): no empty bar */}
+            {b ? <div className="absolute inset-x-0 bottom-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur-xl">{b}</div> : null}
           </section>
         );
       })}

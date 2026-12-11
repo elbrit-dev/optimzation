@@ -1,206 +1,154 @@
 "use client";
 
 /**
- * The hero card: who the doctor is, the ROI read, the stat strip, the clinic
- * chips and the three actions — one card, as approved.
+ * The hero card: who the doctor is, the ROI read, the stat strip, the clinics
+ * and the actions.
  *
- * The compact layout is a different arrangement of the same facts rather than
- * the wide one shrunk: at 392px the three-column identity block and the
- * right-aligned ROI plate stack into a title, one meta line and a pill.
+ * THE LOOK IS THE DOCTOR POPUP'S (components/DoctorPeekDialog.jsx), so a doctor
+ * reads the same on the list, in its preview and here: a header fading down
+ * from the speciality's colour, the pastel initials tile, the speciality /
+ * degree / category pills, the City | HQ | Code strip (the code copies) and the
+ * popup's own "Clinics & hospitals" section (passed in as `clinicsSection`).
+ * The colours come from components/doctorRow.js, the table the card uses.
+ *
+ * What the popup does not have and this page does: the ROI chip, the stat strip
+ * and the Add POB / Add service / Notes row.
  */
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
+
+import { copyText, specialityLabel, stripHqPrefix, titleCase, toneOf } from "../../doctorRow";
 import { Skeleton } from "./parts";
 
+const ICON = {
+  pin: <><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></>,
+  hq: <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3" />,
+  code: <path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16" />,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  pob: <><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="M12 11h4M12 16h4M8 11h.01M8 16h.01" /></>,
+  note: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></>,
+};
+
+function Icon({ name, size = 14, stroke = 2 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flex: "none" }}>
+      {ICON[name]}
+    </svg>
+  );
+}
+
+function Cell({ icon, label, value }) {
+  return (
+    <div className="dx-info-cell">
+      <span className="dx-info-l"><Icon name={icon} size={12} />{label}</span>
+      <span className="dx-info-v dx-break">{value || "Not set"}</span>
+    </div>
+  );
+}
+
+// Before the first answer there is no doctor yet: draw the frame, not a crash.
+const NO_DOCTOR = { id: "", name: "", initials: "", spec: "", qual: "", city: "", hq: "", cats: [], divisions: [] };
+
 export default function Hero({
-  doctor, compact, loading,
-  roiTill, canSeeService, stats,
-  clinics, clinicIndex, onPickClinic, onAddClinic, onOpenMap,
-  pharmacyCount, onOpenRx, showClinics = true, showPharmacies = true,
+  doctor: given, compact, loading,
+  stats,
+  clinicsSection,
   onAddPob, onAddNote, onRequestService, onAddService,
 }) {
-  const clinic = clinics[clinicIndex] ?? null;
-  const hue = clinic?.hue ?? "#1e3a8a";
-  const mapLink = clinic?.lat && clinic?.lon
-    ? "https://www.openstreetmap.org/?mlat=" + clinic.lat + "&mlon=" + clinic.lon
-      + "#map=16/" + clinic.lat + "/" + clinic.lon
-    : null;
+  const doctor = { ...NO_DOCTOR, ...(given ?? {}) };
+  const hex = toneOf(doctor.spec).hex;
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    if (doctor.id && await copyText(doctor.id)) {
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1800);
+    }
+  };
 
-  const meta = [doctor.spec, doctor.qual, [doctor.city, doctor.hq].filter(Boolean).join(" · ")]
-    .filter(Boolean);
+  const depts = (doctor.divisions ?? []).filter((d) => !d.past);
 
   return (
-    <section className="dx-card">
-      {compact ? (
-        <div className="dx-hero--c">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h1>{doctor.name}</h1>
-            <div className="dx-sub dx-break">
-              {[doctor.spec, doctor.id, doctor.city].filter(Boolean).join(" · ")}
-            </div>
-            <div className="dx-sub2 dx-break">
-              {doctor.catLine || "No category on file"}
-            </div>
-          </div>
-          <div style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
-            {canSeeService ? (
-              <div className="dx-roi--c"><span>ROI</span><b className="dx-num">{roiTill}</b></div>
+    <section className="dx-card dx-hero">
+      <div className="dx-hd" style={{ background: "linear-gradient(180deg, " + hex.chip + ", #fff)" }}>
+        <div className="dx-av" aria-hidden="true"
+          style={{ background: "linear-gradient(145deg, " + hex.avatar + ", #fff)", color: hex.text }}>
+          {doctor.initials}
+        </div>
+        <div className="dx-hd-main">
+          {doctor.name ? <h1>{doctor.name}</h1> : <Skeleton h={24} w={200} />}
+          <div className="dx-pills">
+            {doctor.spec ? (
+              <span className="dx-pl dx-pl--spec" style={{ color: hex.text }}>
+                <i aria-hidden="true" />{specialityLabel(doctor.spec)}
+              </span>
             ) : null}
-            {showPharmacies ? (
-              <button type="button" className="dx-rx--c" onClick={onOpenRx}
-                aria-label={"Show " + pharmacyCount + " linked pharmacies"}>
-                Rx · {pharmacyCount}
-              </button>
-            ) : null}
+            {doctor.qual ? <span className="dx-pl dx-pl--grey" title={doctor.qual}>{doctor.qual}</span> : null}
+            {(doctor.cats ?? []).map((c) => <span className="dx-pl" key={c} title="Category">{c}</span>)}
+            {!compact ? depts.map((d) => <span className="dx-pl dx-pl--dept" key={d.key}>{d.key}</span>) : null}
+            {loading && !doctor.spec && !doctor.qual ? <Skeleton h={22} w={140} /> : null}
           </div>
         </div>
-      ) : (
-        <div className="dx-hero">
-          <div className="dx-avatar">{doctor.initials}</div>
-          <div className="dx-hero-main">
-            <h1>{doctor.name}</h1>
-            <div className="dx-hero-line">
-              {meta.map((bit, i) => (
-                <React.Fragment key={bit}>
-                  {i ? <span className="dx-pipe">|</span> : null}
-                  <span className={i === 0 ? "dx-strong" : undefined}>{bit}</span>
-                </React.Fragment>
-              ))}
-              {loading && !meta.length ? <Skeleton h={12} w={180} /> : null}
-            </div>
-            <div className="dx-hero-tags">
-              <span className="dx-code">{doctor.id}</span>
-              {doctor.cats.map((c) => <span className="dx-tag" key={c}>{c}</span>)}
-              {doctor.divisions.map((d) => <span className="dx-tag" key={d.key}>{d.key}</span>)}
-            </div>
-          </div>
-          <div className="dx-hero-side">
-            {canSeeService ? (
-              <div className="dx-roi">
-                <span>ROI till date</span>
-                <b className="dx-num">{roiTill}</b>
-              </div>
-            ) : null}
-            {showPharmacies ? (
-              <button type="button" className="dx-rx" onClick={onOpenRx}
-                aria-label={"Show " + pharmacyCount + " linked pharmacies"}>
-                <i>Rx</i>
-                {pharmacyCount} {pharmacyCount === 1 ? "pharmacy" : "pharmacies"}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      )}
+      </div>
+
+      <div className="dx-info">
+        <Cell icon="pin" label="City" value={titleCase(doctor.city)} />
+        <Cell icon="hq" label="HQ" value={titleCase(stripHqPrefix(doctor.hq))} />
+        <button type="button" className="dx-info-cell dx-info-code" onClick={copy}
+          aria-label={"Copy code " + doctor.id} title="Copy code">
+          <span className="dx-info-l"><Icon name="code" size={12} />Code</span>
+          <span className="dx-info-v dx-num">
+            {doctor.id}
+            <span className={copied ? "dx-copied" : "dx-copy"}><Icon name={copied ? "check" : "copy"} size={13} stroke={copied ? 2.6 : 2} /></span>
+          </span>
+          {copied ? <span className="dx-sr" role="status">Copied</span> : null}
+        </button>
+      </div>
+
+      {clinicsSection ? <div className="dx-hero-clinics">{clinicsSection}</div> : null}
 
       {stats.length ? (
         <div className="dx-stats">
           {stats.map((s) => (
-            <div className="dx-stat" key={s.l}>
+            <div className={"dx-stat" + (s.accent ? " dx-stat--accent" : "")} key={s.l} title={s.s || undefined}>
               <span className="dx-stat-l">{s.l}</span>
-              <div className={"dx-stat-v dx-num dx-break" + (s.accent ? " dx-stat-v--accent" : "")}>{s.v}</div>
+              <div className="dx-stat-v dx-num">{s.v}</div>
               <div className="dx-stat-s dx-break">{s.s}</div>
             </div>
           ))}
         </div>
       ) : null}
 
-      {showClinics ? (
-      <div className="dx-clinics">
-        <div className="dx-clinic-row">
-          <span className="dx-eyebrow">Clinic</span>
-          {clinics.map((c, i) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onPickClinic(i)}
-              className={"dx-chip" + (i === clinicIndex ? " dx-chip--on" : "")}
-              style={i === clinicIndex ? { background: c.hue, borderColor: c.hue } : undefined}
-            >
-              {i === clinicIndex ? null : <i style={{ background: c.hue }} />}
-              {c.tag}
+      {onAddPob || onAddNote || onAddService || onRequestService ? (
+        <div className="dx-acts">
+          {onAddPob ? (
+            <button type="button" className="dx-btn dx-btn--primary" onClick={onAddPob}>
+              <Icon name="pob" size={16} />Add POB
             </button>
-          ))}
-          {!clinics.length && !loading ? (
-            <span className="dx-strip-note">No address on file for this doctor</span>
           ) : null}
-          {!compact && onAddClinic ? (
-            <button type="button" className="dx-chip dx-chip--add" onClick={onAddClinic} aria-label="Add a clinic">
-              <i>+</i>Add clinic
+          {/* Doctor Service: only for the MIS team (the ERP says who). */}
+          {onAddService ? (
+            <button type="button" className="dx-btn dx-btn--soft" onClick={onAddService}>
+              <Icon name="plus" size={15} stroke={2.6} />Add service
+            </button>
+          ) : null}
+          {onAddNote ? (
+            <button type="button" className="dx-btn" onClick={onAddNote}>
+              <Icon name="note" size={15} />Notes
+            </button>
+          ) : null}
+          {onRequestService && !onAddService ? (
+            <button type="button" className="dx-btn dx-btn--soft" onClick={onRequestService}>
+              {compact ? "Service" : "Request service"}
             </button>
           ) : null}
         </div>
-
-        {clinic ? (
-          <div className="dx-clinic-meta">
-            <span className="dx-text dx-clip" title={[clinic.name, clinic.addr, clinic.days].filter(Boolean).join(" · ")}>
-              {clinic.name} · {clinic.addr}
-              {clinic.days ? " · " + clinic.days : " · timings not on file"}
-            </span>
-            {/* No Add clinic in this row on the WIDE layout: the chip row above
-                already carries one, and two on the same card is a choice the
-                reader has to stop and read. Compact is different -- there the
-                chip row has no room for it, so it sits in the row below beside
-                Map and Directions. */}
-            {!compact ? (
-              <div className="dx-clinic-acts">
-                <button type="button" className="dx-map-btn" onClick={onOpenMap}
-                  style={{ border: "1px solid " + hue, color: hue }}>
-                  Map
-                </button>
-                {mapLink ? (
-                  <a className="dx-dir" href={mapLink} target="_blank" rel="noreferrer" style={{ color: hue }}>
-                    Directions
-                  </a>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {compact ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {onAddClinic ? (
-              <button type="button" className="dx-chip dx-chip--add" onClick={onAddClinic} aria-label="Add a clinic">
-                <i>+</i>Add clinic
-              </button>
-            ) : null}
-            <div className="dx-spring" />
-            {clinic ? (
-              <button type="button" className="dx-map-btn" onClick={onOpenMap}
-                style={{ border: "1px solid " + hue, color: hue, padding: "0 13px" }}>
-                Map
-              </button>
-            ) : null}
-            {mapLink ? (
-              <a className="dx-dir" href={mapLink} target="_blank" rel="noreferrer" style={{ color: hue }}>
-                Directions
-              </a>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
       ) : null}
-
-      <div className="dx-acts">
-        <button type="button" className="dx-btn dx-btn--primary" onClick={onAddPob}>Add POB</button>
-        {/* Doctor Service: only for the MIS team (the ERP says who), between
-            Add POB and Notes as in the approved design. */}
-        {onAddService ? (
-          <button type="button" className="dx-btn dx-btn--blue dx-btn--icon" onClick={onAddService}>
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
-              style={{ flex: "none", fill: "none", stroke: "#fff", strokeWidth: 2.6, strokeLinecap: "round" }}>
-              <path d="M5 12h14M12 5v14" />
-            </svg>
-            Add service
-          </button>
-        ) : null}
-        <button type="button" className="dx-btn" onClick={onAddNote}>Notes</button>
-        {onRequestService && !onAddService ? (
-          <button type="button" className="dx-btn dx-btn--ghost" onClick={onRequestService}>
-            {compact ? "Service" : "Request service"}
-          </button>
-        ) : null}
-      </div>
     </section>
   );
 }

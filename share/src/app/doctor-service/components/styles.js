@@ -181,6 +181,24 @@ const CSS = `
 .dsv-ev .tl span{font-size:12px;color:var(--mute);white-space:nowrap}
 .dsv-ev .nt{margin-top:4px;font-size:13px;color:var(--ink2);background:#F6F7F9;border-radius:10px;padding:8px 10px}
 .dsv-comment{padding:6px 20px 18px;display:flex;flex-direction:column;gap:8px}
+/* the peek card on a phone (ServicePeek): the sections on one white card, the actions as its bottom bar; the toast sits over the cards (z 900) */
+.dsv-peekbody{background:#fff;border-radius:14px;overflow:hidden}
+/* review 10 Dec: on a card the name and amount stay on one row, and an amount is never cut */
+.dsv-peekbody .dsv-dmain{flex-wrap:nowrap;align-items:flex-start}
+.dsv-peekbody .dsv-dmain>div:first-child{flex:1 1 auto}
+.dsv-peekbody .dsv-dmain h2{font-size:18px}
+.dsv-peekbody .dsv-dmain .big{font-size:22px}
+.dsv-peekbody .dsv-tot .c .v{font-size:15px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.dsv-peekbody .dsv-dhead{padding:14px 16px 16px}
+.dsv-peekbody .dsv-sec{padding:12px 16px 14px}
+.dsv-peekbody .dsv-comment{padding:6px 16px 16px}
+.dsv-peekbody .dsv-biz{padding:14px 12px 16px}
+.dsv-peekbody .dsv-tot .c{padding:10px 9px}
+.dsv-peekbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dsv-peekbar>span:empty{display:none}
+.dsv-peekbar>.dsv-btn{flex:1 1 0;min-width:0}
+.dsv-peekbar .dsv-decide{flex:1 1 100%}
+.dsv-peeknote{margin:0;padding:8px 0;text-align:center;font-size:13px;font-weight:600;color:var(--ink3)}
 .dsv-comment label{font-size:12px;color:var(--mute)}
 .dsv-ta{border:1px solid #D7DCE3;border-radius:11px;padding:10px 12px;font-size:14px;line-height:1.5;resize:vertical;width:100%}
 .dsv-foot{position:relative;flex:none;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -398,7 +416,7 @@ const CSS = `
 .dsv-fopt.on .x b{font-weight:600}
 .dsv-fopt .x span{font-size:12px;color:var(--mute)}
 .dsv-fopt .n{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
-.dsv-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:90;background:#111827;color:#fff;font-size:13px;font-weight:500;padding:8px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100% - 32px);width:max-content;display:flex;align-items:center;gap:12px;min-height:44px;animation:dsvIn .18s ease-out}
+.dsv-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:960;background:#111827;color:#fff;font-size:13px;font-weight:500;padding:8px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100% - 32px);width:max-content;display:flex;align-items:center;gap:12px;min-height:44px;animation:dsvIn .18s ease-out}
 .dsv-toast.bad{background:#7F1D1D}
 
 /* ---- doctor page: services card */

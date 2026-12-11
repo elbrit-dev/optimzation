@@ -16,16 +16,16 @@ export function RoleDetailModal({ detail, onClose, compact }) {
     <Sheet label="Role coverage detail" maxWidth={480} onClose={onClose}>
       <div
         className="dx-sheet-head"
-        style={{ background: "linear-gradient(180deg,#f7f9fe,#eef3fc)", borderBottom: "1px solid #d7e0f5", padding: "12px 14px" }}
+        style={{ background: "linear-gradient(180deg,#f8f8ff,#eef2ff)", borderBottom: "1px solid #dcd7fe", padding: "12px 14px" }}
       >
         <span style={{
           display: "grid", placeItems: "center", minWidth: 38, height: 34, padding: "0 8px",
-          borderRadius: 9, background: "#1e3a8a", fontSize: 13, fontWeight: 800, color: "#fff",
+          borderRadius: 10, background: "#432dd7", fontSize: 13, fontWeight: 800, color: "#fff",
         }}>
           {detail.role}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>{detail.name}</h3>
+          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>{detail.name}</h3>
           <div style={{ fontSize: 10.5, color: "#6b7280" }}>
             {detail.scope} · {detail.heads} {detail.headUnit} · last {detail.last}
           </div>
@@ -36,7 +36,7 @@ export function RoleDetailModal({ detail, onClose, compact }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", borderBottom: "1px solid #f3f4f6" }}>
         <div style={{ padding: "9px 12px" }}>
           <div className="dx-eyebrow" style={{ fontSize: 9.5 }}>Visits</div>
-          <b className="dx-num" style={{ fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>{detail.visits}</b>
+          <b className="dx-num" style={{ fontSize: 17, fontWeight: 800, color: "#1e2a5a" }}>{detail.visits}</b>
         </div>
         <div style={{ padding: "9px 12px", borderLeft: "1px solid #f3f4f6" }}>
           <div className="dx-eyebrow" style={{ fontSize: 9.5 }}>Services</div>
@@ -53,11 +53,11 @@ export function RoleDetailModal({ detail, onClose, compact }) {
           <div key={d.v} style={{ padding: "10px 14px", borderBottom: "1px solid #f3f4f6" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700 }}>{d.v}</span>
-              <span className="dx-num" style={{ fontSize: 11, fontWeight: 700, color: "#1e3a8a", whiteSpace: "nowrap" }}>{d.vis} vis</span>
+              <span className="dx-num" style={{ fontSize: 11, fontWeight: 700, color: "#1e2a5a", whiteSpace: "nowrap" }}>{d.vis} {d.vis === 1 ? "visit" : "visits"}</span>
               <span className="dx-num" style={{ fontSize: 11, fontWeight: 700, color: "#a02019", whiteSpace: "nowrap" }}>{d.amt}</span>
             </div>
             <div className="dx-meter" style={{ height: 3 }}>
-              <i style={{ height: 3, background: "#8296c0", width: d.pct + "%" }} />
+              <i style={{ height: 3, background: "#8b7cf0", width: d.pct + "%" }} />
             </div>
             <div style={{ marginTop: 5, display: "flex", flexWrap: "wrap", gap: "4px 10px", fontSize: 10.5, color: "#6b7280" }}>
               <span className="dx-break">{d.heads}</span>
@@ -86,7 +86,7 @@ export function FilterModal({
   return (
     <Sheet label="Filter" maxWidth={380} onClose={onClose}>
       <div className="dx-sheet-head" style={{ padding: "12px 14px", borderBottom: "1px solid #f3f4f6" }}>
-        <span style={{ color: "#1e3a8a", display: "flex" }}>{Icon.filter({ size: 15, w: 2.2 })}</span>
+        <span style={{ color: "#432dd7", display: "flex" }}>{Icon.filter({ size: 15, w: 2.2 })}</span>
         <h3>Filter</h3>
         <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
       </div>
@@ -104,10 +104,10 @@ export function FilterModal({
                 style={{
                   display: "flex", alignItems: "center", gap: 6,
                   minHeight: 34, padding: "0 13px", borderRadius: 999,
-                  border: "1px solid " + (v.on ? "#a02019" : "#e5e7eb"),
-                  background: v.on ? "#fcedec" : "#fff",
-                  fontSize: 12, fontWeight: v.on ? 700 : 600,
-                  color: v.on ? "#a02019" : "#4b5563",
+                  border: "1px solid " + (v.on ? "#432dd7" : "#e6e8f0"),
+                  background: v.on ? "#eef2ff" : "#fff",
+                  fontSize: 12.5, fontWeight: v.on ? 700 : 600,
+                  color: v.on ? "#432dd7" : "#4a5565",
                 }}
               >
                 {/* A tick only on the named departments. "All" is the absence of
@@ -143,7 +143,7 @@ export function FilterModal({
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span className="dx-eyebrow dx-spring">Custom range</span>
             {range.isCustom ? (
-              <span style={{ padding: "1px 7px", borderRadius: 999, background: "#1e3a8a", fontSize: 10, fontWeight: 700, color: "#fff" }}>on</span>
+              <span style={{ padding: "1px 7px", borderRadius: 999, background: "#432dd7", fontSize: 10, fontWeight: 700, color: "#fff" }}>on</span>
             ) : null}
           </div>
           <button
@@ -155,7 +155,7 @@ export function FilterModal({
               marginTop: 7, padding: "0 11px", border: "1px solid #e5e7eb", borderRadius: 10, background: "#fff",
             }}
           >
-            <span style={{ color: "#1e3a8a", display: "flex" }}>{Icon.calendar({ size: 14 })}</span>
+            <span style={{ color: "#432dd7", display: "flex" }}>{Icon.calendar({ size: 14 })}</span>
             <span className="dx-clip" style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: 12.5, fontWeight: 700 }}>
               {picker.label}
             </span>
@@ -243,10 +243,10 @@ export function MapModal({ clinics, index, onPick, onClose, onAdd }) {
             }}
           >
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: i === index ? 700 : 600, color: i === index ? "#1e3a8a" : "#111827" }}>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: i === index ? 700 : 600, color: i === index ? "#432dd7" : "#1e2a5a" }}>
                 {row.name}
               </span>
-              <span style={{ fontSize: 10, fontWeight: 700, color: i === index ? "#a02019" : "#6b7280" }}>{row.tag}</span>
+              <span style={{ fontSize: 10, fontWeight: 700, color: i === index ? "#432dd7" : "#6a7282" }}>{row.tag}</span>
             </div>
             <div style={{ marginTop: 3, fontSize: 11.5, color: i === index ? "#4b5563" : "#6b7280" }}>{row.addr}</div>
             <div style={{ marginTop: 2, fontSize: 10.5, color: "#6b7280" }}>{row.days ?? "Timings not on file"}</div>

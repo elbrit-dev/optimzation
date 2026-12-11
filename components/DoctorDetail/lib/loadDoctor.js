@@ -27,7 +27,7 @@ import {
 } from "./source";
 import {
   deriveClinics, deriveDoctor, deriveNotes, derivePharmacies, derivePobs,
-  deriveServices, deriveSupport, deriveVisits, eventOwnerIndex, seatDepartments, normalizeRow,
+  deriveServices, deriveSupport, deriveVisits, eventOwnerIndex, seatDepartments, normalizeRow, UNASSIGNED,
 } from "./derive";
 import { FEATURES } from "./features";
 import { resolveScopeFromOrg, scopeLeadCoverage, scopeRawRows } from "./scope";
@@ -185,8 +185,32 @@ export async function loadDoctorData(
   const doctor = deriveDoctor(scopeLeadCoverage(lead, span), bound, doctorId);
   const ownDivs = new Set([...visits, ...pobs, ...service, ...support].map((r) => r?.div).filter(Boolean));
   const extra = (full.divisions ?? []).filter((d) => ownDivs.has(d.key) && !doctor.divisions.some((x) => x.key === d.key));
-  if (extra.length) {
-    doctor.divisions = [...doctor.divisions, ...extra];
+  /*
+   * PAST departments: support or service booked under a department the Lead no
+   * longer lists. DR-52859 is Vasco-only on the Lead today, yet its 2024-25
+   * support is half Elbrit Karnataka. Without a row of its own that money was in
+   * the totals and the activity feed but in no table row, chart page or filter.
+   * Only support and service count here: they carry the department ERP booked
+   * them under. A visit's (and so a POB's) department is the employee's HR
+   * bucket, and an SM's is "Sales", which is no sales department at all.
+   * `past` keeps them off the hero's chips, which say who covers the doctor NOW.
+   */
+  const known = new Set([...doctor.divisions, ...extra].map((d) => d.key));
+  const past = new Map();
+  [...support, ...service].forEach((r) => {
+    if (!r?.div || r.div === UNASSIGNED || known.has(r.div)) return;
+    const entry = past.get(r.div) ?? { key: r.div, labels: new Set() };
+    if (r.dept) entry.labels.add(r.dept);
+    past.set(r.div, entry);
+  });
+  const pastDivs = [...past.values()].map(({ key, labels }) => {
+    const { division, region } = labels.size === 1 ? parseDepartment([...labels][0]) : { division: null, region: null };
+    // One department name when every row agrees on it, the division alone when
+    // they span regions -- the same rule deriveDoctor applies to the Lead's rows.
+    return { key, label: region && division ? division + " " + region : (division ?? key), division: division ?? key, region, department: null, past: true };
+  });
+  if (extra.length || pastDivs.length) {
+    doctor.divisions = [...doctor.divisions, ...extra, ...pastDivs];
     doctor.divs = doctor.divisions.map((d) => d.key);
   }
 

@@ -105,7 +105,7 @@ export default function DataTable({
                 >
                   <span className="dx-row-first">
                     <i className={open ? "dx-open" : undefined}>{open ? "▾" : "▸"}</i>
-                    <span className="dx-clip">{r.label}</span>
+                    <span className="dx-clip" title={r.label}>{r.label}</span>
                   </span>
                   {r.cells.map((c, i) => (
                     <span key={i} className={"dx-cell dx-num" + (c.muted ? " dx-cell--muted" : "")}>{c.v}</span>

@@ -35,22 +35,26 @@
 
 const styles = String.raw`
 .dx-root {
-  --dx-ink: #111827;
-  --dx-ink-2: #374151;
-  --dx-ink-3: #4b5563;
-  --dx-mute: #6b7280;
-  --dx-faint: #9aa3b2;
-  --dx-line: #e5e7eb;
-  --dx-line-2: #f3f4f6;
-  --dx-line-3: #f1f3f7;
-  --dx-line-4: #eef1f6;
-  --dx-rule: #d9dee7;
-  --dx-ground: #f6f8fb;
-  --dx-raise: #fbfcfe;
-  --dx-blue: #1e3a8a;
-  --dx-blue-tint: #f4f7fd;
-  --dx-blue-line: #d7e0f5;
-  --dx-blue-band: #e7edf9;
+  /* The doctor list's palette (components/DoctorCard, DoctorPeekDialog):
+     navy ink, indigo for every action and highlight. The --dx-blue names are
+     kept so the rest of this sheet follows without a rename. */
+  --dx-ink: #1e2a5a;
+  --dx-ink-2: #364153;
+  --dx-ink-3: #4a5565;
+  --dx-mute: #6a7282;
+  --dx-faint: #99a1b3;
+  --dx-line: #e6e8f0;
+  --dx-line-2: #eef0f5;
+  --dx-line-3: #f1f2f6;
+  --dx-line-4: #f1f2f6;
+  --dx-rule: #d9dee8;
+  --dx-ground: #f6f7fb;
+  --dx-raise: #fafbff;
+  --dx-blue: #432dd7;
+  --dx-blue-tint: #eef2ff;
+  --dx-blue-line: #dcd7fe;
+  --dx-blue-band: #e0e7ff;
+  --dx-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 18px -14px rgba(30, 42, 90, .28);
   --dx-red: #a02019;
   --dx-red-tint: #fcedec;
   --dx-red-line: #f3c9c6;
@@ -59,8 +63,8 @@ const styles = String.raw`
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 10px;
+  padding: 10px;
   min-height: 100%;
   background: var(--dx-ground);
   color: var(--dx-ink);
@@ -70,10 +74,13 @@ const styles = String.raw`
   -webkit-font-smoothing: antialiased;
 }
 .dx-root *, .dx-root *::before, .dx-root *::after { box-sizing: border-box; }
-.dx-root button { font: inherit; cursor: pointer; }
-.dx-root input, .dx-root select, .dx-root textarea { font: inherit; }
+/* :where() keeps these resets at zero specificity. As plain ".dx-root button"
+   they outranked every single-class rule (.dx-opt, .dx-pivot, .dx-switch > *),
+   so the font shorthand put those buttons back at 14px whatever they asked for. */
+:where(.dx-root) button { font: inherit; cursor: pointer; }
+:where(.dx-root) :is(input, select, textarea) { font: inherit; }
 .dx-root a { color: var(--dx-blue); text-decoration: none; }
-.dx-root a:hover { color: var(--dx-red); }
+.dx-root a:hover { color: #3727b5; }
 .dx-root :is(button, select, input, textarea, a, [tabindex]):focus-visible {
   outline: 2px solid var(--dx-blue);
   outline-offset: 2px;
@@ -91,104 +98,99 @@ const styles = String.raw`
   font-size: 11.5px; font-weight: 600; color: var(--dx-mute);
 }
 .dx-crumbs .dx-sep { color: var(--dx-faint); }
-.dx-crumbs .dx-here { color: var(--dx-blue); font-weight: 700; }
+.dx-crumbs .dx-here { color: var(--dx-ink); font-weight: 700; }
 .dx-crumb-btn { border: 0; background: none; padding: 0; color: var(--dx-blue); font-weight: 600; }
 
 /* ------------------------------------------------------------------ card */
 .dx-card {
   background: #fff; border: 1px solid var(--dx-line);
-  border-radius: 14px; overflow: hidden;
+  border-radius: 18px; overflow: hidden; box-shadow: var(--dx-shadow);
 }
 
 /* ------------------------------------------------------------------ hero */
-.dx-hero { display: flex; align-items: flex-start; gap: 13px; flex-wrap: wrap; padding: 14px 16px 12px; }
-.dx-avatar {
-  width: 44px; height: 44px; flex: none; border-radius: 12px;
-  display: grid; place-items: center;
-  background: var(--dx-blue-tint); border: 1px solid var(--dx-blue-line);
-  color: var(--dx-blue); font-size: 15px; font-weight: 800;
+/* The doctor popup's header, strip and pills (DoctorPeekDialog), but DENSE:
+   this page carries far more than the popup, so every block here is cut to
+   the least height that still reads well. */
+.dx-hd { display: flex; align-items: center; gap: 12px; padding: 12px 14px 10px; }
+.dx-av {
+  width: 46px; height: 46px; flex: none; border-radius: 14px;
+  display: grid; place-items: center; font-size: 16px; font-weight: 700; letter-spacing: .02em;
+  box-shadow: 0 8px 16px -10px rgba(30, 42, 90, .5), inset 0 0 0 1px rgba(30, 42, 90, .06);
 }
-.dx-hero-main { flex: 1 1 230px; min-width: 0; }
-.dx-hero-main h1 {
-  margin: 0; font-size: 21px; font-weight: 800;
-  letter-spacing: -.02em; line-height: 1.2; color: var(--dx-ink);
+.dx-hd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dx-hd-main h1 {
+  margin: 0; font-size: 19px; font-weight: 700; line-height: 1.2;
+  letter-spacing: -.01em; color: var(--dx-ink); overflow-wrap: anywhere;
 }
-.dx-hero-line {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px;
-  margin-top: 5px; font-size: 12px; color: var(--dx-ink-3);
+.dx-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.dx-pl {
+  display: inline-flex; align-items: center; height: 22px; max-width: 100%; padding: 0 8px;
+  border: 1px solid var(--dx-rule); border-radius: 999px; background: #fff;
+  font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--dx-ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dx-hero-line .dx-strong { font-weight: 600; color: var(--dx-ink-2); }
-.dx-hero-line .dx-pipe { color: var(--dx-rule); }
-.dx-hero-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.dx-code {
-  padding: 2px 8px; border: 1px solid var(--dx-line); border-radius: 999px;
-  background: var(--dx-ground);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px; font-weight: 600; color: var(--dx-ink-3);
+.dx-pl--spec {
+  gap: 5px; padding: 0 9px 0 7px; border: 0; letter-spacing: .04em;
+  box-shadow: inset 0 0 0 1px rgba(30, 42, 90, .08);
 }
-.dx-tag {
-  padding: 2px 8px; border: 1px solid var(--dx-line); border-radius: 999px;
-  background: #fff; font-size: 11px; font-weight: 600; color: var(--dx-mute);
-}
-.dx-hero-since { font-size: 11px; color: var(--dx-mute); }
-.dx-hero-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.dx-pl--spec i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dx-pl--grey { display: inline-block; line-height: 22px; border: 0; background: #f1f3f8; }
+.dx-pl--dept { border-style: dashed; font-weight: 600; color: var(--dx-mute); }
 .dx-roi {
-  display: flex; align-items: center; gap: 9px; padding: 7px 12px;
-  border-radius: 12px; background: var(--dx-red-tint); border: 1px solid var(--dx-red-line);
+  flex: none; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  padding: 5px 10px; border-radius: 12px; background: #fff;
+  box-shadow: inset 0 0 0 1px var(--dx-blue-line), 0 8px 16px -14px rgba(67, 45, 215, .6);
 }
-.dx-roi span {
-  font-size: 10px; font-weight: 800; letter-spacing: .09em;
-  text-transform: uppercase; color: var(--dx-red);
-}
-.dx-roi b { font-size: 20px; font-weight: 800; line-height: 1; color: var(--dx-red); }
-.dx-rx {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 11px;
-  border: 1px solid var(--dx-line); border-radius: 9px; background: var(--dx-ground);
-  font-size: 11.5px; font-weight: 600; color: var(--dx-ink-2);
-}
-.dx-rx i {
-  width: 19px; height: 19px; border-radius: 6px; background: var(--dx-blue); color: #fff;
-  display: grid; place-items: center; font-style: normal; font-size: 9.5px; font-weight: 800;
-}
+.dx-roi span { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--dx-mute); }
+.dx-roi b { font-size: 16px; font-weight: 800; line-height: 1.1; color: var(--dx-blue); }
 
-/* compact hero */
-.dx-hero--c { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px 10px; }
-.dx-hero--c h1 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; }
-.dx-hero--c .dx-sub { margin-top: 3px; font-size: 11px; line-height: 1.45; color: var(--dx-ink-3); }
-.dx-hero--c .dx-sub2 { margin-top: 3px; font-size: 10px; color: var(--dx-mute); }
-.dx-roi--c {
-  display: flex; align-items: baseline; gap: 5px; padding: 3px 8px; border-radius: 999px;
-  background: var(--dx-red-tint); border: 1px solid var(--dx-red-line);
+/* City | HQ | Code -- the code cell copies */
+.dx-info {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  margin: 0 14px 10px; border: 1px solid var(--dx-line-2); border-radius: 12px; background: #f7f8fb;
 }
-.dx-roi--c span { font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--dx-red); }
-.dx-roi--c b { font-size: 14px; font-weight: 800; color: var(--dx-red); }
-.dx-rx--c {
-  min-height: 26px; padding: 0 9px; border: 1px solid var(--dx-line); border-radius: 8px;
-  background: var(--dx-ground); font-size: 10.5px; font-weight: 700; color: var(--dx-blue); white-space: nowrap;
+.dx-info-cell { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 10px; }
+.dx-info-cell + .dx-info-cell { border-left: 1px solid var(--dx-line-2); }
+.dx-info-l {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  font-size: 10.5px; font-weight: 600; line-height: 1.2; color: var(--dx-mute);
 }
+.dx-info-l svg { color: var(--dx-blue); }
+.dx-info-v { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--dx-ink); }
+.dx-info-code { border: 0; border-left: 1px solid var(--dx-line-2); border-radius: 0 11px 11px 0; background: transparent; text-align: left; color: inherit; }
+.dx-info-code:hover { background: #eef0f6; }
+.dx-info-code .dx-info-v { white-space: nowrap; }
+.dx-copy { color: var(--dx-blue); }
+.dx-copied { color: #059669; }
+.dx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dx-clinic-foot { padding: 6px 20px 12px; }
 
 /* ----------------------------------------------------------------- stats */
+/* One row of figures with hairline dividers, not boxes: four across when
+   the card is wide, two by two in a narrow one. */
 .dx-stats {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-  border-top: 1px solid var(--dx-line-2); background: var(--dx-raise);
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--dx-line-2);
 }
-.dx-stat { padding: 10px 13px; border-left: 1px solid var(--dx-line-2); min-width: 0; }
-.dx-stat-l {
-  font-size: 10px; font-weight: 700; letter-spacing: .07em;
-  text-transform: uppercase; color: var(--dx-mute);
-}
-.dx-stat-v { margin-top: 3px; font-size: 17px; font-weight: 800; line-height: 1.15; color: var(--dx-blue); }
-.dx-stat-v--accent { color: var(--dx-red); }
-.dx-stat-s { margin-top: 2px; font-size: 10.5px; line-height: 1.35; color: var(--dx-ink-3); }
-/* auto-fit, not a fixed 3. The strip is no longer always three cells: a reader
-   below SM now gets Support ALONE, and a fixed three-column grid left that one
-   figure sitting in a third of the card with two empty tracks beside it. This
-   still lands 3 across on a phone when there are four of them. */
-.dx-root--compact .dx-stats { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
-.dx-root--compact .dx-stat { padding: 7px 9px; border-top: 1px solid var(--dx-line-2); }
-.dx-root--compact .dx-stat-l { font-size: 9px; letter-spacing: .06em; }
-.dx-root--compact .dx-stat-v { margin-top: 1px; font-size: 13.5px; line-height: 1.2; }
-.dx-root--compact .dx-stat-s { margin-top: 1px; font-size: 9.5px; line-height: 1.3; }
+.dx-stat { min-width: 0; padding: 8px 12px; }
+.dx-stat + .dx-stat { border-left: 1px solid var(--dx-line-2); }
+.dx-stat-l { font-size: 10.5px; font-weight: 600; color: var(--dx-mute); }
+.dx-stat-v { margin-top: 1px; font-size: 16px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; color: var(--dx-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dx-stat-s { font-size: 10.5px; line-height: 1.3; color: var(--dx-mute); }
+.dx-stat--accent .dx-stat-v { color: var(--dx-blue); }
+.dx-stats:has(> .dx-stat:only-child) { grid-template-columns: minmax(0, 1fr); }
+/* A phone: two by two, the figure and its name, the note in the tooltip.
+   Amounts stay in full (lib/format.js: "2.40L" made users do the maths), so
+   four across broke "12,34,207" in the middle of the number. */
+.dx-root--compact .dx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dx-root--compact .dx-stat { padding: 6px 12px 7px; }
+.dx-root--compact .dx-stat:nth-child(odd) { border-left: 0; }
+.dx-root--compact .dx-stat:nth-child(n+3) { border-top: 1px solid var(--dx-line-2); }
+.dx-root--compact .dx-stat-l { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dx-root--compact .dx-stat-v { margin-top: 0; font-size: 15px; }
+.dx-root--compact .dx-stat-s { display: none; }
+.dx-root--compact .dx-stats:has(> .dx-stat:only-child) { grid-template-columns: minmax(0, 1fr); }
+.dx-root--compact .dx-stats:has(> .dx-stat:only-child) .dx-stat-s { display: block; }
 
 /* --------------------------------------------------------------- clinics */
 .dx-clinics {
@@ -223,18 +225,29 @@ const styles = String.raw`
 /* --------------------------------------------------------------- actions */
 .dx-acts {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 11px 16px 12px; border-top: 1px solid var(--dx-line-2); background: var(--dx-raise);
+  padding: 10px 14px 12px; border-top: 1px solid var(--dx-line-2);
 }
 .dx-btn {
-  min-height: 36px; padding: 0 14px; border: 1px solid var(--dx-line); border-radius: 9px;
-  background: #fff; font-size: 12.5px; font-weight: 600; color: var(--dx-ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 40px; padding: 0 14px; border: 1px solid #e0e3ec; border-radius: 11px;
+  background: #fff; font-size: 13.5px; font-weight: 600; color: var(--dx-ink); white-space: nowrap;
+  transition: background .16s, transform .1s;
 }
-.dx-btn--primary { border-color: var(--dx-red); background: var(--dx-red); color: #fff; }
+.dx-btn:hover { background: #f3f4f6; }
+.dx-btn:active { transform: scale(.97); }
+.dx-btn--primary {
+  border-color: var(--dx-blue); background: var(--dx-blue); color: #fff;
+  box-shadow: 0 10px 20px -12px rgba(67, 45, 215, .8);
+}
+.dx-btn--primary:hover { background: #3727b5; }
+.dx-btn--soft { border-color: var(--dx-blue-line); background: var(--dx-blue-tint); color: var(--dx-blue); }
+.dx-btn--soft:hover { background: var(--dx-blue-band); }
 .dx-btn--ghost { border-color: var(--dx-blue); color: var(--dx-blue); }
 .dx-btn--blue { border-color: var(--dx-blue); background: var(--dx-blue); color: #fff; font-weight: 700; }
-.dx-btn--icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-.dx-root--compact .dx-acts { gap: 6px; padding: 9px 12px 10px; }
-.dx-root--compact .dx-acts .dx-btn { flex: 1; min-height: 34px; padding: 0 8px; font-size: 11.5px; }
+.dx-btn--blue:hover { background: #3727b5; }
+.dx-btn--icon { white-space: nowrap; }
+.dx-root--compact .dx-acts { gap: 6px; padding: 10px 12px 12px; }
+.dx-root--compact .dx-acts .dx-btn { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 13px; }
 
 /* ---------------------------------------------------------------- banner */
 .dx-banner-head {
@@ -319,8 +332,24 @@ const styles = String.raw`
    which would land these arrows on top of the banner instead of in the rail
    gap. dx-banner-stage is a direct child of the card's own root, so this fires
    only when THAT root is the compact one. */
-.dx-root--compact > .dx-banner-stage .dx-arrow--l { left: 4px; }
-.dx-root--compact > .dx-banner-stage .dx-arrow--r { right: 4px; }
+/* On a phone the arrows sit on the dots line under the card, not over it,
+   where they covered the first of the three entries. */
+.dx-root--compact > .dx-banner-stage .dx-arrow { top: auto; bottom: -38px; transform: none; }
+.dx-root--compact > .dx-banner-stage .dx-arrow--l { left: 2px; }
+.dx-root--compact > .dx-banner-stage .dx-arrow--r { right: 2px; }
+.dx-root--compact .dx-dots { min-height: 28px; align-items: center; margin-top: 6px; }
+/* The totals card on a phone, dense: kind and figure on one line, the last
+   three under it, a smaller "View all". */
+.dx-root--compact .dx-banner { gap: 8px; padding: 10px 14px 10px; border-radius: 16px; }
+.dx-root--compact .dx-banner-ghost, .dx-root--compact .dx-banner-div { display: none; }
+.dx-root--compact .dx-banner-lead {
+  flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px;
+}
+.dx-root--compact .dx-banner-value { margin-top: 0; font-size: 21px; }
+.dx-root--compact .dx-banner-sub { flex: 1 1 100%; margin-top: 0; }
+.dx-root--compact .dx-banner-items { flex-basis: 100%; }
+.dx-root--compact .dx-item-row { margin-top: 4px; }
+.dx-root--compact .dx-view-all { min-height: 30px; padding: 0 13px; font-size: 11.5px; }
 .dx-dots { display: flex; justify-content: center; gap: 5px; margin-top: 9px; }
 .dx-dot { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 999px; background: #d9dee7; }
 .dx-dot--on { width: 22px; background: var(--dx-ink-2); }
@@ -349,16 +378,33 @@ const styles = String.raw`
 .dx-filter-btn--on b { color: var(--dx-blue); }
 .dx-filter-btn--on .dx-flag { width: 6px; height: 6px; border-radius: 50%; background: var(--dx-red); }
 
-/* ---------------------------------------------------------- panel shells */
-.dx-stack { display: flex; flex-direction: column; gap: 12px; }
-.dx-panel { background: #fff; border: 1px solid var(--dx-line); border-radius: 14px; }
-.dx-panel--flush { overflow: hidden; }
-.dx-panel-pad { padding: 9px 11px 10px; }
-.dx-panel-head { display: flex; align-items: center; gap: 8px; }
-.dx-panel-head h2 {
-  margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: var(--dx-blue);
+/* ---------------------------------------------------------- page layout */
+/* flex: none -- the screen puts the page in a flex column, which shrank it
+   to the window's height and let the rest of the page spill out below its
+   own background. The page, not a card, so the warning on .dx-root--card
+   about flex-shrink does not apply. */
+.dx-page { container: dxpage / inline-size; flex: none; }
+.dx-layout, .dx-side, .dx-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@container dxpage (min-width: 1080px) {
+  .dx-layout { display: grid; grid-template-columns: minmax(360px, 400px) minmax(0, 1fr); align-items: start; gap: 16px; }
+  .dx-side { position: sticky; top: 10px; }
 }
-.dx-panel-head .dx-note { font-size: 10px; color: var(--dx-mute); white-space: nowrap; }
+
+/* ---------------------------------------------------------- panel shells */
+.dx-stack { display: flex; flex-direction: column; gap: 10px; }
+.dx-panel { background: #fff; border: 1px solid var(--dx-line); border-radius: 18px; box-shadow: var(--dx-shadow); }
+.dx-panel--flush { overflow: hidden; }
+.dx-panel-pad { padding: 10px 14px 12px; }
+.dx-panel-head { display: flex; align-items: center; gap: 8px; }
+/* The doctor popup's section title: an indigo bar, then the name. */
+.dx-panel-head h2 {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0;
+  font-size: 14px; font-weight: 800; line-height: 20px; letter-spacing: -.01em; color: var(--dx-ink);
+}
+.dx-panel-head h2::before {
+  content: ""; flex: none; width: 4px; height: 16px; border-radius: 2px; background: var(--dx-blue);
+}
+.dx-panel-head .dx-note { font-size: 11px; color: var(--dx-mute); white-space: nowrap; }
 
 /* -------------------------------------------------------------- coverage */
 .dx-cov { position: relative; margin-top: 9px; }
@@ -375,7 +421,7 @@ const styles = String.raw`
   position: relative; display: grid; place-items: center; width: 38px; height: 38px;
   border-radius: 50%; background: var(--dx-blue); box-shadow: 0 0 0 4px #fff, 0 0 0 6px var(--dx-blue-band);
 }
-.dx-cov-ring b { font-size: 15px; font-weight: 800; color: #fff; line-height: 1; }
+.dx-cov-ring b { font-size: 14px; font-weight: 800; letter-spacing: -.02em; color: #fff; line-height: 1; }
 .dx-cov-ring i {
   position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center;
   width: 15px; height: 15px; border-radius: 50%; background: #fff; border: 1px solid var(--dx-blue-line);
@@ -463,6 +509,9 @@ const styles = String.raw`
 .dx-legend button.dx-off span { color: var(--dx-faint); }
 .dx-legend button.dx-off b { font-weight: 700; color: var(--dx-faint); }
 .dx-chart-foot { margin: 7px 0 0; font-size: 10px; color: var(--dx-mute); }
+.dx-xlab { display: block; white-space: nowrap; }
+.dx-xaxis > div { overflow: visible; display: flex; justify-content: center; }
+.dx-root--compact .dx-legend button { min-height: 28px; padding: 0 9px; gap: 6px; }
 
 /* -------------------------------------------------------- data / activity */
 .dx-switchbar {
@@ -652,12 +701,14 @@ const styles = String.raw`
 .dx-root--compact .dx-row-first { padding: 8px 7px; gap: 5px; }
 .dx-root--compact .dx-row-first span { font-size: 11px; }
 .dx-root--compact .dx-cell { padding: 8px 7px; font-size: 10.5px; }
+.dx-root--compact .dx-totrow-first, .dx-root--compact .dx-totcell { padding: 8px 6px; font-size: 10.5px; }
 .dx-root--compact .dx-subrow-first { padding: 7px 7px 7px 18px; }
 .dx-root--compact .dx-scroll { max-height: 340px; }
 /* 13px each side is 26px of a 390px screen -- about a third of a column. */
 .dx-root--compact .dx-tablewrap { padding-left: 5px; padding-right: 5px; }
 
 .dx-root--compact .dx-veil { align-items: flex-end; padding: 0; }
+.dx-sheet.dx-sheet.dx-sheet:focus, .dx-sheet.dx-sheet.dx-sheet:focus-visible { outline: none; }
 .dx-sheet {
   width: 100%; background: #fff; border: 1px solid var(--dx-line);
   box-shadow: 0 18px 44px rgba(16, 24, 40, .24); border-radius: 16px;

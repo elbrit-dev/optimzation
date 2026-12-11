@@ -155,7 +155,8 @@ const Navigation = ({
   }, [resolvedItems]);
 
   const router = useRouter();
-  const pathname = usePathname();
+  // null on a dynamic-route page (pages router) until the router is ready
+  const pathname = usePathname() || '';
   const [activeIndex, setActiveIndex] = useState(null);
   // Always start with false to match server render, then update on client
   const [isMobile, setIsMobile] = useState(false);

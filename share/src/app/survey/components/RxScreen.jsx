@@ -4,14 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Icon, Sheet, cx } from '@/design-system';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxDupText, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
 import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
-import { RxFound, RxTable, rxTotalRow } from './RxTable';
+import { RxFound, RxQty as RxQtyRead, RxTable, rxTotalRow } from './RxTable';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
@@ -176,7 +176,7 @@ function Thumb({ src, state, onOpen, label, small = false }) {
       </span>
     ) : state === 'doctor' ? (
       <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-[#d48806] text-12 font-bold leading-none text-on-brand">!</span>
-    ) : state === 'notfound' || state === 'error' ? (
+    ) : state === 'notfound' || state === 'error' || state === 'dup' ? (
       <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-danger-text text-on-brand">
         <Icon name="times" size="var(--fs-8, 8px)" />
       </span>
@@ -327,19 +327,13 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
           {has ? changeLabel : 'Choose doctor'}
         </button>
       ) : showChips ? (
-        /* 4 Dec 2026 · no doctor yet: what the photo says on one line, then the closest doctors as tiles in one row (swipe
+        /* 4 Dec 2026 · no doctor yet: "No doctor matched" (10 Dec) on one line, then the closest doctors as tiles in one row (swipe
            it sideways; the AI's closest first), and Search at the end — one tap, no scrolling down the card */
         <div className="flex flex-col gap-2">
           <div className="flex min-w-0 items-center gap-2 rounded-xl bg-warning-wash px-2.5 py-1.5">
             <Icon name="user-plus" size="var(--fs-14, 14px)" className="shrink-0 text-pending-text" />
             <span className="min-w-0 truncate text-12 font-medium leading-4 text-pending-text">
-              {read ? (
-                <>
-                  Says <b className="font-semibold">“{read}”</b> · not one of your doctors
-                </>
-              ) : (
-                'Name not readable on the photo'
-              )}
+              {read ? 'No doctor matched' : 'Name not readable on the photo'}
             </span>
           </div>
           <div role="listbox" aria-label="Your closest doctors" className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -517,7 +511,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
 /* one photo not sent yet: what the AI found, the doctor, and what is left to do */
 /* bare (3 Dec 2026): only what is left to do, for a card in the Cards deck — the deck card already shows the photo,
    the doctor and the product line */
-function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false, bare = false }) {
+function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false, bare = false, apOn = true }) {
   const s = rxState(it);
   const read = rxReadName(it);
   const found = rxFound(it);
@@ -635,7 +629,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
   const say =
     s === 'doctor'
       ? read
-        ? `It says “${read}”, but none of your doctors fit. Choose the doctor:`
+        ? 'No doctor matched. Choose the doctor:'
         : 'Name not readable. Choose the doctor:'
       : aiPick && fit > 1 && read
         ? `It says “${read}”. Change the doctor if it’s wrong.`
@@ -666,7 +660,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       {it.anyway && found !== true ? (
         <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
           <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-          <span className="min-w-0 flex-1">Goes marked “{product} not found”. Your manager checks it.</span>
+          <span className="min-w-0 flex-1">Goes marked “{product} not found”.{apOn ? ' Your manager checks it.' : ''}</span>
           <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
             Undo
           </button>
@@ -704,7 +698,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       {it.anyway && found !== true ? (
         <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
           <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-          <span className="min-w-0 flex-1">Goes marked “{product} not found”. Your manager checks it.</span>
+          <span className="min-w-0 flex-1">Goes marked “{product} not found”.{apOn ? ' Your manager checks it.' : ''}</span>
           <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
             Undo
           </button>
@@ -774,11 +768,12 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
 
 /* nothing on the phone yet: one card — what happens to a photo, and the one button, Photo.
    more = some were sent already (the words say "next" instead of "first") */
-function FirstPhoto({ product, disabled, onPhoto, more = false }) {
+function FirstPhoto({ product, disabled, onPhoto, more = false, apOn = true }) {
   const steps = [
     ['camera', 'Photo', 'One prescription per photo'],
     ['search', 'It’s read', `The doctor and ${product || 'the product'} are found`],
-    ['send', 'You send', 'Your manager approves'],
+    /* 11 Dec 2026 · no approval on the survey: nobody approves it */
+    ['send', 'You send', apOn ? 'Your manager approves' : 'It counts as soon as it’s sent'],
   ];
   return (
     <section
@@ -820,6 +815,7 @@ function FirstPhoto({ product, disabled, onPhoto, more = false }) {
 
 /* the not-found box ("Rep 5"): what the AI read, and Retake / Send it anyway / decide later */
 function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
+  const apOn = rx?.approval == null ? true : Boolean(rx.approval); /* 11 Dec 2026 · no approval: nobody checks it */
   const product = rx?.label || rx?.product || 'the product';
   const open = Boolean(it);
   const read = it ? rxReadName(it) : '';
@@ -836,7 +832,7 @@ function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <Sheet.Title>{rx?.nf_title || `${product} not found`}</Sheet.Title>
                   <p className="text-13 leading-[18px] text-ds-secondary">
-                    {rx?.nf_text || `${product} isn’t on this prescription. Send it anyway? Your manager will check it.`}
+                    {rx?.nf_text || `${product} isn’t on this prescription. Send it anyway?${apOn ? ' Your manager will check it.' : ''}`}
                   </p>
                 </div>
               </div>
@@ -876,7 +872,7 @@ function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
                   <Icon name="send" className="shrink-0" />
                   <span className="flex flex-col gap-px">
                     <b className="text-16 font-medium leading-[21px]">Yes, send it anyway</b>
-                    <span className="text-12 leading-4 text-ds-secondary">Your manager checks it. It goes marked “{product} not found”.</span>
+                    <span className="text-12 leading-4 text-ds-secondary">{apOn ? 'Your manager checks it. ' : ''}It goes marked “{product} not found”.</span>
                   </span>
                 </button>
                 <button type="button" onClick={onClose} className="flex min-h-9 items-center self-center text-14 text-brand-text">
@@ -988,6 +984,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const campaign = survey.campaign;
   const rx = survey.rx || {};
   const product = rx.label || rx.product || 'the product';
+  /* 10 Dec 2026 · the survey's approval (the ERP says: rx.approval 1 / 0); off, a sent one is done — nobody checks it */
+  const apOn = rx.approval == null ? true : Boolean(rx.approval);
   const { items, ref, put, patch } = useRx(api, campaign, user);
   const thumbs = useThumbs(items);
   const [view, setView] = useState('todo');
@@ -996,6 +994,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const [peek, setPeek] = useState(null); /* the row opened as a card */
   const [peekMi, setPeekMi] = useState({}); /* the photo shown on each card (a doctor's card has several) */
   const [heroBig, setHeroBig] = useState(null);
+  /* 10 Dec 2026 · a card open in one view never carries over to the other (To do and History have their own cards) */
+  useEffect(() => {
+    setPeek(null);
+    setHeroBig(null);
+  }, [view]);
   const [armDel, setArmDel] = useState(null); /* the photo whose Remove was tapped once (tap again to remove) */
   useEffect(() => {
     if (!armDel) return undefined;
@@ -1211,6 +1214,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             state: r.state || '',
             why: r.why || '',
             fields: r.fields && typeof r.fields === 'object' ? r.fields : {},
+            /* 11 Dec 2026 · already in this survey (the same file / picture): "Already sent", Remove */
+            ...(r.dup && typeof r.dup === 'object' ? { dup: r.dup } : {}),
           };
           if (r.skipped || r.failed) patch(x.id, { step: 'failed', read: null });
           else patch(x.id, { step: 'done', read });
@@ -1285,7 +1290,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const c = useMemo(() => rxCounts(items, survey.rows), [items, survey.rows]);
   const groups = useMemo(() => rxGroups(items), [items]);
   const readyN = groups.reduce((n, g) => n + g.items.length, 0);
-  const needItems = items.filter((x) => ['notfound', 'doctor', 'error'].includes(rxState(x)));
+  const needItems = items.filter((x) => ['dup', 'notfound', 'doctor', 'error'].includes(rxState(x)));
   const readingItems = items.filter((x) => rxState(x) === 'reading');
   const readyItems = items.filter((x) => rxState(x) === 'ready');
   const needN = needItems.length + back.length;
@@ -1437,7 +1442,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     try {
       await sendGroup(d.name, d.label, its);
       await onChanged?.();
-      say(`Sent: ${d.label}${its.length > 1 ? ` · ${its.length} prescriptions` : ''}. Your manager checks it next.`);
+      say(`Sent: ${d.label}${its.length > 1 ? ` · ${its.length} prescriptions` : ''}.${apOn ? ' Your manager checks it next.' : ''}`);
       return true;
     } catch (e) {
       its.forEach((x) => patch(x.id, { sending: 0 }));
@@ -1466,7 +1471,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     try {
       await sendGroup(it.doctor.name, it.doctor.label, [it]);
       await onChanged?.();
-      say(`Sent: ${it.doctor.label}. Your manager checks it next.`);
+      say(`Sent: ${it.doctor.label}.${apOn ? ' Your manager checks it next.' : ''}`);
       return true;
     } catch (e) {
       patch(it.id, { sending: 0 });
@@ -1491,7 +1496,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     setSending(false);
     if (n) {
       await onChanged?.();
-      say(`${n} sent for approval. Your manager checks ${n === 1 ? 'it' : 'them'} next.`);
+      say(apOn ? `${n} sent for approval. Your manager checks ${n === 1 ? 'it' : 'them'} next.` : `${n} sent.`);
       setView('history');
       setSel('all');
     }
@@ -1571,6 +1576,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       api={api}
       campaign={campaign}
       product={product}
+      apOn={apOn}
       it={it}
       big={big}
       thumb={thumbs[it.id]}
@@ -1872,7 +1878,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       });
     return [...by.values()];
   })();
-  const hWaiting = hResp.filter((g) => g.status !== 'approved' && g.status !== 'rejected');
+  const hWaiting = hResp.filter((g) => g.status !== 'approved' && g.status !== 'rejected' && g.status !== 'sent');
   const hTabs = [
     { id: 'all', label: 'All', n: back.length + hResp.length },
     { id: 'back', label: 'Sent back', n: back.length, hot: true },
@@ -1882,54 +1888,36 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   ].filter((t) => t.id === 'all' || t.n);
   const hOn = hTabs.some((t) => t.id === hTab) ? hTab : 'all';
   /* 4 Dec 2026 · a sent doctor's answer in History: its photos on a stack, the doctor, how many and when it went, where
-     it is now; opened: the photos (story style), each photo's checks, and its way — Sent → with the approver → Approved /
-     Rejected (by whom, when, why) */
+     it is now. 10 Dec 2026 · tapped, it opens as a card (Blinkit style, as To do's — sentBody / sentBar): the photos on
+     top, the doctor big, its way — Sent → with the approver → Approved / Rejected (by whom, when, why) — and the
+     prescription as it was sent. A survey with no approval: just Sent (done, nobody checks it). */
   const hhmm = (at) => (/\d{2}:\d{2}/.exec(String(at || '').slice(10)) || [''])[0];
-  const sentRow = (g) => {
-    const key = `sent:${g.key}`;
-    const open = openRow === key;
-    const n = g.files.length;
-    const k = open ? openMi % n : 0;
-    const m = g.files[k].rx || {};
-    const last = g.files[0].rx || {};
+  const hState = (g) => {
     const ap = g.row.approval || {};
     const role = ap.role || '';
-    const st =
-      g.status === 'approved'
-        ? ['bg-success-wash text-approved-text', 'check-circle', ap.auto ? 'Approved · AI' : 'Approved']
-        : g.status === 'rejected'
-          ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected']
+    return g.status === 'approved'
+      ? ['bg-success-wash text-approved-text', 'check-circle', ap.auto ? 'Approved · AI' : 'Approved']
+      : g.status === 'rejected'
+        ? ['bg-danger-wash text-danger-text', 'times-circle', 'Rejected']
+        : g.status === 'sent'
+          ? ['bg-success-wash text-approved-text', 'check-circle', 'Sent']
           : ['bg-brand-tint text-brand-text', 'clock', role ? `With ${role}` : 'Waiting'];
+  };
+  const hSentAt = (g) => g.files[0].rx?.at || g.row.submitted_on;
+  const sentRow = (g) => {
+    const key = `sent:${g.key}`;
+    const n = g.files.length;
+    const last = g.files[0].rx || {};
+    const st = hState(g);
     const name = g.row.subject?.label || 'A doctor';
-    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found)).length;
-    const sentAt = last.at || g.row.submitted_on;
+    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found) || f.rx?.dup).length;
+    const sentAt = hSentAt(g);
     const meta = [n > 1 ? `${n} prescriptions` : last.date ? `Dated ${last.date}` : '', hhmm(sentAt) ? `sent ${hhmm(sentAt)}` : rxWhen(sentAt, today)].filter(Boolean).join(' · ');
-    const chip = 'inline-flex h-6 items-center gap-1 rounded-full px-2 text-11 font-semibold';
-    /* its way: three steps, the one it is at marked */
-    const done = g.status === 'approved' || g.status === 'rejected';
-    const steps = [
-      { label: 'Sent', sub: rxWhen(sentAt, today).replace(/^sent /, ''), tone: 'done' },
-      { label: role ? `With ${role}` : 'With approver', sub: done ? '' : 'checking now', tone: done ? 'done' : 'now' },
-      done
-        ? {
-            label: g.status === 'approved' ? 'Approved' : 'Rejected',
-            sub: [ap.by_name || (ap.auto ? 'AI' : ''), rxWhen(ap.at, today).replace(/^sent /, '')].filter(Boolean).join(' · '),
-            tone: g.status === 'approved' ? 'done' : 'bad',
-          }
-        : { label: 'Approved', sub: '', tone: 'next' },
-    ];
-    const dot = { done: 'bg-approved-text', now: 'bg-brand-fill ring-4 ring-brand-tint', bad: 'bg-danger-text', next: 'bg-line-strong' };
     return (
-      <div key={g.key} className={cx(TILE, open ? OPENED : 'border-line')}>
+      <div key={g.key} data-peek={key} className={cx(TILE, 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => rowOpen(key)}
-            aria-label={`${name}, ${st[2]}. ${open ? 'Close' : 'Open'} it`}
-            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left"
-          >
-            <StackThumb src={photos.get(g.files[0].url)} n={n} state={g.status === 'rejected' ? 'notfound' : g.status === 'approved' ? 'ready' : undefined} />
+          <button type="button" onClick={() => openPeek(key)} aria-label={`${name}, ${st[2]}. Open it`} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left">
+            <StackThumb src={photos.get(g.files[0].url)} n={n} state={g.status === 'rejected' ? 'notfound' : g.status === 'approved' || g.status === 'sent' ? 'ready' : undefined} />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
                 <span className="truncate">{name}</span>
@@ -1945,67 +1933,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             {st[2]}
           </span>
         </div>
-        {open ? (
-          <div className={cx('flex flex-col gap-2.5 border-t border-line px-2.5 pb-2.5 pt-2.5', L.rowIn)}>
-            {/* its way */}
-            <ol aria-label="Where it is" className="m-0 flex list-none items-start p-0">
-              {steps.map((s, i) => (
-                <li key={s.label} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center">
-                  <span className="flex w-full items-center">
-                    <span className={cx('h-px flex-1', i === 0 ? 'bg-transparent' : steps[i - 1].tone === 'next' || s.tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
-                    <span className={cx('size-2.5 shrink-0 rounded-full', dot[s.tone])} />
-                    <span className={cx('h-px flex-1', i === steps.length - 1 ? 'bg-transparent' : s.tone === 'next' || steps[i + 1].tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
-                  </span>
-                  <span className={cx('max-w-full truncate px-1 text-11 font-semibold leading-4', s.tone === 'next' ? 'text-ds-muted' : s.tone === 'bad' ? 'text-danger-text' : 'text-heading')}>
-                    {s.label}
-                  </span>
-                  {s.sub ? <span className="-mt-1 max-w-full truncate px-1 text-10 leading-4 text-ds-secondary">{s.sub}</span> : null}
-                </li>
-              ))}
-            </ol>
-            {g.status === 'rejected' && ap.note ? (
-              <p className="m-0 flex items-start gap-1.5 rounded-lg bg-danger-wash px-2.5 py-1.5 text-12 leading-4 text-danger-text">
-                <Icon name="comment" size="var(--fs-10, 10px)" className="mt-[3px] shrink-0" />
-                <span>“{ap.note}”</span>
-              </p>
-            ) : null}
-            <RxViewer media={sentMedia(g.files, name)} index={k} onIndex={setOpenMi} />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {n > 1 ? (
-                <span className="text-12 font-semibold tabular-nums text-ds-secondary">
-                  Photo {k + 1} of {n}
-                </span>
-              ) : null}
-              {m.date ? (
-                <span className="text-12 tabular-nums text-ds-secondary">
-                  {n > 1 ? '· ' : ''}Dated {m.date}
-                </span>
-              ) : null}
-              {m.anyway || (m.checked && !m.found) ? (
-                <span className={cx(chip, 'bg-warning-wash text-pending-text')}>
-                  <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0" />
-                  Sent anyway · {product} not found
-                </span>
-              ) : (
-                <span className={cx(chip, 'bg-success-wash text-approved-text')}>
-                  <Icon name="check-circle" size="var(--fs-10, 10px)" className="shrink-0" />
-                  {product} found
-                </span>
-              )}
-              {m.how === 'ai' ? (
-                <span className={cx(chip, 'bg-brand-tint text-brand-text')}>
-                  <Icon name="sparkles" size="var(--fs-10, 10px)" className="shrink-0" />
-                  AI matched
-                </span>
-              ) : m.how === 'rep' ? (
-                <span className={cx(chip, 'bg-sunken text-ds-secondary')}>
-                  <Icon name="user" size="var(--fs-10, 10px)" className="shrink-0" />
-                  Picked by you
-                </span>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
       </div>
     );
   };
@@ -2028,11 +1955,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       <span className="font-semibold tabular-nums text-ds-muted">{n}</span>
     </h3>
   );
+  /* 10 Dec 2026 · History's cards, in the list's order (a sent-back answer's card, as in To do; a sent one's) */
+  const hEntries = [];
   const hRows = (() => {
     const out = [];
     if ((hOn === 'all' || hOn === 'back') && back.length) {
       if (hOn === 'all') out.push(hHead('back', 'Sent back · redo', back.length));
-      back.forEach((r) => out.push(backRow(r)));
+      back.forEach((r) => {
+        out.push(backRow(r));
+        hEntries.push({ id: `back:${r.response}`, r });
+      });
     }
     if (hOn !== 'back') {
       const list = hOn === 'all' ? hResp : hOn === 'waiting' ? hWaiting : hResp.filter((g) => g.status === hOn);
@@ -2044,7 +1976,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       });
       days.forEach((x) => {
         out.push(hHead(x.d || 'earlier', dayName(x.d), x.gs.length));
-        x.gs.forEach((g) => out.push(sentRow(g)));
+        x.gs.forEach((g) => {
+          out.push(sentRow(g));
+          hEntries.push({ id: `sent:${g.key}`, s: g });
+        });
       });
     }
     return out;
@@ -2064,10 +1999,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ? ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
           ? ['text-danger-text', 'times-circle', 'Didn’t upload']
+          : st === 'dup'
+            ? ['text-danger-text', 'times-circle', rxDupText(it.read?.dup)]
           : st === 'notfound'
             ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
-              ? ['text-pending-text', 'user-plus', read ? `Says “${read}”` : 'Name not readable']
+              ? ['text-pending-text', 'user-plus', read ? 'No doctor matched' : 'Name not readable']
               : it.anyway && found !== true
                 ? ['text-pending-text', 'flag', 'Sending anyway']
                 : ['text-approved-text', 'check-circle', product];
@@ -2105,6 +2042,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(QUICK, 'bg-success-wash text-approved-text')}>
               <Icon name="send" size="var(--fs-12, 12px)" />
               Send
+            </button>
+          ) : st === 'dup' ? (
+            <button type="button" onClick={() => removeIds([it.id])} aria-label={`Remove: ${title}, already sent`} className={cx(QUICK, 'bg-danger-wash text-danger-text')}>
+              <Icon name="trash" size="var(--fs-12, 12px)" />
+              Remove
             </button>
           ) : st === 'notfound' && it.doctor ? (
             <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(QUICK, 'bg-warning-wash text-pending-text')}>
@@ -2255,7 +2197,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
 
   /* 5 Dec 2026 · A ROW AS A CARD (Blinkit style, PeekCards): the photo on top, the doctor big, what it needs in white
      sections, Retake / Remove as rows, and the one thing to do in the bar at the bottom */
-  const peekEntries = listOrder.map((x) => deckEntries.find((d) => d.id === x.key)).filter(Boolean);
+  /* 10 Dec 2026 · in History, its own cards (hEntries) */
+  const peekEntries = history ? hEntries : listOrder.map((x) => deckEntries.find((d) => d.id === x.key)).filter(Boolean);
   const catOfKey = new Map(listEntries.map((x) => [x.key, x.cat]));
   const peekIdx = (() => {
     if (!peek) return -1;
@@ -2263,12 +2206,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     return i >= 0 ? i : Math.min(peekAt.current, peekEntries.length - 1);
   })();
   if (peekIdx >= 0) peekAt.current = peekIdx;
-  const peekPhotos = (e) => (e.r ? toDeckCard(e).media : e.g ? e.g.its : [e.it]);
+  const peekPhotos = (e) => (e.s ? sentMedia(e.s.files, e.s.row.subject?.label || 'A doctor') : e.r ? toDeckCard(e).media : e.g ? e.g.its : [e.it]);
   const peekCur = (e) => {
     const ps = peekPhotos(e);
     return ps[(peekMi[e.id] || 0) % Math.max(1, ps.length)] || null;
   };
-  const peekTitle = (e) => (e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : rxState(e.it) === 'reading' ? 'Reading the photo…' : e.it.doctor?.label || 'Which doctor is it?');
+  const peekTitle = (e) => (e.s ? e.s.row.subject?.label || 'A doctor' : e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : rxState(e.it) === 'reading' ? 'Reading the photo…' : e.it.doctor?.label || 'Which doctor is it?');
   /* THE PHOTO at the card's top — the photo is its own control, no words on it: a tap and it grows in the card (dark
      around it, to read it clearly), a tap again and it settles back. Grown: double tap / pinch / ctrl + wheel / + − zoom
      in place, drag to look around (zoomed in, a tap never shrinks it). The same picture in both sizes, so it grows
@@ -2278,7 +2221,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const ps = peekPhotos(e);
     const n = ps.length;
     const k = (peekMi[e.id] || 0) % Math.max(1, n);
-    const src = e.r ? ps[k]?.src : thumbs[ps[k]?.id];
+    const src = e.r || e.s ? ps[k]?.src : thumbs[ps[k]?.id];
     const reading = e.it && rxState(e.it) === 'reading';
     const grown = heroBig === e.id && Boolean(src);
     /* grown: one tap shrinks it, but a second tap soon after is a double tap (the zoom's) — wait for it */
@@ -2335,12 +2278,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               style={{ transform: `translate3d(${-k * 100}%, 0, 0)`, transition: `transform 380ms cubic-bezier(0.22, 1, 0.36, 1)` }}
             >
               {ps.map((x, i) => {
-                const sx = e.r ? x?.src : thumbs[x?.id];
+                const sx = e.r || e.s ? x?.src : thumbs[x?.id];
                 const pic = (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={sx}
-                    alt={e.r ? 'The photo that was sent' : `Prescription ${i + 1} of ${n}`}
+                    alt={e.r ? 'The photo that was sent' : e.s ? x?.alt || `Prescription ${i + 1} of ${n}` : `Prescription ${i + 1} of ${n}`}
                     draggable={false}
                     className={cx('absolute inset-0 size-full select-none object-contain transition-[filter]', SMOOTH, grown ? 'drop-shadow-[0_18px_40px_rgba(0,0,0,0.55)]' : '')}
                   />
@@ -2421,7 +2364,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     );
   };
   const peekTools = (e, me, look = 'glass') => {
-    if (e.r) return null;
+    if (e.r || e.s) return null;
     const it = peekCur(e);
     if (!it || rxState(it) === 'reading') return null;
     return (
@@ -2476,7 +2419,132 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       {end ? <div className="shrink-0 self-center">{end}</div> : null}
     </div>
   );
+  /* 10 Dec 2026 · A SENT ANSWER AS A CARD (History, Blinkit style as To do's): the photos on top (peekHero), then who it
+     is and where it is now, its way (Sent → with the approver → Approved / Rejected; no approval: just Sent), why it was
+     rejected, and the prescription as it was sent — read only, nothing to do on it */
+  const sentOk = (f) => !(f?.rx?.anyway || (f?.rx?.checked && !f?.rx?.found));
+  const sentBody = (g, kk) => {
+    const ap = g.row.approval || {};
+    const role = ap.role || '';
+    const n = g.files.length;
+    const k = kk % Math.max(1, n);
+    const m = g.files[k]?.rx || {};
+    const st = hState(g);
+    const name = g.row.subject?.label || 'A doctor';
+    const sentAt = hSentAt(g);
+    const done = g.status === 'approved' || g.status === 'rejected';
+    const steps =
+      g.status === 'sent'
+        ? []
+        : [
+            { label: 'Sent', sub: rxWhen(sentAt, today).replace(/^sent /, ''), tone: 'done' },
+            { label: role ? `With ${role}` : 'With approver', sub: done ? '' : 'checking now', tone: done ? 'done' : 'now' },
+            done
+              ? {
+                  label: g.status === 'approved' ? 'Approved' : 'Rejected',
+                  sub: [ap.by_name || (ap.auto ? 'AI' : ''), rxWhen(ap.at, today).replace(/^sent /, '')].filter(Boolean).join(' · '),
+                  tone: g.status === 'approved' ? 'done' : 'bad',
+                }
+              : { label: 'Approved', sub: '', tone: 'next' },
+          ];
+    const dot = { done: 'bg-approved-text', now: 'bg-brand-fill ring-4 ring-brand-tint', bad: 'bg-danger-text', next: 'bg-line-strong' };
+    const good = g.status === 'approved' || g.status === 'sent';
+    const tone = good ? 'text-approved-text' : g.status === 'rejected' ? 'text-danger-text' : 'text-brand-text';
+    const dotc = good ? 'bg-approved-text' : g.status === 'rejected' ? 'bg-danger-text' : 'bg-brand-fill';
+    const ok = sentOk(g.files[k]);
+    const differs = m.read && String(m.read).replace(/[^a-z]/gi, '').toLowerCase() !== String(name).replace(/[^a-z]/gi, '').toLowerCase();
+    const docFoot = [m.how === 'ai' ? 'AI matched' : m.how === 'rep' ? 'Picked by you' : '', differs ? `The photo says “${m.read}”` : ''].filter(Boolean).join(' · ');
+    return (
+      <>
+        {/* who it is, where it is now */}
+        <div className="px-1 pt-0.5">
+          <p className={cx('m-0 flex items-center gap-1.5 text-12 font-semibold', tone)}>
+            <span aria-hidden="true" className={cx('size-1.5 rounded-full', dotc)} />
+            {st[2]}
+            {n > 1 ? (
+              <span className="font-medium text-ds-muted">
+                · Photo {k + 1} of {n}
+              </span>
+            ) : null}
+          </p>
+          <div className="mt-1 flex items-start gap-3">
+            <h2 className="m-0 min-w-0 flex-1 text-[22px] font-bold leading-7 tracking-[-0.01em] text-heading [overflow-wrap:anywhere]">{name}</h2>
+          </div>
+          <p className="m-0 mt-0.5 text-13 text-ds-secondary">{[n > 1 ? `${n} prescriptions` : '1 prescription', rxWhen(sentAt, today)].filter(Boolean).join(' · ')}</p>
+        </div>
+        {/* its way */}
+        {steps.length ? (
+          <div className={cx(LIST, 'px-1 py-3')}>
+            <ol aria-label="Where it is" className="m-0 flex list-none items-start p-0">
+              {steps.map((x, i) => (
+                <li key={x.label} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center">
+                  <span className="flex w-full items-center">
+                    <span className={cx('h-px flex-1', i === 0 ? 'bg-transparent' : steps[i - 1].tone === 'next' || x.tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
+                    <span className={cx('size-2.5 shrink-0 rounded-full', dot[x.tone])} />
+                    <span className={cx('h-px flex-1', i === steps.length - 1 ? 'bg-transparent' : x.tone === 'next' || steps[i + 1].tone === 'next' ? 'bg-line' : 'bg-approved-text/40')} />
+                  </span>
+                  <span className={cx('max-w-full truncate px-1 text-11 font-semibold leading-4', x.tone === 'next' ? 'text-ds-muted' : x.tone === 'bad' ? 'text-danger-text' : 'text-heading')}>{x.label}</span>
+                  {x.sub ? <span className="-mt-1 max-w-full truncate px-1 text-10 leading-4 text-ds-secondary">{x.sub}</span> : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+        {g.status === 'rejected' && ap.note ? (
+          <p className="m-0 flex items-start gap-1.5 rounded-xl bg-danger-wash px-3 py-2 text-13 leading-5 text-danger-text">
+            <Icon name="comment" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
+            <span>“{ap.note}”</span>
+          </p>
+        ) : null}
+        {/* 11 Dec 2026 · the same prescription as one already sent (doctor + date + product line + patient): sent, marked */}
+        {m.dup ? (
+          <p className="m-0 flex items-start gap-1.5 rounded-xl bg-warning-wash px-3 py-2 text-13 leading-5 text-pending-text">
+            <Icon name="flag" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
+            <span>{rxDupText(m.dup, 'Possible duplicate · the same prescription was sent')}</span>
+          </p>
+        ) : null}
+        {/* the prescription, as it was sent */}
+        <RxTable
+          rows={[
+            { key: 'p', label: product, ok, value: <RxFound found={ok} anyway={Boolean(m.anyway)} />, end: ok && m.qty != null ? <RxQtyRead n={m.qty} /> : null },
+            { key: 'd', label: 'Doctor', ok: true, value: name, foot: docFoot ? <span className="text-ds-muted">{docFoot}</span> : null },
+            { key: 't', label: 'Date on it', ok: Boolean(m.date), value: m.date || '—' },
+            n > 1
+              ? rxTotalRow({
+                  n,
+                  have: g.files.filter(sentOk).length,
+                  total: g.files.reduce((t, f) => t + (sentOk(f) ? Number(f.rx?.qty) || 0 : 0), 0),
+                  uncounted: g.files.filter((f) => sentOk(f) && f.rx?.qty == null).length,
+                  product,
+                })
+              : null,
+          ]}
+        />
+      </>
+    );
+  };
+  /* its bar: how many and the total, and where it is (nothing to do on a sent one) */
+  const sentBar = (g) => {
+    const st = hState(g);
+    const n = g.files.length;
+    const qty = g.files.reduce((t, f) => t + (sentOk(f) ? Number(f.rx?.qty) || 0 : 0), 0);
+    return (
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="m-0 truncate text-14 font-bold leading-5 text-heading">
+            {n} prescription{n === 1 ? '' : 's'}
+          </p>
+          <p className="m-0 truncate text-12 leading-4 text-ds-secondary">{qty ? `Total : ${product} : ${qty}` : rxWhen(hSentAt(g), today)}</p>
+        </div>
+        <span className={cx('inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-14 font-bold', st[0])}>
+          <Icon name={st[1]} size="var(--fs-14, 14px)" />
+          {st[2]}
+        </span>
+      </div>
+    );
+  };
   const peekBody = (e) => {
+    if (e.s) return sentBody(e.s, peekMi[e.id] || 0);
     const cat = catOfKey.get(e.id) || 'need';
     const [word, wordTone, dot] = STATUS[cat] || STATUS.need;
     const it = e.r ? null : peekCur(e);
@@ -2497,6 +2565,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       rows.push(line('why', 'bad', 'comment', b.note ? `“${b.note}”` : 'No reason given', 'Upload a new photo: it replaces the one sent.'));
     } else if (st === 'reading') {
       rows.push(line('read', 'quiet', 'clock', 'Reading the photo…', `Finding the doctor and ${product}`));
+    } else if (st === 'dup') {
+      rows.push(line('dup', 'bad', 'times-circle', rxDupText(it.read?.dup), 'This photo is already in this survey, so it can’t be sent again. Remove it.'));
     } else if (it && st !== 'error') {
       /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
          each changed right there (Change, the date picker, how many), and the card above follows */
@@ -2603,6 +2673,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     );
   };
   const peekBar = (e, me) => {
+    if (e.s) return sentBar(e.s);
     const g = e.g;
     const it = e.it;
     const st = it ? rxState(it) : '';
@@ -2612,7 +2683,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ? g.nf.length
           ? { label: 'Send anyway', on: () => { setNfDoc(g.doctor.name); setNfId(g.nf[0].id); }, cls: 'bg-[#d48806] text-white' }
           : { label: g.its.length > 1 ? `Send ${g.its.length}` : 'Send', on: () => sendDoc(g.its), cls: 'bg-brand-fill text-on-brand' }
-        : st === 'ready'
+        : st === 'dup'
+          ? { label: 'Remove', on: () => { setPeek(null); removeIds([it.id]); }, cls: 'bg-danger-text text-white' }
+          : st === 'ready'
           ? { label: 'Send', on: () => sendOne(it), cls: 'bg-brand-fill text-on-brand' }
           : st === 'notfound' && it.doctor
             ? { label: 'Send anyway', on: () => setNfId(it.id), cls: 'bg-[#d48806] text-white' }
@@ -2631,13 +2704,17 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               ? 'Upload a new photo'
               : qty
                 ? `Total : ${product} : ${qty}`
+                : st === 'dup'
+                  ? rxDupText(it.read?.dup)
                 : st === 'reading'
                   ? 'Reading the photo…'
                   : (g ? g.nf.length : st === 'notfound')
                     ? `${product} not on it`
                     : st === 'doctor'
                       ? 'Choose the doctor first'
-                      : 'Your manager checks it next'}
+                      : apOn
+                        ? 'Your manager checks it next'
+                        : 'Ready to send'}
           </p>
         </div>
         <button
@@ -2647,7 +2724,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           onClick={main.on || undefined}
           className={cx('inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-14 font-bold shadow-[0_8px_18px_-10px_rgba(16,24,40,0.5)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97] disabled:shadow-none', main.cls)}
         >
-          {busy ? <Spinner className="size-4 border-white/40 border-t-white" /> : main.on ? <Icon name={e.r ? 'camera' : 'send'} size="var(--fs-14, 14px)" /> : null}
+          {busy ? <Spinner className="size-4 border-white/40 border-t-white" /> : main.on ? <Icon name={e.r ? 'camera' : st === 'dup' ? 'trash' : 'send'} size="var(--fs-14, 14px)" /> : null}
           {busy ? 'Sending…' : main.label}
         </button>
       </div>
@@ -2923,11 +3000,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </>
         ) : empty ? (
           /* ---- FIRST TIME: one button, Photo ---- */
-          <FirstPhoto product={product} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
+          <FirstPhoto product={product} apOn={apOn} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
         ) : (
           /* ---- TO DO: All, a circle per photo, the photos by what is left to do ---- */
           <>
-            {!items.length ? <FirstPhoto product={product} more disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} /> : null}
+            {!items.length ? <FirstPhoto product={product} more apOn={apOn} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} /> : null}
 
             {items.length && look === 'cards' ? (
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
@@ -3022,6 +3099,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                                 word: 'text-pending-text',
                               }
                             : { label: g.its.length > 1 ? `Send ${g.its.length}` : 'Send', on: approve, tone: 'text-success', word: 'text-success' }
+                          : st === 'dup'
+                            ? { label: 'Remove', on: () => removeIds([it.id]), tone: 'text-danger-text', word: 'text-danger-text', icon: 'trash' }
                           : st === 'ready'
                             ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
                             : nf
@@ -3054,10 +3133,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                     }}
                     empty={
                       readyN
-                        ? { title: 'All checked', text: `${readyN} ready to send. Your manager approves them next.`, action: { label: `Send ${readyN} ready`, onClick: () => setSendAsk(true) } }
+                        ? { title: 'All checked', text: `${readyN} ready to send.${apOn ? ' Your manager approves them next.' : ''}`, action: { label: `Send ${readyN} ready`, onClick: () => setSendAsk(true) } }
                         : {
                             title: 'All sent',
-                            text: 'Your manager approves them next. History shows where each one is.',
+                            text: apOn ? 'Your manager approves them next. History shows where each one is.' : 'History shows each one sent.',
                             action: { label: 'Add photos', onClick: () => setCamera({ redo: null, session: [] }) },
                           }
                     }
@@ -3083,7 +3162,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       <div style={{ height: navOver }} aria-hidden="true" />
 
       <PeekCards
-        open={peekIdx >= 0 && !history}
+        open={peekIdx >= 0}
         frame={rootRef}
         originOf={(id) => rootRef.current?.querySelector(`[data-peek="${CSS.escape(id)}"]`) || null}
         entries={peekEntries}
@@ -3125,7 +3204,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 Send {readyN} prescription{readyN === 1 ? '' : 's'}
               </Sheet.Title>
               <Sheet.Description>
-                {groups.length} doctor{groups.length === 1 ? '' : 's'} · your manager checks them next
+                {groups.length} doctor{groups.length === 1 ? '' : 's'}
+                {apOn ? ' · your manager checks them next' : ''}
               </Sheet.Description>
             </div>
             <Sheet.Close />

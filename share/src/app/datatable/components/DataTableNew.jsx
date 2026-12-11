@@ -60,7 +60,7 @@ import { computeRowStyle, computeColumnStyle, getEffectiveRowRules, getEffective
 import { isJsonArrayOfObjectsString, parseJsonObject } from '../utils/jsonArrayParser';
 import { useTableOperations } from '../contexts/TableOperationsContext';
 import { SlotContext } from './DataSlot';
-import { DataProvider as PlasmicDataProvider } from '@plasmicapp/loader-nextjs';
+import { DataProvider as PlasmicDataProvider } from '../../../lib/dataCtx';
 import MultiselectFilter from './MultiselectFilter';
 import SingleSelectFilter from './SingleSelectFilter';
 import { Chip } from 'primereact/chip';

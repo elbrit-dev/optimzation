@@ -8,7 +8,7 @@ import { queryRegistry } from '@/app/graphql-playground/services/queryRegistry';
 import { createExecutionContext } from '@/app/graphql-playground/utils/query-pipeline';
 import { parseGraphQLVariables } from '@/app/graphql-playground/utils/variableParser';
 import RangePicker from '@/components/RangePicker';
-import { DataProvider as PlasmicDataProvider } from "@plasmicapp/loader-nextjs";
+import { DataProvider as PlasmicDataProvider } from '../../../lib/dataCtx';
 import { Switch } from 'antd';
 import * as Comlink from 'comlink';
 import dayjs from 'dayjs';

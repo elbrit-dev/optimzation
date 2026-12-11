@@ -140,6 +140,22 @@ export function makeClient({ endpointUrl, token, fetchImpl = (...a) => fetch(...
       return up;
     },
     fileUrl: (url) => (url && url.startsWith('/') ? origin + url : url),
+    /* 11 Dec 2026: a PDF drawn in the peek card -- the ERP sends no CORS header on a file, so it comes through the
+       app's /api/erp/claim-file with the user's own token (as Leave does). → a blob URL, or null */
+    async fileBlob(url) {
+      let p = String(url ?? '').trim();
+      if (/^https?:/i.test(p)) {
+        const u = new URL(p);
+        if (u.origin !== origin) return p;
+        p = u.pathname;
+      }
+      if (!/^\/(private\/)?files\//.test(p)) return null;
+      const res = await fetchImpl(`/api/erp/claim-file?endpoint=${encodeURIComponent(endpointUrl)}&path=${encodeURIComponent(decodeURI(p))}`, {
+        headers: { 'x-erp-token': String(token ?? '') },
+      });
+      if (!res.ok) throw new Error(`File not available (${res.status})`);
+      return URL.createObjectURL(await res.blob());
+    },
   };
 }
 

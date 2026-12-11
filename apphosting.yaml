@@ -146,7 +146,7 @@ env:
   - variable: ERP_AI_CHECKER_TOKEN
     # Pinned: App Hosting kept resolving the disabled version 1 after version 2
     # (it@elbrit.org's prod key, 28 Oct 2026) was added. Bump on rotation.
-    secret: erp-ai-checker-token@2
+    secret: erp-ai-checker-token@3
     availability: [RUNTIME]
   - variable: ERP_AI_CHECKER_TOKEN_UAT
     secret: erp-ai-checker-token-uat
@@ -186,14 +186,14 @@ env:
     secret: SENTRY_AUTH_TOKEN
     availability: [BUILD]
 
-  # ── Plasmic + release guard (see plasmic-init.js, scripts/release-guard.js)
-  # "dev" loads the LATEST publish of any tag, so a dev publish in Studio shows
-  # here (after the page's 10-min ISR window) while live stays on "prod".
-  - variable: NEXT_PUBLIC_PLASMIC_TAG
-    value: dev
-  - variable: RELEASE_CHANNEL
-    value: dev
-    availability: [BUILD]
+  # ── Channel: "live" on the prod backend (apphosting.prod.yaml), "test" here
+  # and on previews. Names the installed app ("Elbrit One" vs "Elbrit UAT",
+  # lib/appName.js) and is the maintenance switch's environment. Signing in
+  # uses the ERP pair above; ERP_LOGIN_TOKEN (optional secret) gives
+  # /api/auth/* a key of its own.
+  - variable: NEXT_PUBLIC_APP_CHANNEL
+    value: test
+    availability: [BUILD, RUNTIME]
 
   # Netlify-only switch; meaningless here but mirrored for parity.
   - variable: SECRETS_SCAN_ENABLED

@@ -22,6 +22,7 @@ export {
   releaseLayer,
   setFallback,
   rearmTop,
+  isTopLayer,
   collapseHistory,
   backLeavesApp,
   claimPop,

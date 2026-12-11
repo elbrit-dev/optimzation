@@ -5,8 +5,10 @@
 # seat changing hands or the tree changing is picked up at once.
 #
 #   Privilege Leave   any Active employee of the HR department (never their own)
-#   Sales             skip the applicant's immediate parent seat and take the
-#                     one above it; never above GM (SM / ZSM -> GM). GM -> CEO.
+#   Sales             the applicant's immediate parent seat (BE -> ABM,
+#                     ABM -> RBM, RBM -> SM, SM / ZSM -> GM); never above GM.
+#                     GM -> CEO. (11 Dec 2026, the user: "immediate higher-up";
+#                     it used to skip one level.)
 #   Non-sales         the direct parent seat (BO- seats)
 #   No usable seat    reports_to, up to the first real person
 #   Vacant            a seat with no real holder (none, "Vacant_...", Left, or
@@ -153,12 +155,7 @@ def lr_engine():
                 return {"kind": "sales", "approvers": lr_ceo(), "escalation": [], "approver_seat": None, "escalation_seat": None}
             gm = lr_gm_seat()
             p1 = LR["parent"].get(seat)
-            target = gm
-            if p1 and not lr_is_gm(p1):
-                p2 = LR["parent"].get(p1)
-                if p2:
-                    target = p2
-            a = lr_up_held(target, True) or gm
+            a = (lr_up_held(p1, True) if p1 else None) or gm
             if lr_is_gm(a):
                 return {"kind": "sales", "approvers": LR["holders"].get(a) or [], "escalation": lr_ceo(),
                         "approver_seat": a, "escalation_seat": None}
