@@ -235,11 +235,23 @@ export function kindOf(types, name) {
 }
 
 /**
+ * A Google place name without what follows its first " | ": Google often
+ * gives "Apollo Hospitals Greams Lane | Hospital in Chennai", and only the
+ * part before the bar is the place's name. " - " is left alone (it is often
+ * part of the name, as in "Sri Ramachandra - Porur").
+ */
+export function placeName(s) {
+  const t = String(s ?? "").trim();
+  const i = t.indexOf(" | ");
+  return i > 0 ? t.slice(0, i).trim() : t;
+}
+
+/**
  * One Google suggestion as a search result. Only the name, the address line
  * and the type are known until it is picked (pickPlace reads the rest).
  */
 export function suggestionResult(p) {
-  const name = textOf(p?.mainText) || textOf(p?.text);
+  const name = placeName(textOf(p?.mainText) || textOf(p?.text));
   const m = Number(p?.distanceMeters);
   return {
     name,
@@ -275,8 +287,8 @@ export function placeFromGoogle(place, name) {
     }
     return "";
   };
-  const nm = String(name ?? "").trim();
-  const street = [part("street_number"), part("route")].filter(Boolean).join(" ");
+  const nm = placeName(name);
+  const street =[part("street_number"), part("route")].filter(Boolean).join(" ");
   const area = part("sublocality_level_1", "sublocality", "neighborhood");
   const city = part("locality", "administrative_area_level_3", "sublocality_level_1", "sublocality");
   const lat = latOf(place?.location);

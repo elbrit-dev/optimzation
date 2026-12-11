@@ -232,6 +232,38 @@ async function main() {
     });
   }
 
+  console.log('Google names cut at the first " | "');
+  {
+    const { loc, save } = boot();
+    const BAR = 'Apollo Hospitals Greams Lane | Hospital in Chennai';
+
+    await test('placeName: cut at the first " | " only; " - " and a plain name stay', () => {
+      assert.equal(loc.placeName(BAR), 'Apollo Hospitals Greams Lane');
+      assert.equal(loc.placeName('A | B | C'), 'A');
+      assert.equal(loc.placeName('Sri Ramachandra - Porur'), 'Sri Ramachandra - Porur');
+      assert.equal(loc.placeName('  Kauvery Hospital  '), 'Kauvery Hospital');
+      assert.equal(loc.placeName('A|B'), 'A|B', 'only " | " with spaces');
+      assert.equal(loc.placeName(''), '');
+    });
+
+    await test('the search list shows the cut name', () => {
+      const r = loc.suggestionResult(prediction(BAR, 'Greams Road, Chennai, Tamil Nadu, India', ['hospital']));
+      assert.equal(r.name, 'Apollo Hospitals Greams Lane');
+    });
+
+    await test('the picked place and the save body (address_title) use the cut name', async () => {
+      const pl = { AutocompleteSessionToken: class {}, AutocompleteSuggestion: { fetchAutocompleteSuggestions: async () => ({ suggestions: [] }) } };
+      const b = boot({ env: KEY_ENV, google: { places: pl } });
+      const r = b.loc.suggestionResult(prediction(BAR, 'Greams Road, Chennai, India', ['hospital']));
+      r.pred.toPlace = () => ({ ...CHENNAI_HOSPITAL, fetchFields: async () => {} });
+      const full = await b.loc.pickPlace(r, {});
+      assert.equal(full.name, 'Apollo Hospitals Greams Lane');
+      assert.equal(b.save.saveLocationBody('LEAD-0001', full).address_title, 'Apollo Hospitals Greams Lane');
+      // Even when the long name reaches placeFromGoogle straight.
+      assert.equal(save.saveLocationBody('LEAD-0001', loc.placeFromGoogle(CHENNAI_HOSPITAL, BAR)).address_title, 'Apollo Hospitals Greams Lane');
+    });
+  }
+
   // --------------------------------------------------- (b) the helper's body
   console.log('(b) save_doctor_location body');
   {
