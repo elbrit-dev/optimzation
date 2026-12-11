@@ -9,9 +9,9 @@
  *                                the last 6 months (a "supporting" doctor is
  *                                force-inactivated, as the design shows).
  *   sendInactivation      WRITE  One "MSL Delete Request" per doctor.
- *   createClinicAddress   WRITE  One new Address (Clinic / Hospital) linked to
- *                                the doctor, with its map point and Plus Code
- *                                (clinicAddressDoc builds it).
+ *   createClinicAddress   WRITE  A clinic or hospital for the doctor, through
+ *                                ERP's save_doctor_location helper
+ *                                (saveLocationBody builds what is sent).
  *
  * The two writes are called ONLY when the page's "Save to ERP" setting is on;
  * with it off the callers show their success state with "Demo – not saved".
@@ -65,7 +65,12 @@ function connOf({ erpUrl, authToken }) {
   }
 }
 
-async function rest(conn, path, init, what) {
+/**
+ * One ERP request. `opts.says`: for a 403 or 417 that carries ERP's own words
+ * (_server_messages), show those words; `opts.missing`: the words for a 404
+ * (this ERP does not have the method yet).
+ */
+async function rest(conn, path, init, what, opts = {}) {
   let res;
   try {
     res = await fetch(conn.origin + path, {
@@ -83,6 +88,8 @@ async function rest(conn, path, init, what) {
   }
   if (!res.ok) {
     const said = plain(serverMessage(json));
+    if (opts.says && said && (res.status === 403 || res.status === 417)) throw new SaveError("ERP said: " + said, res.status);
+    if (opts.missing && res.status === 404) throw new SaveError(opts.missing, 404);
     if (res.status === 401 || res.status === 403) {
       throw new SaveError(`ERP doesn't let your login save ${what} yet. Ask the ERP team to allow it.`, res.status);
     }
@@ -274,8 +281,9 @@ export const CLINIC_KINDS = Object.freeze(["Clinic", "Hospital"]);
 const coord = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(6) : "");
 
 /**
- * The ERP Address a new clinic or hospital is saved as -- exactly what
- * createClinicAddress sends, and what demo mode prints in the console:
+ * The ERP Address a new clinic or hospital becomes. It is no longer sent as
+ * it is: saveLocationBody checks the place with it and takes its values
+ * (ERP's save_doctor_location helper makes the Address). Its fields:
  *   address_type   the rep's choice, "Clinic" or "Hospital" (never "Doctor")
  *   address_title  the place's name
  *   address_line1/2, city, state, pincode, country  from the map search
@@ -322,11 +330,76 @@ export function clinicAddressDoc(code, place) {
   return doc;
 }
 
+/* ------------------------------------------------- save_doctor_location */
+
 /**
- * A new clinic or hospital for the doctor: one ERP Address (clinicAddressDoc)
- * linked to the doctor (Lead) in its links table. Any BE may create one.
+ * ERP's helper that saves a doctor's clinic or hospital. It exists on UAT ERP
+ * now; live ERP gets it later, and the app talks to LIVE ERP, so until then
+ * a real save there answers "not found" (Save to ERP is off, so nothing is
+ * sent yet). The helper itself:
+ *   - finds the same place already in ERP (same Google place id, or the same
+ *     name and type within about 50 m) and links the doctor to it instead of
+ *     making a second Address;
+ *   - links the doctor (Lead), writes the Plus Code, and ticks the Lead's
+ *     custom_address_created.
+ * It answers { message: { status: "created" | "linked" | "already_linked",
+ * address, doctor } }.
+ */
+export const SAVE_LOCATION_METHOD = "save_doctor_location";
+
+/** The helper's answers, and the words the rep sees for each. */
+export const SAVE_LOCATION_STATUS = Object.freeze(["created", "linked", "already_linked"]);
+
+/**
+ * What the helper is sent for one place -- exactly what createClinicAddress
+ * posts and what demo mode prints:
+ *   doctor, address_type ("Clinic" | "Hospital"), address_title,
+ *   address_line1, address_line2, city, state, pincode, country,
+ *   latitude, longitude (text, 6 decimals), google_place_id (Google places only)
+ * The place is checked as before (clinicAddressDoc: a name, Clinic or
+ * Hospital, a town), so what can be saved has not changed.
+ * Throws a SaveError (in plain words) when the place can't be saved.
+ */
+export function saveLocationBody(code, place) {
+  const doc = clinicAddressDoc(code, place);
+  const body = {
+    doctor: code,
+    address_type: doc.address_type,
+    address_title: doc.address_title,
+    address_line1: doc.address_line1,
+    address_line2: doc.address_line2,
+    city: doc.city,
+    state: doc.state,
+    pincode: doc.pincode,
+    country: doc.country,
+    latitude: doc.custom_latitude || "",
+    longitude: doc.custom_longitude || "",
+  };
+  const placeId = String(place?.placeId ?? "").trim();
+  if (placeId) body.google_place_id = placeId;
+  return body;
+}
+
+/**
+ * A clinic or hospital for the doctor, saved by ERP's save_doctor_location
+ * helper as the signed-in user (the same login and headers as every save
+ * here). -> { status: "created" | "linked" | "already_linked", address, doctor },
+ * `address` being the ERP Address it saved or linked.
  */
 export async function createClinicAddress(creds, code, place) {
   if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
-  return post(creds, "Address", clinicAddressDoc(code, place), "clinic addresses");
+  const body = saveLocationBody(code, place);
+  const json = await rest(
+    connOf(creds),
+    "/api/method/" + SAVE_LOCATION_METHOD,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    "clinic addresses",
+    { says: true, missing: "This ERP can't save clinic locations yet." },
+  );
+  const m = json?.message ?? {};
+  return {
+    status: SAVE_LOCATION_STATUS.includes(m.status) ? m.status : "created",
+    address: String(m.address ?? ""),
+    doctor: String(m.doctor ?? code),
+  };
 }

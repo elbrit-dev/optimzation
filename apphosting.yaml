@@ -92,6 +92,18 @@ env:
   - variable: NEXT_PUBLIC_GQL_COLLECTION
     value: gql
 
+  # ── Google Maps Platform (Doctor page: Map view + clinic search) ──────────
+  # Browser key, restricted to the app's websites, so it is public like the
+  # Firebase key. Empty (as in apphosting.prod.yaml) = the free map (Esri) and
+  # search (Photon), exactly as before. Daily caps on the Cloud project: 300
+  # map loads, 300 suggestion lists, 300 place details (components/googleMaps.js).
+  - variable: NEXT_PUBLIC_GOOGLE_MAPS_KEY
+    value: AIzaSyDV2mSD4ISETQXYHzcOo3bWEmdY-wNIDYg
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
+    value: 6b511e761926ec40e2eb9f84
+    availability: [BUILD, RUNTIME]
+
   # ── ERP GraphQL endpoints + tokens ────────────────────────────────────────
   # NEXT_PUBLIC_ by name only — no client code names them literally (they are
   # discovered by iterating process.env server-side), so they are not inlined.

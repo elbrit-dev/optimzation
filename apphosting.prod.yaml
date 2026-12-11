@@ -10,6 +10,15 @@ env:
     value: live
     availability: [BUILD, RUNTIME]
 
+  # Google Maps stays off on live: the Doctor page keeps the free map (Esri)
+  # and clinic search (Photon). app-uat sets both (apphosting.yaml).
+  - variable: NEXT_PUBLIC_GOOGLE_MAPS_KEY
+    value: ""
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
+    value: ""
+    availability: [BUILD, RUNTIME]
+
   - variable: APP_URL
     value: https://app.elbrit.org
     availability: [RUNTIME]

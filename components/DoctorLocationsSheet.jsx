@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { clinicAddressDoc, createClinicAddress } from "./doctorSave";
-import { locateMe, mapsLink, readClinics, rememberClinics, searchPlaces } from "./doctorLocations";
+import { createClinicAddress, saveLocationBody } from "./doctorSave";
+import { gpsPlace, locateMe, mapsLink, pickPlace, readClinics, rememberClinics, reverseTown, searchPlaces } from "./doctorLocations";
+import { preloadGoogle } from "./googleMaps";
 
 /**
  * DoctorLocationsSheet -- the doctor popup's "Clinic" section and its "Add
@@ -17,15 +18,20 @@ import { locateMe, mapsLink, readClinics, rememberClinics, searchPlaces } from "
  *     from the result's badge and the rep can't change it (no badge: Clinic).
  *     Save is ready once a place is picked;
  *     Cancel / Save in the popup's footer.
+ *   - The search is Google's when the Google key is set (doctorLocations.js
+ *     searchPlaces), with "Google Maps" under its results as Google asks;
+ *     else, or when Google fails, the free Photon search as before.
+ *   - "Use my current location" above the search: the phone's GPS point,
+ *     named "Dr <doctor> Clinic", with the town from Photon.
  *
- * Saving: each new place becomes one ERP Address typed as the rep chose
- * (Clinic or Hospital), titled with its name, linked to the doctor, with its
- * map point and Plus Code (doctorSave.js clinicAddressDoc). With "Save to ERP"
- * OFF nothing is written: the Address it would send is printed in the browser
- * console ("[DoctorPeek] Demo – would save Address"), the places show on the
- * popup until the page reloads and the toast says "Demo – not saved". Editing
- * a place that is already there never writes: the design's Edit form is shown,
- * and its Save says "Demo – not saved".
+ * Saving: each new place goes to ERP's save_doctor_location helper
+ * (doctorSave.js createClinicAddress), which makes the Address (or links the
+ * doctor to the same place already in ERP). With "Save to ERP" OFF nothing is
+ * written: what it would send is printed in the browser console ("[DoctorPeek]
+ * Demo – would call save_doctor_location"), the places show on the popup until
+ * the page reloads and the toast says "Demo – not saved". Editing a place that
+ * is already there never writes: the design's Edit form is shown, and its Save
+ * says "Demo – not saved".
  *
  * Left out of the design here: its map pin and the card's "more" pop-up.
  */
@@ -50,7 +56,7 @@ const SHEET_CSS = `
 .dcl-dash:active{transform:scale(.97)}
 .dcl-in::placeholder{color:#99a1af}
 .dcl-in:focus{border-color:#432dd7!important;box-shadow:0 0 0 3px rgba(67,45,215,.15);background:#fff!important}
-@media (hover:hover){.dcl-in:hover:not(:focus){border-color:#c9cee0!important}.dcl-go:hover{background:#f4f3ff!important;border-color:#d6d2fb!important}.dcl-ed:hover{background:#f6f7fb!important;border-color:#d9dde8!important}.dcl-dash:hover{border-color:#432dd7!important;background:#f5f4ff!important}}
+@media (hover:hover){.dcl-here:hover{background:#efedff!important;border-color:#c7c2fb!important}.dcl-in:hover:not(:focus){border-color:#c9cee0!important}.dcl-go:hover{background:#f4f3ff!important;border-color:#d6d2fb!important}.dcl-ed:hover{background:#f6f7fb!important;border-color:#d9dde8!important}.dcl-dash:hover{border-color:#432dd7!important;background:#f5f4ff!important}}
 @media (prefers-reduced-motion:reduce){.dcl-act,.dcl-dash{transition:none}.dcl-act:active,.dcl-dash:active{transform:none}}
 `;
 
@@ -72,6 +78,13 @@ const tone = (kind) =>
 const lc = (v) => String(v ?? "").trim().toLowerCase();
 const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
 
+/** The toast for one place the helper saved. */
+function savedText(status, name) {
+  if (status === "linked") return `Linked to existing ${name}`;
+  if (status === "already_linked") return "Already in this doctor's list";
+  return "Location added";
+}
+
 /**
  * The section's state and pieces for DoctorPeekDialog.
  * -> { section, footer (only while the form is open), editing }
@@ -80,13 +93,15 @@ const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[
  * the popup, so each location is one slim row (icon, name, address, actions)
  * instead of the popup's tall card, and the heading and gaps shrink with it.
  */
-export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = false }) {
+export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash, dense = false }) {
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
   const [load, setLoad] = useState({ status: "loading", list: [] });
   const [attempt, setAttempt] = useState(0);
   const [edit, setEdit] = useState(null); // null | { i: -1, picks } | { i, place, addr, kind }
-  const [search, setSearch] = useState({ q: "", busy: false, failed: false, results: null });
+  const [search, setSearch] = useState({ q: "", busy: false, failed: false, results: null, google: false });
+  // "Finding your location…" / "Adding the place…" while the GPS or Google answers.
+  const [working, setWorking] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const seq = useRef(0);
@@ -94,6 +109,8 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
   const here = useRef(null);
   const asked = useRef(false);
   const qNow = useRef("");
+  // Google's search session: one token from the first letters to the pick.
+  const gSession = useRef({ token: null });
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -133,9 +150,9 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
     }
     setSearch((x) => ({ ...x, busy: true, failed: false }));
     timer.current = setTimeout(async () => {
-      const r = await searchPlaces(s, here.current);
+      const r = await searchPlaces(s, here.current, gSession.current);
       if (!live.current || mine !== seq.current) return;
-      setSearch((x) => ({ ...x, busy: false, failed: !!r.failed, results: r.failed ? null : r.results }));
+      setSearch((x) => ({ ...x, busy: false, failed: !!r.failed, results: r.failed ? null : r.results, google: !!r.google }));
     }, 350);
   }, []);
 
@@ -158,7 +175,7 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
     qNow.current = "";
     seq.current += 1;
     clearTimeout(timer.current);
-    setSearch({ q: "", busy: false, failed: false, results: null });
+    setSearch({ q: "", busy: false, failed: false, results: null, google: false });
   };
 
   const takenOf = (r) => {
@@ -168,27 +185,77 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
     return "";
   };
 
-  const pick = (r) => {
+  // A place joins the picks; the type is the result's badge (doctorLocations
+  // readResults / kindOf); the rep doesn't see a choice. No badge: Clinic.
+  const addPick = (r) =>
+    setEdit((e) =>
+      e && e.i < 0
+        ? { ...e, picks: [...e.picks, { place: r.name, addr: r.addr || r.name, ll: r.ll, kind: r.kind === "Hospital" ? "Hospital" : "Clinic", street: r.street, line1: r.line1, line2: r.line2, city: r.city, state: r.state, pin: r.pin, placeId: r.placeId || "" }] }
+        : e,
+    );
+
+  const pick = async (r) => {
     qNow.current = "";
     seq.current += 1;
     clearTimeout(timer.current);
-    setSearch({ q: "", busy: false, failed: false, results: null });
+    setSearch({ q: "", busy: false, failed: false, results: null, google: false });
     setError("");
     try {
       document.activeElement?.blur?.();
     } catch {
       /* nothing focused */
     }
-    if (isNew) {
-      setEdit((e) => ({
-        ...e,
-        // The type is the result's badge (doctorLocations readResults); the
-        // rep doesn't see a choice. No badge: Clinic.
-        picks: [...e.picks, { place: r.name, addr: r.addr || r.name, ll: r.ll, kind: r.kind === "Hospital" ? "Hospital" : "Clinic", street: r.street, line1: r.line1, line2: r.line2, city: r.city, state: r.state, pin: r.pin }],
-      }));
-    } else {
+    if (!isNew) {
+      // Edit never writes, so a Google result's details are not read (not
+      // paid for); its session ends here all the same.
+      gSession.current.token = null;
       setEdit((e) => ({ ...e, place: r.name, addr: r.addr || r.name, kind: r.kind === "Hospital" ? "Hospital" : "Clinic" }));
+      return;
     }
+    if (!r.google) {
+      addPick(r);
+      return;
+    }
+    // A Google result: its address and map point are read now (this ends the
+    // search's session; the next search starts a new one).
+    setWorking("Adding the place…");
+    const full = await pickPlace(r, gSession.current);
+    if (!live.current) return;
+    setWorking("");
+    if (!full) {
+      setError("Couldn't read this place. Pick it again or try another.");
+      return;
+    }
+    addPick(full);
+  };
+
+  // "Use my current location": the GPS point (up to 10s), the town from
+  // Photon, named after the doctor. Never Google's Geocoding.
+  const pickHere = async () => {
+    if (working || !isNew) return;
+    setError("");
+    setWorking("Finding your location…");
+    const ll = await locateMe({ precise: true });
+    if (!live.current) return;
+    if (!ll) {
+      setWorking("");
+      setError("Location is off. Turn on location and try again.");
+      return;
+    }
+    here.current = ll;
+    const pr = await reverseTown(ll);
+    if (!live.current) return;
+    setWorking("");
+    const place = gpsPlace(doctorName, ll, pr);
+    if (!place) {
+      setError("Couldn't find the town for this spot. Search the clinic by name instead.");
+      return;
+    }
+    if (picks.some((p) => lc(p.place) === lc(place.name) && near(p.ll, place.ll))) {
+      flash("Already picked");
+      return;
+    }
+    addPick(place);
   };
 
   const openAdd = () => {
@@ -205,6 +272,7 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
   const cancel = () => {
     clearQ();
     setError("");
+    setWorking("");
     setEdit(null);
   };
 
@@ -232,15 +300,17 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
     let added = [];
     let left = [];
     let failMsg = "";
-    const placeOf = (p) => ({ name: p.place, kind: p.kind, line1: p.line1, line2: p.line2, street: p.street, city: p.city, state: p.state, pin: p.pin, ll: p.ll });
+    const said = []; // the helper's answer per place saved: [status, name]
+    const placeOf = (p) => ({ name: p.place, kind: p.kind, line1: p.line1, line2: p.line2, street: p.street, city: p.city, state: p.state, pin: p.pin, ll: p.ll, placeId: p.placeId });
     if (!saveToErp) {
-      // Demo: the same Address the real save would send, checked the same way,
+      // Demo: exactly what the real save would send, checked the same way,
       // shown in the console instead of sent.
       for (const p of picks) {
         try {
-          const doc = clinicAddressDoc(code, placeOf(p));
-          console.info("[DoctorPeek] Demo – would save Address (Save to ERP is off):", doc);
+          const body = saveLocationBody(code, placeOf(p));
+          console.info("[DoctorPeek] Demo – would call save_doctor_location:", body);
           added.push(asCard(p));
+          said.push(["created", p.place]);
         } catch (e) {
           left.push(p);
           if (!failMsg) failMsg = e?.message || "It can't be saved.";
@@ -250,8 +320,11 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
       setSaving(true);
       for (const p of picks) {
         try {
-          const doc = await createClinicAddress(creds.current, code, placeOf(p));
-          added.push(asCard(p, doc?.name));
+          const r = await createClinicAddress(creds.current, code, placeOf(p));
+          said.push([r.status, p.place]);
+          // Already on the doctor's list: no second card. Otherwise the card's
+          // id is the Address ERP saved or linked.
+          if (r.status !== "already_linked" || !list.some((c) => c.id === r.address)) added.push(asCard(p, r.address));
         } catch (e) {
           left.push(p);
           if (!failMsg) failMsg = e?.message || "ERP couldn't save it.";
@@ -263,8 +336,9 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
     if (added.length) {
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
-      flash(added.length === 1 ? "Location added" : `${added.length} locations added`, !saveToErp);
     }
+    if (said.length === 1) flash(savedText(said[0][0], said[0][1]), !saveToErp);
+    else if (said.length) flash(said.every((x) => x[0] === "created") ? `${said.length} locations added` : `${said.length} locations saved`, !saveToErp);
     if (left.length) {
       // What ERP did not take stays picked, with ERP's reason.
       setEdit((e) => ({ ...e, picks: left }));
@@ -406,6 +480,8 @@ export function useClinics({ code, erpUrl, authToken, saveToErp, flash, dense = 
           onDrop={dropPick}
           onSubmit={save}
           error={error}
+          working={working}
+          onHere={pickHere}
         />
       ) : null}
     </section>
@@ -587,7 +663,7 @@ function Spinner() {
 
 const MSG = { display: "flex", alignItems: "center", gap: 10, minHeight: 48, padding: "10px 14px", boxSizing: "border-box", fontSize: 13.5, lineHeight: 1.4, color: "#4a5565" };
 
-function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDrop, onSubmit, error }) {
+function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDrop, onSubmit, error, working, onHere }) {
   const q = search.q;
   const res = search.results ?? [];
   const showRes = q.trim().length >= 3 && (search.busy || !!search.results || search.failed);
@@ -619,6 +695,22 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDro
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 22 }}>
           <span id="dcl-loc" style={{ fontSize: 13, fontWeight: 600, color: "#364153" }}>Location</span>
         </div>
+        {isNew ? (
+          <button
+            type="button"
+            onClick={onHere}
+            aria-disabled={!!working || undefined}
+            className="dpk-press dcl-here"
+            style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, padding: "0 14px", boxSizing: "border-box", border: "1px solid #dcd9fb", borderRadius: 14, background: "#f7f6ff", font: "inherit", fontSize: 14, fontWeight: 600, color: "#432dd7", textAlign: "left", cursor: working ? "default" : "pointer" }}
+          >
+            <Svg size={18} stroke={2.2}>
+              <circle cx="12" cy="12" r="3.5" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+              <circle cx="12" cy="12" r="7.5" />
+            </Svg>
+            Use my current location
+          </button>
+        ) : null}
         <div style={{ position: "relative" }}>
           <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "#6a7282", pointerEvents: "none" }}>
             <Svg size={18}>
@@ -633,6 +725,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDro
             enterKeyHint="search"
             autoComplete="off"
             value={q}
+            onFocus={preloadGoogle}
             onChange={(e) => onQ(e.target.value)}
             placeholder={picked ? "Add another hospital or clinic" : "Search hospital or clinic"}
             aria-label="Search hospital or clinic"
@@ -645,6 +738,12 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDro
             </button>
           ) : null}
         </div>
+        {working ? (
+          <div role="status" style={{ ...MSG, minHeight: 40, padding: "6px 2px" }}>
+            <Spinner />
+            {working}
+          </div>
+        ) : null}
         {short ? (
           <span id="dcl-loc-hint" style={{ margin: "-2px 0 0 2px", fontSize: 12.5, lineHeight: 1.4, color: "#6a7282" }}>
             Keep typing: search starts at 3 letters.
@@ -665,7 +764,7 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDro
                   const t = tone(r.kind);
                   return (
                     <button
-                      key={`${r.name}|${r.ll.join(",")}`}
+                      key={r.placeId || `${r.name}|${r.ll ? r.ll.join(",") : ""}`}
                       type="button"
                       role="option"
                       aria-selected={!!taken}
@@ -703,6 +802,15 @@ function LocationForm({ isNew, edit, search, onQ, clearQ, takenOf, onPick, onDro
             {!search.busy && search.failed ? (
               <div style={MSG}>
                 <span>Search isn’t available right now. Please try again.</span>
+              </div>
+            ) : null}
+            {/* Google's attribution, as its policy asks: the words "Google
+                Maps", untranslated, in the results' own box. */}
+            {!search.busy && search.google && res.length ? (
+              <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 12px 7px", background: "#fafbfc" }}>
+                <span translate="no" style={{ fontFamily: "Roboto, Arial, sans-serif", fontSize: 12, fontWeight: 500, lineHeight: 1.2, color: "#5f6368", whiteSpace: "nowrap" }}>
+                  Google Maps
+                </span>
               </div>
             ) : null}
           </div>
