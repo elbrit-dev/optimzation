@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Icon, Sheet, cx } from '@/design-system';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxDupText, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -176,7 +176,7 @@ function Thumb({ src, state, onOpen, label, small = false }) {
       </span>
     ) : state === 'doctor' ? (
       <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-[#d48806] text-12 font-bold leading-none text-on-brand">!</span>
-    ) : state === 'notfound' || state === 'error' ? (
+    ) : state === 'notfound' || state === 'error' || state === 'dup' ? (
       <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-surface bg-danger-text text-on-brand">
         <Icon name="times" size="var(--fs-8, 8px)" />
       </span>
@@ -1214,6 +1214,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             state: r.state || '',
             why: r.why || '',
             fields: r.fields && typeof r.fields === 'object' ? r.fields : {},
+            /* 11 Dec 2026 · already in this survey (the same file / picture): "Already sent", Remove */
+            ...(r.dup && typeof r.dup === 'object' ? { dup: r.dup } : {}),
           };
           if (r.skipped || r.failed) patch(x.id, { step: 'failed', read: null });
           else patch(x.id, { step: 'done', read });
@@ -1288,7 +1290,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const c = useMemo(() => rxCounts(items, survey.rows), [items, survey.rows]);
   const groups = useMemo(() => rxGroups(items), [items]);
   const readyN = groups.reduce((n, g) => n + g.items.length, 0);
-  const needItems = items.filter((x) => ['notfound', 'doctor', 'error'].includes(rxState(x)));
+  const needItems = items.filter((x) => ['dup', 'notfound', 'doctor', 'error'].includes(rxState(x)));
   const readingItems = items.filter((x) => rxState(x) === 'reading');
   const readyItems = items.filter((x) => rxState(x) === 'ready');
   const needN = needItems.length + back.length;
@@ -1908,7 +1910,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const last = g.files[0].rx || {};
     const st = hState(g);
     const name = g.row.subject?.label || 'A doctor';
-    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found)).length;
+    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found) || f.rx?.dup).length;
     const sentAt = hSentAt(g);
     const meta = [n > 1 ? `${n} prescriptions` : last.date ? `Dated ${last.date}` : '', hhmm(sentAt) ? `sent ${hhmm(sentAt)}` : rxWhen(sentAt, today)].filter(Boolean).join(' · ');
     return (
@@ -1997,6 +1999,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ? ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
           ? ['text-danger-text', 'times-circle', 'Didn’t upload']
+          : st === 'dup'
+            ? ['text-danger-text', 'times-circle', rxDupText(it.read?.dup)]
           : st === 'notfound'
             ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
@@ -2038,6 +2042,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             <button type="button" onClick={() => sendOne(it)} aria-label={`Send ${title}`} className={cx(QUICK, 'bg-success-wash text-approved-text')}>
               <Icon name="send" size="var(--fs-12, 12px)" />
               Send
+            </button>
+          ) : st === 'dup' ? (
+            <button type="button" onClick={() => removeIds([it.id])} aria-label={`Remove: ${title}, already sent`} className={cx(QUICK, 'bg-danger-wash text-danger-text')}>
+              <Icon name="trash" size="var(--fs-12, 12px)" />
+              Remove
             </button>
           ) : st === 'notfound' && it.doctor ? (
             <button type="button" onClick={() => setNfId(it.id)} aria-label={`Send anyway: ${title}`} className={cx(QUICK, 'bg-warning-wash text-pending-text')}>
@@ -2487,6 +2496,13 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             <span>“{ap.note}”</span>
           </p>
         ) : null}
+        {/* 11 Dec 2026 · the same prescription as one already sent (doctor + date + product line + patient): sent, marked */}
+        {m.dup ? (
+          <p className="m-0 flex items-start gap-1.5 rounded-xl bg-warning-wash px-3 py-2 text-13 leading-5 text-pending-text">
+            <Icon name="flag" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
+            <span>{rxDupText(m.dup, 'Possible duplicate · the same prescription was sent')}</span>
+          </p>
+        ) : null}
         {/* the prescription, as it was sent */}
         <RxTable
           rows={[
@@ -2549,6 +2565,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       rows.push(line('why', 'bad', 'comment', b.note ? `“${b.note}”` : 'No reason given', 'Upload a new photo: it replaces the one sent.'));
     } else if (st === 'reading') {
       rows.push(line('read', 'quiet', 'clock', 'Reading the photo…', `Finding the doctor and ${product}`));
+    } else if (st === 'dup') {
+      rows.push(line('dup', 'bad', 'times-circle', rxDupText(it.read?.dup), 'This photo is already in this survey, so it can’t be sent again. Remove it.'));
     } else if (it && st !== 'error') {
       /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
          each changed right there (Change, the date picker, how many), and the card above follows */
@@ -2665,7 +2683,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ? g.nf.length
           ? { label: 'Send anyway', on: () => { setNfDoc(g.doctor.name); setNfId(g.nf[0].id); }, cls: 'bg-[#d48806] text-white' }
           : { label: g.its.length > 1 ? `Send ${g.its.length}` : 'Send', on: () => sendDoc(g.its), cls: 'bg-brand-fill text-on-brand' }
-        : st === 'ready'
+        : st === 'dup'
+          ? { label: 'Remove', on: () => { setPeek(null); removeIds([it.id]); }, cls: 'bg-danger-text text-white' }
+          : st === 'ready'
           ? { label: 'Send', on: () => sendOne(it), cls: 'bg-brand-fill text-on-brand' }
           : st === 'notfound' && it.doctor
             ? { label: 'Send anyway', on: () => setNfId(it.id), cls: 'bg-[#d48806] text-white' }
@@ -2684,6 +2704,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               ? 'Upload a new photo'
               : qty
                 ? `Total : ${product} : ${qty}`
+                : st === 'dup'
+                  ? rxDupText(it.read?.dup)
                 : st === 'reading'
                   ? 'Reading the photo…'
                   : (g ? g.nf.length : st === 'notfound')
@@ -2702,7 +2724,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           onClick={main.on || undefined}
           className={cx('inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-14 font-bold shadow-[0_8px_18px_-10px_rgba(16,24,40,0.5)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97] disabled:shadow-none', main.cls)}
         >
-          {busy ? <Spinner className="size-4 border-white/40 border-t-white" /> : main.on ? <Icon name={e.r ? 'camera' : 'send'} size="var(--fs-14, 14px)" /> : null}
+          {busy ? <Spinner className="size-4 border-white/40 border-t-white" /> : main.on ? <Icon name={e.r ? 'camera' : st === 'dup' ? 'trash' : 'send'} size="var(--fs-14, 14px)" /> : null}
           {busy ? 'Sending…' : main.label}
         </button>
       </div>
@@ -3077,6 +3099,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                                 word: 'text-pending-text',
                               }
                             : { label: g.its.length > 1 ? `Send ${g.its.length}` : 'Send', on: approve, tone: 'text-success', word: 'text-success' }
+                          : st === 'dup'
+                            ? { label: 'Remove', on: () => removeIds([it.id]), tone: 'text-danger-text', word: 'text-danger-text', icon: 'trash' }
                           : st === 'ready'
                             ? { label: 'Send', on: approve, tone: 'text-success', word: 'text-success' }
                             : nf

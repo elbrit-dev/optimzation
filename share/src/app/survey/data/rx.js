@@ -79,17 +79,28 @@ export const rxUnread = (it) => it?.step === 'failed' || it?.read?.readable === 
 /* where a photo is:
      reading   being uploaded or read by the AI
      error     the upload failed (take it again)
+     dup       read, and this survey already has it (the same file or the same picture, sent by anyone) — Remove it
+               (11 Dec 2026; the ERP says so: read.dup = { how, of, doctor, at, block })
      notfound  read, and the product isn't on it (or it couldn't be read) — Retake, or Send anyway
      doctor    read, no doctor yet — choose one in the dropdown
      ready     a doctor, and the product on it (or sent anyway) */
 export function rxState(it) {
   if (!it || it.step === 'upload' || it.step === 'reading') return 'reading';
   if (it.step === 'error') return 'error';
+  if (it.read?.dup?.block) return 'dup';
   if (rxFound(it) !== true && !it.anyway) return 'notfound';
   if (!it.doctor) return 'doctor';
   return 'ready';
 }
-export const rxNeedsYou = (it) => ['error', 'notfound', 'doctor'].includes(rxState(it));
+export const rxNeedsYou = (it) => ['error', 'dup', 'notfound', 'doctor'].includes(rxState(it));
+/* 11 Dec 2026 · where a duplicate was sent: "Already sent for Dr Arun Kumar · 10 Dec" */
+const MON_D = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function rxDupText(dup, lead = 'Already sent') {
+  if (!dup) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dup.at || ''));
+  const when = m ? `${Number(m[3])} ${MON_D[Number(m[2]) - 1]}` : '';
+  return [lead + (dup.doctor ? ` for ${dup.doctor}` : ''), when].filter(Boolean).join(' · ');
+}
 
 /* a doctor's name for a circle: "Dr Sanjay Gupta" -> "SG" · "Sanjay" */
 export const rxInitials = (label) => {
