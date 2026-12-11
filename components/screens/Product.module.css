@@ -456,3 +456,12 @@
   max-width: 100%;
   object-fit: cover;
 }
+.tableWrap {
+  padding: 0 16px 24px;
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .tableWrap {
+    padding: 0 8px 88px;
+  }
+}

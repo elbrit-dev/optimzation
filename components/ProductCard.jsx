@@ -68,7 +68,7 @@ function formatInt(value) {
 }
 
 /** "ROZULA CV 10" with brand "ROZULA" -> "CV 10"; falls back to the full name. */
-function variantLabel(itemName, brand) {
+export function variantLabel(itemName, brand) {
   const name = String(itemName ?? "").trim();
   const b = String(brand ?? "").trim();
   if (!name) return "";
@@ -91,7 +91,7 @@ function variantLabel(itemName, brand) {
  * Doesn't assume any fixed prefix/suffix length or wording: it just takes the
  * first number in the label and looks at what's around it.
  */
-function parseVariantSortKey(label) {
+export function parseVariantSortKey(label) {
   const s = String(label ?? "").trim();
   const match = s.match(/\d+/);
   if (!match) return { group: 2, size: Infinity, kind: 3, label: s };
@@ -105,7 +105,7 @@ function parseVariantSortKey(label) {
   return { group, size, kind, label: s };
 }
 
-function compareVariantSortKeys(a, b) {
+export function compareVariantSortKeys(a, b) {
   if (a.group !== b.group) return a.group - b.group;
   if (a.size !== b.size) return a.size - b.size;
   if (a.kind !== b.kind) return a.kind - b.kind;

@@ -1,0 +1,219 @@
+import React, { useMemo, useState } from "react";
+
+/**
+ * ProductStock — stock by warehouse, shared by the product popup
+ * (ProductPeek) and the product page (ProductDetail/ProductPage).
+ *
+ * One row per warehouse, biggest first: a city code (CHE, CBE, BLR…), the
+ * name, a bar against the biggest, the quantity. A row opens to its batches
+ * with the months left to expiry (amber at 3 or fewer, red once expired).
+ *
+ * The warehouse rules are the Items query's own transformer's (Firestore
+ * gql/Items): transit, expiry, return and expired stores are left out, as are
+ * Kerala, Elixia and Leo Logistics; CFA names become their city.
+ */
+
+export const LOW_STOCK = 100;
+const NEAR_EXPIRY_MONTHS = 3;
+const SKIP_WH = /transit|expiry|return|expired|Kerala|Elixia|LL/i;
+const RENAME = {
+  "cfa chennai - elpl": "Chennai",
+  "cfa coimbatore - elpl": "Coimbatore",
+  "cfa karnataka - elpl": "Bengaluru",
+  "cfa telengana - elpl": "Hyderabad",
+  "mother warehouse - elpl": "Erode",
+  "stores - sw": "Delhi",
+};
+const CODES = { chennai: "CHE", coimbatore: "CBE", bengaluru: "BLR", bangalore: "BLR", hyderabad: "HYD", erode: "ERO", delhi: "DEL" };
+
+export const num = (v) => {
+  const n = Number(v);
+  return v == null || v === "" || !Number.isFinite(n) ? null : n;
+};
+export const money = (v) => {
+  const n = num(v);
+  return n == null ? "—" : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+export const int = (v) => Math.round(num(v) ?? 0).toLocaleString("en-IN");
+export const stockOf = (qty) => (qty <= 0 ? "out" : qty <= LOW_STOCK ? "low" : "ok");
+export const STOCK_LABEL = { ok: "In stock", low: "Low stock", out: "Out of stock" };
+
+/** ERP writes lists as "• a\n• b"; one line, joined with "+". */
+export function cleanComp(v) {
+  return String(v ?? "")
+    .split(/[\r\n•·]+/)
+    .map((s) => s.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" + ");
+}
+
+export function placeCode(name) {
+  const s = String(name || "").trim();
+  const hit = CODES[s.toLowerCase()];
+  if (hit) return hit;
+  const words = s.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2 && words[0].toLowerCase() === "north") return `N-${words[1].slice(0, 2).toUpperCase()}`;
+  return (words[0] || "?").slice(0, 3).toUpperCase();
+}
+
+function warehouseName(raw) {
+  const s = String(raw || "").trim();
+  return RENAME[s.toLowerCase()] || s.replace(/\bStores\b/i, "North") || "Unknown";
+}
+
+/** Batch stock rows ({ warehouse, qty, batch_no, expiry_date }) -> warehouses with batches. */
+export function warehousesFrom(levels) {
+  const by = {};
+  for (const b of Array.isArray(levels) ? levels : []) {
+    if (!b || SKIP_WH.test(b.warehouse || "")) continue;
+    const wh = warehouseName(b.warehouse);
+    const qty = Number(b.qty) || 0;
+    by[wh] ||= { warehouse: wh, qty: 0, batches: [] };
+    by[wh].qty += qty;
+    by[wh].batches.push({ batch_no: b.batch_no ?? null, qty, expiry_date: b.expiry_date ?? null });
+  }
+  return Object.values(by);
+}
+
+function monthsLeft(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  return (d.getFullYear() - now.getFullYear()) * 12 + (d.getMonth() - now.getMonth());
+}
+function expiryText(m) {
+  if (m == null) return "No expiry";
+  if (m < 0) return `Expired ${-m} mo ago`;
+  if (m === 0) return "Expires this month";
+  return `${m} mo to expiry`;
+}
+function fmtDate(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : "";
+}
+
+const Chev = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
+function Row({ w, max, open, onToggle }) {
+  const st = stockOf(w.qty);
+  const batches = w.batches
+    .filter((b) => (Number(b.qty) || 0) > 0)
+    .sort((a, b) => String(a.expiry_date || "9").localeCompare(String(b.expiry_date || "9")));
+  const can = batches.length > 0;
+  const pct = max > 0 ? Math.max(3, Math.round((w.qty / max) * 100)) : 0;
+  return (
+    <li className={`ps-wh${open ? " ps-wh--open" : ""}`}>
+      <button type="button" className="ps-whb" onClick={can ? onToggle : undefined} aria-expanded={can ? open : undefined} disabled={!can}>
+        <span className={`ps-code ps-code--${st}`}>{w.code}</span>
+        <span className="ps-whn">
+          <b>{w.warehouse}</b>
+          <span>{can ? `${batches.length} ${batches.length === 1 ? "batch" : "batches"}` : "No batch in stock"}</span>
+        </span>
+        <span className="ps-bar" aria-hidden="true">
+          <i className={`ps-bar--${st}`} style={{ width: `${pct}%` }} />
+        </span>
+        <span className={`ps-qty ps-qty--${st}`}>{int(w.qty)}</span>
+        <span className="ps-chev" aria-hidden="true">{can ? Chev : null}</span>
+      </button>
+      {open && can ? (
+        <ul className="ps-batches">
+          {batches.map((b, i) => {
+            const m = monthsLeft(b.expiry_date);
+            const tone = m != null && m < 0 ? "bad" : m != null && m <= NEAR_EXPIRY_MONTHS ? "warn" : "ok";
+            return (
+              <li key={`${b.batch_no}-${i}`} className="ps-batch">
+                <span className="ps-bno" title={b.batch_no || ""}>{b.batch_no || "—"}</span>
+                <span className={`ps-exp ps-exp--${tone}`} title={fmtDate(b.expiry_date)}>
+                  {expiryText(m)}
+                </span>
+                <b>{int(b.qty)}</b>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** The warehouse list. `warehouses`: [{ warehouse, qty, batches }]. */
+export function StockList({ warehouses }) {
+  const [open, setOpen] = useState(() => new Set());
+  const list = useMemo(
+    () => (warehouses ?? []).map((w) => ({ ...w, code: placeCode(w.warehouse) })).sort((a, b) => b.qty - a.qty),
+    [warehouses],
+  );
+  const max = list.reduce((m, w) => Math.max(m, w.qty), 0);
+  return (
+    <>
+      <style href="elbrit-product-stock" precedence="default">{CSS}</style>
+      {list.length ? (
+        <ul className="ps-whs">
+          {list.map((w) => (
+            <Row
+              key={w.warehouse}
+              w={w}
+              max={max}
+              open={open.has(w.warehouse)}
+              onToggle={() =>
+                setOpen((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(w.warehouse)) next.delete(w.warehouse);
+                  else next.add(w.warehouse);
+                  return next;
+                })
+              }
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="ps-none">No stock in any warehouse.</p>
+      )}
+    </>
+  );
+}
+
+const CSS = `
+.ps-whs{list-style:none;margin:0;padding:0;border:1px solid #eef1f4;border-radius:14px;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#12343b}
+.ps-whs *,.ps-whs *::before,.ps-whs *::after{box-sizing:border-box}
+.ps-wh+.ps-wh{border-top:1px solid #f0f2f5}
+.ps-whb{display:grid;grid-template-columns:38px minmax(0,1fr) 72px auto 16px;align-items:center;gap:10px;width:100%;margin:0;padding:9px 12px;border:0;background:#fff;font:inherit;text-align:left;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s}
+.ps-whb:disabled{cursor:default}
+.ps-whb:focus-visible{outline:2px solid #0f766e;outline-offset:-2px}
+@media (hover:hover){.ps-whb:not(:disabled):hover{background:#f7fbfb}}
+.ps-wh--open .ps-whb{background:#f7fbfb}
+.ps-code{display:grid;place-items:center;height:28px;border-radius:8px;font-size:10.5px;font-weight:800;letter-spacing:.04em}
+.ps-code--ok{background:#ccfbf1;color:#0f766e}
+.ps-code--low{background:#fef3c7;color:#b45309}
+.ps-code--out{background:#fee2e2;color:#b91c1c}
+.ps-whn{min-width:0;display:flex;flex-direction:column;gap:1px}
+.ps-whn>b{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-whn>span{font-size:11.5px;font-weight:500;color:#64748b}
+.ps-bar{height:6px;border-radius:999px;background:#eef1f4;overflow:hidden}
+.ps-bar>i{display:block;height:100%;border-radius:999px;transition:width .5s cubic-bezier(.22,1,.36,1)}
+.ps-bar--ok{background:linear-gradient(90deg,#14b8a6,#0f766e)}
+.ps-bar--low{background:#f59e0b}
+.ps-bar--out{background:#fca5a5}
+.ps-qty{min-width:44px;text-align:right;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.ps-qty--out{color:#b91c1c}
+.ps-chev{display:grid;place-items:center;color:#99a1af;transition:transform .2s}
+.ps-wh--open .ps-chev{transform:rotate(180deg);color:#0f766e}
+.ps-batches{list-style:none;margin:0;padding:2px 12px 10px 60px;background:#f7fbfb;animation:psIn .2s cubic-bezier(.2,0,0,1) both}
+.ps-batch{display:grid;grid-template-columns:minmax(0,1fr) auto 56px;align-items:center;gap:10px;padding:6px 0;font-size:12.5px}
+.ps-batch+.ps-batch{border-top:1px dashed #dde5e8}
+.ps-bno{font-weight:600;color:#364153;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.ps-batch>b{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.ps-exp{height:20px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.ps-exp--ok{background:#e6f6f4;color:#0f766e}
+.ps-exp--warn{background:#fef3c7;color:#b45309}
+.ps-exp--bad{background:#fee2e2;color:#b91c1c}
+.ps-none{margin:0;padding:14px;border-radius:14px;background:#f6f9fa;font-size:13px;color:#64748b}
+@keyframes psIn{from{opacity:0;transform:translateY(-4px)}}
+@media (max-width:380px){.ps-whb{grid-template-columns:36px minmax(0,1fr) 48px auto 14px;gap:8px}}
+@media (prefers-reduced-motion:reduce){.ps-batches{animation:none}.ps-bar>i,.ps-chev{transition:none}}
+`;
