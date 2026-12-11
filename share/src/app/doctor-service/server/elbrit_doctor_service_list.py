@@ -18,7 +18,8 @@
 # row, read past permissions. AND (11 Nov 2026, only when the app sends
 # v=2): an RBM / SM seat holder -- an approver in the chain RBM -> SM -> GM
 # -- sees only the services waiting on them (next_approver), their own, and
-# those for anyone under them (reports_to); viewer.approver is then "RBM" / "SM".
+# those on any seat under theirs in the ROLE PROFILE tree (parent_role_profile,
+# never Employee.reports_to -- 10 Dec 2026); viewer.approver is then "RBM" / "SM".
 # Anyone else is refused.
 #
 # Answer:
@@ -82,7 +83,7 @@ DOCTYPE = "Doctor Service"
 MAX_ROWS = 2000
 CHUNK = 500
 ENTRY_ROLES = ["MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "IT"]
-VIEW_ROLES = ["IT", "MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "GM", "CEO"]
+VIEW_ROLES = ["IT", "MIS", "User MIS", "MIS Admin", "Manager MIS", "CRM Manager", "GM", "CEO", "Elbrit Viewer"]  # Elbrit Viewer: read-only external viewers (2026-11-14)
 OT = "Operational Tracker"
 WANTED = ["custom_via_app", "custom_entered_by", "custom_tracker", "custom_increase_reason"]
 
@@ -91,7 +92,7 @@ def viewer_of(user):
     # COPIED from elbrit_doctor_service_options — change all three together.
     roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
     admin = user == "Administrator" or "System Manager" in roles
-    profile = frappe.db.get_value("User", user, "role_profile_name") or ""
+    profile = (frappe.db.get_value("Role Profile", frappe.db.get_value("User", user, "role_profile_name") or "-", "custom_role_template") or frappe.db.get_value("User", user, "role_profile_name")) or ""  # BO- seat -> its role template (effective profile)
     can_enter = admin
     for r in ENTRY_ROLES:
         if r in roles:
@@ -158,17 +159,16 @@ if not viewer["can_view"] and str(frappe.form_dict.get("v") or "") == "2":
         viewer["can_view"] = True
         viewer["approver"] = g
         viewer["approvers"] = [g]
-        # everyone under them, any depth
+        # every seat under theirs, any depth, in the Role Profile tree
         kids = {}
-        for e in frappe.get_all("Employee", filters={"status": "Active"}, fields=["name", "reports_to"],
-                                limit_page_length=0):
-            if e.get("reports_to"):
-                if e.get("reports_to") not in kids:
-                    kids[e.get("reports_to")] = []
-                kids[e.get("reports_to")].append(e.get("name"))
+        for p in frappe.get_all("Role Profile", fields=["name", "parent_role_profile"], limit_page_length=0):
+            if p.get("parent_role_profile"):
+                if p.get("parent_role_profile") not in kids:
+                    kids[p.get("parent_role_profile")] = []
+                kids[p.get("parent_role_profile")].append(p.get("name"))
         team = {}
         me_emp = mine[0].get("name")
-        frontier = [me_emp]
+        frontier = [mine[0].get("custom_role_profile")]
         hops = 0
         while frontier and hops < 15:
             hops = hops + 1
@@ -465,7 +465,7 @@ for r in rows:
     r["reason"] = t.get("reason_for_rejection") or ""
     r["waiting_on"] = user_name.get(t.get("next_approver")) or t.get("next_approver") or ""
     r["next_approver"] = t.get("next_approver") or ""
-    if team is not None and r["next_approver"] != frappe.session.user and not team.get(r.get("by"))             and r.get("by") != me_emp:
+    if team is not None and r["next_approver"] != frappe.session.user and not team.get(r.get("role_profile"))             and r.get("by") != me_emp:
         continue
     if t.get("modified") and str(t.get("modified")) > str(r.get("modified")):
         r["modified"] = t.get("modified")
