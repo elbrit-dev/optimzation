@@ -104,6 +104,14 @@ env:
     value: 6b511e761926ec40e2eb9f84
     availability: [BUILD, RUNTIME]
 
+  # Doctor page: "Save" in a doctor's "Clinics & hospitals" really saves
+  # (ERP's save_doctor_location, as the signed-in user). "1" on app-uat only;
+  # "0" on live (apphosting.prod.yaml). The Add doctor wizard and Inactivate
+  # are NOT affected (they stay off: saveToErp={false} in code).
+  - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+
   # ── ERP GraphQL endpoints + tokens ────────────────────────────────────────
   # NEXT_PUBLIC_ by name only — no client code names them literally (they are
   # discovered by iterating process.env server-side), so they are not inlined.

@@ -93,7 +93,7 @@ function savedText(status, name) {
  * the popup, so each location is one slim row (icon, name, address, actions)
  * instead of the popup's tall card, and the heading and gaps shrink with it.
  */
-export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, flash, dense = false }) {
+export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false }) {
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
   const [load, setLoad] = useState({ status: "loading", list: [] });
@@ -302,7 +302,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
     let failMsg = "";
     const said = []; // the helper's answer per place saved: [status, name]
     const placeOf = (p) => ({ name: p.place, kind: p.kind, line1: p.line1, line2: p.line2, street: p.street, city: p.city, state: p.state, pin: p.pin, ll: p.ll, placeId: p.placeId });
-    if (!saveToErp) {
+    if (!saveClinicsToErp) {
       // Demo: exactly what the real save would send, checked the same way,
       // shown in the console instead of sent.
       for (const p of picks) {
@@ -337,8 +337,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveToErp, fla
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
     }
-    if (said.length === 1) flash(savedText(said[0][0], said[0][1]), !saveToErp);
-    else if (said.length) flash(said.every((x) => x[0] === "created") ? `${said.length} locations added` : `${said.length} locations saved`, !saveToErp);
+    if (said.length === 1) flash(savedText(said[0][0], said[0][1]), !saveClinicsToErp);
+    else if (said.length) flash(said.every((x) => x[0] === "created") ? `${said.length} locations added` : `${said.length} locations saved`, !saveClinicsToErp);
     if (left.length) {
       // What ERP did not take stays picked, with ERP's reason.
       setEdit((e) => ({ ...e, picks: left }));

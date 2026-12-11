@@ -16,6 +16,8 @@ export default function DoctorDetailScreen() {
           <DoctorDetail
             className={sty.doctorDetail}
             doctor={router.query.id}
+            // Same switch as /doctor-new: clinic saves on app-uat only.
+            saveClinicsToErp={process.env.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === '1'}
             sampleData={false}
             token={getToken()}
             url={ERP_GRAPHQL_URL}

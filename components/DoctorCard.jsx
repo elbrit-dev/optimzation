@@ -165,7 +165,7 @@ function PeekHost({
   erpUrl,
   authToken,
   employee,
-  saveToErp,
+  saveClinicsToErp,
 }) {
   // The popup's own "DR-12345 copied" toast, shown for a moment.
   const [copied, setCopied] = useState(false);
@@ -192,7 +192,7 @@ function PeekHost({
       copied={copied}
       onCopyCode={showCopyCode ? copy : undefined}
       detailLabel={detailLabel}
-      saveToErp={saveToErp}
+      saveClinicsToErp={saveClinicsToErp}
       /*
        * The popup is deliberately LEFT OPEN on this press. It used to close and
        * then nothing happened for as long as the route took to change and the
@@ -224,7 +224,7 @@ export function DoctorPopup({
   tagLabelField = "department__name",
   showCopyCode = true,
   detailLabel = "Doctor detail",
-  saveToErp = false,
+  saveClinicsToErp = false,
   employee,
   erpUrl,
   authToken,
@@ -250,7 +250,7 @@ export function DoctorPopup({
       erpUrl={erpUrl}
       authToken={authToken}
       employee={employee}
-      saveToErp={saveToErp}
+      saveClinicsToErp={saveClinicsToErp}
     />
   );
 }
@@ -282,7 +282,7 @@ export default function DoctorCard({
   // A 500ms press while Select mode is off: DoctorList turns it on with this card ticked.
   onLongPress,
   // The popup's extras (DoctorList passes them through).
-  saveToErp = false,
+  saveClinicsToErp = false,
   employee,
   erpUrl,
   authToken,
@@ -590,7 +590,7 @@ export default function DoctorCard({
         erpUrl={erpUrl}
         authToken={authToken}
         employee={employee}
-        saveToErp={saveToErp}
+        saveClinicsToErp={saveClinicsToErp}
       />
     ) : null}
     </>

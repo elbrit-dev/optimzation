@@ -19,6 +19,11 @@ env:
     value: ""
     availability: [BUILD, RUNTIME]
 
+  # Clinic saves stay off on live ("Demo – not saved"); app-uat sets "1".
+  - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
+    value: "0"
+    availability: [BUILD, RUNTIME]
+
   - variable: APP_URL
     value: https://app.elbrit.org
     availability: [RUNTIME]

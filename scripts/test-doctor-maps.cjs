@@ -626,6 +626,42 @@ async function main() {
       assert.equal(loc.gpsPlace('Dr Anitha', [9.93, 78.09], { street: 'Bypass Road' }), null, 'no town -> null');
     });
 
+    await test('GPS place city: Photon\'s city, never the area ("Guindy" -> Chennai); the area goes to line 2', () => {
+      const { save } = boot();
+      const ll = [13.0067, 80.2206];
+      // Photon answers with the suburb itself: its name is the area, not the city.
+      const a = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', street: 'Mount Road', housenumber: '12', city: 'Chennai', county: 'Chennai District', state: 'Tamil Nadu', postcode: '600032' });
+      assert.equal(a.city, 'Chennai');
+      assert.equal(a.line2, 'Guindy');
+      const body = save.saveLocationBody('LEAD-0001', a);
+      assert.equal(body.city, 'Chennai');
+      assert.equal(body.address_line1, '12 Mount Road');
+      assert.equal(body.address_line2, 'Guindy');
+      // No street: ERP needs line 1, so the area moves up to it (never lost, never the city).
+      const a2 = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', city: 'Chennai' });
+      const body2 = save.saveLocationBody('LEAD-0001', a2);
+      assert.equal(body2.city, 'Chennai');
+      assert.equal(body2.address_line1, 'Guindy');
+      assert.equal(body2.address_line2, '');
+      // No city from Photon: the county without "District", the suburb still the area.
+      const b = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', county: 'Chennai District', state: 'Tamil Nadu' });
+      assert.equal(b.city, 'Chennai');
+      assert.equal(b.line2, 'Guindy');
+      // A district field as the area, the city from Photon.
+      const c = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'house', street: 'Mount Road', district: 'Guindy', city: 'Chennai' });
+      assert.equal(c.city, 'Chennai');
+      assert.equal(c.line2, 'Guindy');
+      assert.equal(c.line1, 'Mount Road');
+      // No city, county: the district (without "District").
+      assert.equal(loc.gpsPlace('Dr Ravi', ll, { osm_value: 'house', district: 'Tiruvallur District' }).city, 'Tiruvallur');
+      // Only a locality: that is the town.
+      const e = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'house', locality: 'Ponmeni' });
+      assert.equal(e.city, 'Ponmeni');
+      assert.equal(e.line2, '', 'the area is not repeated as line 2');
+      // The spot IS a town: its own name.
+      assert.equal(loc.gpsPlace('Dr Ravi', ll, { osm_value: 'town', name: 'Gobichettipalayam', county: 'Erode' }).city, 'Gobichettipalayam');
+    });
+
     await test('Google map pixels match Leaflet / Web Mercator', () => {
       const o = gmap.project(0, 0, 0);
       assert.ok(Math.abs(o.x - 128) < 1e-9 && Math.abs(o.y - 128) < 1e-9);
@@ -640,6 +676,46 @@ async function main() {
       // 196 x 296 px at zoom 7, twice that at zoom 8, so zoom 7.
       const w = gmap.fitView([[13.0827, 80.2707], [9.9252, 78.1198]], 360, 500, { top: 70, left: 40, right: 40, bottom: 40 }, 14);
       assert.equal(w.zoom, 7);
+    });
+  }
+
+  // ------------------------------------------- the clinic save switch
+  console.log('Clinic save switch (NEXT_PUBLIC_DOCTOR_CLINIC_SAVE)');
+  {
+    const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+    const entry = (yaml, name) => {
+      const m = yaml.match(new RegExp(`variable: ${name}\\s*\\n\\s*value: ("?)([^"\\n]*)\\1\\s*\\n\\s*availability: \\[([^\\]]*)\\]`));
+      return m ? { value: m[2], availability: m[3].replace(/\s+/g, '') } : null;
+    };
+
+    await test('app-uat "1", live "0" (both BUILD + RUNTIME), .env.example empty', () => {
+      assert.deepEqual(entry(read('apphosting.yaml'), 'NEXT_PUBLIC_DOCTOR_CLINIC_SAVE'), { value: '1', availability: 'BUILD,RUNTIME' });
+      assert.deepEqual(entry(read('apphosting.prod.yaml'), 'NEXT_PUBLIC_DOCTOR_CLINIC_SAVE'), { value: '0', availability: 'BUILD,RUNTIME' });
+      assert.match(read('.env.example'), /^NEXT_PUBLIC_DOCTOR_CLINIC_SAVE=$/m);
+    });
+
+    await test('/doctor-new: clinic saves follow the switch; saveToErp (wizard, Inactivate) stays false', () => {
+      const s = read('components/screens/DoctorNew.jsx');
+      assert.match(s, /saveToErp=\{false\}/);
+      assert.match(s, /saveClinicsToErp=\{process\.env\.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === "1"\}/);
+    });
+
+    await test('every screen that opens the clinic section has the same switch', () => {
+      for (const f of ['components/screens/Doctor.jsx', 'components/screens/DoctorDetail.jsx']) {
+        assert.match(read(f), /saveClinicsToErp=\{process\.env\.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === ['"]1['"]\}/, f);
+      }
+      assert.match(read('components/DoctorDetail/sections/Hero.jsx'), /saveClinicsToErp: !!props\.saveClinicsToErp/);
+    });
+
+    await test('the clinic section reads only saveClinicsToErp; the wizard and Inactivate only saveToErp', () => {
+      for (const f of ['components/DoctorLocationsSheet.jsx', 'components/DoctorPeekDialog.jsx', 'components/DoctorCard.jsx']) {
+        assert.doesNotMatch(read(f), /\bsaveToErp\b/, f);
+      }
+      const list = read('components/DoctorList.jsx');
+      assert.match(list, /<AddDoctorWizard[^>]*saveToErp=\{Boolean\(saveToErp\)\}/);
+      assert.match(list, /useSelection\(\{[^}]*\bsaveToErp\b/);
+      assert.match(list, /saveClinicsToErp: saveClinicsToErp \? true : undefined/);
+      assert.doesNotMatch(list, /saveToErp: saveToErp/, 'the popups no longer get saveToErp');
     });
   }
 

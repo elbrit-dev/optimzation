@@ -39,7 +39,12 @@ function Doctors() {
       hqField="territory"
       nameField="lead_name"
       onDoctorClick={(payload) => router.push(`/doctor-detail/${encodeURIComponent(payload?.doctor?.name ?? '')}`)}
+      // The Add doctor wizard and Inactivate: off everywhere.
       saveToErp={false}
+      // Saving a clinic or hospital (the popup's "Clinics & hospitals"): "1" on
+      // app-uat (apphosting.yaml), "0" on live (apphosting.prod.yaml), unset
+      // locally (demo). Written out in full so Next puts it in the page.
+      saveClinicsToErp={process.env.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === "1"}
       showAddDoctor
       showAvatar
       showCategories
