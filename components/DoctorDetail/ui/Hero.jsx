@@ -71,7 +71,7 @@ export default function Hero({
             <div className="dx-hero-tags">
               <span className="dx-code">{doctor.id}</span>
               {doctor.cats.map((c) => <span className="dx-tag" key={c}>{c}</span>)}
-              {doctor.divisions.map((d) => <span className="dx-tag" key={d.key}>{d.key}</span>)}
+              {doctor.divisions.filter((d) => !d.past).map((d) => <span className="dx-tag" key={d.key}>{d.key}</span>)}
             </div>
           </div>
           <div className="dx-hero-side">
