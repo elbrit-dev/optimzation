@@ -43,14 +43,14 @@ export default function DoctorHeroCard(props) {
   const [ref, measured] = useContainerMode(720);
 
   // The doctor popup's "Clinics & hospitals" section, the same hook and the
-  // same rule: saveToErp off means Save shows "Demo – not saved" and writes
-  // nothing, exactly as the popup on the doctor list does today.
+  // same switch: saveClinicsToErp off (the default) means Save shows "Demo –
+  // not saved" and writes nothing; on (app-uat), it saves through ERP.
   const [toastNode, flash] = useToast(null);
   const erpUrl = props.url || props.erpUrl;
   const authToken = props.token || props.authToken;
   const clinics = useClinics({
     code: c?.doctorId ?? "", doctorName: c?.doctor?.name ?? "",
-    erpUrl, authToken, saveToErp: false, flash, dense: true,
+    erpUrl, authToken, saveClinicsToErp: !!props.saveClinicsToErp, flash, dense: true,
   });
 
   if (!c) return <Unbound what="The doctor hero card" innerRef={ref} className={className} style={style} />;

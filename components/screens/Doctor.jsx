@@ -48,6 +48,8 @@ function DoctorCards() {
             linkPobToDoctor={false}
             nameField="lead_name"
             onDoctorClick={(payload) => router.push(`/doctor-detail/${encodeURIComponent(payload?.doctor?.name ?? '')}`)}
+            // The popup's "Clinics & hospitals": the same switch as /doctor-new.
+            saveClinicsToErp={process.env.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === '1'}
             selected={false}
             showAddPob
             showAvatar

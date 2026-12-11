@@ -384,23 +384,30 @@ export async function reverseTown(ll) {
   return json?.features?.[0]?.properties ?? null;
 }
 
+// A Photon name without a trailing "District" ("Chennai District" -> "Chennai").
+const noDistrict = (s) => String(s ?? "").replace(/\s+district$/i, "").trim();
+
 /**
  * The clinic at the rep's own spot: named after the doctor, a Clinic, the
  * GPS point (6 decimals) and Photon's town and street. No place id.
+ *   city   Photon's city; else the spot's own name when Photon says it IS a
+ *          city, town or village; else county or district (without
+ *          "District"); else locality. An area such as "Guindy" is never
+ *          the city when Photon knows the city ("Chennai").
+ *   line2  the area: district, locality, or the spot's own name when it is
+ *          a suburb or neighbourhood (never the same as the city).
  * -> null when Photon names no town there.
  */
 export function gpsPlace(doctorName, ll, pr) {
   if (!ll || !pr) return null;
   const v = String(pr.osm_value ?? pr.type ?? "");
-  const town = /^(city|town|village|hamlet|suburb)$/.test(v) ? pr.name : "";
-  const city = String(pr.city || town || pr.county || pr.district || "")
-    .replace(/\s+district$/i, "")
-    .trim();
+  const ownTown = /^(city|town|village)$/.test(v) ? noDistrict(pr.name) : "";
+  const ownArea = /^(suburb|neighbourhood|quarter|locality|hamlet|borough|city_district|district)$/.test(v) ? noDistrict(pr.name) : "";
+  const city = noDistrict(pr.city) || ownTown || noDistrict(pr.county) || noDistrict(pr.district) || noDistrict(pr.locality);
   if (!city) return null;
   const name = gpsClinicName(doctorName);
   const street = [pr.housenumber, pr.street].filter(Boolean).join(" ");
-  const area = String(pr.locality || pr.district || "").replace(/\s+district$/i, "");
-  const line2 = area.toLowerCase() === city.toLowerCase() ? "" : area;
+  const line2 = [pr.district, pr.locality, ownArea].map(noDistrict).find((x) => x && x.toLowerCase() !== city.toLowerCase()) || "";
   return {
     name,
     kind: "Clinic",

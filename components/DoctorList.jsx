@@ -1293,10 +1293,15 @@ export default function DoctorList({
   showSelect = true,
   // The design's List | Map switch.
   showMapView = true,
-  // Off (the default): Save / Inactivate / Upload show their success state
-  // with "Demo – not saved" and write nothing. On: Inactivate writes an MSL
-  // Delete Request, and a new clinic or hospital is saved as an ERP Address.
+  // Off (the default): the Add doctor wizard and Inactivate show their success
+  // state with "Demo – not saved" and write nothing. On: the wizard sends its
+  // request and Inactivate writes an MSL Delete Request.
   saveToErp = false,
+  // The doctor popup's "Clinics & hospitals" only, apart from saveToErp so
+  // clinic saves can be on (app-uat) while the wizard and Inactivate stay
+  // off. On: a new clinic or hospital is saved through ERP's
+  // save_doctor_location helper. Off: "Demo – not saved".
+  saveClinicsToErp = false,
   className,
 }) {
   const list = useListSlot();
@@ -1768,7 +1773,7 @@ export default function DoctorList({
     authToken,
     onDoctorClick,
     onCopyCode,
-    saveToErp: saveToErp ? true : undefined,
+    saveClinicsToErp: saveClinicsToErp ? true : undefined,
   };
   // An unset field prop must stay unset, so the card's own default applies.
   Object.keys(cardProps).forEach((k) => { if (cardProps[k] === undefined) delete cardProps[k]; });

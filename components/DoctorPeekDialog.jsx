@@ -694,9 +694,11 @@ export default function DoctorPeekDialog({
   employee,
   detailLabel = "Doctor detail",
   onOpenDetail,
-  // Off: Save / Upload show their success state with "Demo – not saved" and
-  // write nothing. On: a new clinic or hospital is saved as an ERP Address.
-  saveToErp = false,
+  // The "Clinics & hospitals" section only. Off: its Save shows "Demo – not
+  // saved" and writes nothing. On: a new clinic or hospital is saved through
+  // ERP's save_doctor_location helper. (The Add doctor wizard and Inactivate
+  // have their own, separate switch in DoctorList.)
+  saveClinicsToErp = false,
 }) {
   const panelRef = useRef(null);
   // The popup element as state too: the Drawer can mount it a render after
@@ -762,7 +764,7 @@ export default function DoctorPeekDialog({
 
   // The "Clinic" section and its Add locations form (DoctorLocationsSheet).
   // A new address is titled with the doctor's own name, as ERP's are.
-  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveToErp, flash });
+  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash });
 
   // The visiting card (DoctorVisitingCard): ERP has no field for it yet, so
   // it is never written -- the toast always says "Demo – not saved".
