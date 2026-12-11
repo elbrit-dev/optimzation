@@ -17,7 +17,7 @@ import { Biz } from './Biz';
 import { Icon, extOf } from './parts';
 
 export function Detail({
-  e, viewer, sheet, pos, insight, insightLoading, comment, setComment, busy, fileUrl,
+  e, viewer, sheet, pos, insight, insightLoading, comment, setComment, busy, fileUrl, onFile,
   onClose, onOpenDoctor, onEdit, onResubmit, onApprove, onFinal, onCeoApprove, onReject, onRevisit,
   // What this PAGE offers: approving belongs to Service approval only;
   // editing and resubmitting to the MIS team's Services page.
@@ -188,7 +188,8 @@ export function Detail({
       <div className="dsv-sec">
         <span className="cap">Service attachment</span>
         {e.att ? (
-          <a className="dsv-file" href={fileUrl ? fileUrl(e.att) : e.att} target="_blank" rel="noreferrer">
+          /* 11 Dec 2026 (the user): seen in the app (photo, PDF pages) when the page offers it, never a new tab */
+          <a className="dsv-file" href={fileUrl ? fileUrl(e.att) : e.att} target="_blank" rel="noreferrer" onClick={onFile ? (ev) => { ev.preventDefault(); ev.stopPropagation(); onFile(e.att); } : undefined}>
             <span className="ext" style={{ background: ax.bg, color: ax.fg }}>{ax.ext}</span>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.att.split('/').pop()}</span>

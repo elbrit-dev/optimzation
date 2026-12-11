@@ -228,7 +228,8 @@ function MyBillsPeek({ conn, frameRef, list, open, busy, onOpen, onAct, onTakeBa
     const pay = e.state === "Verified" ? trackOf(e).at(-1).v : "";
     const read = [l.ai?.amount ? inr(l.ai.amount) : null, l.ai?.date ? shortDate(l.ai.date) : null, l.ai?.vendor].filter(Boolean).join(" · ");
     const differs = !!l.ai && ((!!l.ai.amount && Number(l.ai.amount) !== Number(l.amount)) || (!!l.ai.date && l.ai.date !== l.date));
-    const row = (k, v) => v ? <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", fontSize: 14, borderTop: "1px solid #eef1f5" }}><span style={{ color: "#5b6576" }}>{k}</span><b style={{ textAlign: "right", ...tabNum }}>{v}</b></div> : null;
+    const file0 = l.bill ? billFile(l.bill) : null;
+    const row = (k, v) => v ? <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", fontSize: 14, borderTop: "1px solid #eef1f5", minWidth: 0 }}><span style={{ flex: "none", color: "#5b6576" }}>{k}</span><b style={{ minWidth: 0, textAlign: "right", overflowWrap: "anywhere", ...tabNum }}>{v}</b></div> : null;
     return {
       id: x.id,
       title: l.note || l.type || "Bill",
@@ -242,10 +243,15 @@ function MyBillsPeek({ conn, frameRef, list, open, busy, onOpen, onAct, onTakeBa
           {l.review && <span style={{ fontSize: 13, color: "#b42318", padding: "10px 12px", borderRadius: 12, background: "#fef3f2", lineHeight: 1.45 }}>{l.review}</span>}
           {sent && <ChainFlow r={req} />}
           {pay && <Note tone="info" style={{ color: "#067647", background: "#ecfdf3" }}>{pay}</Note>}
-          {(read || differs) && <div style={{ ...card, padding: "0 14px" }}>
+          {/* 11 Dec 2026 (the user): what was entered with the bill and the bill itself -- never a blank card */}
+          <div style={{ ...card, padding: "0 14px" }} className="ec-peekrows">
+            {!e.claim.settlement && row("Type", [l.type, l.sub].filter(Boolean).join(" · "))}
+            {row("Claim", e.claim.settlement ? l.settlement : e.claim.id)}
+            {l.sanctioned > 0 && Number(l.sanctioned) !== Number(l.amount) && row("Sanctioned", inr(l.sanctioned))}
             {row("On the bill", read)}
             {differs && row("You entered", `${inr(l.amount)} · ${shortDate(l.date)}`)}
-          </div>}
+            {file0 && row("Bill", file0.name)}
+          </div>
         </div>
       ),
       bar: () => {

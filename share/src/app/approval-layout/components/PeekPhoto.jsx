@@ -15,6 +15,30 @@ import { ZoomPane } from './swipe/ZoomPane';
  *   grown     true while it fills the card
  *   onGrow    (true | false)
  *   onIndex   (i) a dot tapped */
+/* 11 Dec 2026 (the user): a card with no file looks like every other card in the row -- the same top (light) where the
+ * photo would be, saying there is none, and taking the room a short card leaves (PeekCards grows [data-peek-photo]).
+ * Never a shorter card (it broke the row of cards) and never a blank one.
+ *   big  the photo's own size (a bill card, where a file is expected); else a band that only fills the room left */
+export function PeekNoFile({ label = 'No attachment', big = false }) {
+  return (
+    <div data-peek-photo="" className={cx('grid place-items-center border-b border-line bg-sunken px-14', big ? 'h-[calc(var(--peek-h,700px)*0.46)] min-h-[220px]' : 'min-h-14')}>
+      {big ? (
+        <span className="flex flex-col items-center gap-2 text-ds-muted">
+          <span className="grid size-14 place-items-center rounded-2xl bg-surface shadow-[0_1px_4px_rgba(16,24,40,0.08)]">
+            <Icon name="paperclip" size="var(--fs-20, 20px)" />
+          </span>
+          <span className="text-13 font-semibold">{label}</span>
+        </span>
+      ) : (
+        <span className="flex items-center gap-2 text-13 font-semibold text-ds-muted">
+          <Icon name="paperclip" size="var(--fs-14, 14px)" />
+          {label}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function PeekPhoto({ photos = [], index = 0, grown = false, onGrow, onIndex, fallback = null }) {
   const tapRef = useRef({ prev: 0, last: 0, timer: 0 });
   const n = photos.length;

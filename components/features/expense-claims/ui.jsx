@@ -3,6 +3,7 @@
 import { Children, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Drawer } from "@/design-system";
 import { limiter } from "../../../lib/limit";
+import { usePdfPages } from "../../../lib/pdfPages";
 import {
   ADVANCE, ATTACH_ACCEPT, DEFAULT_TYPES, applyAction, checkClaim, checkFile, fetchClaim, fetchClaimComments, fetchClaimFiles, fetchFileBlob,
   extractBill, fileKind, invalidateClaims, saveClaim, uploadClaimFile,
@@ -31,6 +32,7 @@ export const CSS = `
 .ec-root .ec-ghost:hover{background:#f2f4f7!important}
 .ec-root .ec-link:hover{background:#eef3fe!important}
 .ec-root .ec-adv{transition:background-color .15s,transform .1s}.ec-root .ec-adv:hover{background:#eef3fe!important}.ec-root .ec-adv:active{transform:scale(.97)}
+.ec-peekrows>div:first-child{border-top:0!important}
 .ec-root .ec-cta:hover{background:#1d4ed8!important}
 .ec-root .ec-row:hover td{background:#f9fafb}
 .ec-root .ec-marq:hover{animation-play-state:paused!important}
@@ -332,6 +334,12 @@ export function useFileUrl(conn, file) {
     if (!file) return undefined;
     let alive = true;
     if (file.local) { const u = URL.createObjectURL(file.local); setS({ status: "ready", url: u }); return () => URL.revokeObjectURL(u); }
+    // 11 Dec 2026: a file another page fetches its own way (Leave, Doctor Service): load() -> a URL the browser can show
+    if (file.load) {
+      setS({ status: "loading" });
+      Promise.resolve(file.load()).then((url) => alive && setS(url ? { status: "ready", url } : { status: "error", error: "The file could not be opened." }), (e) => alive && setS({ status: "error", error: e?.message || "The file could not be opened." }));
+      return () => { alive = false; };
+    }
     const hit = blobCache.get(file.url);
     const p = hit || fetchFileBlob(conn, file.url).then((b) => URL.createObjectURL(b));
     if (!hit) { blobCache.set(file.url, p); p.catch(() => blobCache.delete(file.url)); }
@@ -380,6 +388,23 @@ function Thumb({ conn, file, onOpen }) {
   );
 }
 
+/* 11 Dec 2026 (the user): a PDF is seen in the app -- its pages drawn as
+   pictures, one under the other (a phone shows no PDF in a frame). Not drawn
+   (a broken PDF): the browser's own frame, and Download above. */
+function PdfView({ url, name, zoom }) {
+  const doc = usePdfPages(url);
+  if (doc.status === "error") return <iframe title={name} src={url} style={{ width: "100%", maxWidth: 900, height: "100%", border: 0, borderRadius: 8, background: "#fff" }} />;
+  if (doc.status !== "ready") return <Spinner size={28} />;
+  return (
+    <div style={{ alignSelf: "stretch", width: "100%", height: "100%", overflow: "auto", WebkitOverflowScrolling: "touch" }}>
+      <div style={{ width: `${zoom * 100}%`, maxWidth: zoom > 1 ? "none" : 900, margin: "0 auto", display: "flex", flexDirection: "column", gap: 10 }}>
+        {doc.pages.map((src, i) => <img key={src} src={src} alt={`${name} · page ${i + 1}`} style={{ display: "block", width: "100%", height: "auto", borderRadius: 8, background: "#fff" }} />)}
+        {doc.total > doc.pages.length && <span style={{ fontSize: 12, color: "#d0d5dd", textAlign: "center", padding: 8 }}>{doc.total - doc.pages.length} more pages · Download</span>}
+      </div>
+    </div>
+  );
+}
+
 export function FilePreview({ conn, file, files = [], onClose }) {
   const [cur, setCur] = useState(file);
   const i = files.findIndex((f) => f === cur);
@@ -398,6 +423,7 @@ export function FilePreview({ conn, file, files = [], onClose }) {
   const [turn, setTurn] = useState(0);
   useEffect(() => { setZoom(1); setTurn(0); }, [cur]);
   const isImg = status === "ready" && cur.kind === "image";
+  const isPdf = status === "ready" && cur.kind === "pdf";
   /* Full screen, on the design system's Dialog: no swipe (a PDF scrolls), but
      Escape and back close it like every other overlay, and a press on the
      dark space around the file closes it as before. */
@@ -414,16 +440,16 @@ export function FilePreview({ conn, file, files = [], onClose }) {
           <span style={{ fontSize: 14, fontWeight: 600, ...ell }}>{cur.name}</span>
           {files.length > 1 && <span style={{ fontSize: 12, color: "#98a2b3" }}>{i + 1} of {files.length}</span>}
         </span>
-        {isImg && <>
+        {(isImg || isPdf) && <>
           <button type="button" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))} style={{ ...btn.icon, color: "#fff", opacity: zoom <= 1 ? 0.4 : 1 }}><Icon d={IC.zout} size={18} /></button>
           <span style={{ fontSize: 12, color: "#d0d5dd", minWidth: 38, textAlign: "center", ...tabNum }}>{zoom === 1 ? "Fit" : `${Math.round(zoom * 100)}%`}</span>
           <button type="button" aria-label="Zoom in" disabled={zoom >= 4} onClick={() => setZoom((z) => Math.min(4, z + 0.5))} style={{ ...btn.icon, color: "#fff", opacity: zoom >= 4 ? 0.4 : 1 }}><Icon d={IC.zin} size={18} /></button>
-          <button type="button" aria-label="Turn the photo" onClick={() => setTurn((t) => (t + 90) % 360)} style={{ ...btn.icon, color: "#fff" }}><Icon d={IC.rot} size={18} /></button>
+          {isImg && <button type="button" aria-label="Turn the photo" onClick={() => setTurn((t) => (t + 90) % 360)} style={{ ...btn.icon, color: "#fff" }}><Icon d={IC.rot} size={18} /></button>}
         </>}
         {status === "ready" && <a href={url} download={cur.name} aria-label="Download" style={{ ...btn.icon, color: "#fff", textDecoration: "none" }}><Icon d={IC.dl} size={18} /></a>}
         <button type="button" aria-label="Close preview" onClick={onClose} style={{ ...btn.icon, color: "#fff" }}><Icon d={IC.x} size={18} /></button>
       </div>
-      <div onClick={(e) => e.stopPropagation()} style={{ flex: 1, minHeight: 0, display: "flex", alignItems: zoom > 1 ? "flex-start" : "center", justifyContent: zoom > 1 ? "flex-start" : "center", padding: "0 12px 16px", position: "relative", overflow: zoom > 1 ? "auto" : "hidden" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ flex: 1, minHeight: 0, display: "flex", alignItems: zoom > 1 ? "flex-start" : "center", justifyContent: zoom > 1 ? "flex-start" : "center", padding: "0 12px 16px", position: "relative", overflow: zoom > 1 && !isPdf ? "auto" : "hidden" }}>
         {status === "loading" && <Spinner size={28} />}
         {status === "error" && <Note>{error}</Note>}
         {isImg && (
@@ -437,7 +463,7 @@ export function FilePreview({ conn, file, files = [], onClose }) {
               : { maxWidth: "100%", maxHeight: "100%", objectFit: "contain", transform: `rotate(${turn}deg)`, borderRadius: 8, background: "#fff", cursor: "zoom-in" }}
           />
         )}
-        {status === "ready" && cur.kind === "pdf" && <iframe title={cur.name} src={url} style={{ width: "100%", maxWidth: 900, height: "100%", border: 0, borderRadius: 8, background: "#fff" }} />}
+        {isPdf && <PdfView url={url} name={cur.name} zoom={zoom} />}
         {status === "ready" && cur.kind === "other" && (
           <div style={{ ...card, padding: 24, textAlign: "center", display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }}>
             <span style={{ fontSize: 14, color: "#475467" }}>This file type cannot be previewed here.</span>

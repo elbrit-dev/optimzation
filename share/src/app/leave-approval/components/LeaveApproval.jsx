@@ -8,6 +8,7 @@ import { groupWaiting, rangeLabel, shapeLeaves } from '../data/shape';
 import { createErpLeaveSource } from '../data/erp';
 import { DecidedNotice, LeaveCard, QUICK_REASONS } from './LeaveCard';
 import { LeavePeek } from './LeavePeek';
+import { FilePreview, billFile } from '../../../../../components/features/expense-claims/ui';
 
 /* Leave approvals — every leave waiting on the signed-in approver, in one
  * place, decided like the other approvals: a card per request, Approve /
@@ -220,6 +221,12 @@ export function LeaveApproval({
   };
   const fileSource = writerProp?.file ? writerProp : erp?.file ? erp : null;
   const loadFile = useMemo(() => (fileSource ? (p) => fileSource.file(p) : null), [fileSource]);
+  /* 11 Dec 2026 (the user): an attachment is seen in the app (a photo, a PDF's pages), never opened in a new tab */
+  const [viewing, setViewing] = useState(null);
+  const viewFile = useCallback((path) => {
+    const f = path ? billFile(path) : null;
+    if (f) setViewing({ ...f, load: () => (loadFile ? loadFile(path) : path) });
+  }, [loadFile]);
 
   const canDecide = Boolean(writer?.decide);
   const decide = useCallback(
@@ -351,6 +358,7 @@ export function LeaveApproval({
                       selected={selected.has(l.name)}
                       onToggle={() => toggle(l.name)}
                       onOpen={() => openPeek(l.name)}
+                      onViewFile={viewFile}
                       busy={busy}
                       onApprove={() => decide([l.name], 'approve')}
                       rejecting={rejectingOne === l.name}
@@ -389,14 +397,14 @@ export function LeaveApproval({
                     <Icon name={othersOpen ? 'chevron-up' : 'chevron-down'} />
                   </button>
                   {othersOpen
-                    ? others.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} />)
+                    ? others.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} onViewFile={viewFile} />)
                     : null}
                 </>
               ) : null}
             </>
           ) : (
             decided.length ? (
-              decided.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} />)
+              decided.map((l) => <LeaveCard key={l.name} leave={l} viewer={viewer} balance={balOf(l.employee)} onOpen={() => openPeek(l.name)} onViewFile={viewFile} />)
             ) : (
               <Card className="py-6 text-center text-12 text-ds-secondary">Nothing decided in the last 30 days.</Card>
             )
@@ -461,8 +469,10 @@ export function LeaveApproval({
         balOf={balOf}
         decide={decide}
         loadFile={loadFile}
+        onViewFile={viewFile}
         onClearError={() => setError(null)}
       />
+      {viewing && <FilePreview conn={null} file={viewing} files={[viewing]} onClose={() => setViewing(null)} />}
 
       <RejectSheet
         open={Boolean(rejecting)}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Avatar, Button, Icon, StatusPill, Tag, cx } from '@/design-system';
 import { PeekCards } from '@/app/survey/components/PeekCards';
-import { PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
+import { PeekNoFile, PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
+import { usePdfPages } from '@/lib/pdfPages';
 import { appliedLabel, fullRangeLabel, shortDay } from '../data/shape';
 import { Balance, Fact, QUICK_REASONS, daysText, typeTone, urgencyStrip, whyText } from './LeaveCard';
 
@@ -49,25 +50,17 @@ function useFile(path, loadFile) {
   return st;
 }
 
-async function openFile(path, loadFile) {
-  const win = window.open('', '_blank');
-  try {
-    const url = loadFile ? await loadFile(path) : path;
-    if (win && url) win.location.href = url;
-    else if (url) window.open(url, '_blank');
-  } catch {
-    win?.close();
-  }
-}
-
-function Hero({ leave: l, loadFile, grown, onGrow }) {
+function Hero({ leave: l, loadFile, grown, onGrow, page = 0, onPage, onViewFile }) {
   const path = l.attachment;
   const isImg = path && IMG.test(path);
-  const file = useFile(isImg ? path : null, loadFile);
-  // not a photo (a PDF): a slim strip, not half the card (10 Dec 2026)
-  if (path && !isImg) {
+  const isPdf = path && PDF.test(path);
+  const file = useFile(isImg || isPdf ? path : null, loadFile);
+  // 11 Dec 2026 (the user): a PDF is seen in the card -- its pages as photos, never "Open"
+  const doc = usePdfPages(isPdf && file?.status === 'ready' ? file.url : null);
+  // not a photo or a PDF: a slim strip, not half the card (10 Dec 2026)
+  if (path && !isImg && !isPdf) {
     return (
-      <button type="button" onClick={(e) => { e.stopPropagation(); openFile(path, loadFile); }} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white">
+      <button type="button" onClick={(e) => { e.stopPropagation(); onViewFile?.(path); }} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white">
         <span className="grid size-12 place-items-center rounded-xl bg-white/10 text-13 font-extrabold">{PDF.test(path) ? 'PDF' : 'File'}</span>
         <span className="rounded-full bg-white/15 px-3.5 py-1.5 text-13 font-semibold">Open</span>
       </button>
@@ -76,21 +69,25 @@ function Hero({ leave: l, loadFile, grown, onGrow }) {
   if (path) {
     return (
       <PeekPhoto
-        photos={isImg && file?.status === 'ready' ? [{ id: path, src: file.url, alt: 'Leave attachment' }] : []}
-        index={0}
+        photos={
+          isImg
+            ? file?.status === 'ready' ? [{ id: path, src: file.url, alt: 'Leave attachment' }] : []
+            : doc.pages.map((src, i) => ({ id: `${path}#${i}`, src, alt: `Leave attachment · page ${i + 1}` }))
+        }
+        index={page}
         grown={grown}
         onGrow={onGrow}
-        onIndex={() => {}}
+        onIndex={(i) => onPage?.(i)}
         fallback={
           <div className="grid h-full place-items-center">
-            {isImg && file?.status !== 'error' ? (
+            {file?.status !== 'error' && doc.status !== 'error' ? (
               <span className="text-13 text-white/70">Loading…</span>
             ) : (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  openFile(path, loadFile);
+                  onViewFile?.(path);
                 }}
                 className="grid place-items-center gap-2 text-white"
               >
@@ -104,7 +101,7 @@ function Hero({ leave: l, loadFile, grown, onGrow }) {
     );
   }
   /* no attachment: a slim band for the close button; the urgency sits in the body on every card (review, 10 Dec) */
-  return <div className="h-14 bg-sunken" aria-hidden="true" />;
+  return <PeekNoFile />;
 }
 
 function Body({ leave: l, balance, viewer, rejecting, reason, setReason, error }) {
@@ -201,10 +198,11 @@ function Body({ leave: l, balance, viewer, rejecting, reason, setReason, error }
   );
 }
 
-export function LeavePeek({ frameRef, list, id, onId, canDecide, busy, error, viewer, balOf, decide, loadFile, onClearError }) {
+export function LeavePeek({ frameRef, list, id, onId, canDecide, busy, error, viewer, balOf, decide, loadFile, onViewFile, onClearError }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [big, setBig] = useState(null); // the card whose photo fills it
+  const [pages, setPages] = useState({}); // name -> the PDF page shown
   const idx = list.findIndex((l) => l.name === id);
   useEffect(() => {
     if (id && idx < 0) onId(null); // gone from the list (decided elsewhere, tab changed)
@@ -244,7 +242,8 @@ export function LeavePeek({ frameRef, list, id, onId, canDecide, busy, error, vi
       full={Boolean(big) && list[idx]?.name === big}
       onUnfull={() => setBig(null)}
       title={(l) => l.employeeName}
-      hero={(l) => <Hero leave={l} loadFile={loadFile} grown={big === l.name} onGrow={(on) => setBig(on ? l.name : null)} />}
+      hero={(l) => <Hero leave={l} loadFile={loadFile} grown={big === l.name} onGrow={(on) => setBig(on ? l.name : null)} page={pages[l.name] || 0} onPage={(i) => setPages((x) => ({ ...x, [l.name]: i }))} onViewFile={onViewFile} />}
+      onPhotoStep={(name, to) => setPages((x) => ({ ...x, [name]: to }))}
       body={(l, me) => (
         <Body
           leave={l}
@@ -292,7 +291,6 @@ export function LeavePeek({ frameRef, list, id, onId, canDecide, busy, error, vi
         );
       }}
       tools={() => null}
-      onPhotoStep={() => {}}
     />
   );
 }

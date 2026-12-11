@@ -672,6 +672,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
       {shown.map((i) => {
         const e = entries[i];
         const me = i === at;
+        const b = bar ? bar(e, me) : null;
         return (
           <section
             key={e.id}
@@ -709,8 +710,11 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
             >
               {/* always a little taller than the card, so a short one can still be scrolled (and zoomed in) */}
               <div className="min-h-[calc(100%+72px)]">
-                {hero(e, me)}
-                <div className="flex flex-col gap-2.5 px-3 pb-24 pt-2.5">{body(e, me)}</div>
+                {/* 11 Dec 2026 (the user): no blank card under a short body -- the photo (PeekPhoto) takes the room left */}
+                <div className="flex min-h-[var(--peek-h,700px)] flex-col [&>[data-peek-photo]]:grow">
+                  {hero(e, me)}
+                  <div className={cx('flex flex-col gap-2.5 px-3 pt-2.5', b ? 'pb-24' : 'pb-5')}>{body(e, me)}</div>
+                </div>
               </div>
             </div>
 
@@ -745,7 +749,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
 
             {/* the bottom bar: what it is, and the one thing to do */}
             {/* a card with nothing to do (bar(e) null): no empty bar */}
-            {(() => { const b = bar ? bar(e, me) : null; return b ? <div className="absolute inset-x-0 bottom-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur-xl">{b}</div> : null; })()}
+            {b ? <div className="absolute inset-x-0 bottom-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur-xl">{b}</div> : null}
           </section>
         );
       })}

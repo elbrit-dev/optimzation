@@ -15,7 +15,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { PeekCards } from "@/app/survey/components/PeekCards";
-import { PeekPhoto } from "@/app/approval-layout/components/PeekPhoto";
+import { PeekNoFile, PeekPhoto } from "@/app/approval-layout/components/PeekPhoto";
+import { usePdfPages } from "@/lib/pdfPages";
 import { useFileUrls } from "./ui";
 
 const CHIP = {
@@ -29,31 +30,33 @@ const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 
 function BillHero({ conn, files, index, grown, onGrow, onIndex, onBill }) {
   const imgs = useMemo(() => files.filter((f) => f.kind === "image"), [files]);
-  const urls = useFileUrls(conn, imgs);
-  const pdf = files.find((f) => f.kind !== "image");
-  if (!files.length) return <div className="h-14" aria-hidden="true" />;
-  // no photo, only a PDF: a slim strip, not half the card (10 Dec 2026)
-  if (!imgs.length) {
-    return (
-      <button type="button" onClick={(e) => { e.stopPropagation(); if (pdf) onBill?.(pdf, files); }} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white">
-        <span className="grid size-12 place-items-center rounded-xl bg-white/10 text-13 font-extrabold">{pdf?.kind === "pdf" ? "PDF" : "File"}</span>
-        <span className="rounded-full bg-white/15 px-3.5 py-1.5 text-13 font-semibold">Open</span>
-      </button>
-    );
-  }
+  const pdf = files.find((f) => f.kind === "pdf");
+  const other = files.find((f) => f.kind !== "image" && f.kind !== "pdf");
+  const urls = useFileUrls(conn, useMemo(() => (pdf ? [...imgs, pdf] : imgs), [imgs, pdf]));
+  // 11 Dec 2026 (the user): a PDF bill is seen in the card -- its pages as photos (zoom, swipe), never "Open"
+  const doc = usePdfPages(pdf ? urls[pdf.url] : null);
+  if (!files.length) return <PeekNoFile label="No bill attached" big />;
+  const photos = [
+    ...imgs.map((f) => ({ id: f.url, src: urls[f.url], alt: f.name })),
+    ...doc.pages.map((src, i) => ({ id: `${pdf.url}#${i}`, src, alt: `${pdf.name} · page ${i + 1}` })),
+  ];
+  const waiting = (pdf && doc.status !== "error") || imgs.some((f) => !urls[f.url]);
+  const tile = pdf && doc.status === "error" ? pdf : other;
   return (
     <PeekPhoto
-      photos={imgs.map((f) => ({ id: f.url, src: urls[f.url], alt: f.name }))}
+      photos={photos}
       index={index}
       grown={grown}
       onGrow={onGrow}
       onIndex={onIndex}
       fallback={
         <div className="grid h-full place-items-center">
-          <button type="button" onClick={(e) => { e.stopPropagation(); if (pdf) onBill?.(pdf, files); }} className="grid place-items-center gap-2 text-white">
-            <span className="grid size-20 place-items-center rounded-2xl bg-white/10 text-[18px] font-extrabold">{pdf?.kind === "pdf" ? "PDF" : "File"}</span>
-            <span className="rounded-full bg-white/15 px-3 py-1 text-12 font-semibold">Open</span>
-          </button>
+          {waiting && !tile ? <span className="text-13 text-white/70">Loading the bill…</span> : (
+            <button type="button" onClick={(e) => { e.stopPropagation(); if (tile) onBill?.(tile, files); }} className="grid place-items-center gap-2 text-white">
+              <span className="grid size-20 place-items-center rounded-2xl bg-white/10 text-[18px] font-extrabold">{tile?.kind === "pdf" ? "PDF" : "File"}</span>
+              <span className="rounded-full bg-white/15 px-3 py-1 text-12 font-semibold">Open</span>
+            </button>
+          )}
         </div>
       }
     />

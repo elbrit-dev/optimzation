@@ -189,6 +189,7 @@ export function LeaveCard({
   viewer,
   balance,
   onOpen,
+  onViewFile,
 }) {
   const decided = l.status === 'Approved' || l.status === 'Rejected';
   const watching = l.role === 'watcher';
@@ -274,9 +275,10 @@ export function LeaveCard({
           {why ? <Fact label={watching ? 'Waiting on' : 'Why you'}>{watching ? (l.approverName ?? l.approver ?? 'the approver') : why}</Fact> : null}
           {l.attachment ? (
             <Fact label="Note">
-              <a href={l.attachment} target="_blank" rel="noreferrer" className="text-brand-text underline">
+              {/* 11 Dec 2026 (the user): seen in the app (photo or PDF pages), never a new tab */}
+              <button type="button" onClick={(ev) => { ev.stopPropagation(); onViewFile?.(l.attachment); }} className="text-brand-text underline">
                 Medical note attached
-              </a>
+              </button>
             </Fact>
           ) : null}
           {decided && l.decidedOn ? (

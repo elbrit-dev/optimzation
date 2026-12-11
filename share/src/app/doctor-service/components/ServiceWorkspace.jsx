@@ -35,6 +35,7 @@ import { FilterPanel } from './FilterPanel';
 import { Box, Icon, Modal, Toast, useToast } from './parts';
 import { ServiceForm } from './ServiceForm';
 import { ServicePeek } from './ServicePeek';
+import { FilePreview, billFile } from '../../../../../components/features/expense-claims/ui';
 import { ensureStyles } from './styles';
 
 const sum = (a) => a.reduce((s, e) => s + e.amount, 0);
@@ -90,6 +91,12 @@ export function ServiceWorkspace({
   const viewer = data.viewer;
   const E = data.rows;
   const [toast, showToast] = useToast();
+  /* 11 Dec 2026 (the user): the service attachment is seen in the app (photo, PDF pages), never a new tab */
+  const [viewing, setViewing] = useState(null);
+  const viewFile = useCallback((att) => {
+    const f = att ? billFile(att) : null;
+    if (f) setViewing({ ...f, load: () => (client?.fileBlob ? client.fileBlob(att) : client?.fileUrl ? client.fileUrl(att) : att) });
+  }, [client]);
 
   /* ---- reader's choices */
   const [tab, setTab] = useState(null);
@@ -454,6 +461,7 @@ export function ServiceWorkspace({
     setComment: me ? setComment : () => {},
     busy,
     fileUrl: client?.fileUrl,
+    onFile: viewFile,
     onClose: () => setSheetId(null),
     onOpenDoctor,
     mayDecide: approval,
@@ -674,6 +682,8 @@ export function ServiceWorkspace({
           id={sheetId}
           onId={setSheetId}
           fileUrl={client?.fileUrl}
+          fileBlob={client?.fileBlob}
+          onFile={viewFile}
           body={(x, me) => <Detail {...detailProps(x, me)} part="body" />}
           bar={(x, me) => ((approval && canDecide(x, viewer)) || (!approval && canEdit(x, viewer))
             ? <div className="dsv dsv-peekbar"><Detail {...detailProps(x, me)} part="actions" /></div>
@@ -683,6 +693,7 @@ export function ServiceWorkspace({
         />
       ) : null}
       <Toast toast={toast} />
+      {viewing && <FilePreview conn={null} file={viewing} files={[viewing]} onClose={() => setViewing(null)} />}
     </div>
   );
 }

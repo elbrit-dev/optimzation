@@ -18,15 +18,35 @@
 
 import { useEffect, useState } from 'react';
 import { PeekCards } from '@/app/survey/components/PeekCards';
-import { PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
+import { PeekNoFile, PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
+import { usePdfPages } from '@/lib/pdfPages';
 import { extOf } from './parts';
 
 // what a browser can draw (HEIC cannot: it gets the tile with Open)
 const isImg = (att) => /\.(png|jpe?g|webp|gif)$/i.test(String(att || '').split('?')[0]);
+const isPdf = (att) => /\.pdf$/i.test(String(att || '').split('?')[0]);
+const blobs = new Map(); // att -> Promise<blob url> (a failed one is tried again next time)
 
-function Hero({ e, fileUrl, grown, onGrow }) {
+function Hero({ e, fileUrl, fileBlob, grown, onGrow, page = 0, onPage, onFile }) {
   const url = e.att ? (fileUrl ? fileUrl(e.att) : e.att) : null;
   const img = isImg(e.att);
+  const pdf = isPdf(e.att);
+  /* 11 Dec 2026 (the user): a PDF is seen in the card -- its pages as photos, never "Open" */
+  const [pdfUrl, setPdfUrl] = useState(null);
+  useEffect(() => {
+    if (!pdf || !e.att) return undefined;
+    let off = false;
+    let p = blobs.get(e.att);
+    if (!p) {
+      p = Promise.resolve(fileBlob ? fileBlob(e.att) : url);
+      blobs.set(e.att, p);
+      p.catch(() => blobs.delete(e.att));
+    }
+    setPdfUrl(null);
+    p.then((u) => { if (!off) setPdfUrl(u || 'error'); }, () => { if (!off) setPdfUrl('error'); });
+    return () => { off = true; };
+  }, [pdf, e.att, url, fileBlob]);
+  const doc = usePdfPages(pdfUrl && pdfUrl !== 'error' ? pdfUrl : null);
   /* the photo is loaded first: one that fails (a private file the browser may not fetch) gets the tile with Open,
      never a broken image over half the card (review, 10 Dec 2026) */
   const [load, setLoad] = useState('loading');
@@ -40,11 +60,11 @@ function Hero({ e, fileUrl, grown, onGrow }) {
     im.src = url;
     return () => { off = true; };
   }, [url, img]);
-  if (!e.att) return <div className="h-14" aria-hidden="true" />;
-  // not a photo (a PDF, a HEIC): a slim strip, not half the card (10 Dec 2026)
-  if (!img) {
+  if (!e.att) return <PeekNoFile />;
+  // not a photo or a PDF (a HEIC): a slim strip, not half the card (10 Dec 2026)
+  if (!img && !pdf) {
     return (
-      <a href={url} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white no-underline">
+      <a href={url} target="_blank" rel="noreferrer" onClick={(ev) => { ev.stopPropagation(); if (onFile) { ev.preventDefault(); onFile(e.att); } }} className="flex h-24 w-full items-center justify-center gap-3 bg-[#111317] pl-14 pr-4 text-white no-underline">
         <span className="grid size-12 place-items-center rounded-xl bg-white/10 text-13 font-extrabold">{extOf(e.att).ext}</span>
         <span className="rounded-full bg-white/15 px-3.5 py-1.5 text-13 font-semibold">Open</span>
       </a>
@@ -52,14 +72,18 @@ function Hero({ e, fileUrl, grown, onGrow }) {
   }
   return (
     <PeekPhoto
-      photos={load === 'ready' ? [{ id: e.att, src: url, alt: 'Service attachment' }] : []}
-      index={0}
+      photos={
+        pdf
+          ? doc.pages.map((src, i) => ({ id: `${e.att}#${i}`, src, alt: `Service attachment · page ${i + 1}` }))
+          : load === 'ready' ? [{ id: e.att, src: url, alt: 'Service attachment' }] : []
+      }
+      index={page}
       grown={grown}
       onGrow={onGrow}
-      onIndex={() => {}}
+      onIndex={(i) => onPage?.(i)}
       fallback={
         <div className="grid h-full place-items-center">
-          {load === 'loading' ? <span className="text-13 text-white/70">Loading…</span> : <a href={url} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} className="grid place-items-center gap-2 text-white no-underline">
+          {(pdf ? pdfUrl !== 'error' && doc.status !== 'error' : load === 'loading') ? <span className="text-13 text-white/70">Loading…</span> : <a href={url} target="_blank" rel="noreferrer" onClick={(ev) => { ev.stopPropagation(); if (onFile) { ev.preventDefault(); onFile(e.att); } }} className="grid place-items-center gap-2 text-white no-underline">
             <span className="grid size-20 place-items-center rounded-2xl bg-white/10 text-[18px] font-extrabold">{extOf(e.att).ext}</span>
             <span className="rounded-full bg-white/15 px-3 py-1 text-12 font-semibold">Open</span>
           </a>}
@@ -69,8 +93,9 @@ function Hero({ e, fileUrl, grown, onGrow }) {
   );
 }
 
-export function ServicePeek({ frameRef, items, id, onId, fileUrl, body, bar, overlay = null, onOverlayClose }) {
+export function ServicePeek({ frameRef, items, id, onId, fileUrl, fileBlob, onFile, body, bar, overlay = null, onOverlayClose }) {
   const [big, setBig] = useState(null); // the card whose photo fills it
+  const [pages, setPages] = useState({}); // id -> the PDF page shown
   const idx = items.findIndex((e) => e.id === id);
   useEffect(() => { if (id && idx < 0) onId(null); }, [id, idx, onId]); // gone from the list (filtered)
   // back / Escape: PeekCards' own back layer (10 Dec 2026) closes the prompt over the card, else the card
@@ -86,7 +111,8 @@ export function ServicePeek({ frameRef, items, id, onId, fileUrl, body, bar, ove
       full={Boolean(big) && items[idx]?.id === big}
       onUnfull={() => setBig(null)}
       title={(e) => e.doctorName}
-      hero={(e) => <Hero e={e} fileUrl={fileUrl} grown={big === e.id} onGrow={(on) => setBig(on ? e.id : null)} />}
+      hero={(e) => <Hero e={e} fileUrl={fileUrl} fileBlob={fileBlob} grown={big === e.id} onGrow={(on) => setBig(on ? e.id : null)} page={pages[e.id] || 0} onPage={(i) => setPages((x) => ({ ...x, [e.id]: i }))} onFile={onFile} />}
+      onPhotoStep={(eid, to) => setPages((x) => ({ ...x, [eid]: to }))}
       body={(e, me) => body(e, me)}
       bar={(e, me) => bar(e, me)}
       tools={() => null}
