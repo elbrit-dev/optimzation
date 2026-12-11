@@ -25,7 +25,7 @@ import { approveSettlements, decideSettlement, rejectSettlements } from "./data/
 import { ClaimPeek } from "./claimPeek";
 import { MON, WD, inr, salaryWord, shortDate } from "./model";
 import { IC, Icon, Note, Sheet, Spinner, billFile, btn, useFileUrl } from "./ui";
-import { DupCompare, HELD_NOTE, TypeInfo, drName, proofOf, serviceHeld, toCeo, typeLine } from "./settlement";
+import { DupCompare, HELD_NOTE, TypeInfo, drName, serviceHeld, shortWhy, toCeo, typeLine } from "./settlement";
 
 /* ------------------------------- helpers -------------------------------- */
 
@@ -294,6 +294,7 @@ const SA_CSS = fitPx(`
 .sa-sh .approval .sev{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;flex:none;background:#fff}
 .sa-sh .approval strong{display:block;font-size:15px}
 .sa-sh .approval p{margin:2px 0 0;font-size:13.5px;color:#475467;line-height:1.45}
+.sa-sh .approval p.rep{font-style:italic;color:#667085}
 .sa-sh .kvt{border-radius:14px;background:#fff;box-shadow:0 0 0 1px #eaecf0;overflow:hidden}
 .sa-sh .kvt div{display:grid;grid-template-columns:118px 1fr 20px;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid #eef1f5;min-height:36px}
 .sa-sh .kvt div:first-child{border-top:0}
@@ -425,7 +426,7 @@ function flagLine(r) {
   if (s < 0) return { cls: "", icon: P.flag, text: "Not checked yet" };
   if (s < 90) {
     const why = r.bills.find((b) => b.score != null && b.score < 90)?.reason;
-    return { cls: s < 70 ? "bad" : "", icon: P.flag, text: `${Math.round(s)}%${why ? ` · ${proofOf(why).text.replace(/\.$/, "")}` : ""}` };
+    return { cls: s < 70 ? "bad" : "", icon: P.flag, text: `${Math.round(s)}%${why ? ` · ${shortWhy(why).text}` : ""}` };
   }
   return null;
 }
@@ -940,7 +941,7 @@ function ReqInfo({ conn, r, me, onBill, photo = true }) {
       ? { cls: "adv", icon: P.case, color: "#7c3aed", t: need ? "Needs your decision" : `With ${shortLevel(levelAt(r))} first`, p: r.purpose }
       : { cls: score >= 90 && !d ? "ok" : "warn", icon: score >= 90 && !d ? IC.check : P.flag, color: score >= 90 && !d ? "#067647" : "#b54708",
         t: `${need ? "Needs your decision" : `With ${shortLevel(levelAt(r))} first`}${score >= 0 ? ` · ${Math.round(score)}% match` : " · not checked"}`,
-        p: b?.reason ? proofOf(b.reason).text : score >= 90 ? "Total and date match the bill." : "" };
+        p: b?.reason ? shortWhy(b.reason).text : score >= 90 ? "Bill matches" : "", rep: shortWhy(b?.reason).rep };
 
   return <>
     {cash ? (photo &&
@@ -956,7 +957,7 @@ function ReqInfo({ conn, r, me, onBill, photo = true }) {
     {!(cash && !photo && box.cls === "adv") && (
       <div className={`approval ${box.cls}`}>
         <span className="sev" style={{ color: box.color }}><Icon d={box.icon} size={20} /></span>
-        <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}</div>
+        <div><strong>{box.t}</strong>{box.p && <p>{box.p}</p>}{box.rep && <p className="rep">“{box.rep}”</p>}</div>
       </div>
     )}
     {need && held && <Note tone="info" style={{ color: "#b54708", background: "#fffaeb" }}>{HELD_NOTE}{r.service?.state ? ` · ${r.service.state.toLowerCase()}` : ""}</Note>}

@@ -965,6 +965,39 @@ export const proofOf = (reason) => {
   return m ? { file: billFile(m[1]), text: String(reason).replace(m[0], "Payment proof added.") } : { file: null, text: reason };
 };
 
+/* 11 Dec 2026 (the user): the bill check's reason is long -- shown as a few
+   short words ("Handwritten · bill dated 21 Dec · cash"), the rep's own reason
+   apart (only inside the card). -> { text, rep } */
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dShort = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); return m ? `${+m[3]} ${MON[+m[2] - 1]}` : String(s || ""); };
+export const shortWhy = (reason) => {
+  let t = String(reason || "").replace(/\s+/g, " ").trim();
+  if (!t) return { text: "", rep: "" };
+  const rep = (/Rep's reason: "(.*?)"\.?/.exec(t) || [])[1] || "";
+  t = t.replace(/Rep's reason: ".*?"\.?/, "");
+  const out = [];
+  const put = (re, word) => { if (re.test(t)) { out.push(typeof word === "function" ? word(re.exec(t)) : word); t = t.replace(re, ""); } };
+  put(/The bill was not read when it was added[^.]*\./i, "Not read · check the photo");
+  put(/^(\w+) bill entered by hand[^.]*\./i, "Entered by hand");
+  put(/^(\w+) bill checked on scanning[^.]*\./i, "Checked on scan");
+  put(/Handwritten bill\.?/i, "Handwritten");
+  put(/Total and date match the bill\.?/i, "matches");
+  put(/total on the bill is ([\d.]+), entered ([\d.]+)/i, (m) => `bill ₹${Math.round(+m[1])} vs ₹${Math.round(+m[2])}`);
+  put(/date on the bill is (\S+?), entered (\S+?)(?=[;.]|$)/i, (m) => `bill dated ${dShort(m[1])}`);
+  put(/the bill's (total|date) could not be read/i, (m) => `${m[1]} unreadable`);
+  put(/the (total|date) read is not sure enough \(\d+%\)/i, (m) => `${m[1]} unclear`);
+  put(/the photo does not look like a bill/i, "not a bill");
+  put(/not sure the photo is a bill \(\d+%\)/i, "maybe not a bill");
+  put(/Paid in cash\.?/i, "cash");
+  put(/Payment proof:? \S+|Payment proof added\.?/i, "proof added");
+  put(/No payment proof\.?/i, "no proof");
+  put(/No reason given\.?/i, "no reason");
+  const rest = t.replace(/^[\s;.,·]+|[\s;.,·]+$/g, "").replace(/\s*;\s*/g, " · ");
+  if (rest) out.push(rest);
+  const text = out.join(" · ");
+  return { text: text.charAt(0).toUpperCase() + text.slice(1), rep };
+};
+
 /* One request, opened: the bills with their photos and AI scores, the chain,
    and -- when it waits on the caller -- Approve / Reject with a reason. */
 export function SettleSheet({ conn, req: r, canAct, desk, onClose, onDone, onBill }) {
@@ -1063,7 +1096,7 @@ export function SettleSheet({ conn, req: r, canAct, desk, onClose, onDone, onBil
                     <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><CheckBadge b={b} small /><DupTag b={b} small /></span>
                     {/* what the bill check compared, in one plain line (23 Nov 2026) */}
                     {b.score != null && (b.reason || b.score >= 90) && (
-                      <span style={{ fontSize: 12, color: b.score < 90 ? "#b54708" : "#475467", lineHeight: 1.4 }}>{b.reason ? proofOf(b.reason).text : "Total and date match the bill"}</span>
+                      <span style={{ fontSize: 12, color: b.score < 90 ? "#b54708" : "#475467", lineHeight: 1.4 }}>{b.reason ? shortWhy(b.reason).text : "Bill matches"}{shortWhy(b.reason).rep && <i style={{ display: "block", color: "#475467" }}>“{shortWhy(b.reason).rep}”</i>}</span>
                     )}
                     {proofOf(b.reason).file && (
                       <span style={{ display: "flex", alignItems: "center", gap: 8 }}>

@@ -33,6 +33,7 @@ import { parseTripTag } from "./fieldTrips";
 import { CSS as EC_CSS, FONT_HREF, FilePreview, IC, Icon as SaIcon, billFile, useFileUrl } from "./ui";
 import { SA_CSS, fitPx, Bar, P as SA_P, avColor, inrS, plural } from "./settleApprovals";
 import { ClaimPeek } from "./claimPeek";
+import { shortWhy } from "./settlement";
 import { loggedUser } from "../support-report/data/erpClient";
 
 const cn = (...a) => a.filter(Boolean).join(" ");
@@ -750,7 +751,7 @@ function CabRow({ conn, line, onOpen }) {
       </span>
       <span className="min-w-0">
         <span className="block truncate font-semibold text-gray-800">{vendor}</span>
-        <span className={cn("block truncate text-[10.5px] font-semibold", tone)}>{word === "checked" ? "bill checked" : line.ai?.reason ? `${word} · ${line.ai.reason}` : word}</span>
+        <span className={cn("block truncate text-[10.5px] font-semibold", tone)}>{word === "checked" ? "bill checked" : line.ai?.reason ? `${word} · ${shortWhy(line.ai.reason).text}` : word}</span>
       </span>
       <b className="text-right tabular-nums">{inr(line.amount)}</b>
       {file ? (

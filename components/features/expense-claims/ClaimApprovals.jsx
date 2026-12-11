@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CAB_REMARK, addClaimComment, adjustTripTA, applyAction, approveCabClaim, cabBillCheck, decideCarRequest, decideNonReport, decideTrip, fetchCarQueue, fetchClaimDepartments, fetchClaimVisits, fetchCeoBatches, fetchMe, fetchNonReportQueue, fetchQueue, fetchSettlementQueue, makeConn, saveSanctioned, sendBackCabClaim, withTripMarks } from "./data/claimsApi";
-import { SettleQueue, SettleSheet } from "./settlement";
+import { SettleQueue, SettleSheet, shortWhy } from "./settlement";
 import ApprovalView, { viewOfUrl } from "./ApprovalViews";
 import { CeoBatches } from "./ceoBatches";
 import { SettleApprovals } from "./settleApprovals";
@@ -755,7 +755,7 @@ function CabClaimPanel({ conn, claim: c, canAct, history, desk, onBill, onDone }
               <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
                 <b style={{ fontSize: 13.5, ...ell }}>{l.ai?.vendor || String(l.note || "").split(" · ")[1] || "Cab"}</b>
                 <span style={{ fontSize: 11.5, color, ...(desk ? ell : {}) }}>
-                  {word === "checked" ? "✓ checked — cab, date and bill read" : l.ai?.reason ? `${word} · ${l.ai.reason}` : word}
+                  {word === "checked" ? "✓ checked — cab, date and bill read" : l.ai?.reason ? `${word} · ${shortWhy(l.ai.reason).text}` : word}
                 </span>
               </span>
               <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1715,7 +1715,7 @@ function FieldBody({ claim: c, verify, canAct, sanctioned, setSanctioned, onBill
                         <Icon d={IC.eye} size={14} />View bill
                       </button>
                       <span style={{ fontSize: 12, fontWeight: 600, color: !l.ai || flagged ? "#b54708" : "#067647" }}>
-                        {!l.ai ? "Not checked yet — look at the bill" : l.ai.reason}
+                        {!l.ai ? "Not checked yet — look at the bill" : shortWhy(l.ai.reason).text}{shortWhy(l.ai?.reason).rep && <i style={{ display: "block", color: "#667085" }}>“{shortWhy(l.ai.reason).rep}”</i>}
                       </span>
                       {l.ai?.amount != null && l.ai.amount !== l.amount && <span style={{ fontSize: 12, color: "#5b6576" }}>bill {inr(l.ai.amount)}</span>}
                     </div>
@@ -1842,7 +1842,7 @@ function ReviewSheet({ conn, claim: c, kind, canAct = true, desk, onClose, onDon
                   <span>Bill: <b style={tabNum}>{l.ai.amount != null ? inr(l.ai.amount) : "—"}</b></span>
                   {l.ai.date && <span>dated {shortDate(l.ai.date)}</span>}
                   {l.ai.vendor && <span style={ell}>{l.ai.vendor}</span>}
-                  <span style={{ color: l.ai.risk === "Low" ? "#067647" : "#b54708" }}>{l.ai.reason}</span>
+                  <span style={{ color: l.ai.risk === "Low" ? "#067647" : "#b54708" }}>{shortWhy(l.ai.reason).text}</span>
                 </span>
               )}
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

@@ -19,7 +19,7 @@ import { useState } from "react";
 import { approveCeoBatch, approveSettlements, rejectSettlements } from "./data/claimsApi";
 import { inr, shortDate } from "./model";
 import { BillThumb, FilePreview, IC, Icon, Note, Sheet, Spinner, billFile, btn, card, ell, label, tabNum } from "./ui";
-import { CheckBadge, DupTag, HELD_NOTE, TypeInfo, kindWord, serviceHeld } from "./settlement";
+import { CheckBadge, DupTag, HELD_NOTE, TypeInfo, kindWord, serviceHeld, shortWhy } from "./settlement";
 
 // how the approved bills are paid (1 Dec 2026): with the salary, or booked for Accounts
 const paidHow = (m) => (m && m.salary ? " — with salary" : " — booked; Accounts pays them");
@@ -411,7 +411,7 @@ function BatchSheet({ conn, batch, desk, onClose, onDone, onError }) {
                               {b && <DupTag b={b} small />}
                             </span>
                             {/* the reason wraps to two lines instead of cutting off (23 Nov 2026) */}
-                            <span style={{ fontSize: 12, color: "#5b6576", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{b ? shortDate(b.date) : ""}{b?.reason ? ` · ${b.reason}` : ""}</span>
+                            <span style={{ fontSize: 12, color: "#5b6576", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{b ? shortDate(b.date) : ""}{b?.reason ? ` · ${shortWhy(b.reason).text}` : ""}</span>
                             {/* the settlement type, the doctor and the doctor service (23 Nov 2026) */}
                             <TypeInfo r={r} small />
                             {/* who approved it below the CEO, and what they said */}
