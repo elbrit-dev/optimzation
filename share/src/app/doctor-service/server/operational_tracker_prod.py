@@ -356,37 +356,39 @@ if old and old.workflow_state != doc.workflow_state \
     elif (doc.setting == "Doctor Service" or doc.reference_doctype == "Doctor Service") \
             and ws in ["SM Approval Waiting", "GM Approval Waiting"]:
         # DOCTOR SERVICE CHAIN (11 Nov 2026): RBM -> SM -> GM. After an RBM /
-        # SM approval, the next approver is the first live manager above the
-        # one who just approved who holds the new step: an SM seat for the SM
-        # step, a GM-role user for the GM step. With no SM on the way up
-        # (vacant, or the RBM reports to the GM), it goes straight to GM.
+        # SM approval, the next approver is the holder of the first held seat
+        # above the seat of the one who just approved, up the ROLE PROFILE
+        # tree (parent_role_profile -- never Employee.reports_to, 10 Dec
+        # 2026), that holds the new step: an SM seat for the SM step, the GM
+        # seat (or a GM-role holder) for the GM step. With no SM on the way up
+        # (vacant, or the RBM's seat sits under the GM), it goes straight to GM.
         # Inline on purpose: helpers here may not use module variables.
         want = "SM" if ws == "SM Approval Waiting" else "GM"
-        cur = frappe.db.get_value("Employee", {"user_id": old.next_approver, "status": "Active"}, "reports_to") \
-            if old.next_approver else None
+        my_seat = frappe.db.get_value("Employee", {"user_id": old.next_approver, "status": "Active"},
+                                      "custom_role_profile") if old.next_approver else None
+        cur = frappe.db.get_value("Role Profile", my_seat, "parent_role_profile") if my_seat else None
         found = None
         found_role = None
         hops = 0
         while cur and hops < 15 and not found:
             hops = hops + 1
-            m = frappe.db.get_value("Employee", cur, ["employee_name", "status", "user_id", "reports_to",
-                                                      "custom_role_profile"], as_dict=True)
-            if not m:
-                break
-            if m.status == "Active" and m.user_id and (m.employee_name or "")[:6].lower() != "vacant":
-                if frappe.db.exists("Has Role", {"parent": m.user_id, "parenttype": "User", "role": "GM"}):
+            head = (cur or "").split("-")[0]
+            g = ""
+            for ch in head:
+                if not ch.isdigit():
+                    g = g + ch
+            g = g.strip().upper()
+            for m in frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
+                                    fields=["employee_name", "user_id"], limit=20):
+                if found or not m.user_id or (m.employee_name or "")[:6].lower() == "vacant":
+                    continue
+                if g == "GM" or frappe.db.exists("Has Role", {"parent": m.user_id, "parenttype": "User", "role": "GM"}):
                     found = m.user_id
                     found_role = "GM"
-                elif want == "SM":
-                    head = (m.custom_role_profile or "").split("-")[0]
-                    g = ""
-                    for ch in head:
-                        if not ch.isdigit():
-                            g = g + ch
-                    if g.strip().upper() == "SM":
-                        found = m.user_id
-                        found_role = "SM"
-            cur = m.reports_to
+                elif want == "SM" and g == "SM":
+                    found = m.user_id
+                    found_role = "SM"
+            cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
         if found:
             doc.next_approver = found
             if found_role == "GM" and ws != "GM Approval Waiting":
@@ -414,6 +416,27 @@ if doc.next_approver:
                 fb = m.user_id
                 break
             rt = m.reports_to
+    elif doc.setting == "Doctor Service" or doc.reference_doctype == "Doctor Service":
+        # Doctor Service: the holder of the next held seat above the
+        # approver's, up the Role Profile tree; past the top, the CEO's seat
+        # ("Admin"). Never Employee.reports_to (10 Dec 2026).
+        seat = frappe.db.get_value("Employee", {"user_id": doc.next_approver, "status": "Active"},
+                                   "custom_role_profile")
+        cur = frappe.db.get_value("Role Profile", seat, "parent_role_profile") if seat else None
+        hops = 0
+        while cur and hops < 15 and not fb:
+            hops = hops + 1
+            for m in frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
+                                    fields=["employee_name", "user_id"], limit=20):
+                if not fb and m.user_id and (m.employee_name or "")[:6].lower() != "vacant":
+                    fb = m.user_id
+            cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
+        if not fb:
+            for m in frappe.get_all("Employee", filters={"custom_role_profile": "Admin", "status": "Active"},
+                                    fields=["employee_name", "user_id"], limit=5):
+                if not fb and m.user_id and (m.employee_name or "")[:6].lower() != "vacant" \
+                        and m.user_id != doc.next_approver:
+                    fb = m.user_id
     else:
         fb_rt = frappe.db.get_value("Employee", {"user_id": doc.next_approver, "status": "Active"}, "reports_to")
         fb = frappe.db.get_value("Employee", fb_rt, "user_id") if fb_rt else None

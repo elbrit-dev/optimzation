@@ -57,13 +57,16 @@
 #   5. INTO APPROVAL — on an entry role's save of a new service (or one
 #      without a tracker), or of one sent back (Rework): the tracker is made
 #      (or reset) at the FIRST STEP OF THE CHAIN (11 Nov 2026): the first
-#      live manager above the employee it is for (`by`), up reports_to --
-#      an RBM seat -> RBM Approval Waiting, an SM seat (ZSM too) -> SM
-#      Approval Waiting, a GM-role user -> GM Approval Waiting. So an ABM's
-#      service starts with their RBM, an RBM's with their SM, an SM's with
-#      the GM; a vacant level is skipped. MIS entries too. From there the
-#      "operational tracker" script walks it up (RBM -> SM -> GM).
-#      custom_fallback_approver = the manager above that first approver. A new
+#      held seat above the service's seat (role_profile), up the ROLE
+#      PROFILE tree (parent_role_profile) -- never Employee.reports_to
+#      (10 Dec 2026) -- an RBM seat -> RBM Approval Waiting, an SM seat (ZSM
+#      too) -> SM Approval Waiting, the GM seat (or a GM-role holder) -> GM
+#      Approval Waiting. So an ABM's service starts with their RBM, an RBM's
+#      with their SM, an SM's with the GM; a vacant seat is skipped. MIS
+#      entries too. From there the "operational tracker" script walks it up
+#      (RBM -> SM -> GM), on the same tree.
+#      custom_fallback_approver = the holder of the next held seat above that
+#      first approver's; above the GM, the CEO (the "Admin" seat). A new
 #      tracker is inserted and then set to its step, as the team's own
 #      script does (the workflow starts every new one at ABM, and has no
 #      step out of Rework). A send-back reason is kept as a comment.
@@ -116,19 +119,31 @@ def guard(doc):
         return out.strip().upper()
 
 
-    EMP_CACHE = {}
+    CEO_SEAT = "Admin"
+    HOLD_CACHE = {}
 
 
-    def emp(eid):
-        if eid not in EMP_CACHE:
-            EMP_CACHE[eid] = frappe.db.get_value("Employee", eid,
-                                                 ["name", "employee_name", "status", "reports_to",
-                                                  "custom_role_profile", "role_id", "designation"], as_dict=True)
-        return EMP_CACHE[eid]
+    def holders(seat):
+        # The live people in a seat: Active, not a "Vacant_" placeholder.
+        if seat not in HOLD_CACHE:
+            out = []
+            for e in frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
+                                    fields=["name", "employee_name", "user_id"], limit=20):
+                if not is_vacant_name(e.get("employee_name")):
+                    out.append(e)
+            HOLD_CACHE[seat] = out
+        return HOLD_CACHE[seat]
+
+
+    def parent_seat(seat):
+        return frappe.db.get_value("Role Profile", seat, "parent_role_profile") if seat else None
 
 
     def linked_managers(doctor, grades=None):
         # COPIED from elbrit_doctor_service_options.py — change both.
+        # The seats the doctor lists, and every seat above each, up the ROLE
+        # PROFILE tree (parent_role_profile, never Employee.reports_to): each
+        # held seat of a wanted grade offers its holders.
         want = grades or ON_BEHALF_GRADES
         rows = frappe.get_all("Role Profile Multiselect",
                               filters={"parenttype": "Lead", "parent": doctor, "parentfield": "custom_role_profile"},
@@ -141,32 +156,17 @@ def guard(doc):
             if not seat:
                 continue
             pair = {"department": r.get("department") or "", "hq": r.get("hq") or ""}
-
-            starts = frappe.get_all("Employee", filters={"custom_role_profile": seat, "status": "Active"},
-                                    pluck="name", limit=20)
             cur = seat
             hops = 0
-            while not starts and cur and hops < MAX_HOPS:
+            while cur and hops < MAX_HOPS:
                 hops = hops + 1
-                cur = frappe.db.get_value("Role Profile", cur, "parent_role_profile")
-                if cur:
-                    starts = frappe.get_all("Employee", filters={"custom_role_profile": cur, "status": "Active"},
-                                            pluck="name", limit=20)
-
-            for start in starts:
-                eid = start
-                hops = 0
-                while eid and hops < MAX_HOPS:
-                    hops = hops + 1
-                    e = emp(eid)
-                    if not e:
-                        break
-                    own = e.get("custom_role_profile") or e.get("role_id") or ""
-                    g = grade_of(own)
-                    if g in want and e.get("status") == "Active" and not is_vacant_name(e.get("employee_name")):
+                g = grade_of(cur)
+                if g in want:
+                    for e in holders(cur):
+                        eid = e.get("name")
                         if eid not in found:
                             found[eid] = {"employee": eid, "employee_name": e.get("employee_name"),
-                                          "seat": own, "grade": g, "pairs": []}
+                                          "seat": cur, "grade": g, "pairs": []}
                             order.append(eid)
                         have = False
                         for p in found[eid]["pairs"]:
@@ -174,7 +174,7 @@ def guard(doc):
                                 have = True
                         if not have:
                             found[eid]["pairs"].append(pair)
-                    eid = e.get("reports_to")
+                cur = parent_seat(cur)
 
         out = []
         for eid in order:
@@ -378,66 +378,45 @@ def guard(doc):
         return bool(frappe.db.exists("Has Role", {"parent": u, "parenttype": "User", "role": role}))
 
 
-    def live_employee(eid):
-        e = frappe.db.get_value("Employee", eid, ["name", "employee_name", "status", "user_id", "reports_to"],
-                                as_dict=True)
-        if e and e.get("status") == "Active" and e.get("user_id") and not is_vacant_name(e.get("employee_name")):
-            return e
+    def seat_user_above(seat):
+        # The first held seat above `seat` (Role Profile tree) -> its holder's
+        # user; past the top of the Sales tree, the CEO's seat.
+        cur = parent_seat(seat)
+        hops = 0
+        while cur and hops < MAX_HOPS:
+            hops = hops + 1
+            for e in holders(cur):
+                if e.get("user_id"):
+                    return e.get("user_id")
+            cur = parent_seat(cur)
+        for e in holders(CEO_SEAT):
+            if e.get("user_id"):
+                return e.get("user_id")
         return None
 
 
-    def chain_start(by):
+    def chain_start(seat):
         # -> [state, role, approver_user, fallback_user]: the chain's first
-        # step for `by` (see 5 in the header); [None, ...] when none is found.
-        eid = frappe.db.get_value("Employee", by, "reports_to")
+        # step for a service on `seat` (see 5 in the header), up the Role
+        # Profile tree; [None, ...] when none is found.
+        cur = parent_seat(seat)
         hops = 0
-        while eid and hops < MAX_HOPS:
+        while cur and hops < MAX_HOPS:
             hops = hops + 1
-            e = live_employee(eid)
-            if e:
+            g = grade_of(cur)
+            for e in holders(cur):
+                u = e.get("user_id")
+                if not u:
+                    continue
                 role = None
-                if has_role(e.get("user_id"), "GM"):
+                if g == "GM" or has_role(u, "GM"):
                     role = "GM"
-                else:
-                    g = GATE_GRADE.get(grade_of(frappe.db.get_value("Employee", eid, "custom_role_profile")))
-                    if g == "RBM" or g == "SM":
-                        role = g
+                elif GATE_GRADE.get(g) == "RBM" or GATE_GRADE.get(g) == "SM":
+                    role = GATE_GRADE.get(g)
                 if role:
-                    fb = None
-                    up = e.get("reports_to")
-                    h2 = 0
-                    while up and h2 < MAX_HOPS and not fb:
-                        h2 = h2 + 1
-                        m = live_employee(up)
-                        if m:
-                            fb = m.get("user_id")
-                        else:
-                            up = frappe.db.get_value("Employee", up, "reports_to")
-                    return [role + " Approval Waiting", role, e.get("user_id"), fb]
-            eid = frappe.db.get_value("Employee", eid, "reports_to")
+                    return [role + " Approval Waiting", role, u, seat_user_above(cur)]
+            cur = parent_seat(cur)
         return [None, None, None, None]
-
-
-    def gm_and_ceo(by):
-        # -> [gm_user, ceo_user]: the first active GM-role user above `by`,
-        # and the first active manager above that GM.
-        eid = frappe.db.get_value("Employee", by, "reports_to")
-        hops = 0
-        while eid and hops < MAX_HOPS:
-            hops = hops + 1
-            e = live_employee(eid)
-            if e and has_role(e.get("user_id"), "GM"):
-                up = e.get("reports_to")
-                h2 = 0
-                while up and h2 < MAX_HOPS:
-                    h2 = h2 + 1
-                    m = live_employee(up)
-                    if m:
-                        return [e.get("user_id"), m.get("user_id")]
-                    up = frappe.db.get_value("Employee", up, "reports_to")
-                return [e.get("user_id"), None]
-            eid = frappe.db.get_value("Employee", eid, "reports_to")
-        return [None, None]
 
 
     META = frappe.get_meta("Doctor Service")
@@ -651,13 +630,13 @@ def guard(doc):
 
         # ---- 5. into approval
         if can_enter and ((not tracker) or ot_state == REWORK):
-            first = chain_start(doc.get("by"))
+            first = chain_start(doc.get("role_profile"))
             step = first[0]
             step_role = first[1]
             gm_user = first[2]
             ceo_user = first[3]
             if not gm_user:
-                frappe.throw("No RBM, SM or GM found above " + str(doc.get("by")) + " (reports_to), so the service has no one to go to.")
+                frappe.throw("No RBM, SM or GM found above the seat " + str(doc.get("role_profile")) + " (Role Profile), so the service has no one to go to.")
             by_user = frappe.db.get_value("Employee", doc.get("by"), "user_id")
             vals = {"status": step, "workflow_state": step, "next_role": step_role,
                     "next_approver": gm_user, "custom_fallback_approver": ceo_user,
