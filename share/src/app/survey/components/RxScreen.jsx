@@ -511,7 +511,7 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
 /* one photo not sent yet: what the AI found, the doctor, and what is left to do */
 /* bare (3 Dec 2026): only what is left to do, for a card in the Cards deck — the deck card already shows the photo,
    the doctor and the product line */
-function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false, bare = false }) {
+function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false, bare = false, apOn = true }) {
   const s = rxState(it);
   const read = rxReadName(it);
   const found = rxFound(it);
@@ -660,7 +660,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       {it.anyway && found !== true ? (
         <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
           <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-          <span className="min-w-0 flex-1">Goes marked “{product} not found”. Your manager checks it.</span>
+          <span className="min-w-0 flex-1">Goes marked “{product} not found”.{apOn ? ' Your manager checks it.' : ''}</span>
           <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
             Undo
           </button>
@@ -698,7 +698,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
       {it.anyway && found !== true ? (
         <span className="flex items-center gap-1.5 rounded-lg bg-warning-wash px-2.5 py-1.5 text-12 font-medium text-pending-text">
           <Icon name="flag" size="var(--fs-12, 12px)" className="shrink-0" />
-          <span className="min-w-0 flex-1">Goes marked “{product} not found”. Your manager checks it.</span>
+          <span className="min-w-0 flex-1">Goes marked “{product} not found”.{apOn ? ' Your manager checks it.' : ''}</span>
           <button type="button" onClick={onUndoAnyway} className="shrink-0 font-semibold text-brand-text">
             Undo
           </button>
@@ -768,11 +768,12 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
 
 /* nothing on the phone yet: one card — what happens to a photo, and the one button, Photo.
    more = some were sent already (the words say "next" instead of "first") */
-function FirstPhoto({ product, disabled, onPhoto, more = false }) {
+function FirstPhoto({ product, disabled, onPhoto, more = false, apOn = true }) {
   const steps = [
     ['camera', 'Photo', 'One prescription per photo'],
     ['search', 'It’s read', `The doctor and ${product || 'the product'} are found`],
-    ['send', 'You send', 'Your manager approves'],
+    /* 11 Dec 2026 · no approval on the survey: nobody approves it */
+    ['send', 'You send', apOn ? 'Your manager approves' : 'It counts as soon as it’s sent'],
   ];
   return (
     <section
@@ -814,6 +815,7 @@ function FirstPhoto({ product, disabled, onPhoto, more = false }) {
 
 /* the not-found box ("Rep 5"): what the AI read, and Retake / Send it anyway / decide later */
 function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
+  const apOn = rx?.approval == null ? true : Boolean(rx.approval); /* 11 Dec 2026 · no approval: nobody checks it */
   const product = rx?.label || rx?.product || 'the product';
   const open = Boolean(it);
   const read = it ? rxReadName(it) : '';
@@ -830,7 +832,7 @@ function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <Sheet.Title>{rx?.nf_title || `${product} not found`}</Sheet.Title>
                   <p className="text-13 leading-[18px] text-ds-secondary">
-                    {rx?.nf_text || `${product} isn’t on this prescription. Send it anyway? Your manager will check it.`}
+                    {rx?.nf_text || `${product} isn’t on this prescription. Send it anyway?${apOn ? ' Your manager will check it.' : ''}`}
                   </p>
                 </div>
               </div>
@@ -870,7 +872,7 @@ function NotFoundSheet({ it, thumb, rx, onClose, onRetake, onAnyway }) {
                   <Icon name="send" className="shrink-0" />
                   <span className="flex flex-col gap-px">
                     <b className="text-16 font-medium leading-[21px]">Yes, send it anyway</b>
-                    <span className="text-12 leading-4 text-ds-secondary">Your manager checks it. It goes marked “{product} not found”.</span>
+                    <span className="text-12 leading-4 text-ds-secondary">{apOn ? 'Your manager checks it. ' : ''}It goes marked “{product} not found”.</span>
                   </span>
                 </button>
                 <button type="button" onClick={onClose} className="flex min-h-9 items-center self-center text-14 text-brand-text">
@@ -1492,7 +1494,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     setSending(false);
     if (n) {
       await onChanged?.();
-      say(`${n} sent for approval. Your manager checks ${n === 1 ? 'it' : 'them'} next.`);
+      say(apOn ? `${n} sent for approval. Your manager checks ${n === 1 ? 'it' : 'them'} next.` : `${n} sent.`);
       setView('history');
       setSel('all');
     }
@@ -1572,6 +1574,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       api={api}
       campaign={campaign}
       product={product}
+      apOn={apOn}
       it={it}
       big={big}
       thumb={thumbs[it.id]}
@@ -2975,11 +2978,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </>
         ) : empty ? (
           /* ---- FIRST TIME: one button, Photo ---- */
-          <FirstPhoto product={product} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
+          <FirstPhoto product={product} apOn={apOn} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} />
         ) : (
           /* ---- TO DO: All, a circle per photo, the photos by what is left to do ---- */
           <>
-            {!items.length ? <FirstPhoto product={product} more disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} /> : null}
+            {!items.length ? <FirstPhoto product={product} more apOn={apOn} disabled={survey.state === 'missed'} onPhoto={() => setCamera({ redo: null, session: [] })} /> : null}
 
             {items.length && look === 'cards' ? (
               /* ---- CARDS: the approval layout's deck, one photo at a time — the doctor mapped by the AI, or the
@@ -3177,7 +3180,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 Send {readyN} prescription{readyN === 1 ? '' : 's'}
               </Sheet.Title>
               <Sheet.Description>
-                {groups.length} doctor{groups.length === 1 ? '' : 's'} · your manager checks them next
+                {groups.length} doctor{groups.length === 1 ? '' : 's'}
+                {apOn ? ' · your manager checks them next' : ''}
               </Sheet.Description>
             </div>
             <Sheet.Close />
