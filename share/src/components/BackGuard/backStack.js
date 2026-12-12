@@ -115,12 +115,26 @@ function armTop() {
   top.armed = true;
 }
 
+/* When the Escape key last went down. A close watcher cannot tell an Escape
+   from a back press, so the base asks this before it acts. */
+let lastEscapeAt = -Infinity;
+let escapeWatching = false;
+function watchEscape() {
+  if (escapeWatching || !isBrowser()) return;
+  escapeWatching = true;
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Esc') lastEscapeAt = performance.now();
+  }, true);
+}
+const escapeJustPressed = () => performance.now() - lastEscapeAt < 400;
+
 /* The base's close watcher lives exactly while nothing else wants the press:
    no layer above it, no foreign overlay holding it, and the base itself armed. */
 function syncBase() {
   if (!base || base.kind !== 'watcher') return;
   const wanted = base.wantsArm && layers.length === 0 && holds === 0;
   if (wanted && !base.watcher) {
+    watchEscape();
     const owner = base;
     let watcher;
     try {
@@ -131,6 +145,17 @@ function syncBase() {
     watcher.onclose = () => {
       if (owner.watcher !== watcher) return;
       owner.watcher = null;
+      /* ESCAPE IS NOT BACK. On a desktop the close watcher also fires on the
+         Escape key, and the base then took a stray Escape (closing a search,
+         leaving an inline form) as "leave this page" — on a page opened in
+         its own tab that meant the home page, and whatever was typed was
+         lost. Only a real back press (the phone's back, which never comes
+         with an Escape keydown) reaches the base now; after an Escape the
+         watcher is simply put back. */
+      if (escapeJustPressed()) {
+        syncBase();
+        return;
+      }
       owner.wantsArm = false;
       owner.onBack({ rearm: () => owner.handle.rearm(), release: () => owner.handle.release() });
     };
