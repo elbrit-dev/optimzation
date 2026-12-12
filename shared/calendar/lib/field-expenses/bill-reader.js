@@ -8,8 +8,6 @@
    See pages/api/claims/read-bill.js and bill-rules.js. */
 
 import { AUTH_CONFIG } from "@calendar/components/auth/calendar-users";
-// 27 Nov 2026: the UAT ERP keeps its bills in the new "Bill Check" register
-import { billCheckOn, billRegisterMethod } from "./bill-register";
 
 export const BILL_ACCEPT = "image/*,application/pdf";
 export const BILL_MAX = 10 * 1024 * 1024;
@@ -63,26 +61,7 @@ const PAGE_PX = 1600;
 export const PDF_PAGES = 5;
 // enough letters and a figure to be a bill's text, not a stray scanner stamp
 const hasText = (t) => t.replace(/[^A-Za-z0-9]/g, "").length >= 40 && /\d/.test(t);
-// a page picture big enough for an e-invoice's dense QR (27 Nov 2026: a real
-// Jio e-invoice's QR read at 2000 px in 0.4 s, ~450 KB)
-const QR_PX = 2000;
-async function pagePicture(page, px, name) {
-  const one = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: px / Math.max(one.width, one.height) });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.88));
-  return blob ? new File([blob], name, { type: "image/jpeg" }) : null;
-}
-/* opts.qr (Bill Check, 27 Nov 2026): a PDF with text also sends its first
-   page as a picture -> { text, qr: [File] }, only for the e-invoice QR (its
-   IRN and the portal's signature); the bill is still read from its text */
-export async function pdfForReading(file, { maxPages = PDF_PAGES, qr = false } = {}) {
+export async function pdfForReading(file, { maxPages = PDF_PAGES } = {}) {
   try {
     if (!file || file.type !== "application/pdf" || typeof document === "undefined") return {};
     const pdfjs = await import(/* webpackIgnore: true */ `${PDFJS}/pdf.min.mjs`);
@@ -97,11 +76,7 @@ export async function pdfForReading(file, { maxPages = PDF_PAGES, qr = false } =
         texts.push(count > 1 ? `--- page ${n} ---\n${body}` : body);
       }
       const text = texts.join("\n\n").trim();
-      if (hasText(text)) {
-        if (!qr) return { text };
-        const pic = await pagePicture(await doc.getPage(1), QR_PX, `${String(file.name || "bill").replace(/\.\w+$/, "")}-qr.jpg`).catch(() => null);
-        return pic ? { text, qr: [pic] } : { text };
-      }
+      if (hasText(text)) return { text };
       const base = String(file.name || "bill").replace(/\.\w+$/, "");
       const pages = [];
       for (let n = 1; n <= count; n++) {
@@ -132,12 +107,11 @@ export async function pdfForReading(file, { maxPages = PDF_PAGES, qr = false } =
 /* -> the form the reader is sent: the bill itself ("files"), and for a PDF
    its text ("text") or its page pictures ("page" parts). */
 export async function billForm(file) {
-  const [small, pdf] = await Promise.all([shrinkPhoto(file), pdfForReading(file, { qr: billCheckOn(erpOrigin()) })]);
+  const [small, pdf] = await Promise.all([shrinkPhoto(file), pdfForReading(file)]);
   const form = new FormData();
   form.append("files", small, small.name || "bill");
   if (pdf.text) form.append("text", pdf.text);
   for (const p of pdf.pages || []) form.append("page", p, p.name);
-  for (const p of pdf.qr || []) form.append("qr", p, p.name);
   return form;
 }
 
@@ -251,7 +225,7 @@ function toBill(json) {
 export async function releaseTripBill(bill) {
   if (!bill?.fp) return;
   try {
-    await fetch(`${erpOrigin()}/api/method/${billRegisterMethod(erpOrigin())}`, {
+    await fetch(`${erpOrigin()}/api/method/bill_fingerprint`, {
       method: "POST",
       headers: { Authorization: tokenHeader(AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({ action: "release", name: bill.fp }),
@@ -266,7 +240,7 @@ export async function releaseTripBill(bill) {
    signs in on until the trip is sent -- not only on the phone that scanned it. Best effort:
    nothing here stops a bill being added. */
 const fpPost = (params) =>
-  fetch(`${erpOrigin()}/api/method/${billRegisterMethod(erpOrigin())}`, {
+  fetch(`${erpOrigin()}/api/method/bill_fingerprint`, {
     method: "POST",
     headers: { Authorization: tokenHeader(AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams(params),

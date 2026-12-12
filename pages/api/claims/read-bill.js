@@ -16,10 +16,8 @@
 // the bill in and it goes to Accounts.
 
 import { allowedErpHosts } from "../../../lib/erpServer";
-import { billReaderOn, billText, gemmaJson, readMarkdown, signRead } from "../../../lib/billReader";
+import { billReaderOn, billText, readMarkdown, signRead } from "../../../lib/billReader";
 import { contentHash, fileHash, fingerprintCall, fingerprintFields, imageHash } from "../../../lib/billFingerprint";
-import { asFingerprintAnswer, billCheckCall, billCheckFields, classifyBill, extrasOf, qrFromUpload } from "../../../lib/billCheck";
-import { billCheckOn } from "../../../shared/calendar/lib/field-expenses/bill-register";
 import { SLOTS, manualBillVerdict, tripBillVerdict } from "../../../shared/calendar/lib/field-expenses/bill-rules";
 import { limiter } from "../../../lib/limit";
 
@@ -28,21 +26,6 @@ import { limiter } from "../../../lib/limit";
    wait their turn for a moment instead of all hitting the AI together (and
    its rate limit). Storing and hashing a bill are not held back. */
 const aiSlot = limiter(Number(process.env.BILL_READ_PARALLEL) || 6);
-
-/* Bill Check: the AI's read of the photo of a bill the rep is entering by hand
-   (27 Nov 2026 E2E: a handwritten bill went to hand entry and lost the keys
-   printed on it -- a bill book's serial, a GST bill's GSTIN + no). Only the
-   keys come from it; the amounts claimed stay the typed ones. null if unread. */
-async function photoRead(body, type) {
-  try {
-    const { md } = await aiSlot(() => billText(body, type, { check: true }));
-    if (!md) return null;
-    const read = await aiSlot(() => readMarkdown(md));
-    return { ...read, extras: extrasOf(gemmaJson(md)) };
-  } catch {
-    return null;
-  }
-}
 
 export const config = { api: { bodyParser: false } };
 
@@ -110,13 +93,7 @@ async function hashBill(body, type) {
   }
 }
 
-/* BILL CHECK (27 Nov 2026): on an ERP switched to the new register
-   (bill-register.js -- the UAT ERP only), step 3 asks "Bill Check API"
-   instead: the bill sorted A-E with its keys (lib/billCheck.js); rejected only
-   on the same file or a solid key, a flagged bill becomes a Task for the
-   reporting officer. Its answer comes back in the fingerprint's shape, so the
-   rest is unchanged. check: on; qr: the e-invoice QR read (a promise). */
-async function tripBillStep({ origin, userErp, body, type, read, tripBill, given = null, storing = null, check = false, qr = null, photo = null }) {
+async function tripBillStep({ origin, userErp, body, type, read, tripBill, given = null, storing = null }) {
   const auth = { Authorization: tokenHeader(userErp) };
   const drop = (name) => fetch(`${origin}/api/resource/File/${encodeURIComponent(name)}`, { method: "DELETE", headers: auth, redirect: "manual" }).catch(() => {});
   // given: a hand-entered bill's verdict (manualBillVerdict), else the read's
@@ -135,27 +112,9 @@ async function tripBillStep({ origin, userErp, body, type, read, tripBill, given
   const prints = { file: s.file, image: s.image, content: content?.hash || null, strong: !!content?.strong };
   const dropFile = () => drop(stored.name);
 
-  // 3. the fingerprint check (or, on Bill Check, the new register)
+  // 3. the fingerprint check
   const v = read.values || {};
-  const kind = verdict.kind === "Cab" || verdict.kind === "Travel" ? "Bill" : verdict.kind;
-  let sorted = null;
-  const checkClaim = async () => {
-    const q = (await qr) || null;
-    // a bill entered by hand: keyed by what the AI read on its photo (photo), else no key
-    const pr = photo ? await photo : null;
-    sorted = pr ? classifyBill({ read: pr, qr: q, typed: true }) : classifyBill({ read, qr: q, manual: !!read.manual });
-    return asFingerprintAnswer(await billCheckCall(origin, userErp, {
-      action: "claim", source: "Planner", ref: tripBill.trip.id, kind,
-      bill_date: verdict.kind === "Stay" ? verdict.checkIn : verdict.date,
-      amount: String(verdict.billed),
-      vendor: String(v.vendor || "").slice(0, 140),
-      bill_no: String(v.bill_no || "").slice(0, 140),
-      file_url: stored.file_url, file_hash: prints.file, image_hash: prints.image || "",
-      ...billCheckFields(sorted),
-      read_json: JSON.stringify({ values: v, title: read.title, extras: read.extras || null, qr: q, manual: !!read.manual, ...(pr ? { photo: { values: pr.values, title: pr.title, extras: pr.extras } } : {}), category: sorted }).slice(0, 20000),
-    }));
-  };
-  const fp = check ? await checkClaim() : await fetch(`${origin}/api/method/bill_fingerprint`, {
+  const fp = await fetch(`${origin}/api/method/bill_fingerprint`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({
@@ -163,7 +122,7 @@ async function tripBillStep({ origin, userErp, body, type, read, tripBill, given
       // a cab bill (the managers' cab card) and a trip's travel bill (23 Nov 2026)
       // are registered as a general "Bill" -- the register knows Stay / Food /
       // Fuel / Toll / Bill (20 Nov 2026); so one ticket is never claimed twice
-      kind,
+      kind: verdict.kind === "Cab" || verdict.kind === "Travel" ? "Bill" : verdict.kind,
       trip: tripBill.trip.id,
       bill_date: verdict.kind === "Stay" ? verdict.checkIn : verdict.date,
       amount: String(verdict.billed),
@@ -208,7 +167,7 @@ async function tripBillStep({ origin, userErp, body, type, read, tripBill, given
 
   const signedRead = {
     ...read,
-    trip: { ...tripBill, verdict, fingerprint: fp.name, flag: fp.flag || null, file_url: stored.file_url, hashes: prints, ...(sorted ? { billCheck: { category: sorted.category, why: sorted.why, outcome: fp.outcome || null, task: fp.task?.name || null } } : {}) },
+    trip: { ...tripBill, verdict, fingerprint: fp.name, flag: fp.flag || null, file_url: stored.file_url, hashes: prints },
   };
   return {
     verdict,
@@ -236,8 +195,6 @@ export default async function handler(req, res) {
   } catch {
     return res.status(400).json({ error: "That ERP is not one this app talks to." });
   }
-  // the new bill register (27 Nov 2026): the UAT ERP only, every other ERP as before
-  const check = billCheckOn(origin);
   // A planner trip bill (12 Nov 2026): x-trip-bill = { slot, trip: { id, from, to } }
   let tripBill = null;
   if (req.headers["x-trip-bill"]) {
@@ -304,7 +261,7 @@ export default async function handler(req, res) {
         md: "",
         at: new Date().toISOString(),
       };
-      const out = await tripBillStep({ origin, userErp, body, type, read, tripBill, given, check, qr: check ? qrFromUpload(body, type) : null, photo: check && billReaderOn() ? photoRead(body, type) : null });
+      const out = await tripBillStep({ origin, userErp, body, type, read, tripBill, given });
       if (!out.verdict?.ok) {
         // the bill was refused (e.g. a repeat): its proof goes too
         if (proofFile) await fetch(`${origin}/api/resource/File/${encodeURIComponent(proofFile.name)}`, { method: "DELETE", headers: { Authorization: tokenHeader(userErp) }, redirect: "manual" }).catch(() => {});
@@ -337,11 +294,9 @@ export default async function handler(req, res) {
   // a settlement bill: only hashed while it is read (stored when it is saved)
   const hashing = tripBill ? null : hashBill(body, type);
   const dropStored = () => storing && storing.then((s) => s?.stored && fetch(`${origin}/api/resource/File/${encodeURIComponent(s.stored.name)}`, { method: "DELETE", headers: { Authorization: tokenHeader(userErp) }, redirect: "manual" }).catch(() => {}));
-  // Bill Check: the e-invoice QR, read WHILE the AI reads the bill
-  const qrP = check ? qrFromUpload(body, type) : null;
   try {
     const queued = aiSlot.active() >= (Number(process.env.BILL_READ_PARALLEL) || 6);
-    const { md, via, tq } = await aiSlot(async () => ({ tq: Date.now() - t, ...(await billText(body, type, { check })) }));
+    const { md, via, tq } = await aiSlot(async () => ({ tq: Date.now() - t, ...(await billText(body, type)) }));
     if (queued) console.info("read-bill waited", tq, "ms for an AI slot");
     const tText = Date.now() - t;
     if (!md) {
@@ -350,11 +305,9 @@ export default async function handler(req, res) {
       return res.status(200).json({ read: null, unreadable: true, ms: Date.now() - t });
     }
     const read = { ...(await aiSlot(() => readMarkdown(md))), md: md.slice(0, 6000), via, at: new Date().toISOString() };
-    // Bill Check: what the new read adds (phone, serial, UTR, altered, written / unclear fields)
-    if (check) read.extras = extrasOf(gemmaJson(md));
     const tRead = Date.now() - t;
     if (tripBill) {
-      const out = await tripBillStep({ origin, userErp, body, type, read, tripBill, storing, check, qr: qrP });
+      const out = await tripBillStep({ origin, userErp, body, type, read, tripBill, storing });
       // where the time went (seconds matter to a rep waiting on a bill)
       const timing = { text: tText, read: tRead - tText, store: Date.now() - t - tRead, total: Date.now() - t, via };
       console.info("read-bill timing", JSON.stringify(timing));
@@ -372,20 +325,10 @@ export default async function handler(req, res) {
     // both bills side by side). The earlier bill's photo is not sent to the rep.
     let dup = null;
     if (prints) {
-      let fp;
-      if (check) {
-        // Bill Check: sorted now (signed with the read, used again when the bill is saved), asked, nothing written
-        read.billCheck = classifyBill({ read, qr: (await qrP) || null });
-        fp = asFingerprintAnswer(await billCheckCall(origin, userErp, {
-          action: "check", source: "Settlement", ref: "", kind: "Bill", ...fingerprintFields(read.values),
-          file_hash: prints.file, image_hash: prints.image || "", ...billCheckFields(read.billCheck),
-        }));
-      } else {
-        fp = await fingerprintCall(origin, userErp, {
-          action: "check", kind: "Bill", trip: "", ...fingerprintFields(read.values),
-          file_hash: prints.file, image_hash: prints.image || "", content_hash: prints.content || "", strong: prints.strong ? "1" : "0",
-        });
-      }
+      const fp = await fingerprintCall(origin, userErp, {
+        action: "check", kind: "Bill", trip: "", ...fingerprintFields(read.values),
+        file_hash: prints.file, image_hash: prints.image || "", content_hash: prints.content || "", strong: prints.strong ? "1" : "0",
+      });
       // an ERP script older than 26 Nov still refuses: kept as it was
       if (fp && fp.ok === 0) duplicate = fp.reason || "This bill was already claimed.";
       else if (fp?.flag) read.flag = fp.flag;
