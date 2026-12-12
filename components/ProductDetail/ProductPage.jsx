@@ -5,7 +5,7 @@ import { useBackLayer } from "@/components/BackGuard";
 import { erpGql } from "../../lib/erp/client";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "../ProductCard";
 import { initials, toneFor } from "../ProductList";
-import { PriceTable, STOCK_LABEL, StockList, cleanComp, int, money, num, stockOf, stripLabel, warehousesFrom } from "../ProductStock";
+import { PriceTable, STOCK_LABEL, StockList, cleanComp, int, money, num, stockOf, stripLabel, useStockScope, warehousesFrom } from "../ProductStock";
 
 /**
  * ProductPage — /product_item/<item name>, remade 11 Dec 2026 in the product
@@ -419,6 +419,8 @@ export default function ProductPage() {
   const [ref, width] = useWidth();
   const phone = width > 0 && width < 720;
   const [tab, setTab] = useState("overview");
+  // Stock from the reader's own divisions' warehouses only (head office: all).
+  const scope = useStockScope();
   const [lightbox, setLightbox] = useState(null);
 
   const variants = useMemo(
@@ -455,7 +457,7 @@ export default function ProductPage() {
       }
       return Array.isArray(v) ? v : [];
     });
-    const warehouses = warehousesFrom(levels);
+    const warehouses = warehousesFrom(levels, scope);
     const total = warehouses.reduce((s, w) => s + w.qty, 0);
     const box = num(cur.fsl_box);
     const packing = num(cur.fsl_packing);
@@ -510,12 +512,12 @@ export default function ProductPage() {
       ].filter(([, v]) => v),
       photos: photos(cur.custom_product_urls),
     };
-  }, [cur]);
+  }, [cur, scope]);
 
   const tone = toneFor(brand || cur?.item_name || "");
 
   let body;
-  if (status === "loading" || !router.isReady) body = <Skeleton />;
+  if (status === "loading" || !router.isReady || !scope.ready) body = <Skeleton />;
   else if (status === "error")
     body = (
       <div className="pd-state">

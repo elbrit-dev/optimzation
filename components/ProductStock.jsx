@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { erpGql } from "../lib/erp/client";
+import { erpGql, getToken } from "../lib/erp/client";
 
 /**
  * ProductStock — stock by warehouse, shared by the product popup
@@ -68,12 +68,73 @@ function warehouseName(raw) {
   return RENAME[s.toLowerCase()] || s.replace(/\bStores\b/i, "North") || "Unknown";
 }
 
-/** Batch stock rows ({ warehouse, qty, batch_no, expiry_date }) -> warehouses with batches. */
-export function warehousesFrom(levels) {
+/* ---------- whose stock: the reader's divisions only ---------- */
+
+/* STOCK IS SHOWN FOR THE READER'S OWN DIVISIONS. ERP links every sales
+   division to the one CFA it is supplied from (Department.custom_warehouse:
+   Elbrit Chennai -> CFA Chennai, Elbrit Delhi -> Stores - SW …), and ERP's own
+   permissions decide which departments a person can read: a BE or RBM reads
+   their division, an SM/ZSM the 2–4 they carry — plus their division's
+   template (Elbrit - ELPL, filed under Templates - ELPL). So "the departments
+   I can read" -> their warehouses is the reader's stock, with no grade rules
+   kept here.
+   Anyone who can read a department that is neither (IT, HR, MIS…) is head
+   office and sees every warehouse, Erode's Mother Warehouse included — no
+   division is supplied from it directly.
+   custom_is_template is not in ERP's GraphQL schema yet, so templates are
+   told by their parent. Read per login token: impersonation swaps the token
+   without a reload. */
+const SCOPE_QUERY = `query StockScope {
+  Departments(first: 500) { edges { node { name custom_warehouse__name parent_department__name } } }
+}`;
+const TEMPLATES = "Templates - ELPL";
+const scopeLoads = new Map();
+function loadScope(token) {
+  if (!scopeLoads.has(token)) {
+    const run = (attempt) =>
+      erpGql(SCOPE_QUERY).catch((err) => {
+        if (attempt >= 3) throw err;
+        return new Promise((r) => setTimeout(r, 800 * attempt)).then(() => run(attempt + 1));
+      });
+    const p = run(1)
+      .then((d) => {
+        const rows = (d?.Departments?.edges ?? []).map((e) => e?.node).filter(Boolean);
+        const all = rows.some((n) => !n.custom_warehouse__name && n.name !== TEMPLATES && n.parent_department__name !== TEMPLATES);
+        const allowed = new Set(rows.filter((n) => n.custom_warehouse__name).map((n) => warehouseName(n.custom_warehouse__name)));
+        return { ready: true, all, allowed, error: false };
+      })
+      .catch(() => {
+        scopeLoads.delete(token); // asked again on the next screen
+        return { ready: true, all: false, allowed: new Set(), error: true };
+      });
+    scopeLoads.set(token, p);
+  }
+  return scopeLoads.get(token);
+}
+const SCOPE_WAIT = { ready: false, all: false, allowed: new Set(), error: false };
+
+/** Which warehouses this reader's stock comes from: { ready, all, allowed, error }. */
+export function useStockScope() {
+  const token = getToken() || "";
+  const [scope, setScope] = useState(SCOPE_WAIT);
+  useEffect(() => {
+    let live = true;
+    setScope(SCOPE_WAIT);
+    loadScope(token).then((v) => { if (live) setScope(v); });
+    return () => { live = false; };
+  }, [token]);
+  return scope;
+}
+
+/** Batch stock rows ({ warehouse, qty, batch_no, expiry_date }) -> warehouses with batches,
+ *  only the reader's own when a scope (useStockScope) is given. */
+export function warehousesFrom(levels, scope) {
   const by = {};
+  const limit = scope && !scope.all ? scope.allowed : null;
   for (const b of Array.isArray(levels) ? levels : []) {
     if (!b || SKIP_WH.test(b.warehouse || "")) continue;
     const wh = warehouseName(b.warehouse);
+    if (limit && !limit.has(wh)) continue;
     const qty = Number(b.qty) || 0;
     by[wh] ||= { warehouse: wh, qty: 0, batches: [] };
     by[wh].qty += qty;

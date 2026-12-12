@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { TableOperationsContext } from "@/app/datatable/contexts/TableOperationsContext";
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "./ProductCard";
-import { STOCK_LABEL, cleanComp, extraFor, int, money, stockOf, stripLabel, useProductExtras, warehousesFrom } from "./ProductStock";
+import { STOCK_LABEL, cleanComp, extraFor, money, stockOf, stripLabel, useProductExtras, useStockScope, warehousesFrom } from "./ProductStock";
 
 /**
  * ProductList — the Product page's catalogue, drawn like the Doctor list
@@ -54,9 +54,10 @@ export function initials(brand) {
 }
 
 /** Raw provider rows -> products with stock per warehouse (the old page's own rule). */
-function toProducts(rows) {
+/* Stock counts only the reader's own warehouses (`scope`, see useStockScope). */
+function toProducts(rows, scope) {
   return toList(rows).filter(Boolean).map((r) => {
-    const warehouses = warehousesFrom(toList(r.batch_stock_levels)).sort((a, b) => a.warehouse.localeCompare(b.warehouse));
+    const warehouses = warehousesFrom(toList(r.batch_stock_levels), scope).sort((a, b) => a.warehouse.localeCompare(b.warehouse));
     const total = warehouses.reduce((s, w) => s + w.qty, 0);
     return {
       brand__name: r.brand__name,
@@ -208,7 +209,6 @@ function BrandCard({ b, onOpen, extras }) {
           </p>
         </div>
         <div className={`pl-stock pl-stock--${st}`}>
-          <b>{int(active?.total_stock)}</b>
           <span>
             <i aria-hidden="true" />
             {st === "ok" ? "In stock" : st === "low" ? "Low" : "Out"}
@@ -310,6 +310,7 @@ const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "#"];
 export default function ProductList({ onOpen, className }) {
   const list = useListSlot();
   const extras = useProductExtras();
+  const scope = useStockScope();
   const views = useDataViews();
   const phone = useMedia(PHONE);
   const view = views?.activeView ?? "cards";
@@ -319,7 +320,7 @@ export default function ProductList({ onOpen, className }) {
   const listRef = useRef(null);
 
   const raw = list?.rawData;
-  const products = useMemo(() => toProducts(raw), [raw]);
+  const products = useMemo(() => toProducts(raw, scope), [raw, scope]);
   const counts = useMemo(() => {
     const c = { all: products.length, ok: 0, low: 0, out: 0 };
     for (const p of products) c[p._stock] += 1;
@@ -368,6 +369,11 @@ export default function ProductList({ onOpen, className }) {
     if (engineTerm !== want) setEngineTerm(want);
   }, [term, view, engineTerm, setEngineTerm]);
 
+  // A reader limited to their divisions never stays on the table view.
+  useEffect(() => {
+    if (scope.ready && !scope.all && view === "table") views?.setActiveView?.("cards");
+  }, [scope, view, views]);
+
   // Which letter is at the top, for the rail.
   useEffect(() => {
     if (!phone || view !== "cards") return undefined;
@@ -395,7 +401,8 @@ export default function ProductList({ onOpen, className }) {
 
   const busy =
     !!list && (list.executingQuery === true || Boolean(list.isLoading) || list.isRevalidating === true);
-  const loading = products.length === 0 && (busy || !list || raw === undefined);
+  // Not before the reader's divisions are known: every card would flash "Out".
+  const loading = !scope.ready || (products.length === 0 && (busy || !list || raw === undefined));
   const filtering = term.trim() !== "" || stock !== "all";
 
   const chips = [
@@ -472,7 +479,11 @@ export default function ProductList({ onOpen, className }) {
             </>
           ) : null}
         </p>
-        {views?.setActiveView ? (
+        {scope.error ? <span className="pl-warn" role="status">Stock not loaded</span> : null}
+        {/* The table lists every warehouse's batches as they come from ERP, so
+            only head office (scope.all) gets it; everyone else reads their own
+            divisions' stock on the cards. */}
+        {views?.setActiveView && scope.all ? (
           <div className="pl-seg" role="group" aria-label="View">
             <button type="button" aria-pressed={view === "cards"} onClick={() => views.setActiveView("cards")}>
               {Icon.cards}Cards
@@ -576,6 +587,7 @@ const CSS = `
 .pl-note{display:flex;align-items:center;gap:6px;min-width:0;margin:0;font-size:12.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-note>svg{flex:none;color:var(--pl-p)}
 .pl-note>span{overflow:hidden;text-overflow:ellipsis}
+.pl-warn{flex:none;font-size:11.5px;font-weight:700;color:#b45309}
 .pl-seg{flex:none;display:inline-flex;align-items:center;height:30px;padding:0;border-radius:999px;background:#fff;border:1px solid #e5e7eb}
 .pl-seg button{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px 0 9px;border:0;border-radius:999px;background:transparent;color:#6a7282;font-size:12px;font-weight:600;cursor:pointer;transition:background .2s,color .2s}
 .pl-seg button[aria-pressed="true"]{background:var(--pl-ink);color:#fff}
@@ -596,13 +608,11 @@ const CSS = `
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .pl-comp{margin:3px 0 0;font-size:12px;font-weight:500;line-height:1.35;color:var(--pl-mut);overflow-wrap:anywhere}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;padding-top:2px}
-.pl-stock>b{font-size:16px;font-weight:800;line-height:1.1;color:var(--pl-ink);font-variant-numeric:tabular-nums}
 .pl-stock>span{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
 .pl-stock>span>i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .pl-stock--ok>span{background:#dcfce7;color:#15803d}
 .pl-stock--low>span{background:#fef3c7;color:#b45309}
 .pl-stock--out>span{background:#fee2e2;color:#b91c1c}
-.pl-stock--out>b{color:#b91c1c}
 .pl-vars{display:flex;flex-wrap:wrap;gap:6px}
 .pl-var{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;border:1px solid #dfe5ea;background:#fff;color:#364153;font-size:12.5px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s,border-color .16s,color .16s}
 .pl-var--out{color:#9aa3af;text-decoration:line-through;text-decoration-color:rgba(185,28,28,.5)}

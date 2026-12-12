@@ -162,7 +162,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
               {prices.length ? (
                 <section className="pp-sec">
                   <h3 className="pp-h">
-                    {I.tag}Price by batch
+                    {I.tag}Highest sold batch list
                     <span className="pp-hn">{prices.length}</span>
                   </h3>
                   <PriceTable key={row?.item_name ?? ""} rows={prices} />
