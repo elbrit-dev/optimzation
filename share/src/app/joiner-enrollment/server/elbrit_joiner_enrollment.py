@@ -179,9 +179,19 @@ def label_of(f):
     return frappe.get_meta("Employee").get_label(f)
 
 
+def enrollment_name(employee):
+    # The Enrollment of this Employee, found by its Employee field (unique), not by its name:
+    # a site whose Employee Enrollment is not named by Employee would otherwise not find it and
+    # try to create a second one, which fails with "Employee must be unique".
+    if not employee:
+        return None
+    return frappe.db.get_value(ENROLLMENT, {"employee": employee}, "name")
+
+
 def enrollment_of(employee, create):
-    if frappe.db.exists(ENROLLMENT, employee):
-        return frappe.get_doc(ENROLLMENT, employee)
+    name = enrollment_name(employee)
+    if name:
+        return frappe.get_doc(ENROLLMENT, name)
     if not create:
         return None
     enr = frappe.new_doc(ENROLLMENT)
@@ -231,19 +241,21 @@ def link_passport(employee):
         return
     if frappe.get_meta("Employee").has_field(PASSPORT_FIELD):
         frappe.db.set_value("Employee", employee, PASSPORT_FIELD, url)
-    if frappe.db.exists(ENROLLMENT, employee) and frappe.get_meta(ENROLLMENT).has_field(PASSPORT_FIELD):
-        frappe.db.set_value(ENROLLMENT, employee, PASSPORT_FIELD, url)
+    name = enrollment_name(employee)
+    if name and frappe.get_meta(ENROLLMENT).has_field(PASSPORT_FIELD):
+        frappe.db.set_value(ENROLLMENT, name, PASSPORT_FIELD, url)
 
 
 def link_enrollment_docs(employee):
     # The first Aadhaar / PAN file into the Enrollment's Attach field, where it exists.
-    if not frappe.db.exists(ENROLLMENT, employee):
+    name = enrollment_name(employee)
+    if not name:
         return
     meta = frappe.get_meta(ENROLLMENT)
     docs = documents_of(employee)
     for pair in ENROLL_ATTACH:
         if docs[pair[0]] and meta.has_field(pair[1]):
-            frappe.db.set_value(ENROLLMENT, employee, pair[1], docs[pair[0]][0]["file_url"])
+            frappe.db.set_value(ENROLLMENT, name, pair[1], docs[pair[0]][0]["file_url"])
 
 
 def pick(row, keys):
@@ -630,7 +642,7 @@ def eligible_doc():
     doc = frappe.get_doc("Employee", employee)
     if not is_eligible(doc.date_of_joining):
         frappe.throw("The enrollment form is only for new joiners joining after 1 Dec 2026.")
-    if frappe.db.get_value(ENROLLMENT, employee, "status") == "Submitted":
+    if frappe.db.get_value(ENROLLMENT, {"employee": employee}, "status") == "Submitted":
         frappe.throw("Your enrollment form is already submitted and can no longer be changed. Please contact HR for any correction.")
     return doc
 
