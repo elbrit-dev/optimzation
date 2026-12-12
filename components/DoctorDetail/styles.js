@@ -387,7 +387,12 @@ const styles = String.raw`
 .dx-layout, .dx-side, .dx-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 @container dxpage (min-width: 1080px) {
   .dx-layout { display: grid; grid-template-columns: minmax(360px, 400px) minmax(0, 1fr); align-items: start; gap: 16px; }
-  .dx-side { position: sticky; top: 10px; }
+  /* Sticky makes the column its own layer, and everything opened from the
+     doctor card (note, service, POB, clinics) lives inside it. Without a
+     z-index that layer sits UNDER the right column (its arrows are z 4, its
+     table headers z 6), so the right column painted over those popups. The
+     two columns never overlap, so lifting this one costs nothing. */
+  .dx-side { position: sticky; top: 10px; z-index: 10; }
 }
 
 /* ---------------------------------------------------------- panel shells */

@@ -18,6 +18,7 @@
  * drawer on wide screens, a bottom sheet on narrow ones. */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBackLayer } from '@/components/BackGuard';
 import { CATS, CAT_OF, EDITABLE, REWORK, cleanVals, fDY, localToday, money, roiTxt, short } from '../data/workflow';
 import { Combo, DatePicker, Icon, initials } from './parts';
 import { ensureStyles } from './styles';
@@ -116,8 +117,11 @@ export function ServiceForm({ client, doctor, entry, viewer, onClose, onSaved })
     return () => { live = false; };
   }, [client, doctor.id, entry?.id]);
 
+  /* Escape is cancelled and Back/Escape held by a layer: otherwise the page's
+     own back guard takes the same key as "go home" on a fresh tab. */
+  useBackLayer(true, ({ rearm }) => { if (combo) { setCombo(null); rearm(); } else onClose(); }, 'service-form');
   useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape' && !combo) onClose(); };
+    const k = (e) => { if (e.key === 'Escape') { e.preventDefault(); if (!combo) onClose(); } };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [combo, onClose]);

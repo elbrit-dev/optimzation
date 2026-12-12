@@ -4,6 +4,7 @@
  * dropdown, the date picker, the confirm / reject modal and the toast. */
 
 import { useEffect, useRef, useState } from 'react';
+import { useBackLayer } from '@/components/BackGuard';
 import { MONF, WDS, fDY, localToday } from '../data/workflow';
 
 const P = {
@@ -171,8 +172,11 @@ export function DatePicker({ value, onChange, bad }) {
 }
 
 export function Modal({ title, desc, confirm, danger, onConfirm, onClose, busy, children }) {
+  /* Escape is cancelled and Back/Escape held by a layer: otherwise the page's
+     own back guard takes the same key as "go home" on a fresh tab. */
+  useBackLayer(true, () => onClose(), 'service-modal');
   useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    const k = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
