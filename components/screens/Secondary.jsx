@@ -5,7 +5,7 @@
    tab is the SmartDataTable. The view switcher in the toolbar picks the tab.
    Studio's hidden "Lakhs / Cards" switches are left out (display:none). */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import jmespathPlus from '@metrichor/jmespath-plus';
 import AppShell from '../shell/AppShell';
@@ -15,7 +15,8 @@ import { SectionPage } from '../features/section-page';
 import { SummaryCard } from '../features/summary-card';
 import LoginHelpForm from '../LoginHelpForm';
 import { SmartDataProvider } from '../../share/src/components/SmartDataTable/SmartDataProvider';
-import { SmartDataTable } from '../../share/src/components/SmartDataTable/SmartDataTable';
+import { LabelTagContext, SmartDataTable } from '../../share/src/components/SmartDataTable/SmartDataTable';
+import { OwnHqSplit, StockistTag, useOwnStockists } from '../features/own-stockists';
 import { ViewSwitcher } from '../../share/src/components/ViewSwitcher';
 import { useDataCtx } from '../../share/src/lib/dataCtx';
 import { getToken } from '../../lib/erp/client';
@@ -63,6 +64,7 @@ function lastMonthFilters() {
 }
 
 function SecondaryContent({ view }) {
+  const isMine = useOwnStockists();
   const ctx = useDataCtx();
   const main = ctx?.data?.views?.main;
   const rows = main?.data?.rows || [];
@@ -111,6 +113,8 @@ function SecondaryContent({ view }) {
             label: <div className={`all __wab_text ${sty.text__dGzip}`}>First Item</div>,
             children: (
               <div className={`all ${sty.freeBox___54Azj}`}>
+                {/* A BE sees their whole HQ: their own stockists vs the rest. */}
+                <OwnHqSplit isMine={isMine} fromDate={lastMonthFilters().from_date} toDate={lastMonthFilters().to_date} />
                 <div className={`all ${sty.totalSummary}`}>
                   <SummaryCard
                     className={sty.summaryCard__igtKb}
@@ -168,6 +172,18 @@ function SecondaryContent({ view }) {
   );
 }
 
+/* A BE sees every stockist of their HQ and team (ERP permission query,
+   12 Dec 2026); Customer rows in the table and its drawers say Mine / HQ.
+   Inside AppShell: the session (the viewer's seat) is provided there. */
+function MineTags({ children }) {
+  const isMine = useOwnStockists();
+  const labelTag = useMemo(
+    () => (isMine ? (level, text) => (level === 'Customer' && text ? <StockistTag mine={isMine(text)} /> : null) : null),
+    [isMine],
+  );
+  return <LabelTagContext.Provider value={labelTag}>{children}</LabelTagContext.Provider>;
+}
+
 export default function SecondaryScreen() {
   const router = useRouter();
   const isMobile = useIsMobile();
@@ -193,6 +209,7 @@ export default function SecondaryScreen() {
             title="Secondary"
           >
             <div className={`all ${sty.freeBox__xjmR5}`}>
+              <MineTags>
               <SmartDataProvider
                 config="Test-Sec"
                 overrides={{ dateLimit: 'currentFY', api: { token: getToken(), variables: { filters: lastMonthFilters() } } }}
@@ -211,6 +228,7 @@ export default function SecondaryScreen() {
               >
                 <SecondaryContent view={view} />
               </SmartDataProvider>
+              </MineTags>
             </div>
           </SectionPage>
         </div>

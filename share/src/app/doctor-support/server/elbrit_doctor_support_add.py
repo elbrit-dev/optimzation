@@ -247,7 +247,7 @@ if seat != own_seat:
     # USER — any seat under theirs, held or not
     if not frappe.db.exists("Role Profile", seat):
         frappe.throw("No such seat: " + seat)
-    if own_seat not in FULL_ENTRY_SEATS and owner_seat(seat) != own_seat and not ((me in EXTRA_USERS or (own_seat or "").split("-")[0] in EXTRA_SEATS) and seat_under(seat, own_seat)):
+    if own_seat not in FULL_ENTRY_SEATS and owner_seat(seat) != own_seat and not ((me in EXTRA_USERS or (own_seat or "").split("-")[0].rstrip("0123456789") in EXTRA_SEATS) and seat_under(seat, own_seat)):
         frappe.throw("You do not cover " + seat + ", so you cannot add its doctors.")
     # Its holder: an Active one first (its live BE for an extra user's team
     # seat, else a "Vacant_" placeholder), else whoever held it last.

@@ -715,23 +715,51 @@
             '<div style="margin-top:6px;color:var(--ink-3)">Only approved claims go now. Run Finalise again later for the ones approved after — they get their own Additional Salary then.</div></div>'
           : '<p style="margin:8px 0;color:var(--ink-3)">Every field claim of the month is in this finalise.</p>';
       })() +
+      '<div data-fxprog hidden style="margin:10px 0 4px"><div style="height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div data-fxbar style="height:100%;width:0;background:var(--brand, #2563eb);transition:width .3s"></div></div><div data-fxstat style="margin-top:6px;font-size:13px"></div></div>' +
       '<div data-fxerr style="color:var(--critical);margin-top:6px"></div>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' +
         '<button type="button" data-fxcancel style="padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;cursor:pointer">Cancel</button>' +
         '<button type="button" data-fxgo style="padding:6px 16px;border:0;border-radius:8px;background:var(--brand, #2563eb);color:#fff;font-weight:600;cursor:pointer">Finalise ' + n + ' claim' + (n > 1 ? 's' : '') + '</button></div>');
     o.querySelector('[data-fxcancel]').onclick = function () { o.remove(); };
+    // 1 Dec 2026: the ERP finalises 80 employees per call (all at once ran past the
+    // request time limit) -- this one press calls it batch after batch until none is
+    // left, showing how many are done and how many remain; each batch is saved as it goes
     o.querySelector('[data-fxgo]').onclick = function () {
-      var btn = this;
-      btn.disabled = true; btn.textContent = 'Finalising…';
-      api('POST', { action: 'finalize', month: M.month })
-        .then(function (r) {
-          o.remove();
-          var msg = (r.finalised || []).length + ' claim(s) finalised · ' + inr(r.total) + ' in payroll on ' + r.payroll_date +
-            ((r.failed || []).length ? '\n' + r.failed.length + ' could not be finalised (see the ERP Error Log): ' + r.failed.map(function (f) { return f.employee; }).join(', ') : '');
-          window.alert(msg);
-          return load();
-        })
-        .catch(function (e) { o.querySelector('[data-fxerr]').textContent = e.message; btn.disabled = false; btn.textContent = 'Finalise'; });
+      var btn = this, cancel = o.querySelector('[data-fxcancel]');
+      var people = ((trackOf().ready) || []).map(function (c) { return c.employee; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).length || 1;
+      var acc = { emps: 0, claims: 0, total: 0, skipped: [], pd: '' };
+      var prog = o.querySelector('[data-fxprog]'), bar = o.querySelector('[data-fxbar]'), stat = o.querySelector('[data-fxstat]'), err = o.querySelector('[data-fxerr]');
+      btn.disabled = true; cancel.disabled = true; btn.textContent = 'Finalising…'; prog.hidden = false; err.textContent = '';
+      function show(left) {
+        bar.style.width = Math.min(100, Math.round(acc.emps * 100 / people)) + '%';
+        stat.innerHTML = 'Finalised <b>' + acc.emps + '</b> of ' + people + ' employees · ' + inr(acc.total) + (left ? ' · <b>' + left + '</b> left…' : '');
+      }
+      function step() {
+        return api('POST', { action: 'finalize', month: M.month }).then(function (r) {
+          acc.claims += (r.finalised || []).length;
+          acc.emps += Number(r.additional_salaries) || 0;
+          acc.total += Number(r.total) || 0;
+          acc.pd = r.payroll_date || acc.pd;
+          acc.skipped = (r.failed || []).map(function (f) { return f.employee; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+          var left = Number(r.employees_left) || 0;
+          show(left);
+          if (left > 0 && (r.finalised || []).length) return step();
+        });
+      }
+      function finish(note) {
+        btn.disabled = false; btn.textContent = 'Close'; cancel.hidden = true;
+        btn.onclick = function () { o.remove(); load(); };
+        if (note) err.textContent = note;
+      }
+      show(0);
+      step().then(function () {
+        bar.style.width = '100%';
+        stat.innerHTML = '<b>Done</b> — ' + acc.emps + ' employees (' + acc.claims + ' claims) · ' + inr(acc.total) + ' · payroll ' + esc(acc.pd) +
+          (acc.skipped.length ? '<div style="margin-top:6px;color:var(--warn, #b45309)">Not finalised: ' + esc(acc.skipped.join('; ')) + '</div>' : '');
+        finish('');
+      }).catch(function (e) {
+        finish(e.message + (acc.emps ? ' — ' + acc.emps + ' employees were finalised before this and are saved; press Finalise again for the rest.' : ''));
+      });
     };
   }
 

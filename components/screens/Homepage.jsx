@@ -5,6 +5,7 @@ import AppShell from '../shell/AppShell';
 import PageRoot from '../shell/PageRoot';
 import RingNav from '../../share/src/app/ring-nav/components/RingNav';
 import { HomeOverview } from '../features/home-overview';
+import { useOwnStockists } from '../features/own-stockists';
 import { ERP_GRAPHQL_URL, getToken } from '../../lib/erp/client';
 import { useLayoutData } from '../../lib/session/useSession';
 import sty from './Homepage.module.css';
@@ -21,6 +22,8 @@ function canSeeReview(me) {
 function Home() {
   const router = useRouter();
   const me = useLayoutData();
+  // A BE sees their whole HQ's secondary; their own stockists are tagged.
+  const isMineStockist = useOwnStockists();
   return (
     <>
       <RingNav
@@ -37,6 +40,7 @@ function Home() {
         <HomeOverview
           className={sty.homeOverview}
           claimsPath="/claims"
+          isMineStockist={isMineStockist}
           onOpenClaims={() => router.push('/claims')}
           onOpenPrimary={() => router.push('/primary')}
           onOpenSecondary={() => router.push('/secondary')}

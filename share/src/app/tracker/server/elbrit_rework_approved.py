@@ -47,7 +47,7 @@ LEVELS = 3
 
 me = frappe.session.user
 seat = frappe.db.get_value("User", me, "role_profile_name") or ""
-extra = me in EXTRA_USERS or seat.split("-")[0] in EXTRA_SEATS
+extra = me in EXTRA_USERS or seat.split("-")[0].rstrip("0123456789") in EXTRA_SEATS
 
 asked = []
 raw = frappe.form_dict.get("trackers")

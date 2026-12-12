@@ -28,6 +28,8 @@
 // scored 0 -- a person in Accounts checks it.
 
 import { fileHash, fingerprintCall, fingerprintFields, imageHash } from "../../../lib/billFingerprint";
+import { asFingerprintAnswer, billCheckCall, billCheckFields, classifyBill } from "../../../lib/billCheck";
+import { billCheckOn } from "../../../shared/calendar/lib/field-expenses/bill-register";
 import { allowedErpHosts } from "../../../lib/erpServer";
 import { compareBill, readIsSigned } from "../../../lib/billReader";
 
@@ -325,11 +327,22 @@ async function checkSettlementBills(res, origin, userErp, checker, names, reads)
     // by the stored photo's hashes, so the same photo cannot be claimed again.
     const prints = belongs ? pr : stored ? { file: stored.file, image: stored.image, content: null, strong: false } : null;
     if (prints && x.score != null) {
-      const fp = await fingerprintCall(origin, userErp, {
-        action: "claim", kind: "Bill", trip: b.name.slice(0, 40),
-        ...fingerprintFields(belongs ? sr.read.values : {}, { date: b.date, amount: flt(b.amount) }),
-        file_url: b.bill || "", file_hash: prints.file, image_hash: prints.image || "", content_hash: prints.content || "", strong: prints.strong ? "1" : "0",
-      });
+      /* Bill Check (27 Nov 2026, the UAT ERP only): the new register, with the
+         category and keys sorted when the bill was read (signed); a bill with
+         no read of its own photo has no key and counts as an unclear read. */
+      const fp = billCheckOn(origin)
+        ? asFingerprintAnswer(await billCheckCall(origin, userErp, {
+            action: "claim", source: "Settlement", ref: b.name.slice(0, 40), kind: "Bill",
+            ...fingerprintFields(belongs ? sr.read.values : {}, { date: b.date, amount: flt(b.amount) }),
+            file_url: b.bill || "", file_hash: prints.file, image_hash: prints.image || "",
+            ...billCheckFields(belongs && sr.read.billCheck ? sr.read.billCheck : classifyBill({ read: null, manual: true })),
+            read_json: JSON.stringify(belongs ? { values: sr.read.values, title: sr.read.title, extras: sr.read.extras || null, category: sr.read.billCheck || null } : { unread: true }).slice(0, 20000),
+          }))
+        : await fingerprintCall(origin, userErp, {
+            action: "claim", kind: "Bill", trip: b.name.slice(0, 40),
+            ...fingerprintFields(belongs ? sr.read.values : {}, { date: b.date, amount: flt(b.amount) }),
+            file_url: b.bill || "", file_hash: prints.file, image_hash: prints.image || "", content_hash: prints.content || "", strong: prints.strong ? "1" : "0",
+          });
       if (fp && fp.error === undefined) {
         x.meta = { ...(x.meta || {}), fingerprint: fp.ok ? { name: fp.name, flag: fp.flag || null, ...(fp.dup ? { dup: fp.dup } : {}) } : { refused: fp.matched || null } };
         if (!fp.ok) {

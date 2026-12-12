@@ -18,6 +18,7 @@
 
 import { cached, evictCached, gql, loggedUser, makeConn as makeErpConn } from "../../support-report/data/erpClient";
 import { pdfForReading } from "@calendar/lib/field-expenses/bill-reader";
+import { billCheckOn } from "@calendar/lib/field-expenses/bill-register";
 
 export function makeConn({ url, token }) {
   try {
@@ -710,9 +711,11 @@ export async function extractBill(conn, file) {
   const form = new FormData();
   form.append("files", file, file.name || "bill");
   // a PDF also goes as its text, or -- a scanned PDF -- as pictures of its pages
-  const pdf = await pdfForReading(file);
+  // on Bill Check (27 Nov 2026) a text PDF's first page too, for its e-invoice QR
+  const pdf = await pdfForReading(file, { qr: billCheckOn(conn.endpointUrl) });
   if (pdf.text) form.append("text", pdf.text);
   for (const p of pdf.pages || []) form.append("page", p, p.name);
+  for (const p of pdf.qr || []) form.append("qr", p, p.name);
   const res = await fetch("/api/claims/read-bill", {
     method: "POST",
     headers: { "x-erp-token": conn.authToken, "x-erp-endpoint": conn.endpointUrl },

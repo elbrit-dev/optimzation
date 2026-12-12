@@ -17,6 +17,8 @@
 import { allowedErpHosts } from "../../../lib/erpServer";
 import { billText, readMarkdown, signRead } from "../../../lib/billReader";
 import { fingerprintCall } from "../../../lib/billFingerprint";
+import { billCheckCall } from "../../../lib/billCheck";
+import { billCheckOn } from "../../../shared/calendar/lib/field-expenses/bill-register";
 import { SLOTS, tripBillVerdict } from "../../../shared/calendar/lib/field-expenses/bill-rules";
 import { limiter } from "../../../lib/limit";
 
@@ -53,9 +55,15 @@ export default async function handler(req, res) {
   const tb = { slot, trip: { id: String(trip.id || trip.from).slice(0, 40), from: trip.from, to: trip.to } };
   const auth = { Authorization: tokenHeader(userErp) };
 
-  // the rep's own registered bill (the ERP checks it is theirs and still in use)
-  const got = await fingerprintCall(origin, userErp, { action: "get", name: String(body.name || "") });
+  // the rep's own registered bill (the ERP checks it is theirs and still in use) --
+  // from Bill Check on an ERP switched to it (bill-register.js), else Bill Fingerprint
+  const check = billCheckOn(origin);
+  const got = await (check ? billCheckCall : fingerprintCall)(origin, userErp, { action: "get", name: String(body.name || "") });
   const fp = got?.bill;
+  // a flagged Bill Check bill stays flagged when it is rebuilt (its Task is already with the officer)
+  const flag = check && fp?.outcome === "Flagged"
+    ? `${String(fp.reasons || "").split("\n").filter(Boolean).join(" ")}${fp.officer ? ` Sent to ${fp.officer} for review.` : ""}`.trim() || null
+    : null;
   if (!fp?.file_url) return res.status(404).json({ error: got?.error || "That bill is not registered to you." });
 
   // its stored file, read again
@@ -97,12 +105,12 @@ export default async function handler(req, res) {
     /* none */
   }
   const hashes = { file: fp.file_hash || null, image: fp.image_hash || null, content: fp.content_hash || null, strong: !!Number(fp.strong) };
-  const signedRead = { ...read, trip: { ...tb, verdict, fingerprint: fp.name, flag: null, file_url: fp.file_url, hashes, restored: true } };
+  const signedRead = { ...read, trip: { ...tb, verdict, fingerprint: fp.name, flag, file_url: fp.file_url, hashes, restored: true } };
   return res.status(200).json({
     verdict,
     read: signedRead,
     sig: signRead(signedRead),
     file: { name: fileName, url: fp.file_url },
-    fingerprint: { name: fp.name, flag: null },
+    fingerprint: { name: fp.name, flag },
   });
 }

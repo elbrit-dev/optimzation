@@ -24,6 +24,7 @@ import { fetchPeople } from '../../lib/session/me';
 import { getToken } from '../../lib/erp/client';
 import { LayoutDataContext, useSessionLoader } from '../../lib/session/useSession';
 import { useIsMobile } from '../../lib/useIsMobile';
+import { usePlannerHelpBadge } from './usePlannerHelpBadge';
 import sty from './AppShell.module.css';
 
 export const SHELL_ROOT_CLASSES =
@@ -98,6 +99,11 @@ export default function AppShell({ children, className, pageName = 'Approval', s
   const router = useRouter();
   const isMobile = useIsMobile();
   const me = useSessionLoader();
+  const helpBadge = usePlannerHelpBadge();
+  const navItems = useMemo(
+    () => NAV_ITEMS.map((it) => (it.iconKey === 'planner' && helpBadge ? { ...it, badge: helpBadge } : it)),
+    [helpBadge],
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [people, setPeople] = useState([]);
   /* Pages read the token from localStorage, which the server doesn't have:
@@ -347,7 +353,7 @@ export default function AppShell({ children, className, pageName = 'Approval', s
               defaultIndex={0}
               desktopHeight=""
               desktopWidth="16rem"
-              items={NAV_ITEMS}
+              items={navItems}
               mobileHeight="4rem"
               mobileWidth="100%"
               showCollapse

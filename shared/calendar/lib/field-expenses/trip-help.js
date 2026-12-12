@@ -23,12 +23,13 @@ const erpOrigin = () => {
 };
 const tokenHeader = (t) => (/^(token|bearer)\s/i.test(String(t || "")) ? t : `token ${t}`);
 
-async function callHelp(params) {
+/* via: { origin, token } -- off the calendar (the nav badge) AUTH_CONFIG is empty */
+async function callHelp(params, via = null) {
   let res;
   try {
-    res = await fetch(`${erpOrigin()}/api/method/field_trip_help`, {
+    res = await fetch(`${via?.origin || erpOrigin()}/api/method/field_trip_help`, {
       method: "POST",
-      headers: { Authorization: tokenHeader(AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      headers: { Authorization: tokenHeader(via?.token || AUTH_CONFIG.authToken), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams(params),
     });
   } catch {
@@ -145,15 +146,35 @@ const readSeen = () => {
   }
 };
 export const helpSeen = (name) => Number(readSeen()[name] || 0);
-export function markHelpSeen(name, n) {
+// a resolved request the rep has opened since (the Planner badge drops it)
+const doneKey = (name) => `${name}#done`;
+export const HELP_SEEN_EVENT = "fx-help-seen";
+export function markHelpSeen(name, n, done = false) {
   try {
     const s = readSeen();
-    if ((s[name] || 0) >= n) return;
-    s[name] = n;
+    const more = (s[name] || 0) < n;
+    const closed = done && !s[doneKey(name)];
+    if (!more && !closed) return;
+    if (more) s[name] = n;
+    if (closed) s[doneKey(name)] = 1;
     localStorage.setItem(SEEN_KEY, JSON.stringify(s));
+    window.dispatchEvent(new Event(HELP_SEEN_EVENT));
   } catch {
     /* private mode: no dots kept */
   }
+}
+
+/* The Planner nav badge (12 Dec 2026, the user): requests that came back to
+   the rep -- a team reply not opened yet, or resolved and not opened since.
+   Opening the request clears it. tasks: [{ name, status, team }] */
+export function helpBadgeCount(tasks) {
+  const seen = readSeen();
+  let n = 0;
+  for (const t of tasks || []) {
+    const k = helpState(t.status, t.team);
+    if (k === "done" ? !seen[doneKey(t.name)] : k === "prog" && (t.team || 0) > Number(seen[t.name] || 0)) n += 1;
+  }
+  return n;
 }
 
 /* A trip's requests in a few numbers: { raised, prog, done, unread, total,
@@ -174,9 +195,9 @@ export function helpSummary(tasks) {
 /* Every planner request of the rep's on trips starting in from..to (the
    month), light: [{ name, status, from, to, creation, team }]. [] while the
    ERP script is older (no "month" action). */
-export async function listMonthHelp(from, to) {
+export async function listMonthHelp(from, to, via = null) {
   try {
-    const r = await callHelp({ action: "month", from, to });
+    const r = await callHelp({ action: "month", from, to }, via);
     return (r.tasks || []).map((t) => ({ name: t.name, status: t.status, from: t.from, to: t.to, creation: t.creation, team: Number(t.team_replies) || 0, lastReply: t.last_reply || null }));
   } catch {
     return [];

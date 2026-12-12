@@ -56,7 +56,7 @@ LEVELS = 3
 
 me = frappe.session.user
 my_seat = frappe.db.get_value("User", me, "role_profile_name") or ""
-extra = bool(my_seat) and (me in EXTRA_USERS or my_seat.split("-")[0] in EXTRA_SEATS)
+extra = bool(my_seat) and (me in EXTRA_USERS or my_seat.split("-")[0].rstrip("0123456789") in EXTRA_SEATS)
 
 roles = {"All": 1, "Guest": 1}
 for r in frappe.get_all("Has Role", filters={"parenttype": "User", "parent": me}, pluck="role"):

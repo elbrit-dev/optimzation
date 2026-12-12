@@ -1075,9 +1075,9 @@ function HelpChat({ t, onBack, onReply }) {
   };
   const endRef = useRef(null);
   useEffect(() => {
-    markHelpSeen(t.name, team);
+    markHelpSeen(t.name, team, st === "done");
     f.actions?.seenHelp?.();
-  }, [t.name, team]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t.name, team, st]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [t.replies.length]);

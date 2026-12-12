@@ -44,6 +44,16 @@ const ICON_MAP = {
   },
 };
 
+/* a count on a nav item (the Planner's help replies, 12 Dec 2026) -- blue: routine, not an alarm */
+const NavBadge = ({ n, className = '' }) => (
+  <span
+    className={`${className} min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-semibold leading-[18px] text-center ring-2 ring-white pointer-events-none`}
+    aria-label={`${n} new`}
+  >
+    {n > 99 ? '99+' : n}
+  </span>
+);
+
 // Helper function to resolve icon component from key
 const resolveIcon = (iconKey, variant, iconMap, customProps = {}) => {
   if (!iconKey || !iconMap[iconKey]) return null;
@@ -309,7 +319,7 @@ const Navigation = ({
                     whileHover={isDisabled ? {} : { scale: 1.02 }}
                     whileTap={isDisabled ? {} : { scale: 0.98 }}
                   >
-                    <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
+                    <div className={`relative flex items-center ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
                       {item.iconActive && activeIndex === index && (
                         <div className="text-xl">{item.iconActive}</div>
                       )}
@@ -320,6 +330,9 @@ const Navigation = ({
                         <div className="text-xl">{item.icon}</div>
                       )}
                       {!isCollapsed && <span className="text-sm">{item.label}</span>}
+                      {item.badge > 0 && (
+                        <NavBadge n={item.badge} className={isCollapsed ? 'absolute -top-1 -right-1' : 'ml-auto'} />
+                      )}
                     </div>
                   </motion.button>
                 );
@@ -406,6 +419,9 @@ const Navigation = ({
                     >
                       {item.icon}
                     </motion.div>
+                  )}
+                  {item.badge > 0 && (
+                    <NavBadge n={item.badge} className="absolute top-1 left-1/2 ml-2" />
                   )}
                   <span className="text-xs font-medium">{item.label}</span>
                 </motion.button>

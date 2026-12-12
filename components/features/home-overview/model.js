@@ -418,7 +418,11 @@ export function primaryPanel(view, key, extra) {
   };
 }
 
-export function secondaryPanel(view, key) {
+/* isMine (a BE viewer only, else null): (customerName) => true for their own
+   stockist. A BE sees their whole HQ since 12 Dec 2026, so each distributor
+   row is tagged Mine / HQ, a KPI shows their own share, and every distributor
+   is listed (an HQ's list is short), not only the top 8. */
+export function secondaryPanel(view, key, isMine = null) {
   const { S, level } = view;
   if (!S) return null;
   const t = key == null ? { name: level === "dept" ? "All teams" : "All HQs", ...S.tot, customers: S.units.flatMap((u) => u.customers || []) } : S.units.find((x) => x.key === key);
@@ -428,7 +432,10 @@ export function secondaryPanel(view, key) {
   const rows = key == null
     ? S.units.map((x) => ({ name: x.short, sub: plural(num(x.dist), "distributor"), cells: [cell(nos(x.s)), cell(nos(x.c)), cell(pc(ratio(x.s, x.o)), "#1d4ed8", 600)], w: pct(ratio(x.s, x.o)), wc: "#2563eb" }))
     : (t.hqs || []).map((h) => ({ name: h.name, sub: plural(num(h.dist), "distributor"), cells: [cell(nos(h.s)), cell(nos(h.c)), cell(pc(ratio(h.s, h.o)), "#1d4ed8", 600)], w: pct(ratio(h.s, h.o)), wc: "#2563eb" }));
-  const dists = [...(t.customers || [])].sort((a, b) => b.c - a.c).slice(0, 8);
+  const allDists = [...(t.customers || [])].sort((a, b) => b.c - a.c);
+  const dists = isMine ? allDists : allDists.slice(0, 8);
+  const own = isMine ? allDists.filter((d) => isMine(d.name)) : [];
+  const ownSv = own.reduce((x, d) => x + num(d.sv), 0);
   return {
     kicker: "Secondary · " + (S.period.label || ""), dot: "#2563eb", title: key == null ? t.name : t.short, sub: plural(num(t.dist), "distributor"),
     kpis: [
@@ -440,6 +447,7 @@ export function secondaryPanel(view, key) {
           { l: "Gap to target", v: gap > 0 ? cr(gap) : "Target met", s: gap > 0 ? "still to sell" : cr(-gap) + " over", c: gap > 0 ? "#b42318" : "#067647" },
         ];
       })() : []),
+      ...(isMine ? [{ l: "Your stockists", v: cr(ownSv), s: own.length + " of " + allDists.length + " · " + pc(ratio(ownSv, num(t.sv))), c: "#067647" }] : []),
       { l: "Sell-through", v: pc(ratio(t.s, t.o)), s: nos(t.s) + " of " + nos(t.o) + " Nos", c: "#1d4ed8" },
       { l: "Sales value", v: cr(num(t.sv)), s: nos(t.s) + " Nos sold" },
       { l: "Closing stock", v: cr(num(t.cv)), s: nos(t.c) + " Nos" },
@@ -448,8 +456,8 @@ export function secondaryPanel(view, key) {
     bar: { t: "Stock sold", w: pct(ratio(t.s, t.o)), bg: "#dbe5f7", l: "Sold " + nos(t.s), r: "Closing " + nos(t.c) },
     tables: [
       ...(rows.length > 1 || key == null ? [{ t: key == null ? (level === "dept" ? "By team" : "By HQ") : "By HQ", s: "Nos", gtc: gtc(3), head: [H(key == null ? "Name" : "HQ", "left"), H("Sold"), H("Closing"), H("Sold %")], rows }] : []),
-      { t: "Distributors", s: "highest closing stock first", gtc: gtc(3), head: [H("Distributor", "left"), H("Sold"), H("Closing"), H("Cover")],
-        rows: dists.map((d) => { const c = cover(d.s, d.c); return { name: d.name, sub: d.hq, cells: [cell(nos(d.s)), cell(nos(d.c)), cell(d.s ? c + "d" : "—", c > 45 ? "#b42318" : "#0b1220", 600)] }; }) },
+      { t: "Distributors", s: isMine ? "Mine and HQ · highest closing first" : "highest closing stock first", gtc: gtc(3), head: [H("Distributor", "left"), H("Sold"), H("Closing"), H("Cover")],
+        rows: dists.map((d) => { const c = cover(d.s, d.c); return { name: d.name, sub: d.hq, tag: isMine ? (isMine(d.name) ? "mine" : "hq") : null, cells: [cell(nos(d.s)), cell(nos(d.c)), cell(d.s ? c + "d" : "—", c > 45 ? "#b42318" : "#0b1220", 600)] }; }) },
     ],
   };
 }

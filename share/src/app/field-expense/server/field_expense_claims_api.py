@@ -8,9 +8,11 @@
 #   POST action=adjust   claim, lines      verifier: change line amounts on an
 #                        (JSON [{row, amount}]), reason (needed for a change)
 #   POST action=finalize month             verifier: EVERY approved field claim of
-#                                          the month at once -> one Additional Salary
-#                                          each ("Field Expenses Reimbursement") with
-#                                          the adjusted amounts, claim -> Verified
+#                                          the month at once -> ONE Additional Salary
+#                                          PER EMPLOYEE (1 Dec 2026; was one per claim),
+#                                          "Field Expenses Reimbursement", the total of
+#                                          their claims with the adjusted amounts;
+#                                          each claim -> Verified, holding that line
 #   GET  action=mine     month             anyone: their own claim's lines, with who
 #                                          adjusted what and why, and its state
 #
@@ -185,45 +187,96 @@ elif action == "adjust":
 elif action == "finalize":
     if not verifier:
         frappe.throw("Only Accounts, the CEO and System Managers finalise field claims.", frappe.PermissionError)
-    claims = frappe.get_all("Expense Claim", filters={"remark": PREFIX + month, "docstatus": 0, "workflow_state": "Approved"}, fields=["name", "employee", "employee_name", "company", "custom_additional_salary"], limit_page_length=0)
+    claims = frappe.get_all("Expense Claim", filters={"remark": PREFIX + month, "docstatus": 0, "workflow_state": "Approved"}, fields=["name", "employee", "employee_name", "company", "custom_additional_salary"], order_by="employee asc, name asc", limit_page_length=0)
     done = []
     failed = []
     total = 0
-    payroll_date = frappe.utils.get_last_day(frappe.utils.add_months(frappe.utils.today(), 1))
+    # the claim month's expenses go on the NEXT month's payroll, whenever Finalise is pressed (1 Dec 2026,
+    # the owner: October claims go in the November payroll) -- was "next month from today"
+    payroll_date = frappe.utils.get_last_day(frappe.utils.add_months(month + "-01", 1))
+    # 1 Dec 2026 (the user): ONE Additional Salary per EMPLOYEE for the month --
+    # the total of all their approved claims of the month (a later trip makes a
+    # second claim in the same month; it is paid in the same line, not its own)
+    # 1 Dec 2026: 80 employees per press -- all 324 at once ran past the request time
+    # limit and nothing was saved; press Finalise again until none is left
+    limit = frappe.utils.cint(fd.get("limit")) or 80
+    started = 0
+    left_over = 0
+    groups = {}
+    order = []
     for c in claims:
+        if c.employee not in groups:
+            groups[c.employee] = []
+            order.append(c.employee)
+        groups[c.employee].append(c)
+    for e in order:
+        cs = groups[e]
+        first = cs[0]
+        # left before the payroll date: the ERP refuses an Additional Salary after the
+        # relieving date -- named here, paid in their Full & Final (1 Dec 2026)
+        rd = frappe.db.get_value("Employee", e, "relieving_date")
+        if rd and str(rd) < str(payroll_date):
+            for c in cs:
+                failed.append({"claim": c.name, "employee": (c.employee_name or c.employee) + " (left " + str(rd) + " -- pay in the Full & Final)"})
+            continue
+        if started >= limit:
+            left_over = left_over + 1
+            continue
+        started = started + 1
         try:
+            # every claim's payable amount, with the final check's adjustments
+            pays = {}
             pay = 0
-            for l in frappe.get_all("Expense Claim Detail", filters={"parent": c.name, "parenttype": "Expense Claim"}, fields=["name", "expense_type", "amount", "custom_adjusted", "custom_adjusted_amount"], limit_page_length=0):
-                amt = frappe.utils.flt(l.custom_adjusted_amount) if l.custom_adjusted else frappe.utils.flt(l.amount)
-                frappe.db.set_value("Expense Claim Detail", l.name, "sanctioned_amount", amt, update_modified=False)
-                if l.expense_type not in NO_PAYROLL:
-                    pay = pay + amt
-            ads_name = c.custom_additional_salary
-            if pay > 0 and not ads_name:
+            for c in cs:
+                p = 0
+                for l in frappe.get_all("Expense Claim Detail", filters={"parent": c.name, "parenttype": "Expense Claim"}, fields=["name", "expense_type", "amount", "custom_adjusted", "custom_adjusted_amount"], limit_page_length=0):
+                    amt = frappe.utils.flt(l.custom_adjusted_amount) if l.custom_adjusted else frappe.utils.flt(l.amount)
+                    frappe.db.set_value("Expense Claim Detail", l.name, "sanctioned_amount", amt, update_modified=False)
+                    if l.expense_type not in NO_PAYROLL:
+                        p = p + amt
+                pays[c.name] = p
+                # a claim that already has its payroll line is never paid again
+                if not c.custom_additional_salary:
+                    pay = pay + p
+            pay = frappe.utils.flt(pay, 2)
+            ads_name = None
+            if pay > 0:
                 ads = frappe.get_doc({
                     "doctype": "Additional Salary",
-                    "employee": c.employee,
-                    "company": c.company,
+                    "employee": e,
+                    "company": first.company,
                     "salary_component": COMPONENT,
                     "amount": pay,
                     "payroll_date": payroll_date,
                     "overwrite_salary_structure_amount": 0,
                     "ref_doctype": "Expense Claim",
-                    "ref_docname": c.name,
+                    "ref_docname": first.name,
                 })
                 ads.flags.ignore_permissions = True
                 ads.insert()
                 ads.submit()
                 ads_name = ads.name
-            frappe.db.set_value("Expense Claim", c.name, {"workflow_state": "Verified", "custom_additional_salary": ads_name, "custom_finalised_by": me, "custom_finalised_on": frappe.utils.now()})
-            frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Expense Claim", "reference_name": c.name,
-                            "content": "Finalised for payroll: Rs " + str(pay) + (" (" + str(ads_name) + ", " + str(payroll_date) + ")" if ads_name else "")}).insert(ignore_permissions=True)
-            done.append({"claim": c.name, "employee": c.employee_name or c.employee, "amount": pay, "additional_salary": ads_name})
+            names = []
+            for c in cs:
+                names.append(c.name)
+            for c in cs:
+                mine = c.custom_additional_salary or ads_name
+                frappe.db.set_value("Expense Claim", c.name, {"workflow_state": "Verified", "custom_additional_salary": mine, "custom_finalised_by": me, "custom_finalised_on": frappe.utils.now()})
+                frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": "Expense Claim", "reference_name": c.name,
+                                "content": "Finalised for payroll: Rs " + str(pays[c.name]) + (" (" + str(mine) + ", " + str(payroll_date)
+                                + (", one line with " + ", ".join(names) if len(names) > 1 else "") + ")" if mine else "")}).insert(ignore_permissions=True)
+                done.append({"claim": c.name, "employee": c.employee_name or c.employee, "amount": pays[c.name], "additional_salary": mine})
             total = total + pay
         except Exception:
-            frappe.log_error(title="Field claim finalise: " + str(c.name))
-            failed.append({"claim": c.name, "employee": c.employee_name or c.employee})
-    frappe.response["message"] = {"month": month, "finalised": done, "failed": failed, "total": total, "payroll_date": str(payroll_date)}
+            frappe.log_error(title="Field claim finalise: " + str(e))
+            for c in cs:
+                failed.append({"claim": c.name, "employee": c.employee_name or c.employee})
+    paid_emps = []
+    for d in done:
+        if d["additional_salary"] and d["additional_salary"] not in paid_emps:
+            paid_emps.append(d["additional_salary"])
+    frappe.response["message"] = {"month": month, "finalised": done, "failed": failed, "total": total, "payroll_date": str(payroll_date),
+                                  "additional_salaries": len(paid_emps), "employees_left": left_over}
 
 else:
     frappe.throw("Unknown action.")

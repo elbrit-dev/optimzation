@@ -335,7 +335,7 @@ EXTRA_USERS = ["kamesh@elbrit.org", "ramu@elbrit.org", "rahulbhargav@elbrit.org"
 EXTRA_SEATS = ["RBM", "SRBM", "Deputy RBM", "SM"]
 enters = []
 entering = False
-if (me in EXTRA_USERS or (own_seat or "").split("-")[0] in EXTRA_SEATS) and own_seat:
+if (me in EXTRA_USERS or (own_seat or "").split("-")[0].rstrip("0123456789") in EXTRA_SEATS) and own_seat:
     below = {}
     frontier = [own_seat]
     hops = 0

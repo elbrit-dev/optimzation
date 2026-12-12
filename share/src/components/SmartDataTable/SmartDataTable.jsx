@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable } from 'primereact/datatable';
 import { Column } from 'primereact/column';
 import { ColumnGroup } from 'primereact/columngroup';
@@ -161,6 +161,24 @@ function withRowClickAffordance(body) {
   );
 }
 
+/* A page can put a tag next to a group label, e.g. "Mine" / "HQ" on a
+   Customer row of the Secondary report: (levelHeader, labelText) => node|null.
+   Provided around the SmartDataProvider, it reaches the drawers too. */
+export const LabelTagContext = createContext(null);
+
+function withLabelTag(body, tagFn, levelHeader) {
+  if (!tagFn || !levelHeader) return body;
+  // eslint-disable-next-line react/display-name
+  return (rowData, options) => {
+    const inner = body(rowData, options);
+    const text = rowData?.label?.value ?? rowData?.label?.repr ?? (typeof inner === 'string' ? inner : '');
+    const tag = tagFn(levelHeader, text);
+    return tag
+      ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>{inner}{tag}</span>
+      : inner;
+  };
+}
+
 /** The column carrying the row's name: the grouped-data `label` column, else the first one. */
 function findLabelField(columns) {
   return columns?.some(c => c.field === 'label') ? 'label' : columns?.[0]?.field;
@@ -251,6 +269,7 @@ function SmartDataTableInner({ viewId, view, columns: columnsProp, dataSource: v
   const columns = columnsProp ?? viewState?.columns ?? [];
   const columnGroups = viewState?.columnGroups ?? null;
   const labelColDefs = viewState?.labelColDefs ?? [];
+  const labelTag = useContext(LabelTagContext);
 
   // ── Eye / column visibility ───────────────────────────────────────────────
   const hiddenColumns = viewState?.hiddenColumns ?? [];
@@ -544,7 +563,8 @@ function SmartDataTableInner({ viewId, view, columns: columnsProp, dataSource: v
       const defaultBody = (rowData) => rowData[col.field]?.repr ?? '';
 
       // Underline the label column when top-level rows open a drawer on click.
-      const baseBody = col.body ?? defaultBody;
+      let baseBody = col.body ?? defaultBody;
+      if (col.field === labelField) baseBody = withLabelTag(baseBody, labelTag, labelColDefs[0]?.header);
       const body = (col.field === labelField && rowClickEnabled)
         ? withRowClickAffordance(baseBody)
         : baseBody;
@@ -570,7 +590,7 @@ function SmartDataTableInner({ viewId, view, columns: columnsProp, dataSource: v
     });
     // viewState?.filters intentionally in deps so filter elements reflect active values
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleColumns, columnGroups, viewState?.filters, onFilter, freezeFirstColumn, rowClickEnabled, filterRowEnabled, cfg.enableTotalRow, cfg.enableSort, cfg.filterDebounceText, cfg.filterDebounceNumeric]);
+  }, [visibleColumns, columnGroups, viewState?.filters, onFilter, freezeFirstColumn, rowClickEnabled, filterRowEnabled, cfg.enableTotalRow, cfg.enableSort, cfg.filterDebounceText, cfg.filterDebounceNumeric, labelTag, labelColDefs[0]?.header]);
 
   // ── Row expansion (set by groupedReportDataSource via expandable: true) ──────
   const [expandedRows, setExpandedRows] = useState(null);
@@ -916,6 +936,7 @@ export const SmartDataTable = memo(SmartDataTableInner);
 // ─── Inner expansion table ───────────────────────────────────────────────────
 
 function InnerDataTable({ rows, columns, columnGroups, labelColDefs = [], depth = 0, onSignal, rowClickLevels, _parent = null, drill = null }) {
+  const labelTag = useContext(LabelTagContext);
   const [filters, setFilters] = useState({});
   const [sortMeta, setSortMeta] = useState([]);
   const [expandedRows, setExpandedRows] = useState(null);
@@ -981,6 +1002,7 @@ function InnerDataTable({ rows, columns, columnGroups, labelColDefs = [], depth 
         const preferredKey = `label${depth + 1}`;
         body = (rowData) => rowData[preferredKey] || rowData['label']?.repr || '';
       }
+      if (col.field === labelField) body = withLabelTag(body, labelTag, labelColDefs[depth]?.header);
       // Underline the label column only on levels that still open a drawer.
       if (col.field === labelField && rowClickEnabled) body = withRowClickAffordance(body);
 
@@ -1002,7 +1024,7 @@ function InnerDataTable({ rows, columns, columnGroups, labelColDefs = [], depth 
         />
       );
     });
-  }, [columns, columnGroups, filters, onFilter, depth, labelColDefs, rowClickEnabled]);
+  }, [columns, columnGroups, filters, onFilter, depth, labelColDefs, rowClickEnabled, labelTag]);
 
   // 3-row header:
   //   Row 1: (expander col if expandable) + label col (rowSpan=2) + group spanning headers

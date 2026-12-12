@@ -9,6 +9,7 @@ import { useOverviewData } from "./data/useOverviewData";
 import { useReviewSection } from "./data/useReviewSection";
 import { ReviewRow } from "./ReviewRow";
 import ClaimsStrip from "../expense-claims/ClaimsStrip";
+import { StockistTag } from "../own-stockists";
 
 /* Home overview -- the "Elbrit Home" design below the entry rings.
  *
@@ -662,7 +663,12 @@ function TableRow({ r, gtc }) {
         style={{ display: "grid", gridTemplateColumns: gtc, gap: "4px 10px", alignItems: "center", width: "100%", padding: "9px 0", border: 0, background: "transparent", font: "inherit", color: "inherit", textAlign: "left", cursor: can ? "pointer" : "default" }}>
         <span style={{ minWidth: 0, display: "flex", gap: 6 }}>
           {can && <span aria-hidden="true" style={{ flex: "none", width: 10, fontSize: 11, lineHeight: "18px", color: "#5b6576" }}>{open ? "▾" : "▸"}</span>}
-          <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 500, ...ell }}>{r.name}</span>{r.sub && <span style={{ display: "block", fontSize: 11, color: "#8a93a3", ...ell }}>{r.sub}</span>}</span>
+          <span style={{ minWidth: 0 }}>
+            {r.tag
+              ? <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><span style={{ fontSize: 13, fontWeight: 500, minWidth: 0, ...ell }}>{r.name}</span><StockistTag mine={r.tag === "mine"} /></span>
+              : <span style={{ display: "block", fontSize: 13, fontWeight: 500, ...ell }}>{r.name}</span>}
+            {r.sub && <span style={{ display: "block", fontSize: 11, color: "#8a93a3", ...ell }}>{r.sub}</span>}
+          </span>
         </span>
         {r.cells.map((c, j) => <span key={j} style={{ textAlign: "right", fontSize: 13, fontWeight: c.fw, color: c.c, ...tabNum, whiteSpace: "nowrap" }}>{c.v}</span>)}
         {r.w && <span style={{ gridColumn: "1/-1", ...track(4) }}><span style={{ ...fill(r.w, r.wc), borderRadius: 0 }} /></span>}
@@ -1073,6 +1079,7 @@ export default function HomeOverview({
   onOpenPrimary, onOpenSecondary, onOpenVisit, onOpenSupport,
   reviewPath = "/review-report", onOpenReview, showReview = true,
   showClaims = true, claimsPath = "/claims", onOpenClaims,
+  isMineStockist = null,
 }) {
   const rootRef = useRef(null);
   const topRef = useRef(null);
@@ -1144,7 +1151,7 @@ export default function HomeOverview({
   }, [pan, P, live]); // eslint-disable-line react-hooks/exhaustive-deps
   const spec = !pan ? null
     : pan.mode === "pri" ? primaryPanel(view, pan.k, { distributors: live ? dist[pan.k] : [] })
-    : pan.mode === "sec" ? secondaryPanel(view, pan.k)
+    : pan.mode === "sec" ? secondaryPanel(view, pan.k, isMineStockist)
     : pan.mode === "sup" ? supportPanel(view, pan.k)
     : pan.mode === "reps" ? repsPanel(view, pan.f, pan.ex)
     : pan.mode === "leave" ? leavePanel(view)
