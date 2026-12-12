@@ -1,0 +1,129 @@
+.wrap {
+  container-type: inline-size;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 24px;
+  color: #0b1220;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- summary band: one strip, dividers between figures ---- */
+.band {
+  display: flex;
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.fig {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-left: 1px solid #f2f4f7;
+}
+.fig:first-child { border-left: 0; }
+.figLead { flex: 1.8 1 0; }
+.figLabel { font-size: 12px; color: #5b6576; font-weight: 500; }
+.figValue { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
+.figLead .figValue { font-size: 26px; }
+.figSub { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5b6576; white-space: nowrap; }
+
+.bar, .barThin {
+  position: relative;
+  display: inline-block;
+  flex: 1 1 auto;
+  min-width: 40px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+.barThin { height: 4px; min-width: 32px; max-width: 64px; }
+.bar > span, .barThin > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
+
+/* ---- today ---- */
+.today {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #f8fafc;
+  border: 1px solid #e4e7ec;
+  border-radius: 16px;
+  padding: 4px 4px 4px 16px;
+}
+.todayHead { display: flex; align-items: center; gap: 8px; flex: none; }
+.todayDot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px #dcfce7; }
+.todayTitle { font-size: 14px; font-weight: 700; }
+.todayDate { font-size: 12px; color: #5b6576; }
+.todayFigs { display: flex; flex: 1; min-width: 0; }
+.todayFigs .fig { padding: 10px 14px; border-left-color: #e9edf2; }
+.todayFigs .figValue { font-size: 16px; }
+.todayFigs .figLead .figValue { font-size: 18px; }
+.todayEmpty { font-size: 13px; color: #5b6576; padding: 12px 0; }
+
+.num { text-align: right; white-space: nowrap; }
+.ach { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-weight: 600; white-space: nowrap; }
+.count { flex: none; font-size: 11px; color: #8a93a3; font-weight: 400; }
+
+.skeleton { height: 92px; border-radius: 16px; background: linear-gradient(90deg, #f2f4f7, #e9edf2, #f2f4f7); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.empty { text-align: center; color: #5b6576; font-size: 14px; padding: 40px 0; }
+
+/* ---- phone / narrow ---- */
+@container (max-width: 720px) {
+  .band { flex-wrap: wrap; }
+  .fig { flex: 1 1 45%; border-left: 0; border-top: 1px solid #f2f4f7; padding: 12px 14px; }
+  .figLead { flex: 1 1 100%; border-top: 0; }
+  .fig:nth-child(odd):not(.figLead) { border-right: 1px solid #f2f4f7; }
+  .figValue { font-size: 17px; }
+  .figLead .figValue { font-size: 24px; }
+
+  .today { flex-direction: column; align-items: stretch; gap: 0; padding: 10px 0 0; }
+  .todayHead { padding: 0 14px; }
+  .todayFigs { flex-wrap: wrap; }
+  .todayFigs .fig { flex: 1 1 30%; border-top: 0; border-right: 0 !important; }
+  .todayFigs .figLead { flex: 1 1 100%; }
+
+}
+
+/* ---- phone: one card per team ---- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cardHead { display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cardName { font-size: 16px; font-weight: 700; color: #111827; }
+.cardMain { display: flex; align-items: baseline; gap: 8px; }
+.cardValue { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.cardOf { font-size: 13px; color: #6b7280; }
+.cardBar { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.cardFigs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; border-top: 1px solid #f2f4f7; }
+.cardFig { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; white-space: nowrap; }
+.cardToggle { align-self: flex-start; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: #374151; cursor: pointer; }
+
+@container (max-width: 720px) {
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+
+.cardBody { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+
+/* an opened team spans the row; its HQs are cards of their own */
+.cardWide { grid-column: 1 / -1; }
+.hqCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding-top: 4px; }
+.cardNested { background: #f9fafb; border-color: #eceef2; border-radius: 12px; padding: 12px 12px 10px; gap: 6px; }
+.cardNested .cardValue { font-size: 18px; }
+.cardHqTitle { font-size: 14px; font-weight: 600; color: #111827; }
+@container (max-width: 720px) {
+  .hqCards { grid-template-columns: minmax(0, 1fr); }
+}

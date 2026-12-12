@@ -66,6 +66,7 @@ export default function SectionPage({
   title = "Primary", period = "",
   stat1Value, stat1Label, stat1Tone = "default",
   stat2Value, stat2Label, stat2Tone = "default",
+  stats = null, // more chips: [{ value, label, tone }] (12 Dec 2026)
   showBack = true, sticky = true, stickyTop = 0, contentPadding = false,
   onBack, children, className,
 }) {
@@ -105,6 +106,7 @@ export default function SectionPage({
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", ...(desk ? {} : { width: "100%" }) }}>
             <Stat value={stat1Value} label={stat1Label} tone={stat1Tone} />
             <Stat value={stat2Value} label={stat2Label} tone={stat2Tone} />
+            {(stats || []).map((x, i) => <Stat key={i} value={x.value} label={x.label} tone={x.tone} />)}
           </div>
         </div>
       </section>

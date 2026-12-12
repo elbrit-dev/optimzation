@@ -365,3 +365,13 @@
   max-width: 100%;
   object-fit: cover;
 }
+/* 12 Dec 2026: overview / table container (replaces the Studio tabs) */
+.content {
+  width: 100%;
+  max-width: 1280px;
+  min-width: 0;
+  padding: 0 12px;
+}
+@media (max-width: 768px) {
+  .content { padding: 0 8px; }
+}
