@@ -11,6 +11,8 @@
    totals. Nothing is re-derived except sums the cards always did. */
 
 import { useEffect, useMemo, useState } from 'react';
+import TrendChart from '../summary-card/TrendChart';
+import { primaryTrend, secondaryTrend } from '../../screens/reportCards';
 import sty from './SalesOverview.module.css';
 
 const num = (v) => Number(v) || 0;
@@ -25,6 +27,11 @@ export function inr(v, { sign = false } = {}) {
   if (a >= 1e3) return `${s}₹${(a / 1e3).toFixed(1)} K`;
   return `${s}₹${Math.round(a)}`;
 }
+/* Full amounts, as the old cards showed them (the user, 12 Dec 2026): ₹ 358,980.81.
+   With "Display in Lakhs" on, the report already sends lakhs: ₹ 3.59 L. */
+const fmtFull = (v) => num(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const makeMoney = (lakhs) => (v) => `₹ ${fmtFull(v)}${lakhs ? ' L' : ''}`;
+const pct2 = (v, t) => (num(t) ? `(${((num(v) / num(t)) * 100).toFixed(2)}%)` : '');
 const nos = (v) => Math.round(num(v)).toLocaleString('en-IN');
 const pct = (r) => (r == null || !isFinite(r) ? '—' : `${r < 0 ? '−' : ''}${Math.abs(r * 100).toFixed(Math.abs(r) >= 10 ? 0 : 1)}%`);
 const ratio = (a, b) => (num(b) ? num(a) / num(b) : null);
@@ -46,22 +53,53 @@ const KINDS = {
   primary: {
     main: (r) => pick(r, 'inc_primary'),
     mainLabel: 'Inc. Primary',
-    cols: [
-      { l: 'Gross', v: (r) => inr(pick(r, 'gross_primary')), pos: true, drawer: 'sales' },
-      { l: 'Returns', v: (r) => inr(pick(r, 'credit_note')), neg: true, drawer: 'returns' },
-      { l: 'Offers', v: (r) => inr(offers(r)), drawer: 'offers' },
-    ],
   },
   secondary: {
     main: (r) => pick(r, 'sales_value'),
     mainLabel: 'Sales',
     cols: [
-      { l: 'Closing', v: (r) => inr(pick(r, 'closing_balance')) },
+      { l: 'Closing', v: (r, fm) => fm(pick(r, 'closing_balance')) },
       { l: 'Sold Nos', v: (r) => nos(pick(r, 'sales_qty')) },
       { l: 'vs last month', v: (r) => growth(pick(r, 'sales_value'), r?.last_month_sales_value ?? r?.total_last_month_sales_value), raw: true },
     ],
   },
 };
+
+/* The old card's three boxes: Sales, Returns (credit note), Offers. */
+const SECTIONS = [
+  { name: 'Sales', total: (r) => pick(r, 'inc_primary'), totalLabel: 'Inc. Primary', drawer: 'sales', color: GREEN, border: '#86efac',
+    items: [['Gross', 'gross_primary'], ['Net', 'net_primary']] },
+  { name: 'Returns', total: (r) => pick(r, 'credit_note'), totalLabel: 'Credit Note', drawer: 'returns', color: RED, border: '#fca5a5',
+    items: [['Expiry', 'expired'], ['Return', 'sales_return'], ['Breakage', 'breakage']] },
+  { name: 'Offers', total: offers, totalLabel: 'Total Offer', drawer: 'offers', color: TEXT, border: '#d1d5db',
+    items: [['Claim', 'claim'], ['Prod', 'prod_offer'], ['Price', 'inv_offer']] },
+];
+const itemColor = (s, v) => (s.name === 'Sales' ? GREEN : v < 0 ? RED : TEXT);
+
+/* The total's boxes, each figure with its share of target, as before. */
+function SectionBoxes({ row, target, fm }) {
+  return (
+    <div className={sty.sections}>
+      {SECTIONS.map((s) => (
+        <fieldset key={s.name} className={sty.section} style={{ borderColor: s.border }}>
+          <legend className={sty.sectionName}>{s.name}</legend>
+          <div className={sty.sectionItems}>
+            {s.items.map(([l, k]) => {
+              const v = pick(row, k);
+              return (
+                <div key={k} className={sty.sectionItem}>
+                  <span className={sty.sectionLabel}>{l}</span>
+                  <b style={{ color: itemColor(s, v) }}>{fm(v)}</b>
+                  <small>{pct2(v, target)}</small>
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+    </div>
+  );
+}
 
 function growth(now, last) {
   if (last == null || last === '' || !num(last)) return { t: '—', c: '#9ca3af' };
@@ -92,7 +130,7 @@ function Fig({ label, value, sub, color, lead }) {
 
 /* The day's figures. A day has no target of its own, so today is read
    against what the month still needs per day (target left ÷ days left). */
-function TodayStrip({ today, needPerDay }) {
+function TodayStrip({ today, needPerDay, fm }) {
   const inc = pick(today, 'inc_primary');
   const gross = pick(today, 'gross_primary');
   const ret = pick(today, 'credit_note');
@@ -110,11 +148,11 @@ function TodayStrip({ today, needPerDay }) {
         <span className={sty.todayEmpty}>No invoices yet</span>
       ) : (
         <div className={sty.todayFigs}>
-          <Fig lead label="Inc. Primary" value={inr(inc)} color={inc < 0 ? RED : undefined}
-            sub={needPerDay > 0 ? (r != null ? <><Bar r={r} thin /><span>{pct(r)} of {inr(needPerDay)} / day</span></> : <span>Need {inr(needPerDay)} / day</span>) : null} />
-          <Fig label="Gross" value={inr(gross)} color={GREEN} />
-          <Fig label="Returns" value={inr(ret)} color={ret < 0 ? RED : undefined} />
-          <Fig label="Offers" value={inr(offers(today))} />
+          <Fig lead label="Inc. Primary" value={fm(inc)} color={inc < 0 ? RED : undefined}
+            sub={needPerDay > 0 ? (r != null ? <><Bar r={r} thin /><span>{pct(r)} of {fm(needPerDay)} / day</span></> : <span>Need {fm(needPerDay)} / day</span>) : null} />
+          <Fig label="Gross" value={fm(gross)} color={GREEN} />
+          <Fig label="Returns" value={fm(ret)} color={ret < 0 ? RED : undefined} />
+          <Fig label="Offers" value={fm(offers(today))} />
         </div>
       )}
     </section>
@@ -123,7 +161,7 @@ function TodayStrip({ today, needPerDay }) {
 
 /* One unit: a team, or an HQ inside it (`hq` set). Value against target,
    the bar, then the page's figures; each part opens its drawer. */
-function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, children = null, wide = false, onOpen }) {
+function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, children = null, wide = false, onOpen, fm }) {
   const K = KINDS[kind];
   const m = K.main(row), t = pick(row, 'target_value'), a = ratio(m, t);
   return (
@@ -131,23 +169,41 @@ function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, chil
       <button type="button" className={sty.cardBody} onClick={() => onOpen?.(dept, hq)}>
         <span className={sty.cardHead}>{title}</span>
         <span className={sty.cardMain}>
-          <span className={sty.cardValue}>{inr(m)}</span>
-          <span className={sty.cardOf}>{t ? `of ${inr(t)}` : K.mainLabel}</span>
+          <span className={sty.cardValue} style={m < 0 ? { color: RED } : undefined}>{fm(m)}</span>
+          <span className={sty.cardOf}>{t ? `of ${fm(t)}` : K.mainLabel}</span>
         </span>
         <span className={sty.cardBar}><Bar r={a} /><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b></span>
       </button>
-      <div className={sty.cardFigs}>
-        {K.cols.map((c) => {
-          const v = c.v(row);
-          const color = c.raw ? v.c : c.neg && String(v).startsWith('−') ? RED : c.pos ? GREEN : undefined;
-          return (
-            <button type="button" key={c.l} className={sty.cardFig} onClick={() => onOpen?.(dept, hq, c.drawer)}>
-              <span className={sty.figLabel}>{c.l}</span>
-              <b style={color ? { color } : undefined}>{c.raw ? v.t : v}</b>
+      {kind === 'primary' ? (
+        <div className={sty.cardRows}>
+          {SECTIONS.map((s) => (
+            <button type="button" key={s.name} className={sty.cardRow} onClick={() => onOpen?.(dept, hq, s.drawer)}>
+              <span className={sty.rowName} style={{ color: s.color }}>{s.name}</span>
+              {s.items.map(([l, k]) => {
+                const v = pick(row, k);
+                return (
+                  <span key={k} className={sty.rowCell}>
+                    <span className={sty.rowLabel}>{l}</span>
+                    <b style={{ color: itemColor(s, v) }}>{fm(v)}</b>
+                  </span>
+                );
+              })}
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className={sty.cardFigs}>
+          {K.cols.map((c) => {
+            const v = c.v(row, fm);
+            return (
+              <button type="button" key={c.l} className={sty.cardFig} onClick={() => onOpen?.(dept, hq, c.drawer)}>
+                <span className={sty.rowLabel}>{c.l}</span>
+                <b style={c.raw ? { color: v.c } : undefined}>{c.raw ? v.t : v}</b>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {children}
     </article>
   );
@@ -156,14 +212,14 @@ function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, chil
 /* One card per team (the user, 12 Dec 2026: Cards view = cards, Table view =
    the report table). "Show HQ" opens a card per HQ inside it, as the old
    SummaryCards did; an opened team spans the whole row on desktop. */
-function TeamCards({ kind, groups, onOpen }) {
+function TeamCards({ kind, groups, onOpen, fm }) {
   const [open, setOpen] = useState(() => (groups.length === 1 ? { [groups[0].label]: true } : {}));
   return (
     <section className={sty.cards} aria-label="Teams">
       {groups.map((g) => {
         const isOpen = !!open[g.label];
         return (
-          <UnitCard key={g.label} kind={kind} dept={g.label} row={g.row} wide={isOpen} onOpen={onOpen}
+          <UnitCard key={g.label} kind={kind} dept={g.label} row={g.row} wide={isOpen} onOpen={onOpen} fm={fm}
             title={<><span className={sty.cardName}>{g.short}</span>{g.hqs.length > 0 && <span className={sty.count}>{g.hqs.length} HQ</span>}</>}>
             {g.hqs.length > 0 && (
               <>
@@ -173,7 +229,7 @@ function TeamCards({ kind, groups, onOpen }) {
                 {isOpen && (
                   <div className={sty.hqCards}>
                     {g.hqs.map((h) => (
-                      <UnitCard key={h.label} nested kind={kind} dept={g.label} hq={h.label} row={h.row} onOpen={onOpen}
+                      <UnitCard key={h.label} nested kind={kind} dept={g.label} hq={h.label} row={h.row} onOpen={onOpen} fm={fm}
                         title={<span className={sty.cardHqTitle}>{h.label}</span>} />
                     ))}
                   </div>
@@ -196,27 +252,29 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
   const lakhs = !!view?.state?.controls?.lakhs?.value;
   const K = KINDS[kind];
 
+  const fm = useMemo(() => makeMoney(lakhs), [lakhs]);
+
   const model = useMemo(() => {
-    const scale = (o) => {
-      if (!lakhs || !o) return o;
-      const out = {};
-      for (const [k, v] of Object.entries(o)) out[k] = typeof v === 'number' && !/qty|_pct$/.test(k) ? v * 1e5 : v;
-      return out;
-    };
-    const rows = (data?.rows || []).map(scale);
+    const rows = data?.rows || [];
     const groups = rows
       .filter((r) => num(r.level ?? r.indent) === 0 && known(r.label))
       .map((r) => ({
         label: r.label, short: shortDept(r.label), row: r,
-        hqs: (r._children || []).filter((h) => known(h.label)).map((h) => ({ label: h.label, row: scale(h) }))
+        hqs: (r._children || []).filter((h) => known(h.label)).map((h) => ({ label: h.label, row: h }))
           .sort((a, b) => K.main(b.row) - K.main(a.row)),
       }))
       .sort((a, b) => K.main(b.row) - K.main(a.row));
     const sum = (k) => groups.reduce((s, g) => s + pick(g.row, k), 0);
-    const tot = data?.totals && Object.keys(data.totals).length ? scale(data.totals) : null;
+    const tot = data?.totals && Object.keys(data.totals).length ? data.totals : null;
     const T = (k) => (tot && tot[k] != null ? num(tot[k]) : sum(k));
-    return { groups, T, today: scale(data?.todayTotals || {}) };
-  }, [data, lakhs, K]);
+    const totalsRow = {};
+    ['inc_primary', 'gross_primary', 'net_primary', 'credit_note', 'expired', 'sales_return', 'breakage', 'claim', 'prod_offer', 'inv_offer', 'target_value']
+      .forEach((k) => { totalsRow[k] = T(k); });
+    return { groups, T, totalsRow, today: data?.todayTotals || {} };
+  }, [data, K]);
+
+  const periodRows = view?.meta?.meta_period_data?.data;
+  const trend = useMemo(() => (kind === 'primary' ? primaryTrend(periodRows) : secondaryTrend(periodRows)), [kind, periodRows]);
 
   /* The page header's chips (the user, 12 Dec 2026: the overview amounts in
      the header) and the period the figures cover. */
@@ -228,18 +286,18 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
     if (kind === 'primary') {
       const inc = T('inc_primary'), tgt = T('target_value'), tInc = pick(model.today, 'inc_primary');
       return { period, stats: [
-        { value: inr(inc), label: tgt ? `${pct(ratio(inc, tgt))} achieved` : 'Inc. Primary', tone: inc < 0 ? 'red' : 'default' },
-        { value: inr(tgt), label: 'Target' },
-        ...(showToday ? [{ value: inr(tInc), label: 'Today', tone: tInc < 0 ? 'red' : 'default' }] : [{ value: inr(T('credit_note')), label: 'Returns', tone: 'red' }]),
+        { value: fm(inc), label: tgt ? `${pct(ratio(inc, tgt))} achieved` : 'Inc. Primary', tone: inc < 0 ? 'red' : 'default' },
+        { value: fm(tgt), label: 'Target' },
+        ...(showToday ? [{ value: fm(tInc), label: 'Today', tone: tInc < 0 ? 'red' : 'default' }] : [{ value: fm(T('credit_note')), label: 'Returns', tone: 'red' }]),
       ] };
     }
     const sv = T('sales_value'), tgt = T('target_value');
     return { period, stats: [
-      { value: inr(sv), label: tgt ? `${pct(ratio(sv, tgt))} achieved` : 'Sales' },
-      { value: inr(tgt), label: 'Target' },
-      { value: inr(T('closing_balance')), label: 'Closing' },
+      { value: fm(sv), label: tgt ? `${pct(ratio(sv, tgt))} achieved` : 'Sales' },
+      { value: fm(tgt), label: 'Target' },
+      { value: fm(T('closing_balance')), label: 'Closing' },
     ] };
-  }, [model, kind, showToday, view?.state?.controls?.dateRange]);
+  }, [model, kind, showToday, fm, view?.state?.controls?.dateRange]);
   const key = JSON.stringify(summary);
   useEffect(() => { onSummary?.(summary); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -258,19 +316,17 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
     needPerDay = tgt > inc ? (tgt - inc) / daysLeft : 0;
     band = (
       <>
-        <Fig lead label="Inc. Primary" value={inr(inc)} sub={<><Bar r={a} /><span><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b> of {inr(tgt)}</span></>} />
-        <Fig label="Gross" value={inr(T('gross_primary'))} color={GREEN} />
-        <Fig label="Returns" value={inr(T('credit_note'))} color={RED} />
-        <Fig label="Offers" value={inr(T('claim') + T('prod_offer') + T('inv_offer'))} />
-        {showToday && <Fig label="Need / day" value={needPerDay > 0 ? inr(needPerDay) : 'Met'} sub={`${daysLeft} days left`} color={needPerDay > 0 ? undefined : GREEN} />}
+        <Fig lead label="Inc. Primary" value={fm(inc)} color={inc < 0 ? RED : undefined} sub={<><Bar r={a} /><span><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b> achieved</span></>} />
+        <Fig label="Target" value={fm(tgt)} />
+        {showToday && <Fig label="Need / day" value={needPerDay > 0 ? fm(needPerDay) : 'Met'} sub={`${daysLeft} days left`} color={needPerDay > 0 ? undefined : GREEN} />}
       </>
     );
   } else {
     const s = T('sales_value'), tgt = T('target_value'), a = ratio(s, tgt), g = growth(s, T('last_month_sales_value') || null);
     band = (
       <>
-        <Fig lead label="Sales" value={inr(s)} sub={tgt ? <><Bar r={a} /><span><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b> of {inr(tgt)}</span></> : `${nos(T('sales_qty'))} Nos`} />
-        <Fig label="Closing" value={inr(T('closing_balance'))} sub={`${nos(T('closing_qty'))} Nos`} />
+        <Fig lead label="Sales" value={fm(s)} sub={tgt ? <><Bar r={a} /><span><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b> of {fm(tgt)}</span></> : `${nos(T('sales_qty'))} Nos`} />
+        <Fig label="Closing" value={fm(T('closing_balance'))} sub={`${nos(T('closing_qty'))} Nos`} />
         <Fig label="Sold" value={`${nos(T('sales_qty'))} Nos`} />
         <Fig label="vs last month" value={g.t} color={g.c} />
       </>
@@ -279,10 +335,18 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
 
   return (
     <div className={sty.wrap}>
-      <section className={sty.band} aria-label="Summary">{band}</section>
-      {kind === 'primary' && showToday && <TodayStrip today={model.today} needPerDay={needPerDay} />}
+      <section className={sty.panel} aria-label="Summary">
+        <div className={sty.band}>{band}</div>
+        {trend.length > 0 && (
+          <div className={sty.trend}>
+            <TrendChart points={trend} type="stacked" accent="#3b82f6" locale="en-US" formatValue={fm} />
+          </div>
+        )}
+        {kind === 'primary' && <SectionBoxes row={model.totalsRow} target={T('target_value')} fm={fm} />}
+      </section>
+      {kind === 'primary' && showToday && <TodayStrip today={model.today} needPerDay={needPerDay} fm={fm} />}
       {extra}
-      <TeamCards kind={kind} groups={groups} onOpen={onOpen} />
+      <TeamCards kind={kind} groups={groups} onOpen={onOpen} fm={fm} />
     </div>
   );
 }

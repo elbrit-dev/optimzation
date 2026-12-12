@@ -3,34 +3,43 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 4px 0 24px;
+  gap: 10px;
+  padding: 2px 0 24px;
   color: #0b1220;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- summary band: one strip, dividers between figures ---- */
-.band {
-  display: flex;
+/* ---- summary panel: headline strip, daily trend, the three boxes ---- */
+.panel {
   background: #fff;
   border: 1px solid #e4e7ec;
-  border-radius: 16px;
+  border-radius: 14px;
   overflow: hidden;
 }
+.band { display: flex; border-bottom: 1px solid #f2f4f7; }
+.trend { padding: 6px 14px 0; }
+.sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 4px 14px 12px; }
+.section { margin: 0; min-width: 0; border: 1px solid; border-radius: 10px; padding: 2px 12px 8px; }
+.sectionName { padding: 0 6px; font-size: 13px; font-weight: 700; color: #111827; }
+.sectionItems { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+.sectionItem { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sectionItem b { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.sectionItem small { font-size: 11px; color: #6b7280; }
+.sectionLabel { font-size: 12px; font-weight: 600; color: #374151; }
 .fig {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: 3px;
+  padding: 10px 14px;
   border-left: 1px solid #f2f4f7;
 }
 .fig:first-child { border-left: 0; }
 .figLead { flex: 1.8 1 0; }
 .figLabel { font-size: 12px; color: #5b6576; font-weight: 500; }
-.figValue { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
-.figLead .figValue { font-size: 26px; }
+.figValue { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
+.figLead .figValue { font-size: 22px; }
 .figSub { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5b6576; white-space: nowrap; }
 
 .bar, .barThin {
@@ -53,15 +62,15 @@
   gap: 16px;
   background: #f8fafc;
   border: 1px solid #e4e7ec;
-  border-radius: 16px;
-  padding: 4px 4px 4px 16px;
+  border-radius: 14px;
+  padding: 2px 2px 2px 14px;
 }
 .todayHead { display: flex; align-items: center; gap: 8px; flex: none; }
 .todayDot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px #dcfce7; }
 .todayTitle { font-size: 14px; font-weight: 700; }
 .todayDate { font-size: 12px; color: #5b6576; }
 .todayFigs { display: flex; flex: 1; min-width: 0; }
-.todayFigs .fig { padding: 10px 14px; border-left-color: #e9edf2; }
+.todayFigs .fig { padding: 8px 12px; border-left-color: #e9edf2; }
 .todayFigs .figValue { font-size: 16px; }
 .todayFigs .figLead .figValue { font-size: 18px; }
 .todayEmpty { font-size: 13px; color: #5b6576; padding: 12px 0; }
@@ -77,11 +86,14 @@
 /* ---- phone / narrow ---- */
 @container (max-width: 720px) {
   .band { flex-wrap: wrap; }
-  .fig { flex: 1 1 45%; border-left: 0; border-top: 1px solid #f2f4f7; padding: 12px 14px; }
+  .fig { flex: 1 1 45%; border-left: 0; border-top: 1px solid #f2f4f7; padding: 8px 12px; }
   .figLead { flex: 1 1 100%; border-top: 0; }
   .fig:nth-child(odd):not(.figLead) { border-right: 1px solid #f2f4f7; }
-  .figValue { font-size: 17px; }
-  .figLead .figValue { font-size: 24px; }
+  .figValue { font-size: 16px; }
+  .figLead .figValue { font-size: 20px; }
+  .sections { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 2px 10px 10px; }
+  .sectionItems { grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); }
+  .trend { padding: 6px 10px 0; }
 
   .today { flex-direction: column; align-items: stretch; gap: 0; padding: 10px 0 0; }
   .todayHead { padding: 0 14px; }
@@ -92,37 +104,58 @@
 }
 
 /* ---- phone: one card per team ---- */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; align-items: start; }
 .card {
+  container-type: inline-size;
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 16px;
-  padding: 14px 14px 10px;
+  border-radius: 14px;
+  padding: 10px 12px 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .cardHead { display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.cardName { font-size: 16px; font-weight: 700; color: #111827; }
+.cardName { font-size: 15px; font-weight: 700; color: #111827; }
 .cardMain { display: flex; align-items: baseline; gap: 8px; }
-.cardValue { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.cardValue { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
 .cardOf { font-size: 13px; color: #6b7280; }
-.cardBar { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.cardFigs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; border-top: 1px solid #f2f4f7; }
-.cardFig { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; white-space: nowrap; }
-.cardToggle { align-self: flex-start; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: #374151; cursor: pointer; }
+.cardBar { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.cardFigs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px 0 2px; border-top: 1px solid #f2f4f7; }
+.cardFig { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 0; min-width: 0; font-size: 13px; white-space: nowrap; }
+.cardToggle { align-self: flex-start; border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12px; font-weight: 600; color: #374151; cursor: pointer; }
+
+/* Sales / Returns / Offers, one tight row each; a row opens its drawer */
+.cardRows { display: flex; flex-direction: column; border-top: 1px solid #f2f4f7; margin-top: 2px; }
+.cardRow {
+  display: grid; grid-template-columns: 56px repeat(3, minmax(0, 1fr)); align-items: center; column-gap: 6px;
+  border: 0; border-bottom: 1px solid #f6f7f9; background: none; padding: 4px 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.cardRow:last-child { border-bottom: 0; }
+.cardRow:hover { background: #fafafa; }
+.rowName { font-size: 12px; font-weight: 700; }
+.rowCell { display: flex; flex-direction: column; min-width: 0; }
+.rowCell b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.rowLabel { font-size: 11px; color: #6b7280; font-weight: 500; line-height: 1.3; }
+.cardWide > .cardRows, .cardWide > .cardBody { max-width: 760px; }
+/* narrow card: the row name sits above its figures so each figure gets a third */
+@container (max-width: 420px) {
+  .cardRow { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; row-gap: 0; padding: 3px 0; }
+  .rowName { grid-column: 1 / -1; font-size: 11px; }
+  .rowCell b, .cardFig { font-size: 12.5px; }
+}
 
 @container (max-width: 720px) {
   .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 
-.cardBody { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cardBody { display: flex; flex-direction: column; gap: 4px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 
 /* an opened team spans the row; its HQs are cards of their own */
 .cardWide { grid-column: 1 / -1; }
-.hqCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding-top: 4px; }
-.cardNested { background: #f9fafb; border-color: #eceef2; border-radius: 12px; padding: 12px 12px 10px; gap: 6px; }
-.cardNested .cardValue { font-size: 18px; }
+.hqCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 2px 0 6px; }
+.cardNested { background: #f9fafb; border-color: #eceef2; border-radius: 12px; padding: 8px 10px 4px; gap: 3px; }
+.cardNested .cardValue { font-size: 17px; }
 .cardHqTitle { font-size: 14px; font-weight: 600; color: #111827; }
 @container (max-width: 720px) {
   .hqCards { grid-template-columns: minmax(0, 1fr); }
