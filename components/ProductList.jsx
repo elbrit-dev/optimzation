@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { TableOperationsContext } from "@/app/datatable/contexts/TableOperationsContext";
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "./ProductCard";
-import { STOCK_LABEL, cleanComp, int, money, stockOf, warehousesFrom } from "./ProductStock";
+import { STOCK_LABEL, cleanComp, extraFor, int, money, stockOf, stripLabel, useProductExtras, warehousesFrom } from "./ProductStock";
 
 /**
  * ProductList — the Product page's catalogue, drawn like the Doctor list
@@ -157,7 +157,7 @@ const Icon = {
   ),
 };
 
-function BrandCard({ b, onOpen }) {
+function BrandCard({ b, onOpen, extras }) {
   const [pick, setPick] = useState(0);
   const idx = Math.min(pick, b.variants.length - 1);
   const active = b.variants[idx]?.row;
@@ -176,6 +176,8 @@ function BrandCard({ b, onOpen }) {
       init: b.init,
     });
   const st = active?._stock ?? "ok";
+  // Units in one strip of the variant on show ("1×15"), from useProductExtras.
+  const strip = stripLabel(extraFor(extras, active?.item_name)?.strip);
   return (
     <div
       className="pl-card"
@@ -196,8 +198,12 @@ function BrandCard({ b, onOpen }) {
           {b.init}
         </span>
         <div className="pl-id">
-          <h3 className="pl-name" title={b.brand}>{b.brand}</h3>
-          <p className="pl-comp" title={active?._comp || b.composition || undefined}>
+          <div className="pl-nrow">
+            <h3 className="pl-name" title={b.brand}>{b.brand}</h3>
+            {strip ? <span className="pl-strip" title={`${strip.slice(2)} per strip`}>{strip}</span> : null}
+          </div>
+          {/* In full: the composition is what a rep reads the card for. */}
+          <p className="pl-comp">
             {active?._comp || b.composition || `${b.all.length} ${b.all.length === 1 ? "product" : "products"}`}
           </p>
         </div>
@@ -303,6 +309,7 @@ const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "#"];
 
 export default function ProductList({ onOpen, className }) {
   const list = useListSlot();
+  const extras = useProductExtras();
   const views = useDataViews();
   const phone = useMedia(PHONE);
   const view = views?.activeView ?? "cards";
@@ -522,7 +529,7 @@ export default function ProductList({ onOpen, className }) {
                   </span>
                 </div>
                 {g.brands.map((b) => (
-                  <BrandCard key={`${b.brand}|${term}|${stock}`} b={b} onOpen={onOpen} />
+                  <BrandCard key={`${b.brand}|${term}|${stock}`} b={b} onOpen={onOpen} extras={extras} />
                 ))}
               </section>
             ))}
@@ -584,8 +591,10 @@ const CSS = `
 .pl-top-row{display:flex;align-items:flex-start;gap:11px;min-width:0}
 .pl-av{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;font-size:14.5px;font-weight:800;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(18,52,59,.05)}
 .pl-id{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:2px}
-.pl-name{margin:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pl-comp{margin:3px 0 0;font-size:12px;font-weight:500;line-height:1.35;color:var(--pl-mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pl-nrow{display:flex;align-items:center;gap:7px;min-width:0}
+.pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.pl-comp{margin:3px 0 0;font-size:12px;font-weight:500;line-height:1.35;color:var(--pl-mut);overflow-wrap:anywhere}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;padding-top:2px}
 .pl-stock>b{font-size:16px;font-weight:800;line-height:1.1;color:var(--pl-ink);font-variant-numeric:tabular-nums}
 .pl-stock>span{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}

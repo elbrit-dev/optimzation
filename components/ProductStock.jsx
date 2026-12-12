@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { erpGql } from "../lib/erp/client";
 
 /**
  * ProductStock — stock by warehouse, shared by the product popup
@@ -11,6 +12,12 @@ import React, { useMemo, useState } from "react";
  * The warehouse rules are the Items query's own transformer's (Firestore
  * gql/Items): transit, expiry, return and expired stores are left out, as are
  * Kerala, Elixia and Leo Logistics; CFA names become their city.
+ *
+ * Also here, for the same three screens: the strip size ("1×15", the Item's
+ * fsl_box — units in one strip; fsl_packing is strips in a box) and the batch
+ * price table (Item.custom_price_table: batch, PTS, PTR, MRP, month). The
+ * list's own query (Firestore gql/Items) carries neither, so useProductExtras
+ * reads them for every product once per visit (about 70 KB) and shares it.
  */
 
 export const LOW_STOCK = 100;
@@ -73,6 +80,89 @@ export function warehousesFrom(levels) {
     by[wh].batches.push({ batch_no: b.batch_no ?? null, qty, expiry_date: b.expiry_date ?? null });
   }
   return Object.values(by);
+}
+
+/* ---------- strip size + batch prices ---------- */
+
+const EXTRAS_QUERY = `query ProductExtras {
+  Items(first: 500, filter: [{fieldname: "item_group", operator: EQ, value: "Products"}, {fieldname: "disabled", operator: EQ, value: "0"}]) {
+    edges { node { item_name fsl_box fsl_packing custom_price_table { batch__name pts ptr mrp month } } }
+  }
+}`;
+const keyOf = (name) => String(name ?? "").trim().toUpperCase();
+let extrasLoad = null;
+function loadExtras() {
+  if (!extrasLoad) {
+    extrasLoad = erpGql(EXTRAS_QUERY)
+      .then((d) => {
+        const m = new Map();
+        for (const e of d?.Items?.edges ?? []) {
+          const n = e?.node;
+          if (n?.item_name) m.set(keyOf(n.item_name), { strip: num(n.fsl_box), strips: num(n.fsl_packing), prices: n.custom_price_table ?? [] });
+        }
+        return m;
+      })
+      .catch((err) => {
+        extrasLoad = null; // the next screen asks again
+        throw err;
+      });
+  }
+  return extrasLoad;
+}
+
+/** Strip size and batch prices for every product, keyed by item name; null until read. */
+export function useProductExtras() {
+  const [map, setMap] = useState(null);
+  useEffect(() => {
+    let live = true;
+    loadExtras().then((m) => { if (live) setMap(m); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return map;
+}
+export const extraFor = (map, itemName) => map?.get(keyOf(itemName)) ?? null;
+
+/** "1×15" — units in one strip. Nothing for a single unit (a bottle, a tube). */
+export const stripLabel = (n) => (num(n) > 1 ? `1×${int(n)}` : "");
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function monthText(ym) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(ym ?? ""));
+  return m ? `${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}` : String(ym ?? "");
+}
+
+/** The batch price table, newest month first, every batch number in full. */
+export function PriceTable({ rows }) {
+  const list = useMemo(
+    () =>
+      (rows ?? [])
+        .map((r) => ({ batch: String(r.batch__name ?? r.batch?.name ?? r.batch ?? "").trim(), month: String(r.month ?? ""), pts: r.pts, ptr: r.ptr, mrp: r.mrp }))
+        .filter((r) => r.batch || r.month)
+        .sort((a, b) => b.month.localeCompare(a.month) || a.batch.localeCompare(b.batch)),
+    [rows],
+  );
+  if (!list.length) return null;
+  return (
+    <>
+      <style href="elbrit-product-stock" precedence="default">{CSS}</style>
+      <div className="ps-pt" role="table" aria-label="Price by batch">
+        <div className="ps-ptr ps-pth" role="row">
+          <span role="columnheader">Batch</span>
+          <span role="columnheader">PTS</span>
+          <span role="columnheader">PTR</span>
+          <span role="columnheader">MRP</span>
+        </div>
+        {list.map((r, i) => (
+          <div key={`${r.batch}|${r.month}|${i}`} className="ps-ptr" role="row">
+            <span role="cell" className="ps-ptb"><b>{r.batch || "—"}</b><em>{monthText(r.month)}</em></span>
+            <span role="cell">{money(r.pts)}</span>
+            <span role="cell">{money(r.ptr)}</span>
+            <span role="cell">{money(r.mrp)}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
 }
 
 function monthsLeft(iso) {
@@ -213,6 +303,16 @@ const CSS = `
 .ps-exp--warn{background:#fef3c7;color:#b45309}
 .ps-exp--bad{background:#fee2e2;color:#b91c1c}
 .ps-none{margin:0;padding:14px;border-radius:14px;background:#f6f9fa;font-size:13px;color:#64748b}
+.ps-pt{border:1px solid #eef1f4;border-radius:14px;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#12343b}
+.ps-ptr{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(62px,auto));align-items:center;column-gap:12px;padding:8px 12px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.ps-ptr>span{text-align:right;white-space:nowrap}
+.ps-ptr>span:first-child{text-align:left;white-space:normal}
+.ps-ptr+.ps-ptr{border-top:1px solid #f0f2f5}
+.ps-pth{padding-top:7px;padding-bottom:7px;background:#f6f9fa;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#99a1af}
+.ps-ptb{min-width:0;display:flex;flex-direction:column;gap:1px}
+.ps-ptb>b{font-size:13px;font-weight:700;color:#364153;overflow-wrap:anywhere}
+.ps-ptb>em{font-style:normal;font-size:11.5px;font-weight:500;color:#64748b}
+@media (max-width:380px){.ps-ptr{column-gap:8px;padding:8px 10px;font-size:12.5px;grid-template-columns:minmax(0,1fr) repeat(3,minmax(54px,auto))}}
 @keyframes psIn{from{opacity:0;transform:translateY(-4px)}}
 @media (max-width:380px){.ps-whb{grid-template-columns:36px minmax(0,1fr) 48px auto 14px;gap:8px}}
 @media (prefers-reduced-motion:reduce){.ps-batches{animation:none}.ps-bar>i,.ps-chev{transition:none}}

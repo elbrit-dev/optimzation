@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Drawer } from "@/design-system";
-import { STOCK_LABEL, StockList, int, money, num, stockOf } from "./ProductStock";
+import { PriceTable, STOCK_LABEL, StockList, extraFor, int, money, num, stockOf, stripLabel, useProductExtras } from "./ProductStock";
 
 /**
  * ProductPeek — the product card's popup: a bottom sheet on a phone, a centred
@@ -37,6 +37,11 @@ const I = {
   arrow: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  ),
+  tag: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8ZM7.5 7.5h.01" />
     </svg>
   ),
   flask: (
@@ -79,6 +84,10 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
   const total = num(row?.total_stock) ?? 0;
   const st = stockOf(total);
   const comp = row?._comp || "";
+  const extras = useProductExtras();
+  const extra = extraFor(extras, row?.item_name);
+  const strip = stripLabel(extra?.strip);
+  const prices = extra?.prices ?? [];
 
   const close = () => onOpenChange?.(false);
 
@@ -110,6 +119,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
                     {brand}
                   </span>
                   <span className={`pp-pill pp-st pp-st--${st}`}>{STOCK_LABEL[st]}</span>
+                  {strip ? <span className="pp-pill pp-grey" title={`${strip.slice(2)} per strip`}>Strip {strip}</span> : null}
                   {list.length > 1 ? <span className="pp-pill pp-grey">{list.length} variants</span> : null}
                 </div>
               </div>
@@ -146,6 +156,16 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
                 <section className="pp-sec">
                   <h3 className="pp-h">{I.flask}Composition</h3>
                   <p className="pp-comp">{comp}</p>
+                </section>
+              ) : null}
+
+              {prices.length ? (
+                <section className="pp-sec">
+                  <h3 className="pp-h">
+                    {I.tag}Price by batch
+                    <span className="pp-hn">{prices.length}</span>
+                  </h3>
+                  <PriceTable key={row?.item_name ?? ""} rows={prices} />
                 </section>
               ) : null}
 

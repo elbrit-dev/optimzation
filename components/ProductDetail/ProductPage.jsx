@@ -5,7 +5,7 @@ import { useBackLayer } from "@/components/BackGuard";
 import { erpGql } from "../../lib/erp/client";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "../ProductCard";
 import { initials, toneFor } from "../ProductList";
-import { STOCK_LABEL, StockList, cleanComp, int, money, num, stockOf, warehousesFrom } from "../ProductStock";
+import { PriceTable, STOCK_LABEL, StockList, cleanComp, int, money, num, stockOf, stripLabel, warehousesFrom } from "../ProductStock";
 
 /**
  * ProductPage — /product_item/<item name>, remade 11 Dec 2026 in the product
@@ -45,6 +45,7 @@ const ITEM_QUERY = `query ProductPage($value: String!) {
       whg_lead_time_to_manufacture whg_standard_moq whg_preferred_manufacturer__name
       stock_uom__name custom_current_tax__name
       batchs { name batch_stock_levels }
+      custom_price_table { batch__name pts ptr mrp month }
     } }
   }
 }`;
@@ -198,6 +199,7 @@ const ICONS = {
   up: "M12 19V5M5 12l7-7 7 7",
   down: "M12 5v14M19 12l-7 7-7-7",
   bulb: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z",
+  tag: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8ZM7.5 7.5h.01",
   zoom: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4M11 8v6M8 11h6",
 };
 function Ico({ d, size = 15 }) {
@@ -491,11 +493,14 @@ export default function ProductPage() {
       warehouses,
       total,
       st: stockOf(total),
-      pack: box && packing ? `${int(box)} × ${int(packing)}` : "",
+      // fsl_box is units in one strip (10, 14, 15…), fsl_packing strips in a box.
+      strip: stripLabel(box),
+      prices: cur.custom_price_table ?? [],
       claimCaption: claimLines.length > 1 && /:\s*$/.test(claimLines[0]) ? claimLines[0].replace(/:\s*$/, "") : "",
       claim: claimLines.length > 1 && /:\s*$/.test(claimLines[0]) ? claimLines.slice(1) : claimLines,
       supply: [
-        ["Pack", box && packing ? `${int(box)} × ${int(packing)}` : ""],
+        ["Strip", stripLabel(box)],
+        ["Box", packing ? `${int(packing)} strips` : ""],
         ["Stock unit", titleCase(cur.stock_uom__name)],
         ["MOQ", num(cur.whg_standard_moq) ? int(cur.whg_standard_moq) : ""],
         ["Lead time", num(cur.whg_lead_time_to_manufacture) ? `${int(cur.whg_lead_time_to_manufacture)} days` : ""],
@@ -558,6 +563,7 @@ export default function ProductPage() {
                 <div className="pd-pills">
                   <span className="pd-pl pd-pl--brand" style={{ color: tone.fg }}><i aria-hidden="true" />{brand}</span>
                   <span className={`pd-pl pd-st--${d.st}`}>{STOCK_LABEL[d.st]}</span>
+                  {d.strip ? <span className="pd-pl pd-pl--class" title={`${d.strip.slice(2)} per strip`}>Strip {d.strip}</span> : null}
                   {d.classes.map((c) => (
                     <span key={c} className="pd-pl pd-pl--class" title={c}>{c}</span>
                   ))}
@@ -586,10 +592,16 @@ export default function ProductPage() {
                 </div>
               ) : null}
               <div className="pd-prices">
-                <div><span>MRP</span><b>{money(cur.custom_last_mrp)}</b>{d.pack ? <em>Pack {d.pack}</em> : null}</div>
+                <div><span>MRP</span><b>{money(cur.custom_last_mrp)}</b>{d.strip ? <em>Strip {d.strip}</em> : null}</div>
                 <div><span>PTR</span><b>{money(cur.custom_last_ptr)}</b>{pct(cur.custom_last_mrp, cur.custom_last_ptr, cur.custom_last_mrp) ? <em>Retailer {pct(cur.custom_last_mrp, cur.custom_last_ptr, cur.custom_last_mrp)}</em> : null}</div>
                 <div><span>PTS</span><b>{money(cur.custom_last_pts)}</b>{pct(cur.custom_last_ptr, cur.custom_last_pts, cur.custom_last_ptr) ? <em>Stockist {pct(cur.custom_last_ptr, cur.custom_last_pts, cur.custom_last_ptr)}</em> : null}</div>
               </div>
+              {d.prices.length ? (
+                <div className="pd-pt">
+                  <h3><Ico d="tag" size={13} />Price by batch</h3>
+                  <PriceTable key={cur.item_name} rows={d.prices} />
+                </div>
+              ) : null}
               <div className="pd-facts">
                 <div><span>Stock</span><b className={`pd-q--${d.st}`}>{int(d.total)}</b></div>
                 {d.supply.filter(([k]) => k === "Stock unit" || k === "GST").map(([k, v]) => (
@@ -814,6 +826,8 @@ const CSS = `
 .pd-prices b{font-size:15.5px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pd-prices em{font-style:normal;font-size:11px;font-weight:500;line-height:1.3;color:var(--mut)}
 .pd-facts{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px}
+.pd-pt>h3{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.pd-pt>h3>svg{color:var(--p)}
 .pd-facts>div{display:flex;align-items:baseline;gap:6px}
 .pd-facts span{color:var(--mut)}
 .pd-facts b{font-weight:700;font-variant-numeric:tabular-nums}
