@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Sheet, cx } from '@/design-system';
+import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxDupText, rxFileKey, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -511,7 +512,15 @@ function DoctorSelect({ api, campaign, it, open, onOpen, onPick, onRetake, compa
 /* one photo not sent yet: what the AI found, the doctor, and what is left to do */
 /* bare (3 Dec 2026): only what is left to do, for a card in the Cards deck — the deck card already shows the photo,
    the doctor and the product line */
-function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, big = false, bare = false, apOn = true }) {
+function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, onPick, onRetake, onAnyway, onUndoAnyway, onRemove, onRetry, onReport = null, big = false, bare = false, apOn = true }) {
+  /* 12 Dec 2026 (user: "Report should be there once there's an issue, like unable to upload photos") */
+  const reportLink = (label) =>
+    onReport ? (
+      <button type="button" onClick={onReport} className="inline-flex items-center gap-1.5 self-start text-12 font-semibold text-brand-text hover:underline">
+        <Icon name="flag" size="var(--fs-10, 10px)" />
+        {label}
+      </button>
+    ) : null;
   const s = rxState(it);
   const read = rxReadName(it);
   const found = rxFound(it);
@@ -598,6 +607,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
             Remove it
           </button>
         </div>
+        {reportLink('Still not going? Report it')}
       </div>
     );
   }
@@ -620,6 +630,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
             Remove it
           </button>
         </div>
+        {reportLink('Still not going? Report it')}
       </article>
     );
   }
@@ -654,6 +665,21 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               Send anyway
             </button>
           </div>
+          {it.step === 'failed' ? (
+            reportLink('Report it')
+          ) : it.claim?.status === 'open' ? (
+            <span className="flex items-center gap-1.5 text-12 font-medium text-brand-text">
+              <Icon name="clock" size="var(--fs-10, 10px)" />
+              With Survey Center
+            </span>
+          ) : it.claim?.status === 'rejected' ? (
+            <span className="flex items-center gap-1.5 text-12 font-medium text-danger-text">
+              <Icon name="times-circle" size="var(--fs-10, 10px)" />
+              Survey Center: tablet not on it
+            </span>
+          ) : (
+            reportLink('It’s on it? Report')
+          )}
         </>
       ) : null}
       {s !== 'notfound' && say ? <span className={cx('text-12 leading-[17px]', s === 'doctor' ? 'text-13 leading-[18px] text-pending-text' : 'text-ds-secondary')}>{say}</span> : null}
@@ -692,6 +718,21 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               Send anyway
             </button>
           </div>
+          {it.step === 'failed' ? (
+            reportLink('Report it')
+          ) : it.claim?.status === 'open' ? (
+            <span className="flex items-center gap-1.5 text-12 font-medium text-brand-text">
+              <Icon name="clock" size="var(--fs-10, 10px)" />
+              With Survey Center
+            </span>
+          ) : it.claim?.status === 'rejected' ? (
+            <span className="flex items-center gap-1.5 text-12 font-medium text-danger-text">
+              <Icon name="times-circle" size="var(--fs-10, 10px)" />
+              Survey Center: tablet not on it
+            </span>
+          ) : (
+            reportLink('It’s on it? Report')
+          )}
         </>
       ) : null}
       {s !== 'notfound' && say ? <span className={cx('text-12 leading-[17px]', s === 'doctor' ? 'text-13 leading-[18px] text-pending-text' : 'text-ds-secondary')}>{say}</span> : null}
@@ -1216,6 +1257,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             fields: r.fields && typeof r.fields === 'object' ? r.fields : {},
             /* 11 Dec 2026 · already in this survey (the same file / picture): "Already sent", Remove */
             ...(r.dup && typeof r.dup === 'object' ? { dup: r.dup } : {}),
+            /* 12 Dec 2026 · the fingerprints (file, picture, patient code, medicine codes): the phone checks its own photos */
+            ...(r.fp && typeof r.fp === 'object' ? { fp: r.fp } : {}),
+            /* 12 Dec 2026 · what the AI flagged on the photo itself (AI generated, a screen, cut off…): it stops the photo */
+            ...(Array.isArray(r.flags) && r.flags.length ? { flags: r.flags } : {}),
           };
           if (r.skipped || r.failed) patch(x.id, { step: 'failed', read: null });
           else patch(x.id, { step: 'done', read });
@@ -1231,6 +1276,178 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       clearTimeout(timer);
     };
   }, [api, readingKey, ref, patch, fire]);
+  /* 12 Dec 2026 · a stopped photo, or one with a report open: looked at again every few seconds — Survey Center's
+     decision shows on it at once: sent for you (it leaves this phone, History has it) · allowed (it can be sent now —
+     its corrected read comes with it) · not allowed (Remove or Retake). A duplicate Survey Center cleared, too. */
+  const stoppedKey = items
+    .filter((x) => x.step === 'done' && x.job && (x.read?.dup?.block || x.claim?.status === 'open'))
+    .map((x) => x.job)
+    .join('|');
+  useEffect(() => {
+    if (!stoppedKey || typeof api.aiJobStatus !== 'function') return undefined;
+    let gone = false;
+    let busyLook = false; /* 13 Dec 2026 (review): one look at a time (a slow ERP never runs two at once) */
+    const look = async () => {
+      if (busyLook) return;
+      busyLook = true;
+      try {
+      for (const x of ref.current.filter((y) => y.step === 'done' && y.job && (y.read?.dup?.block || y.claim?.status === 'open'))) {
+        const st = await Promise.resolve(api.aiJobStatus(x.job)).catch(() => null);
+        if (gone) return;
+        const r = st?.status === 'Done' ? st.result || {} : null;
+        if (!r) continue;
+        const c = r.claim && typeof r.claim === 'object' ? r.claim : null;
+        if (c && c.status && c.status !== 'open' && c.status !== x.claim?.status) {
+          if (c.status === 'sent' || (c.status === 'accepted' && c.sent)) {
+            put((prev) => prev.filter((y) => y.id !== x.id));
+            say(`Survey Center sent it for you${x.doctor?.label ? `: ${x.doctor.label}` : ''}.`);
+            await onChanged?.();
+            continue;
+          }
+          patch(x.id, (cur) => ({
+            claim: { ...(cur.claim || {}), ...c },
+            ...(c.status === 'allowed'
+              ? {
+                  read: {
+                    ...cur.read,
+                    readable: r.readable !== false,
+                    fields: r.fields && typeof r.fields === 'object' ? r.fields : cur.read?.fields || {},
+                    ...(r.dup && typeof r.dup === 'object' ? { dup: r.dup } : {}),
+                    ...(r.flags_cleared ? { flags_cleared: r.flags_cleared } : {}),
+                  },
+                }
+              : {}),
+          }));
+          if (c.status === 'allowed') say('Survey Center allowed it. You can send it now.');
+          continue;
+        }
+        const d = r.dup;
+        if (d && typeof d === 'object' && !d.block && !d.local && x.read?.dup?.block) patch(x.id, (cur) => ({ read: { ...cur.read, dup: d } }));
+      }
+      } finally {
+        busyLook = false;
+      }
+    };
+    const t0 = setTimeout(look, 800);
+    const id = setInterval(look, 5000);
+    return () => {
+      gone = true;
+      clearTimeout(t0);
+      clearInterval(id);
+    };
+  }, [api, stoppedKey, ref, patch, put, onChanged]);
+  /* 12 Dec 2026 (user: "add the report link on the flagged photo too"): Report on a flagged photo opens the report form
+     with that photo picked (and what's wrong filled in from the flag) */
+  const [report, setReport] = useState(null);
+  const [openTk, setOpenTk] = useState(null);
+  /* 12 Dec 2026 · Report on a flagged photo = a CLAIM: ask Survey Center to check what the AI flagged (a duplicate —
+     of one sent or of another photo here —, the product not found, not readable). It carries the photo, the one it is
+     said to repeat, and what you chose (doctor, how many, date), so Survey Center can send it for you. */
+  const base = (it) => ({
+    doctor: it.doctor?.name || '',
+    doctor_label: it.doctor?.label || '',
+    read: rxReadName(it) || '',
+    how: it.how === 'ai' ? 'ai' : 'rep',
+    qty: rxCount(it) ?? '',
+    date: it.date && it.date !== '-' ? it.date : rxDate(it),
+  });
+  const reportIt = (it) => {
+    const stop = rxStop(it);
+    let claim = null;
+    let shots = [{ id: it.id, src: it.temp || '', label: 'This photo', flag: stop?.flag || (rxFound(it) !== true ? 'Not found' : '') }];
+    let sentRef = null;
+    if (stop?.kind === 'dup') {
+      /* 13 Dec 2026 (user: "only the photo the concern is raised for, not all; for duplicates the one before it, to
+         check — nothing else"): this photo, and the one it repeats (the sent one, or the other copy here) */
+      const dup = it.read.dup;
+      const twin = dup.local ? items.find((y) => y.id === dup.of && y.job) : null;
+      shots = [{ id: it.id, src: it.temp || '', label: 'This photo', flag: stop.flag || '' }, ...(twin ? [{ id: twin.id, src: twin.temp || '', label: 'The other copy', flag: '', ref: 1 }] : [])];
+      if (!dup.local && dup.of) sentRef = { record: dup.of, doctor: dup.doctor || '', at: dup.at || '' };
+      claim = {
+        type: 'duplicate',
+        photos: [{ job: it.job, flag: stop.flag || '', doctor_label: it.doctor?.label || '' }, ...(twin ? [{ job: twin.job, ref: 1 }] : []), ...(sentRef ? [{ record: sentRef.record }] : [])],
+        ...base(it),
+      };
+    } else if (stop?.kind === 'flag') {
+      claim = { type: 'flag', photos: [{ job: it.job, flag: stop.flag }], flags: stop.label.split(' · '), codes: stop.codes, ...base(it) };
+    } else if (it.job && rxFound(it) !== true) {
+      claim = { type: 'notfound', photos: [{ job: it.job, flag: 'Not found' }], ...base(it) };
+    }
+    setReport({
+      key: it.job || it.temp || it.id,
+      itemId: it.id,
+      itemIds: shots.filter((x) => !x.ref).map((x) => x.id),
+      job: it.job || '',
+      record: '',
+      photo: it.temp || '',
+      shots,
+      sentRef,
+      doctor: it.doctor?.label || rxReadName(it) || '',
+      flag: stop?.flag || '',
+      tone: 'danger',
+      sent: 0,
+      at: '',
+      claim,
+    });
+  };
+  const actions = (...b) => <span className="flex shrink-0 flex-col items-end gap-1.5">{b.filter(Boolean)}</span>;
+  const reportProblem = (it) => {
+    const st = rxState(it);
+    if (st === 'error' || it.step === 'failed' || !it.job)
+      return setReport({
+        key: `p-${it.id}`,
+        kind: 'App problem',
+        text: st === 'error' ? `A photo doesn’t upload${it.err ? `: “${it.err}”` : ''}. I tried again.` : 'A photo couldn’t be checked by the AI.',
+        photo: st === 'error' ? '' : it.temp || '',
+        doctor: it.doctor?.label || '',
+        flag: st === 'error' ? '' : 'Not checked',
+        tone: 'danger',
+        sent: 0,
+        at: '',
+      });
+    return reportIt(it);
+  };
+  const claimLine = (it) => {
+    const c = it.claim;
+    if (!c) return null;
+    const open = () => (c.ticket ? setOpenTk(c.ticket) : null);
+    if (c.status === 'open')
+      return line('claim', 'ai', 'clock', 'With Survey Center', 'You asked them to check it. Their answer shows here: send it, or remove / retake it.', c.ticket ? reportBtn(open, 'Open') : null);
+    if (c.status === 'rejected' && c.type === 'notfound')
+      return line('claim', 'warn', 'times-circle', 'Survey Center: tablet not on it', `${c.note ? `“${c.note}” ` : ''}Send it anyway (it goes marked not found), retake it, or remove it.`, c.ticket ? reportBtn(open, 'Open') : null);
+    if (c.status === 'rejected')
+      /* 13 Dec 2026 (user: "if not: not uploaded, upload again"): */
+      return line('claim', 'bad', 'times-circle', 'Not uploaded', `Survey Center: ${String(c.words || 'not allowed').replace(/\s*·\s*not sent$/, '')}. ${c.note ? `“${c.note}” ` : ''}Take a new photo, or remove it.`, actions(reportBtn(() => retake(it), 'New photo'), c.ticket ? reportBtn(open, 'Open') : null));
+    return null;
+  };
+  const reportBtn = (onClick, label = 'Report') => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 text-12 font-semibold text-brand-text ring-1 ring-line transition-colors hover:bg-brand-tint-weak active:scale-[0.97]"
+    >
+      <Icon name={label === 'Retake' || label === 'New photo' ? 'camera' : label === 'Open' ? 'comments' : 'flag'} size="var(--fs-10, 10px)" />
+      {label}
+    </button>
+  );
+  const maybeDup = (it) => Boolean(it?.read?.dup && !it.read.dup.block && !it.read.dup.cleared);
+  /* 12 Dec 2026 · the photos here not sent yet, against each other (rxDupLocal): the later of two is marked — the same
+     prescription twice is stopped (Remove), maybe the same is said. The ERP's own finding (against the ones sent) wins;
+     a mark goes when its other photo is removed. */
+  useEffect(() => {
+    const local = rxDupLocal(items);
+    for (const x of items) {
+      if (!x.read) continue;
+      const cur = x.read.dup;
+      if (cur && !cur.local) continue;
+      const want = local.get(x.id) || null;
+      if ((cur?.of || '') === (want?.of || '') && Boolean(cur?.block) === Boolean(want?.block) && (cur?.how || '') === (want?.how || '')) continue;
+      patch(x.id, (c) => {
+        const { dup: _old, ...rest } = c.read || {};
+        return { read: want ? { ...rest, dup: want } : rest };
+      });
+    }
+  }, [items, patch]);
 
   /* ---- what the rep does ---- */
   const addShot = useCallback(
@@ -1460,8 +1677,26 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       const up = await api.uploadFile(file);
       files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep', ...(rxCount(it) != null ? { qty: rxCount(it) } : {}), ...(it.date ? { date: it.date } : {}) });
     }
-    await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
+    try {
+      await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
+    } catch (e) {
+      // refused as the same prescription as one sent: the photo turns stopped (Remove / Report), never a dead end
+      await recheckDups(its, /already sent/i.test(String(e?.message || '')));
+      throw e;
+    }
     removeIds(its.map((x) => x.id));
+    // 12 Dec 2026 (night) · the photos still here were read before these went: the ERP checked them against these
+    // just now, and the same prescription is stopped at once (Remove / Report) instead of failing when it is sent
+    await recheckDups(ref.current.filter((y) => !its.some((x) => x.id === y.id)), false);
+  };
+  const recheckDups = async (list, refused) => {
+    if (typeof api.aiJobStatus !== 'function') return;
+    for (const y of list.filter((z) => z.step === 'done' && z.job && !(z.read?.dup?.block && !z.read.dup.local) && !z.claim)) {
+      const st = await Promise.resolve(api.aiJobStatus(y.job)).catch(() => null);
+      const d = st?.status === 'Done' && st.result && typeof st.result.dup === 'object' ? st.result.dup : null;
+      if (d?.block) patch(y.id, (cur) => ({ read: { ...cur.read, dup: d } }));
+      else if (refused && list.length === 1) patch(y.id, (cur) => ({ read: { ...cur.read, dup: { how: 'same prescription', block: 1, refused: 1 } } }));
+    }
   };
   /* 4 Dec 2026 · a card's ✓ (and Send anyway) sends that prescription now: Send means sent */
   const sendOne = async (it) => {
@@ -1594,6 +1829,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       onUndoAnyway={() => patch(it.id, { anyway: 0 })}
       onRemove={() => removeIds([it.id])}
       onRetry={() => patch(it.id, { step: 'upload', err: '' })}
+      onReport={() => reportProblem(it)}
     />
   );
   /* the List's row (the approval layout's row): tap it to open the photo's card (change the doctor, retake,
@@ -1910,9 +2146,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const last = g.files[0].rx || {};
     const st = hState(g);
     const name = g.row.subject?.label || 'A doctor';
-    const flags = g.files.filter((f) => f.rx?.anyway || (f.rx?.checked && !f.rx?.found) || f.rx?.dup).length;
+    const flags = g.files.filter((f) => !f.rx?.by_center && (f.rx?.anyway || (f.rx?.checked && !f.rx?.found) || f.rx?.dup)).length;
     const sentAt = hSentAt(g);
-    const meta = [n > 1 ? `${n} prescriptions` : last.date ? `Dated ${last.date}` : '', hhmm(sentAt) ? `sent ${hhmm(sentAt)}` : rxWhen(sentAt, today)].filter(Boolean).join(' · ');
+    /* 12 Dec 2026 (night): the ones Survey Center sent for you (a report it allowed) say so */
+    const nC = g.files.filter((f) => f.rx?.by_center).length;
+    const allC = nC > 0 && nC === n;
+    const meta = [
+      n > 1 ? `${n} prescriptions` : last.date ? `Dated ${last.date}` : '',
+      hhmm(sentAt) ? `sent ${allC ? 'by Survey Center ' : ''}${hhmm(sentAt)}` : allC ? `sent by Survey Center · ${rxWhen(sentAt, today)}` : rxWhen(sentAt, today),
+      nC && !allC ? `${nC} by Survey Center` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     return (
       <div key={g.key} data-peek={key} className={cx(TILE, 'border-line')}>
         <div className="flex items-center gap-2 pr-2.5">
@@ -1924,6 +2169,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               </span>
               <span className="mt-0.5 flex min-w-0 items-center gap-1 text-12 leading-4 text-ds-secondary">
                 {flags ? <Icon name="flag" size="var(--fs-10, 10px)" className="shrink-0 text-pending-text" /> : null}
+                {/* 13 Dec 2026 (user: "not a duplicate: sent automatically, and in their history with the sent ones") */}
+                {nC && !flags ? <Icon name="check-circle" size="var(--fs-10, 10px)" className="shrink-0 text-approved-text" /> : null}
                 <span className="truncate tabular-nums">{meta}</span>
               </span>
             </span>
@@ -1995,16 +2242,22 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
     const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || 'No doctor';
     const note =
-      st === 'reading'
+      it.claim?.status === 'open'
+        ? ['text-brand-text', 'clock', 'With Survey Center']
+        : it.claim?.status === 'rejected'
+          ? ['text-danger-text', 'times-circle', `Survey Center: ${it.claim.words || 'not allowed'}`]
+          : st === 'reading'
         ? ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
           ? ['text-danger-text', 'times-circle', 'Didn’t upload']
           : st === 'dup'
-            ? ['text-danger-text', 'times-circle', rxDupText(it.read?.dup)]
+            ? ['text-danger-text', 'times-circle', rxStop(it)?.label || 'Stopped']
           : st === 'notfound'
             ? ['text-danger-text', 'times-circle', rxUnread(it) ? 'Can’t read it' : 'Not found']
             : st === 'doctor'
               ? ['text-pending-text', 'user-plus', read ? 'No doctor matched' : 'Name not readable']
+              : maybeDup(it)
+                ? ['text-pending-text', 'flag', it.read.dup.local ? 'Maybe twice here' : 'Maybe already sent']
               : it.anyway && found !== true
                 ? ['text-pending-text', 'flag', 'Sending anyway']
                 : ['text-approved-text', 'check-circle', product];
@@ -2500,7 +2753,32 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         {m.dup ? (
           <p className="m-0 flex items-start gap-1.5 rounded-xl bg-warning-wash px-3 py-2 text-13 leading-5 text-pending-text">
             <Icon name="flag" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
-            <span>{rxDupText(m.dup, 'Possible duplicate · the same prescription was sent')}</span>
+            <span className="min-w-0 flex-1">{rxDupText(m.dup, 'Possible duplicate · the same prescription was sent')}</span>
+            <button
+              type="button"
+              onClick={() =>
+                setReport({ key: g.files[k]?.url || '', job: '', record: '', photo: g.files[k]?.url || '', doctor: name, flag: 'Duplicate?', tone: 'danger', sent: 1, at: '', claim: { type: 'sent_dup', response: g.row.response, url: g.files[k]?.url || '' } })
+              }
+              className="shrink-0 font-semibold text-brand-text hover:underline"
+            >
+              Report
+            </button>
+          </p>
+        ) : null}
+        {/* 13 Dec 2026 (user: "not found has Send anyway — why report again"): no Report on a photo sent marked not found */}
+        {!ok && g.files[k]?.url ? (
+          <p className="m-0 flex items-start gap-1.5 rounded-xl bg-warning-wash px-3 py-2 text-13 leading-5 text-pending-text">
+            <Icon name="flag" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
+            <span className="min-w-0 flex-1">Sent marked “{product} not found”.</span>
+            <button
+              type="button"
+              onClick={() =>
+                setReport({ key: g.files[k].url, job: '', record: '', photo: g.files[k].url, doctor: name, flag: 'Not found', tone: 'danger', sent: 1, at: '', claim: { type: 'sent_nf', response: g.row.response, url: g.files[k].url } })
+              }
+              className="shrink-0 font-semibold text-brand-text hover:underline"
+            >
+              On it? Report
+            </button>
           </p>
         ) : null}
         {/* the prescription, as it was sent */}
@@ -2565,9 +2843,38 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       rows.push(line('why', 'bad', 'comment', b.note ? `“${b.note}”` : 'No reason given', 'Upload a new photo: it replaces the one sent.'));
     } else if (st === 'reading') {
       rows.push(line('read', 'quiet', 'clock', 'Reading the photo…', `Finding the doctor and ${product}`));
+    } else if (it?.claim && ['open', 'rejected'].includes(it.claim.status)) {
+      rows.push(claimLine(it));
     } else if (st === 'dup') {
-      rows.push(line('dup', 'bad', 'times-circle', rxDupText(it.read?.dup), 'This photo is already in this survey, so it can’t be sent again. Remove it.'));
+      const stop = rxStop(it);
+      if (stop?.kind === 'flag') rows.push(line('flag', 'bad', 'times-circle', stop.label, stop.say, actions(reportBtn(() => reportIt(it)), reportBtn(() => retake(it), 'Retake'))));
+      else
+        rows.push(
+          line(
+            'dup',
+            'bad',
+            'times-circle',
+            rxDupText(it.read?.dup),
+            it.read?.dup?.local
+              ? 'You have this prescription more than once here. Remove the copies, or report it if they’re different.'
+              : it.read?.dup?.how === 'same prescription'
+                ? 'The same prescription (date, doctor, patient or medicines) is already in this survey. Remove it, or report it if it’s a different one.'
+                : 'This photo is already in this survey, so it can’t be sent again. Remove it.',
+            reportBtn(() => reportIt(it)),
+          ),
+        );
     } else if (it && st !== 'error') {
+      if (maybeDup(it))
+        rows.push(
+          line(
+            'maybe',
+            'warn',
+            'flag',
+            rxDupText(it.read.dup, 'Maybe already sent'),
+            it.read.dup.local ? 'The same doctor, date and medicine as another photo here. Keep both only if they’re different prescriptions.' : 'The same doctor, date and medicine as one already sent. Send it only if it’s a different prescription.',
+            null,
+          ),
+        );
       /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
          each changed right there (Change, the date picker, how many), and the card above follows */
       const iso = rxIso(date);
@@ -2591,10 +2898,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                       Undo
                     </button>
                   </span>
-                ) : rxUnread(it) ? (
-                  <span className="text-ds-secondary">Retake it in good light, flat and close</span>
                 ) : (
-                  <span className="text-ds-secondary">{it.doctor ? 'Retake the photo, or send it anyway' : 'Check the photo'}</span>
+                  <span className="text-ds-secondary">
+                    {rxUnread(it) ? 'Retake it in good light, flat and close, or send it anyway' : 'Retake the photo, or send it anyway'}
+                    {!it.claim && !rxUnread(it) ? (
+                      <>
+                        {' · '}
+                        <button type="button" onClick={() => reportIt(it)} className="font-semibold text-brand-text hover:underline">
+                          It’s on it? Report
+                        </button>
+                      </>
+                    ) : null}
+                  </span>
                 ),
             },
             it.doctor
@@ -2705,7 +3020,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               : qty
                 ? `Total : ${product} : ${qty}`
                 : st === 'dup'
-                  ? rxDupText(it.read?.dup)
+                  ? rxStop(it)?.label || 'Stopped'
                 : st === 'reading'
                   ? 'Reading the photo…'
                   : (g ? g.nf.length : st === 'notfound')
@@ -2812,6 +3127,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             <Icon name="check" size="var(--fs-14)" />
             History · <span className="tabular-nums">{c.sent + c.back}</span>
           </button>
+          {/* (12 Dec 2026, night · user: issues are not shown inside a survey — they're on your dashboard; Report stays on the photo) */}
         </header>
 
         <section
@@ -2860,6 +3176,23 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           ) : (
             <span className="text-12 leading-[17px] text-ds-secondary">Each photo shows here as it moves: ready, sent, approved.</span>
           )}
+          <HelpSheet
+            open={Boolean(report || openTk)}
+            onOpenChange={(o) => {
+              if (!o) {
+                setReport(null);
+                setOpenTk(null);
+              }
+            }}
+            api={api}
+            campaign={campaign}
+            campaignTitle={survey.title}
+            start={openTk || 'new'}
+            preset={openTk ? null : report}
+            onReported={(t, p) => {
+              if (p?.claim) for (const id of p.itemIds || [p.itemId]) patch(id, { claim: { ticket: t.name, status: 'open' } });
+            }}
+          />
         </section>
 
         {/* 4 Dec 2026 · the List, like Settlement Approvals: the status tags, then the circles (All, a doctor or a day each).

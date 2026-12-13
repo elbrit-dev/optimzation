@@ -6,6 +6,9 @@ import PageRoot from '../shell/PageRoot';
 import RingNav from '../../share/src/app/ring-nav/components/RingNav';
 import { HomeOverview } from '../features/home-overview';
 import { useOwnStockists } from '../features/own-stockists';
+import { SurveyUpdates } from '../../share/src/app/survey/components/MySurveys';
+import { createSurveyApi } from '../../share/src/app/survey/api';
+import { useMemo } from 'react';
 import { ERP_GRAPHQL_URL, getToken } from '../../lib/erp/client';
 import { useLayoutData } from '../../lib/session/useSession';
 import sty from './Homepage.module.css';
@@ -24,6 +27,9 @@ function Home() {
   const me = useLayoutData();
   // A BE sees their whole HQ's secondary; their own stockists are tagged.
   const isMineStockist = useOwnStockists();
+  /* 11 Dec 2026 · Survey updates (artifact first): issues, what changed, the open surveys — under the strip */
+  const token = getToken();
+  const surveyApi = useMemo(() => (token ? createSurveyApi({ source: 'erp', gqlEnvironment: 'ERP', gqlToken: token }) : null), [token]);
   return (
     <>
       <RingNav
@@ -36,6 +42,7 @@ function Home() {
         surveyHref="/survey"
         surveys
       />
+      {surveyApi ? <SurveyUpdates api={surveyApi} className="mt-3" /> : null}
       <div className={`all ${sty.freeBox}`}>
         <HomeOverview
           className={sty.homeOverview}

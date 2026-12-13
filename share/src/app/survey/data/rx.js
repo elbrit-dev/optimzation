@@ -84,10 +84,39 @@ export const rxUnread = (it) => it?.step === 'failed' || it?.read?.readable === 
      notfound  read, and the product isn't on it (or it couldn't be read) — Retake, or Send anyway
      doctor    read, no doctor yet — choose one in the dropdown
      ready     a doctor, and the product on it (or sent anyway) */
+/* 12 Dec 2026 (user: "flag it — Blurred, AI generated, duplicate and more; they remove, retake or report"). What
+   STOPS a photo, one of: Survey Center said it is not allowed (its report) · a duplicate · a flag the AI raised on the
+   photo itself (AI generated, a photo of a screen, cut off, not a prescription, blurred / can't be read). A stopped
+   photo can't be sent: Remove, Retake or Report. Allowed by Survey Center: nothing stops it. */
+const FLAG_SAY = {
+  ai_generated: 'It looks made by AI, not a photo of a real prescription.',
+  screen_photo: 'It’s a photo of a screen. Take the paper prescription.',
+  not_prescription: 'This doesn’t look like a prescription.',
+  cut_off: 'Part of it is cut off. Retake it with the whole page in the frame.',
+  blurred: 'Too blurred to read. Retake it in good light, flat and close.',
+  unreadable: 'It can’t be read. Retake it in good light, flat and close.',
+};
+export function rxFlags(it) {
+  const r = it?.read;
+  if (!r || it?.claim?.status === 'allowed' || r.flags_cleared) return [];
+  const out = (Array.isArray(r.flags) ? r.flags : []).filter((f) => f && f.code).map((f) => ({ code: f.code, label: f.label || f.code }));
+  if (r.readable === false && !out.some((f) => f.code === 'blurred' || f.code === 'unreadable'))
+    out.push(/blur/i.test(r.reason || '') ? { code: 'blurred', label: 'Blurred' } : { code: 'unreadable', label: 'Can’t read' });
+  return out;
+}
+export function rxStop(it) {
+  if (!it || it.step !== 'done') return null;
+  /* 13 Dec 2026 · Survey Center saying "not on it" doesn't stop it: the rep can still send it anyway (marked not found) */
+  if (it.claim?.status === 'rejected' && it.claim.type !== 'notfound') return { kind: 'rejected', label: `Survey Center: ${it.claim.words || 'not allowed'}`, flag: 'Not allowed', say: it.claim.note ? `“${it.claim.note}” Remove it, or retake it.` : 'Remove it, or retake it.' };
+  if (it.read?.dup?.block) return { kind: 'dup', label: rxDupText(it.read.dup), flag: 'Duplicate', say: '' };
+  const f = rxFlags(it);
+  if (f.length) return { kind: 'flag', label: f.map((x) => x.label).join(' · '), flag: f[0].label, codes: f.map((x) => x.code), say: FLAG_SAY[f[0].code] || 'Remove it, retake it, or report it.' };
+  return null;
+}
 export function rxState(it) {
   if (!it || it.step === 'upload' || it.step === 'reading') return 'reading';
   if (it.step === 'error') return 'error';
-  if (it.read?.dup?.block) return 'dup';
+  if (rxStop(it)) return 'dup'; /* every stop shows as one ("dup" = stopped: Remove, Retake, Report) */
   if (rxFound(it) !== true && !it.anyway) return 'notfound';
   if (!it.doctor) return 'doctor';
   return 'ready';
@@ -97,6 +126,8 @@ export const rxNeedsYou = (it) => ['error', 'dup', 'notfound', 'doctor'].include
 const MON_D = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function rxDupText(dup, lead = 'Already sent') {
   if (!dup) return '';
+  /* 12 Dec 2026 · two photos here, neither sent yet */
+  if (dup.local) return /same (file|picture)/.test(dup.how || '') ? 'The same photo is here twice' : dup.block ? 'The same prescription is here twice' : 'Maybe the same as another photo here';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dup.at || ''));
   const when = m ? `${Number(m[3])} ${MON_D[Number(m[2]) - 1]}` : '';
   return [lead + (dup.doctor ? ` for ${dup.doctor}` : ''), when].filter(Boolean).join(' · ');
@@ -218,4 +249,77 @@ export function rxWhen(at, today) {
   if (today && d === today) return `sent today${t}`;
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `sent ${Number(m[3])} ${MON[Number(m[2]) - 1]}${t}`;
+}
+
+
+/* ---------------------------------------------------------------- the duplicate check on the phone
+   12 Dec 2026 (user: two photos of one prescription taken together were both "Ready to send" — "patient name, doctor,
+   medicine, everything should be checked; the fingerprint should be perfect"). The ERP checks a photo against the ones
+   SENT; this checks the photos on the phone NOT SENT yet against each other, by the same rule (Survey - AI Read's
+   rx_dup_rule): the same file / picture; never two different patients; the same date + patient + (doctor, CALBRIT line
+   or medicines); the same date + doctor + every medicine (2 or more); the same date + doctor + CALBRIT line — stopped
+   (no "maybe": Report is the way). The later photo is the one marked. */
+const DUP_SKIP = new Set(['mbbs', 'frcs', 'mrcp', 'dgo', 'dnb', 'dch', 'mch', 'prof', 'consultant', 'physician', 'clinic', 'hospital', 'care', 'centre', 'center', 'reg', 'regd']);
+const dupNames = (...v) => [...new Set(v.flatMap((x) => String(x || '').toLowerCase().match(/[a-z]+/g) || []).filter((w) => w.length >= 3 && !DUP_SKIP.has(w)))];
+const dupPlain = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function dupHam(a, b) {
+  if (!/^[0-9a-f]{16}$/i.test(a || '') || !/^[0-9a-f]{16}$/i.test(b || '')) return 99;
+  let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let n = 0;
+  while (x > BigInt(0)) {
+    x &= x - BigInt(1);
+    n += 1;
+  }
+  return n;
+}
+const dupMedsOk = (a = [], b = []) => {
+  if (a.length < 2 || b.length < 2) return false;
+  const n = a.filter((h) => b.includes(h)).length;
+  return n >= 2 && n * 3 >= Math.max(a.length, b.length) * 2;
+};
+export function rxDupRule(a, b) {
+  if (a.file && a.file === b.file) return ['same file', 1];
+  if (a.patient && b.patient && a.patient !== b.patient) return ['', 0];
+  if (dupHam(a.image, b.image) <= 3) return ['same picture', 1];
+  if (!a.iso || a.iso !== b.iso) return ['', 0];
+  const docOk = a.doc.some((w) => b.doc.includes(w));
+  const lineOk = Boolean(a.line && a.line === b.line) || Boolean(a.dose && a.dur && a.dose === b.dose && a.dur === b.dur);
+  const medsOk = dupMedsOk(a.meds, b.meds);
+  if (a.patient && a.patient === b.patient && (docOk || lineOk || medsOk)) return ['same prescription', 1];
+  if (docOk && medsOk) return ['same prescription', 1];
+  if (docOk && lineOk) return ['same prescription', 1]; /* 12 Dec 2026 (user): no "maybe" — flagged, Report is the way */
+  return ['', 0];
+}
+const dupKey = (it) => {
+  const f = it.read?.fields || {};
+  const fp = it.read?.fp || {};
+  return {
+    file: fp.file || '',
+    image: fp.image || '',
+    patient: fp.patient || '',
+    iso: rxIso(rxDate(it)),
+    doc: dupNames(f.doctor_name, f.doctor_name_printed, it.doctor?.label),
+    line: dupPlain(f.product_line),
+    dose: dupPlain(f.dose),
+    dur: dupPlain(f.duration),
+    meds: Array.isArray(fp.meds) ? fp.meds : [],
+  };
+};
+/* id -> the local finding ({ how, block, local: 1, of: the other photo's id, doctor }) for the photos marked */
+export function rxDupLocal(items) {
+  const out = new Map();
+  /* (a photo the ERP stopped stays out; one marked here stays in, so its mark holds) */
+  const done = (items || []).filter((x) => x.step === 'done' && x.read && x.read.readable !== false && !(x.read.dup?.block && !x.read.dup.local));
+  done.forEach((x, i) => {
+    const a = dupKey(x);
+    for (let j = 0; j < i; j += 1) {
+      const y = done[j];
+      if (out.get(y.id)?.block) continue;
+      const [how, block] = rxDupRule(a, dupKey(y));
+      if (!how) continue;
+      if (block || !out.has(x.id)) out.set(x.id, { how, block, local: 1, of: y.id, doctor: y.doctor?.label || '', at: '' });
+      if (block) break;
+    }
+  });
+  return out;
 }

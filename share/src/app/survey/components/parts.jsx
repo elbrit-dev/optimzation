@@ -8,7 +8,7 @@ import { Button, Icon, Sheet } from '@/design-system';
 /* The task page's top bar — Secondary Entry's header: a bare chevron flush
    with the content edge (no box; lighter on hover, brand on press), the
    title beside it. A form's title leads with its survey, "S2 › D1". */
-export function PageHeader({ onBack, backLabel, title, parent, sub }) {
+export function PageHeader({ onBack, backLabel, title, parent, sub, actions = null }) {
   /* 26 Nov 2026 · a form: the doctor's / record's name, the survey's under it (`sub`) — not "Doctor › Dr A" */
   if (sub) {
     return (
@@ -25,6 +25,7 @@ export function PageHeader({ onBack, backLabel, title, parent, sub }) {
           <h1 className="min-w-0 truncate text-16 font-semibold text-heading @2xl/survey:text-20">{title}</h1>
           <p className="min-w-0 truncate text-11 text-ds-muted">{sub}</p>
         </div>
+        {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
       </header>
     );
   }
@@ -47,6 +48,7 @@ export function PageHeader({ onBack, backLabel, title, parent, sub }) {
         ) : null}
         <span className="min-w-0 truncate">{title}</span>
       </h1>
+      {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
     </header>
   );
 }
