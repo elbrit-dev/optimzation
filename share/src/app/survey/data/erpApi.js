@@ -314,7 +314,32 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       return call('POST', 'survey_rx', { body: { action: 'send', campaign, doctor, how, read, files: JSON.stringify(files) } });
     },
 
-    /* An announcement read (ack 1 = "I have read and understood" ticked). */
+    /* 11 Dec 2026 · the surveys' help desk (survey_tickets): issues the AI fingerprint reports (a duplicate prescription)
+       or anyone raises, each with its chat.
+       tickets({ action: 'list' | 'get', campaign, ticket, scope }) → { me, items, counts } | the ticket with its messages and `can`
+       ticketDo({ action: 'create' | 'reply' | 'status' | 'update', ... }) → the ticket
+       ticketFile(ticket, url) → a Blob of a photo the ticket shows (its own, or the one it repeats), or null */
+    tickets: (query = {}) => call('GET', 'survey_tickets', { query: { action: 'list', ...query } }),
+    /* 12 Dec 2026 · my recent photos for the report form, with what the AI flagged on them → { items, flagged } */
+    ticketPhotos: (campaign = '') => call('GET', 'survey_tickets', { query: { action: 'photos', campaign } }),
+    async ticketDo(body) {
+      needWrites();
+      return call('POST', 'survey_tickets', { body });
+    },
+    /* 13 Dec 2026 · opening an issue marks it read on the ERP: that write only sticks on a POST (a GET's are rolled back) */
+    ticketGet: (ticket) => call('POST', 'survey_tickets', { body: { action: 'get', ticket } }),
+    async ticketFile(ticket, url) {
+      needAuth();
+      const base = await origin();
+      const href = new URL('/api/method/survey_tickets', `${base}/`);
+      href.searchParams.set('action', 'file');
+      href.searchParams.set('ticket', String(ticket || ''));
+      href.searchParams.set('url', String(url || ''));
+      const res = await doFetch(href.toString(), { headers: { Authorization: auth } }).catch(() => null);
+      if (!res || !res.ok) return null;
+      return res.blob();
+    },
+
     async markRead(response, ack = 0) {
       needWrites();
       return call('POST', 'survey_mark_read', { body: { response, ack: ack ? 1 : 0 } });

@@ -12,6 +12,7 @@ import { DiscardChangesSheet, PageHeader, readDrafts, scroller, writeDrafts } fr
 import { ApprovalQueue } from './ApprovalQueue';
 import { RxScreen } from './RxScreen';
 import { TeamView } from './TeamView';
+import { MySurveysPage } from './MySurveys';
 
 /* A survey page scrolls INSIDE the Elbrit frame (under its header, beside its menu) — not the whole browser page,
    which pushed the list of doctors out below the site. Where the frame has no set height it is as before. */
@@ -135,9 +136,16 @@ function TeamPage({ api: apiProp, source = 'erp', gqlEnvironment = 'ERP', gqlTok
   return <TeamView api={api} onBack={leave} className={className} />;
 }
 
+/* 11 Dec 2026 · /survey/mine — a BE's own analytics, from the home card (artifact first) */
+function MinePage({ api: apiProp, source = 'erp', gqlEnvironment = 'ERP', gqlToken, onBack, className }) {
+  const api = useMemo(() => apiProp ?? createSurveyApi({ source, gqlEnvironment, gqlToken, strictEnvironment: true }), [apiProp, source, gqlEnvironment, gqlToken]);
+  const leave = () => (onBack ? onBack() : window.history.back());
+  return <MySurveysPage api={api} onBack={leave} className={className} />;
+}
+
 export function SurveyPage(props) {
   const c = decodeCampaign(props.campaign);
-  return c === 'approve' ? <ApprovePage {...props} /> : c === 'team' ? <TeamPage {...props} /> : <OneSurveyPage {...props} />;
+  return c === 'approve' ? <ApprovePage {...props} /> : c === 'team' ? <TeamPage {...props} /> : c === 'mine' ? <MinePage {...props} /> : <OneSurveyPage {...props} />;
 }
 
 function OneSurveyPage({

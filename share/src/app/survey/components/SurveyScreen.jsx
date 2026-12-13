@@ -376,6 +376,7 @@ export function SurveyScreen({ survey, today, drafts, api, onOpenRow, onChanged,
     <div ref={rootRef} className="flex flex-col gap-3" style={{ paddingBottom: navGap }}>
       {/* 28 Nov 2026 · no second big title: the top bar already names the survey. The due date sits in the progress line. */}
       {survey.description ? <p className="text-13 leading-5 text-ds-secondary">{survey.description}</p> : null}
+      {/* 11 Dec 2026 · issues: report one, or follow the ones open — inside the survey (artifact first) */}
       {selfEmpty || rows.length ? null : <div className="flex justify-end">{duePill}</div>}
       {selfEmpty ? (
         <div className="flex flex-col gap-2">

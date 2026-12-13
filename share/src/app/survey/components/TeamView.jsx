@@ -24,6 +24,7 @@ import {
   toneFill,
 } from "@/design-system";
 import { RxFound } from "./RxTable";
+import { Bubble, IssueStats, issueBubble, useTickets } from "./Tickets";
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const toneOf = (p) => (p >= 80 ? "success" : p >= 40 ? "brand" : "danger");
@@ -359,6 +360,8 @@ function MiniRing({ sent, total, size = 32, children }) {
 /* the surveys, one tab each, side-scrollable (all five fit on a wide screen) */
 function SurveyPicker({ value, onChange }) {
   const strip = useRef(null);
+  /* 13 Dec 2026 · each survey's bubble: what is new on your team's issues there */
+  const tk = useTickets(API, { every: 30000 }).data;
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
       block: "nearest",
@@ -384,7 +387,7 @@ function SurveyPicker({ value, onChange }) {
       role="tablist"
       aria-label="Surveys"
       onKeyDown={move}
-      className="-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-0.5 [scrollbar-width:none] @2xl/sv:-mx-5 @2xl/sv:scroll-px-5 @2xl/sv:px-5 @5xl/sv:mx-0 @5xl/sv:grid @5xl/sv:grid-cols-5 @5xl/sv:overflow-visible @5xl/sv:px-0"
+      className="-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 pt-2 [scrollbar-width:none] @2xl/sv:-mx-5 @2xl/sv:scroll-px-5 @2xl/sv:px-5 @5xl/sv:mx-0 @5xl/sv:grid @5xl/sv:grid-cols-5 @5xl/sv:overflow-visible @5xl/sv:px-0"
     >
       {SURVEYS.map((x) => {
         const s = statsOf(x.id, ROOT);
@@ -407,6 +410,7 @@ function SurveyPicker({ value, onChange }) {
                 : "border-line hover:border-line-strong hover:bg-sunken",
             )}
           >
+            <Bubble b={issueBubble((tk?.items || []).filter((t) => t.role === "manager" && t.campaign === x.id), { team: true })} className="absolute -right-1.5 -top-1.5" />
             <MiniRing sent={s.sent} total={s.total} size={36}>
               <Icon
                 name={x.icon}
@@ -3000,6 +3004,8 @@ function TeamScreen({ onBack }) {
         <section className="flex flex-col gap-2.5" aria-label="Your dashboard">
           <PersonHead x={x} id={ROOT} you />
           <Insight key={sid} x={x} id={ROOT} onScope={pick} />
+          {/* 12 Dec 2026 · the issues of your team in this survey, as numbers only (no Report here) */}
+          {API ? <IssueStats api={API} campaign={sid} title={(SURVEYS.find((v) => v.id === sid) || {}).title || ''} /> : null}
         </section>
 
         {/* 2 · YOUR TEAM — wide: the tree on the left, their page on the right. Narrow: the chips, then their page */}
