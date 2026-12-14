@@ -405,7 +405,14 @@
   text-align: left;
 }
 .childRow:last-child { border-bottom: 0; }
-.card[data-still='1'] .cardHead { cursor: default; }
+/* rows that open in place inside a card (HQ > customer > bill > items) */
+.fold { border-bottom: 1px solid #f0f2f5; background: #fff; }
+.fold:last-child { border-bottom: 0; }
+.fold > .childRow { border-bottom: 0; }
+.fold[data-open='1'] > .childRow { background: #f7f9ff; }
+.foldBody { padding: 4px 6px 8px 10px; background: #fafbfd; border-top: 1px solid #f0f2f5; display: flex; flex-direction: column; gap: 6px; }
+.foldBody .subList, .foldBody .bills { border-color: #e9edf2; }
+.childTop .chev, .tags .chev { flex: none; color: #98a2b3; }
 .childRow[data-nb='1'] { background: #fffbfa; }
 .childTop { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .childName { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

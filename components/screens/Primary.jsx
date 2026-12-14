@@ -3,8 +3,8 @@
    Cards view (14 Dec 2026): PrimaryRail -- the side-bar layout (teams → HQs →
    customers → bills), reading the Sales report itself, level by level, and
    starting where the person's own data starts.
-   Table view (14 Dec 2026): PrimaryTable -- a report tree, a pivot, filters
-   and Excel export on the same report (replaced the three SmartDataTables).
+   Table view (14 Dec 2026): PrimaryTable -- the old three SmartDataTables
+   ("UAT v2"), working as before, in a modern skin.
    The month lives here: its picker sits in the page header for both views. */
 
 import { useCallback, useMemo, useState } from 'react';

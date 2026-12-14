@@ -259,21 +259,18 @@ function Figures({ f }) {
   );
 }
 
-/* A card opens to the next level only (the user, 14 Dec 2026): a team to
-   its HQs, an HQ to its customers. A row in that list opens its own page. */
-function UnitCard({ kid, level, pace, open, onToggle, onOpenSub, cmp, gap, child, onNeed }) {
+/* Every card and row opens in place, one level at a time, right down to the
+   items (the user, 14 Dec 2026): Team > HQ > Customer > Bill > Items. The
+   side bar is still how you move to a level's own page. */
+function UnitCard({ kid, level, team, pace, open, onToggle, cmp, gap, range, pageOf, need }) {
   const f = kid.f, r = ratio(f), s = statusOf(f, pace);
   const name = level === 'teams' ? shortTeam(kid.name) : kid.name;
   const g = growthOf(f.inc, cmp?.by?.[kid.name]);
-  useEffect(() => { if (open && onNeed) onNeed(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* A team card is an overview only (the user, 14 Dec 2026): it does not
-     open; the side bar takes you into the team. HQ cards open to customers. */
-  const still = level === 'teams';
-  const Head = still ? 'div' : 'button';
-  const headProps = still ? {} : { type: 'button', 'aria-expanded': open, onClick: onToggle };
+  const hqScope = useMemo(() => (level === 'hqs' ? { team, hq: kid.name } : null), [level, team, kid.name]);
+  useEffect(() => { if (open && hqScope) need(hqScope); }, [open, hqScope]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <article className={sty.card} data-open={open && !still ? '1' : '0'} data-still={still ? '1' : '0'}>
-      <Head className={sty.cardHead} {...headProps}>
+    <article className={sty.card} data-open={open ? '1' : '0'}>
+      <button type="button" className={sty.cardHead} aria-expanded={open} onClick={onToggle}>
         <span className={sty.cardRow}>
           <span className={sty.cardName}>{name}{level === 'teams' && kid.subs.length > 0 && <small className={sty.count}>{kid.subs.length} HQ</small>}</span>
           <span className={sty.tags}>
@@ -281,39 +278,104 @@ function UnitCard({ kid, level, pace, open, onToggle, onOpenSub, cmp, gap, child
             <Growth g={g} />
             {s && <span className={sty.dot} style={{ background: s.c }} title={s.t} aria-label={s.t} />}
             <span className={sty.cardPct} style={{ color: r != null && r < 0 ? RED : undefined }}>{f.target ? pctText(r) : short(f.inc)}</span>
+            <Chevron open={open} />
           </span>
         </span>
         {f.target > 0 && <Progress r={r} pace={pace} thin />}
         <MiniFigs f={f} inc />
-      </Head>
-      {open && !still && (
+      </button>
+      {open && (
         <div className={sty.cardBody}>
           {level === 'teams' ? (
             kid.subs.length ? (
               <div className={sty.subList}>
-                {kid.subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((h) => {
-                  const hr = ratio(h.f);
-                  const hg = growthOf(h.f.inc, cmp?.by?.[`${kid.name}|${h.name}`]);
-                  return (
-                    <button type="button" key={h.name} className={sty.childRow} onClick={() => onOpenSub(h.name)}>
-                      <span className={sty.childTop}>
-                        <span className={sty.childName}>{h.name}</span>
-                        {hg != null && <small className={sty.subG} data-up={hg >= 0 ? '1' : '0'}>{growthText(hg)}</small>}
-                        <b className={sty.subPct} style={hr != null && hr < 0 ? { color: RED } : undefined}>{h.f.target ? pctText(hr) : short(h.f.inc)}<Arrow /></b>
-                      </span>
-                      {h.f.target > 0 && <Progress r={hr} pace={pace} thin />}
-                      <MiniFigs f={h.f} />
-                    </button>
-                  );
-                })}
+                {kid.subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((h) => (
+                  <HqFold key={h.name} team={kid.name} h={h} pace={pace} g={growthOf(h.f.inc, cmp?.by?.[`${kid.name}|${h.name}`])} range={range} pageOf={pageOf} need={need} />
+                ))}
               </div>
             ) : <p className={sty.muted}>No HQs</p>
           ) : (
-            <ChildCustomers page={child} cmp={child?.data?.cmp} onOpen={onOpenSub} onRetry={onNeed} />
+            <CustomerFolds page={pageOf(hqScope)} scope={hqScope} range={range} onRetry={() => need(hqScope, true)} />
           )}
         </div>
       )}
     </article>
+  );
+}
+
+/* An HQ inside a team card: opens to its customers. */
+function HqFold({ team, h, pace, g, range, pageOf, need }) {
+  const [open, setOpen] = useState(false);
+  const sc = useMemo(() => ({ team, hq: h.name }), [team, h.name]);
+  useEffect(() => { if (open) need(sc); }, [open, sc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hr = ratio(h.f);
+  return (
+    <div className={sty.fold} data-open={open ? '1' : '0'}>
+      <button type="button" className={sty.childRow} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+        <span className={sty.childTop}>
+          <span className={sty.childName}>{h.name}</span>
+          {g != null && <small className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</small>}
+          <b className={sty.subPct} style={hr != null && hr < 0 ? { color: RED } : undefined}>{h.f.target ? pctText(hr) : short(h.f.inc)}</b>
+          <Chevron open={open} />
+        </span>
+        {h.f.target > 0 && <Progress r={hr} pace={pace} thin />}
+        <MiniFigs f={h.f} />
+      </button>
+      {open && (
+        <div className={sty.foldBody}>
+          <CustomerFolds page={pageOf(sc)} scope={sc} range={range} onRetry={() => need(sc, true)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* An HQ's customers: billed ones by amount, then the not-billed. Each opens
+   to its bills, and a bill to its items. */
+function CustomerFolds({ page, scope, range, onRetry }) {
+  if (!page || (page.status === 'loading' && !page.data)) return <div className={sty.items}><span className={sty.skelLine} /><span className={sty.skelLine} /><span className={sty.skelLine} /></div>;
+  if (page.status === 'error' && !page.data) return <button type="button" className={sty.retry} onClick={onRetry}>Could not load · Retry</button>;
+  const kids = (page.data?.kids || []).slice().sort((a, b) => (a.notBilled - b.notBilled) || (a.notBilled ? (b.avg || 0) - (a.avg || 0) : b.f.inc - a.f.inc));
+  if (!kids.length) return <p className={sty.muted}>No customers</p>;
+  return (
+    <div className={sty.subList}>
+      {kids.map((c) => <CustFold key={c.name} c={c} g={c.notBilled ? null : growthOf(c.f.inc, page.data?.cmp?.by?.[c.name])} scope={scope} range={range} />)}
+    </div>
+  );
+}
+
+function CustFold({ c, g, scope, range }) {
+  const [open, setOpen] = useState(false);
+  const custScope = useMemo(() => ({ ...scope, customer: c.name }), [scope, c.name]);
+  const top = (
+    <span className={sty.childTop}>
+      <span className={sty.childName}>{c.name}</span>
+      {g != null && <small className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</small>}
+      <b className={sty.subPct} style={{ color: c.notBilled || c.f.inc < 0 ? RED : undefined }}>{c.notBilled ? 'Not billed' : short(c.f.inc)}</b>
+      {!c.notBilled && <Chevron open={open} />}
+    </span>
+  );
+  if (c.notBilled) {
+    return (
+      <div className={sty.fold}>
+        <div className={sty.childRow} data-nb="1">{top}<small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small></div>
+      </div>
+    );
+  }
+  return (
+    <div className={sty.fold} data-open={open ? '1' : '0'}>
+      <button type="button" className={sty.childRow} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+        {top}
+        <MiniFigs f={c.f} bills={c.bills.length} />
+      </button>
+      {open && (
+        <div className={sty.foldBody}>
+          <div className={sty.bills}>
+            {c.bills.map((b) => <BillRow key={b.id} bill={b} range={range} scope={custScope} />)}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -349,33 +411,6 @@ function MiniFigs({ f, bills, inc = false, last = '' }) {
         </span>
       ))}
     </span>
-  );
-}
-
-/* An HQ card's customers: billed ones by amount, then the not-billed. */
-function ChildCustomers({ page, cmp, onOpen, onRetry }) {
-  if (!page || (page.status === 'loading' && !page.data)) return <div className={sty.items}><span className={sty.skelLine} /><span className={sty.skelLine} /><span className={sty.skelLine} /></div>;
-  if (page.status === 'error' && !page.data) return <button type="button" className={sty.retry} onClick={onRetry}>Could not load · Retry</button>;
-  const kids = (page.data?.kids || []).slice().sort((a, b) => (a.notBilled - b.notBilled) || (a.notBilled ? (b.avg || 0) - (a.avg || 0) : b.f.inc - a.f.inc));
-  if (!kids.length) return <p className={sty.muted}>No customers</p>;
-  return (
-    <div className={sty.subList}>
-      {kids.map((c) => {
-        const cg = c.notBilled ? null : growthOf(c.f.inc, cmp?.by?.[c.name]);
-        return (
-          <button type="button" key={c.name} className={sty.childRow} data-nb={c.notBilled ? '1' : '0'} onClick={() => onOpen(c.name)}>
-            <span className={sty.childTop}>
-              <span className={sty.childName}>{c.name}</span>
-              {cg != null && <small className={sty.subG} data-up={cg >= 0 ? '1' : '0'}>{growthText(cg)}</small>}
-              <b className={sty.subPct} style={{ color: c.notBilled || c.f.inc < 0 ? RED : undefined }}>{c.notBilled ? 'Not billed' : short(c.f.inc)}<Arrow /></b>
-            </span>
-            {c.notBilled
-              ? <small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small>
-              : <MiniFigs f={c.f} bills={c.bills.length} />}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -737,6 +772,8 @@ export default function PrimaryRail({ range: rangeIn, onRange, toolbarExtra = nu
   const shown = sortKids(level, kids.filter(tileFilter(level, tile, pace, gap)).filter((k) => !needle || k.name.toLowerCase().includes(needle)), sortKey);
   const nextSort = () => { const list = SORTS[level]; const i = list.findIndex(([k]) => k === sortKey); setSort(list[(i + 1) % list.length][0]); };
   const toggle = (name) => setOpenCards((o) => ({ ...o, [name]: !o[name] }));
+  const pageOf = (s0) => (s0 ? pages[keyOf(from, to, s0)] : null);
+  const need = useCallback((s0, force = false) => load(s0, { quiet: true, force }), [load]);
   const range2 = useMemo(() => [from, to], [from, to]);
 
   const refresh = () => {
@@ -844,11 +881,8 @@ export default function PrimaryRail({ range: rangeIn, onRange, toolbarExtra = nu
                   {shown.map((k) => {
                     if (level === 'teams' || level === 'hqs') {
                       return (
-                        <UnitCard key={k.name} kid={k} level={level} pace={pace} open={!!openCards[k.name]} onToggle={() => toggle(k.name)}
-                          cmp={data.cmp} gap={!!gap?.names.has(k.name)} range={range2} scope={sc}
-                          child={level === 'hqs' ? pages[keyOf(from, to, { team: sc.team, hq: k.name })] : null}
-                          onNeed={level === 'hqs' ? () => load({ team: sc.team, hq: k.name }, { quiet: true }) : undefined}
-                          onOpenSub={(name) => go(level === 'teams' ? { team: k.name, hq: name } : { team: sc.team, hq: k.name, customer: name })} />
+                        <UnitCard key={k.name} kid={k} level={level} team={sc.team} pace={pace} open={!!openCards[k.name]} onToggle={() => toggle(k.name)}
+                          cmp={data.cmp} gap={!!gap?.names.has(k.name)} range={range2} pageOf={pageOf} need={need} />
                       );
                     }
                     if (level === 'customers') {
