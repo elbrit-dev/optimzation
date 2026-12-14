@@ -44,10 +44,10 @@ const ICON_MAP = {
   },
 };
 
-/* a count on a nav item (the Planner's help replies, 12 Dec 2026) -- blue: routine, not an alarm */
+/* a count on a nav item (the Planner's help replies, 12 Dec 2026) -- blue: routine, not an alarm; same size as the home ring badge (.enav-badge in HomeNavRings.jsx) */
 const NavBadge = ({ n, className = '' }) => (
   <span
-    className={`${className} min-w-[15px] h-[15px] px-[3px] rounded-full bg-blue-600 text-white text-[9px] font-semibold leading-[15px] text-center ring-2 ring-white pointer-events-none`}
+    className={`${className} min-w-[20px] h-[20px] px-[5px] rounded-[10px] bg-blue-600 border-2 border-white text-white text-[11px] font-extrabold leading-none tabular-nums flex items-center justify-center pointer-events-none`}
     aria-label={`${n} new`}
   >
     {n > 99 ? '99+' : n}
@@ -331,7 +331,7 @@ const Navigation = ({
                       )}
                       {!isCollapsed && <span className="text-sm">{item.label}</span>}
                       {item.badge > 0 && (
-                        <NavBadge n={item.badge} className={isCollapsed ? 'absolute -top-0.5 -right-0.5' : 'ml-auto'} />
+                        <NavBadge n={item.badge} className={isCollapsed ? 'absolute -top-1 -right-1' : 'ml-auto'} />
                       )}
                     </div>
                   </motion.button>
@@ -421,7 +421,7 @@ const Navigation = ({
                     </motion.div>
                   )}
                   {item.badge > 0 && (
-                    <NavBadge n={item.badge} className="absolute top-1.5 left-1/2 ml-2" />
+                    <NavBadge n={item.badge} className="absolute top-1 left-1/2 ml-1.5" />
                   )}
                   <span className="text-xs font-medium">{item.label}</span>
                 </motion.button>
