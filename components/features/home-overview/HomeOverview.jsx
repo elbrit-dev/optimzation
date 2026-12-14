@@ -1205,9 +1205,9 @@ export default function HomeOverview({
           with (Claims page when not wired). */}
       {/* 14 Dec 2026 (user: "the survey one is a widget, in a good place, aligned every time"): ONE row of widgets on
           the page's grid -- Settle, then any the page passes (Surveys). A wide screen: 520px columns from the left edge
-          (Settle's own width); a tablet: two equal columns; a phone: one under the other. An empty slot takes no room. */}
+          (Settle's own width); a tablet: two equal columns (one alone takes the row); a phone: one under the other. An empty slot takes no room. */}
       {((showClaims && (live || useSample)) || widgets) && (
-        <div className="ho-widgets" style={{ display: "grid", gridTemplateColumns: isDesk && cw >= 900 ? "repeat(2, minmax(0, 520px))" : cw >= 720 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: 16, padding: `0 ${L.pad}`, alignItems: "start" }}>
+        <div className="ho-widgets" style={{ display: "grid", gridTemplateColumns: isDesk && cw >= 900 ? "repeat(2, minmax(0, 520px))" : cw >= 720 ? "repeat(auto-fit, minmax(320px, 1fr))" : "minmax(0, 1fr)", columnGap: 16, padding: `0 ${L.pad}`, alignItems: "start" }}>
           <style>{".ho-widgets>div:empty{display:none}"}</style>
           {showClaims && (live || useSample) && (
             <div style={{ minWidth: 0 }}>
