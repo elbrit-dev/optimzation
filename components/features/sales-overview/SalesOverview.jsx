@@ -129,30 +129,49 @@ function Fig({ label, value, sub, color, lead }) {
 }
 
 /* The day's figures. A day has no target of its own, so today is read
-   against what the month still needs per day (target left ÷ days left). */
-function TodayStrip({ today, needPerDay, fm }) {
+   against what the month still needs per day (target left ÷ days left).
+   Each figure opens its drawer pinned to today's invoices (14 Dec 2026). */
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function TodayStrip({ today, needPerDay, fm, onOpen }) {
   const inc = pick(today, 'inc_primary');
   const gross = pick(today, 'gross_primary');
   const ret = pick(today, 'credit_note');
   const empty = !inc && !gross && !ret && !offers(today);
   const r = needPerDay > 0 && inc > 0 ? inc / needPerDay : null;
   const d = new Date();
+  const open = (drawer) => () => onOpen?.('', undefined, drawer, todayISO());
   return (
     <section className={sty.today} aria-label="Today">
-      <div className={sty.todayHead}>
+      <button type="button" className={sty.todayHead} onClick={open('sales')}>
         <span className={sty.todayDot} />
         <span className={sty.todayTitle}>Today</span>
         <span className={sty.todayDate}>{d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
-      </div>
+      </button>
       {empty ? (
         <span className={sty.todayEmpty}>No invoices yet</span>
       ) : (
         <div className={sty.todayFigs}>
-          <Fig lead label="Inc. Primary" value={fm(inc)} color={inc < 0 ? RED : undefined}
-            sub={needPerDay > 0 ? (r != null ? <><Bar r={r} thin /><span>{pct(r)} of {fm(needPerDay)} / day</span></> : <span>Need {fm(needPerDay)} / day</span>) : null} />
-          <Fig label="Gross" value={fm(gross)} color={GREEN} />
-          <Fig label="Returns" value={fm(ret)} color={ret < 0 ? RED : undefined} />
-          <Fig label="Offers" value={fm(offers(today))} />
+          <button type="button" className={`${sty.fig} ${sty.figLead} ${sty.figBtn}`} onClick={open('sales')}>
+            <span className={sty.figLabel}>Inc. Primary</span>
+            <span className={sty.figValue} style={inc < 0 ? { color: RED } : undefined}>{fm(inc)}</span>
+            {needPerDay > 0 && <span className={sty.figSub}>{r != null ? <><Bar r={r} thin /><span>{pct(r)} of {fm(needPerDay)} / day</span></> : <span>Need {fm(needPerDay)} / day</span>}</span>}
+          </button>
+          <button type="button" className={`${sty.fig} ${sty.figBtn}`} onClick={open('sales')}>
+            <span className={sty.figLabel}>Gross</span>
+            <span className={sty.figValue} style={{ color: GREEN }}>{fm(gross)}</span>
+          </button>
+          <button type="button" className={`${sty.fig} ${sty.figBtn}`} onClick={open('returns')}>
+            <span className={sty.figLabel}>Returns</span>
+            <span className={sty.figValue} style={ret < 0 ? { color: RED } : undefined}>{fm(ret)}</span>
+          </button>
+          <button type="button" className={`${sty.fig} ${sty.figBtn}`} onClick={open('offers')}>
+            <span className={sty.figLabel}>Offers</span>
+            <span className={sty.figValue}>{fm(offers(today))}</span>
+          </button>
         </div>
       )}
     </section>
@@ -276,28 +295,14 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
   const periodRows = view?.meta?.meta_period_data?.data;
   const trend = useMemo(() => (kind === 'primary' ? primaryTrend(periodRows) : secondaryTrend(periodRows)), [kind, periodRows]);
 
-  /* The page header's chips (the user, 12 Dec 2026: the overview amounts in
-     the header) and the period the figures cover. */
+  /* The page header shows only the period now (the user, 14 Dec 2026: the
+     amounts were already in the cards and crowded the header). */
+  const range = view?.state?.controls?.dateRange;
   const summary = useMemo(() => {
-    if (!model.groups.length) return null;
-    const { T } = model;
-    const range = view?.state?.controls?.dateRange;
-    const period = range?.start ? new Date(range.start + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '';
-    if (kind === 'primary') {
-      const inc = T('inc_primary'), tgt = T('target_value'), tInc = pick(model.today, 'inc_primary');
-      return { period, stats: [
-        { value: fm(inc), label: tgt ? `${pct(ratio(inc, tgt))} achieved` : 'Inc. Primary', tone: inc < 0 ? 'red' : 'default' },
-        { value: fm(tgt), label: 'Target' },
-        ...(showToday ? [{ value: fm(tInc), label: 'Today', tone: tInc < 0 ? 'red' : 'default' }] : [{ value: fm(T('credit_note')), label: 'Returns', tone: 'red' }]),
-      ] };
-    }
-    const sv = T('sales_value'), tgt = T('target_value');
-    return { period, stats: [
-      { value: fm(sv), label: tgt ? `${pct(ratio(sv, tgt))} achieved` : 'Sales' },
-      { value: fm(tgt), label: 'Target' },
-      { value: fm(T('closing_balance')), label: 'Closing' },
-    ] };
-  }, [model, kind, showToday, fm, view?.state?.controls?.dateRange]);
+    if (!range?.start) return null;
+    return { period: new Date(range.start + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) };
+  }, [range?.start]);
+  const [expanded, setExpanded] = useState(false);
   const key = JSON.stringify(summary);
   useEffect(() => { onSummary?.(summary); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -335,16 +340,27 @@ export default function SalesOverview({ kind = 'primary', view, showToday = fals
 
   return (
     <div className={sty.wrap}>
+      {/* Small until tapped (the user, 14 Dec 2026): the headline strip, and
+          the trend + Sales / Returns / Offers boxes open below it. */}
       <section className={sty.panel} aria-label="Summary">
-        <div className={sty.band}>{band}</div>
-        {trend.length > 0 && (
-          <div className={sty.trend}>
-            <TrendChart points={trend} type="stacked" accent="#3b82f6" locale="en-US" formatValue={fm} />
-          </div>
+        <div className={sty.band} role="button" tabIndex={0} aria-expanded={expanded}
+          onClick={() => setExpanded((x) => !x)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded((x) => !x); } }}>
+          {band}
+          <span className={sty.bandToggle} aria-hidden="true">{expanded ? 'Hide ▴' : 'Details ▾'}</span>
+        </div>
+        {expanded && (
+          <>
+            {trend.length > 0 && (
+              <div className={sty.trend}>
+                <TrendChart points={trend} type="stacked" accent="#3b82f6" locale="en-US" formatValue={fm} />
+              </div>
+            )}
+            {kind === 'primary' && <SectionBoxes row={model.totalsRow} target={T('target_value')} fm={fm} />}
+          </>
         )}
-        {kind === 'primary' && <SectionBoxes row={model.totalsRow} target={T('target_value')} fm={fm} />}
       </section>
-      {kind === 'primary' && showToday && <TodayStrip today={model.today} needPerDay={needPerDay} fm={fm} />}
+      {kind === 'primary' && showToday && <TodayStrip today={model.today} needPerDay={needPerDay} fm={fm} onOpen={onOpen} />}
       {extra}
       <TeamCards kind={kind} groups={groups} onOpen={onOpen} fm={fm} />
     </div>

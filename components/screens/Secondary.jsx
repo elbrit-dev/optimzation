@@ -102,7 +102,6 @@ export default function SecondaryScreen() {
             onBack={() => router.push('/')}
             period={summary?.period || ''}
             showBack
-            stats={summary?.stats}
             sticky
             stickyTop={0}
             title="Secondary"

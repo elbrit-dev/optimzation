@@ -160,3 +160,21 @@
 @container (max-width: 720px) {
   .hqCards { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* summary panel opens / closes from its headline strip (14 Dec 2026) */
+.band { cursor: pointer; position: relative; }
+.band[aria-expanded="false"] { border-bottom: 0; }
+.band:hover { background: #fafbfc; }
+.band:focus-visible { outline: 2px solid #3b82f6; outline-offset: -2px; }
+.bandToggle { flex: none; align-self: center; padding: 0 14px; font-size: 12px; font-weight: 600; color: #374151; white-space: nowrap; }
+
+/* the Today strip's parts open today's invoices */
+.figBtn { border: 0; border-left: 1px solid #e9edf2; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.figBtn:first-child { border-left: 0; }
+.figBtn:hover { background: #eef2f6; }
+button.todayHead { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+@container (max-width: 720px) {
+  .figBtn { border-left: 0; }
+  button.todayHead { padding: 0 14px; }
+  .bandToggle { position: absolute; top: 10px; right: 0; padding: 0 12px; }
+}

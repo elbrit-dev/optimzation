@@ -156,32 +156,36 @@ export function primaryTeams(rows) {
 const RETURN_COLS = ['credit_note', 'expired', 'breakage', 'sales_return'];
 const OFFER_COLS = ['prod_offer', 'inv_offer', 'claim'];
 
-/* Kept exactly as Studio had them, including the Offers drawers titled
-   "Returns" / "Offers" and Sales opening two "Customer Details". */
+/* A drawer pinned to one day (the Today strip, 14 Dec 2026). The page's date
+   control normally writes from/to over the drawer's filters through the
+   report's variablesMap; for this open those two entries write the day instead,
+   so the drawers list only that day's invoices. */
+const dayApi = (day) => (day ? {
+  variablesMap: {
+    'controls.dateRange.start': { path: 'filters.from_date', transform: () => day },
+    'controls.dateRange.end': { path: 'filters.to_date', transform: () => day },
+  },
+} : {});
+
+function openPair(main, titles, filters, day) {
+  if (!main?.actions) return;
+  main.actions.page.setSize(15);
+  const f = day ? { ...filters, from_date: day, to_date: day } : filters;
+  const t = (x) => (day ? `Today · ${x}` : x);
+  return main.actions.drawer.open([
+    { id: 'drawer1', config: { title: t(titles[0]), api: { variables: { filters: f }, ...dayApi(day) } } },
+    { id: 'drawer2', config: { title: t(titles[1]), api: { variables: { filters: f }, ...dayApi(day) } } },
+  ]);
+}
+
+/* Titles kept as Studio had them, including the Offers drawers titled
+   "Returns" / "Offers" and Sales opening two "Customer Details". `day`
+   (YYYY-MM-DD) pins the drawers to that day. */
 export const primaryDrawers = {
-  offers(main, department, hq) {
-    const filters = { department, hq: hq || '', selected_columns: OFFER_COLS };
-    return main?.actions?.drawer.open([
-      { id: 'drawer1', config: { title: 'Returns', api: { variables: { filters } } } },
-      { id: 'drawer2', config: { title: 'Offers', api: { variables: { filters } } } },
-    ]);
-  },
-  returns(main, department, hq) {
-    if (!main?.actions) return;
-    main.actions.page.setSize(15);
-    const filters = { department, hq: hq || '', selected_columns: RETURN_COLS };
-    return main.actions.drawer.open([
-      { id: 'drawer1', config: { title: 'Returns', api: { variables: { filters } } } },
-      { id: 'drawer2', config: { title: 'Offers', api: { variables: { filters } } } },
-    ]);
-  },
-  sales(main, department, hq) {
-    if (!main?.actions) return;
-    main.actions.page.setSize(15);
-    const filters = { department, hq: hq || '' };
-    return main.actions.drawer.open([
-      { id: 'drawer1', config: { title: 'Customer Details', api: { variables: { filters } } } },
-      { id: 'drawer2', config: { title: 'Customer Details', api: { variables: { filters } } } },
-    ]);
-  },
+  offers: (main, department, hq, day) =>
+    openPair(main, ['Returns', 'Offers'], { department, hq: hq || '', selected_columns: OFFER_COLS }, day),
+  returns: (main, department, hq, day) =>
+    openPair(main, ['Returns', 'Offers'], { department, hq: hq || '', selected_columns: RETURN_COLS }, day),
+  sales: (main, department, hq, day) =>
+    openPair(main, ['Customer Details', 'Customer Details'], { department, hq: hq || '' }, day),
 };

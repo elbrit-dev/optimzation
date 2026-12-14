@@ -44,7 +44,7 @@ function rangeIsThisMonth(main) {
   return range.start.slice(0, 7) === month && (range.end || range.start).slice(0, 7) === month;
 }
 
-function PrimaryContent({ view, onSummary }) {
+function PrimaryContent({ view }) {
   const ctx = useDataCtx();
   const main = ctx?.data?.views?.main;
   const data = main?.data;
@@ -73,10 +73,9 @@ function PrimaryContent({ view, onSummary }) {
       ) : (
         <SalesOverview
           kind="primary"
-          onSummary={onSummary}
           view={main}
           showToday={rangeIsThisMonth(main)}
-          onOpen={(department, hq, section) => (primaryDrawers[section] || primaryDrawers.sales)(main, department, hq)}
+          onOpen={(department, hq, section, day) => (primaryDrawers[section] || primaryDrawers.sales)(main, department, hq, day)}
         />
       )}
     </div>
@@ -87,7 +86,6 @@ export default function PrimaryScreen() {
   const router = useRouter();
   const isMobile = useIsMobile();
   const [view, setView] = useState('cards');
-  const [summary, setSummary] = useState(null);
   return (
     <PageRoot className={sty.root}>
       <AppShell className={sty.layoutNew} main={isMobile}>
@@ -98,7 +96,6 @@ export default function PrimaryScreen() {
             onBack={() => router.push('/')}
             period={monthPeriod()}
             showBack
-            stats={summary?.stats}
             sticky
             stickyTop={0}
             title="Primary"
@@ -120,7 +117,7 @@ export default function PrimaryScreen() {
                   </div>
                 }
               >
-                <PrimaryContent view={view} onSummary={setSummary} />
+                <PrimaryContent view={view} />
               </SmartDataProvider>
             </div>
           </SectionPage>
