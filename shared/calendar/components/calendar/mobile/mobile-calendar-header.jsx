@@ -21,11 +21,7 @@ import { cn } from "@calendar/lib/utils";
 import { tabs } from "@calendar/components/calendar/header/view-tabs";
 import { DateNavigator } from "@calendar/components/calendar/header/date-navigator";
 import { isTagEnabled, STATUS, TAG_IDS } from "@calendar/components/calendar/constants";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@calendar/components/ui/popover";
+import { Drawer } from "@/design-system";
 import { UserSelect } from "@calendar/components/calendar/header/user-select";
 import { toast } from "sonner";
 
@@ -38,8 +34,8 @@ const MOBILE_LAYER_MAP = {
 
 export function MobileCalendarHeader() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  // Controlled so "Add calendar" can hand off to the scheduler sheet: the
-  // popover has to close first, or the sheet opens behind it.
+  // The eye button's bottom sheet: the same people list as the desktop
+  // filter, opened in one tap. Done closes it.
   const [viewerOpen, setViewerOpen] = useState(false);
   const {
     view,
@@ -122,7 +118,10 @@ export function MobileCalendarHeader() {
           (sync, whose calendars) as buttons. View switching and the agenda
           filters sit behind a single menu, so the row is a fixed width and
           nothing gets clipped by the calendar's overflow-hidden shell. */}
-      <header className="flex items-center gap-1 border-b px-2 py-1.5 md:hidden">
+      {/* Hidden from 769px, not from 768px (md): the calendar shows this
+          header up to and including 768px, so at exactly 768px (an iPad
+          held upright) there used to be no header at all. */}
+      <header className="flex items-center gap-1 border-b px-2 py-1.5 min-[769px]:hidden">
         <Button
           variant="ghost"
           size="icon"
@@ -165,37 +164,23 @@ export function MobileCalendarHeader() {
           <RotateCw className={cn("h-5 w-5", isSyncing && "animate-spin")} />
         </Button>
 
-        <Popover open={viewerOpen} onOpenChange={setViewerOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative size-9 shrink-0"
-              aria-label="Choose whose calendars to view"
-              title="Choose whose calendars to view"
-            >
-              <Eye className="h-5 w-5" />
-              {selectedViewerCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                  {selectedViewerCount}
-                </span>
-              )}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            side="bottom"
-            className="mr-2 w-[min(calc(100vw-1rem),24rem)] p-2"
-          >
-            <UserSelect
-              mode="mobile-viewer"
-              onAddCalendar={() => {
-                setViewerOpen(false);
-                setSidebarOpen(true);
-              }}
-            />
-          </PopoverContent>
-        </Popover>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative size-9 shrink-0"
+          aria-label="Choose whose calendars to view"
+          title="Choose whose calendars to view"
+          aria-haspopup="dialog"
+          aria-expanded={viewerOpen}
+          onClick={() => setViewerOpen(true)}
+        >
+          <Eye className="h-5 w-5" />
+          {selectedViewerCount > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+              {selectedViewerCount}
+            </span>
+          )}
+        </Button>
 
         {/* VIEW + AGENDA FILTERS */}
         <DropdownMenu>
@@ -280,6 +265,34 @@ export function MobileCalendarHeader() {
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}
       />
+
+      {/* Whose calendars: a bottom sheet with the desktop filter's list
+          (search, designation, department, All, the names, Clear / Done).
+          Fixed height, so typing in the search does not make it jump; only
+          the names scroll. A drag down from the top of the names, the grab
+          bar or the dim area closes it, and so does the back button. Full
+          width on a phone; capped at 40rem on a tablet. */}
+      <Drawer.Root
+        side="bottom"
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+        backName="calendar-people"
+      >
+        <Drawer.VirtualKeyboardProvider>
+          <Drawer.Portal>
+            <Drawer.Backdrop />
+            <Drawer.Viewport>
+              <Drawer.Popup className="h-[85dvh]" style={{ maxInlineSize: "40rem" }}>
+                <Drawer.Handle />
+                <Drawer.Title className="sr-only">
+                  Choose whose calendars to view
+                </Drawer.Title>
+                <UserSelect mode="sheet" onDone={() => setViewerOpen(false)} />
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.VirtualKeyboardProvider>
+      </Drawer.Root>
     </>
   );
 }
