@@ -1125,7 +1125,14 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
       </Sheet.Header>
       <Sheet.Body>
         <div className="flex flex-col gap-4 pb-1">
-          {many ? <p className="m-0 text-12 leading-4 text-ds-secondary">The other copy is there only to compare. Survey Center decides about this photo.</p> : null}
+          {/* 14 Dec 2026 · all the copies go; the original is only there to compare */}
+          {many ? (
+            <p className="m-0 text-12 leading-4 text-ds-secondary">
+              {shots.filter((x) => !x.ref).length > 1
+                ? `The original is there only to compare. Survey Center decides about all ${shots.filter((x) => !x.ref).length} copies at once.`
+                : 'The original is there only to compare. Survey Center decides about this photo.'}
+            </p>
+          ) : null}
           <div className={cx('grid gap-3', shots.length + (preset.sentRef ? 1 : 0) > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
             {shots.map((x, i) => (
               <Shot key={x.id || i} api={api} src={x.src} label={x.label} flag={x.flag} onZoom={setZoom} />
@@ -1568,7 +1575,7 @@ export function TicketChat({ api, name, onBack }) {
                 <div className="flex flex-wrap gap-2.5">
                   {t.claim.photos.map((x, i) => (
                     <span key={x.job || x.record || i} className="flex flex-col items-center gap-1">
-                      <Thumb api={api} ticket={t.name} url={x.photo} label={x.sent ? 'Sent before' : x.ref ? 'The other copy' : i === 0 ? 'This photo' : `Copy ${i + 1}`} onZoom={setZoom} />
+                      <Thumb api={api} ticket={t.name} url={x.photo} label={x.sent ? 'Sent before' : x.ref ? 'The original' : i === 0 ? 'This photo' : `Copy ${i + 1}`} onZoom={setZoom} />
                       {x.pick ? (
                         <span className={cx('rounded-full px-1.5 text-[10px] font-semibold leading-4', x.pick === 'reject' ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>
                           {x.pick === 'reject' ? 'Not uploaded' : x.pick === 'send' ? 'Uploaded for you' : 'Allowed'}

@@ -5,7 +5,7 @@ import { Icon, Sheet, cx } from '@/design-system';
 import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -665,9 +665,8 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               Send anyway
             </button>
           </div>
-          {it.step === 'failed' ? (
-            reportLink('Report it')
-          ) : it.claim?.status === 'open' ? (
+          {/* 14 Dec 2026 (user: "for the product not found, make it submittable anyway, don't need to have report") */}
+          {it.claim?.status === 'open' ? (
             <span className="flex items-center gap-1.5 text-12 font-medium text-brand-text">
               <Icon name="clock" size="var(--fs-10, 10px)" />
               With Survey Center
@@ -677,9 +676,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               <Icon name="times-circle" size="var(--fs-10, 10px)" />
               Survey Center: tablet not on it
             </span>
-          ) : (
-            reportLink('It’s on it? Report')
-          )}
+          ) : null}
         </>
       ) : null}
       {s !== 'notfound' && say ? <span className={cx('text-12 leading-[17px]', s === 'doctor' ? 'text-13 leading-[18px] text-pending-text' : 'text-ds-secondary')}>{say}</span> : null}
@@ -718,9 +715,8 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               Send anyway
             </button>
           </div>
-          {it.step === 'failed' ? (
-            reportLink('Report it')
-          ) : it.claim?.status === 'open' ? (
+          {/* 14 Dec 2026 (user: "for the product not found, make it submittable anyway, don't need to have report") */}
+          {it.claim?.status === 'open' ? (
             <span className="flex items-center gap-1.5 text-12 font-medium text-brand-text">
               <Icon name="clock" size="var(--fs-10, 10px)" />
               With Survey Center
@@ -730,9 +726,7 @@ function PhotoCard({ api, campaign, product, it, thumb, openPick, setOpenPick, o
               <Icon name="times-circle" size="var(--fs-10, 10px)" />
               Survey Center: tablet not on it
             </span>
-          ) : (
-            reportLink('It’s on it? Report')
-          )}
+          ) : null}
         </>
       ) : null}
       {s !== 'notfound' && say ? <span className={cx('text-12 leading-[17px]', s === 'doctor' ? 'text-13 leading-[18px] text-pending-text' : 'text-ds-secondary')}>{say}</span> : null}
@@ -1361,11 +1355,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
          check — nothing else"): this photo, and the one it repeats (the sent one, or the other copy here) */
       const dup = it.read.dup;
       const twin = dup.local ? items.find((y) => y.id === dup.of && y.job) : null;
-      shots = [{ id: it.id, src: it.temp || '', label: 'This photo', flag: stop.flag || '' }, ...(twin ? [{ id: twin.id, src: twin.temp || '', label: 'The other copy', flag: '', ref: 1 }] : [])];
+      /* 14 Dec 2026 (user: "when reporting, Survey Center should receive all the duplicates"): every other copy of it
+         here goes too (one answer covers them all) */
+      const set = dupSets.find((g) => g.copies.some((y) => y.id === it.id));
+      const more = set ? set.copies.filter((y) => y.id !== it.id && y.job && y.claim?.status !== 'open') : [];
+      shots = [
+        { id: it.id, src: it.temp || '', label: more.length ? 'Copy 1' : 'This photo', flag: stop.flag || '' },
+        ...more.map((y, j) => ({ id: y.id, src: y.temp || '', label: `Copy ${j + 2}`, flag: 'Duplicate' })),
+        ...(twin ? [{ id: twin.id, src: twin.temp || '', label: 'The original', flag: '', ref: 1 }] : []),
+      ];
       if (!dup.local && dup.of) sentRef = { record: dup.of, doctor: dup.doctor || '', at: dup.at || '' };
       claim = {
         type: 'duplicate',
-        photos: [{ job: it.job, flag: stop.flag || '', doctor_label: it.doctor?.label || '' }, ...(twin ? [{ job: twin.job, ref: 1 }] : []), ...(sentRef ? [{ record: sentRef.record }] : [])],
+        photos: [
+          { job: it.job, flag: stop.flag || '', doctor_label: it.doctor?.label || '' },
+          ...(twin ? [{ job: twin.job, ref: 1 }] : []),
+          ...(sentRef ? [{ record: sentRef.record }] : []),
+          ...more.map((y) => ({ job: y.job, flag: 'Duplicate', doctor_label: y.doctor?.label || '' })),
+        ],
         ...base(it),
       };
     } else if (stop?.kind === 'flag') {
@@ -1507,10 +1514,33 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   const c = useMemo(() => rxCounts(items, survey.rows), [items, survey.rows]);
   const groups = useMemo(() => rxGroups(items), [items]);
   const readyN = groups.reduce((n, g) => n + g.items.length, 0);
+  /* 14 Dec 2026 (user: "if they upload one doc 5 times, combine them: one original, 4 duplicates") · THE COPIES OF ONE
+     PRESCRIPTION GO TOGETHER: the photos stopped as a duplicate, with the one they repeat — the first photo here (the
+     original: it stays, and goes back to its doctor once the copies are removed) or the one already sent. A copy being
+     checked by Survey Center (reported) stays on its own. Two photos or more make a group. */
+  const dupSets = (() => {
+    const by = new Map();
+    items.forEach((x, i) => {
+      const sk = rxStop(x)?.kind;
+      if (x.ok || x.sending || !x.read?.dup?.block || !(sk === 'dup' || (sk === 'rejected' && x.claim?.type === 'duplicate'))) return;
+      const d = x.read.dup;
+      const k = d.of ? `dupg:${d.local ? '' : 'sent:'}${d.of}` : `dupg:${x.id}`;
+      if (!by.has(k)) by.set(k, { id: k, dup: d, copies: [], i });
+      by.get(k).copies.push(x);
+    });
+    return [...by.values()]
+      .map((g) => {
+        const orig = g.dup.local ? items.find((y) => y.id === g.dup.of && !y.ok && !y.sending && !rxStop(y)) || null : null;
+        const asked = g.copies.filter((x) => x.claim?.status === 'open');
+        return { ...g, orig, its: orig ? [orig, ...g.copies] : g.copies, asked, free: g.copies.filter((x) => x.claim?.status !== 'open'), said: g.copies.find((x) => x.claim?.status === 'rejected') || null };
+      })
+      .filter((g) => g.its.length > 1);
+  })();
+  const inDup = new Set(dupSets.flatMap((g) => g.its.map((x) => x.id)));
   const needItems = items.filter((x) => ['dup', 'notfound', 'doctor', 'error'].includes(rxState(x)));
   const readingItems = items.filter((x) => rxState(x) === 'reading');
   const readyItems = items.filter((x) => rxState(x) === 'ready');
-  const needN = needItems.length + back.length;
+  const needN = needItems.filter((x) => !inDup.has(x.id)).length + dupSets.length + back.length; /* a group of copies: one thing to do */
   /* the deck keeps the photos' order (a card you just fixed stays in front for its ✓); Later sends one to the back */
   /* 4 Dec 2026 · THE CARDS DECK, in this order: the photos being sent and read (just taken), the answers the manager
      sent back, what needs you, then the rest. Later sends a card to the back. The card in front stays in front until
@@ -1527,7 +1557,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const by = new Map();
     items.forEach((x, i) => {
       const st = rxState(x);
-      if (x.ok || x.sending || !x.doctor?.name || (st !== 'ready' && st !== 'notfound')) return;
+      if (x.ok || x.sending || inDup.has(x.id) || !x.doctor?.name || (st !== 'ready' && st !== 'notfound')) return;
       const k = `doc:${x.doctor.name}`;
       if (!by.has(k)) by.set(k, { id: k, doctor: x.doctor, its: [], i });
       by.get(k).its.push(x);
@@ -1536,8 +1566,9 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   })();
   const inDoc = new Set(docGroups.flatMap((g) => g.its.map((x) => x.id)));
   const deckEntries = [
-    ...items.flatMap((x, i) => (!x.ok && !x.sending && !inDoc.has(x.id) ? [{ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i }] : [])),
+    ...items.flatMap((x, i) => (!x.ok && !x.sending && !inDoc.has(x.id) && !inDup.has(x.id) ? [{ id: x.id, it: x, rank: rankOf(x), later: x.later || 0, i }] : [])),
     ...docGroups.map((g) => ({ id: g.id, g, rank: g.nf.length ? 2 : 3, later: Math.min(...g.its.map((x) => x.later || 0)), i: g.i })),
+    ...dupSets.map((g) => ({ id: g.id, d: g, rank: 2, later: Math.min(...g.copies.map((x) => x.later || 0)), i: g.i })),
     ...back.map((r, i) => ({ id: `back:${r.response}`, r, rank: 1, later: backLater[r.response] || 0, i })),
   ].sort((x, y) => (x.rank === 9) - (y.rank === 9) || x.later - y.later || x.rank - y.rank || x.i - y.i);
   {
@@ -1573,7 +1604,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   });
   /* 4 Dec 2026 · one photo as a card of the approval layout's deck: the photo on a light well with Retake and Remove
      on it, the doctor once (Change beside the name), the date; the product and who picked the doctor are in the body */
-  const toDeckCard = (e) => (e.r ? backCard(e) : e.g ? docCard(e.g) : itemCard(e.it));
+  const toDeckCard = (e) => (e.r ? backCard(e) : e.g ? docCard(e.g) : e.d ? itemCard(e.d.copies[0]) : itemCard(e.it));
   const itemCard = (it) => {
     const st = rxState(it);
     const read = rxReadName(it);
@@ -2034,6 +2065,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const many = n > 1 ? `${n} prescriptions · ` : rxDate(g.its[0]) ? `${rxDate(g.its[0])} · ` : '';
     const note = g.nf.length
       ? ['text-danger-text', 'times-circle', n > 1 ? `${n} prescriptions · ${g.nf.length} without ${product}` : `${many}${product} not found`]
+      : g.its.some(rxAiMade)
+        ? ['text-pending-text', 'flag', `${many}looks AI generated`]
       : anyway
         ? ['text-pending-text', 'flag', `${many}sending anyway`]
         : ['text-approved-text', 'check-circle', n > 1 ? `${n} prescriptions · all found` : `${many}${product} found`];
@@ -2097,6 +2130,186 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             </div>
           </div>
         ) : null}
+      </div>
+    );
+  };
+  /* 14 Dec 2026 · A GROUP OF COPIES (dupSets): one row — the photos on a stack, the doctor, "1 original · 4
+     duplicates" — and one thing to do: Remove the duplicates (tap, then tap again: they can't be brought back). The
+     original stays. Report is only in the card, for the duplicate shown, if it's a different prescription. */
+  const dupWords = (g) => {
+    const m = g.copies.length;
+    const dn = `${m} duplicate${m === 1 ? '' : 's'}`;
+    return g.orig ? `1 original · ${dn}` : `Sent before · ${dn} here`;
+  };
+  const dupName = (g) => (g.orig || g.copies[0]).doctor?.label || g.dup.doctor || '';
+  const dropCopies = (g) => {
+    const m = g.free.length;
+    setArmDel(null);
+    removeIds(g.free.map((x) => x.id));
+    say(
+      g.orig
+        ? `Removed ${m} duplicate${m === 1 ? '' : 's'}. The original stays${rxState(g.orig) === 'ready' ? ', ready to send' : ''}.`
+        : `Removed ${m} duplicate${m === 1 ? '' : 's'} of the one sent.`,
+    );
+  };
+  const dupRow = (g) => {
+    const key = g.id;
+    const m = g.free.length;
+    const h = g.orig || g.copies[0];
+    const name = dupName(g) || 'No doctor';
+    const armed = armDel === key;
+    const waiting = g.asked.length > 0;
+    return (
+      <div key={key} data-peek={key} className={cx(TILE, 'border-line')}>
+        <div className="flex items-center gap-2 pr-2.5">
+          <button type="button" onClick={() => openPeek(key)} aria-label={`${name}, ${dupWords(g)}. Open it`} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left">
+            <StackThumb src={thumbs[h.id]} n={g.its.length} state="dup" />
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1 text-14 font-semibold leading-5 text-heading">
+                <span className="truncate">{name}</span>
+              </span>
+              <span className={cx('mt-0.5 flex min-w-0 items-center gap-1 text-12 font-semibold leading-4', waiting ? 'text-brand-text' : 'text-danger-text')}>
+                <Icon name={waiting ? 'clock' : 'clone'} size="var(--fs-10, 10px)" className="shrink-0" />
+                <span className="truncate tabular-nums">{waiting ? `${dupWords(g)} · with Survey Center` : dupWords(g)}</span>
+              </span>
+            </span>
+          </button>
+          {m ? (
+          <button
+            type="button"
+            onClick={() => (armed ? dropCopies(g) : setArmDel(key))}
+            aria-label={armed ? `Tap again to remove ${m} duplicate${m === 1 ? '' : 's'}` : `Remove ${m} duplicate${m === 1 ? '' : 's'} of ${name}`}
+            className={cx(QUICK, armed ? 'bg-danger-text text-white' : 'bg-danger-wash text-danger-text')}
+          >
+            <Icon name="trash" size="var(--fs-12, 12px)" />
+            {armed ? 'Sure?' : `Remove ${m}`}
+          </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+  /* its card: who it is and which photo is shown (the original, or duplicate 2 of 4), every photo small (tap one to see
+     it), what it is, and Report for the duplicate shown */
+  const dupBody = (e) => {
+    const g = e.d;
+    const n = g.its.length;
+    const m = g.copies.length;
+    const k = (peekMi[e.id] || 0) % n;
+    const cur = g.its[k];
+    const isOrig = Boolean(g.orig) && cur.id === g.orig.id;
+    const tag = (x) => (g.orig && x.id === g.orig.id ? 'Original' : `Duplicate ${g.copies.indexOf(x) + 1}`);
+    const name = dupName(g) || 'Which doctor is it?';
+    const date = rxDate(g.orig || g.copies[0]);
+    const same = /same (file|picture)/.test(g.dup.how || '');
+    return (
+      <>
+        <div className="px-1 pt-0.5">
+          <p className="m-0 flex items-center gap-1.5 text-12 font-semibold text-pending-text">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-[#d97706]" />
+            Needs you
+            <span className={cx('font-medium', isOrig ? 'text-approved-text' : 'text-danger-text')}>· {isOrig ? 'The original, it stays' : `${tag(cur)} of ${m}`}</span>
+          </p>
+          <div className="mt-1 flex items-start gap-3">
+            <h2 className="m-0 min-w-0 flex-1 text-[22px] font-bold leading-7 tracking-[-0.01em] text-heading [overflow-wrap:anywhere]">{name}</h2>
+          </div>
+          <p className="m-0 mt-0.5 text-13 text-ds-secondary">{[dupWords(g), date ? `Dated ${date}` : ''].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div className={cx(LIST, 'divide-y divide-line-subtle')}>
+          {/* every photo of it: the original (green ✓) first, then the duplicates (red); the one shown is ringed */}
+          <div role="tablist" aria-label="The photos of this prescription" className="flex gap-1.5 overflow-x-auto px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {g.its.map((x, i) => {
+              const o = Boolean(g.orig) && x.id === g.orig.id;
+              const on = i === k;
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  aria-label={`${tag(x)}${on ? ', shown' : ''}`}
+                  onClick={() => setPeekMi((mm) => ({ ...mm, [e.id]: i }))}
+                  className="flex w-[60px] shrink-0 flex-col items-center gap-1 rounded-lg pt-0.5 transition-transform duration-150 active:scale-95"
+                >
+                  <span className={cx('relative block h-[72px] w-[54px] overflow-hidden rounded-md border bg-[#fffdf6] transition-[box-shadow,border-color] duration-150', on ? 'border-brand-fill ring-2 ring-brand-fill/30' : 'border-line')}>
+                    {thumbs[x.id] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumbs[x.id]} alt="" className="size-full object-cover" />
+                    ) : null}
+                    <span className={cx('absolute bottom-1 right-1 grid size-4 place-items-center rounded-full text-white shadow-[0_0_0_1.5px_#fff]', o ? 'bg-approved-text' : 'bg-danger-text')}>
+                      <Icon name={o ? 'check' : 'clone'} size="var(--fs-8, 8px)" />
+                    </span>
+                  </span>
+                  <span className={cx('max-w-full truncate text-11 font-semibold leading-4', o ? 'text-approved-text' : 'text-danger-text')}>{o ? 'Original' : `Dup ${g.copies.indexOf(x) + 1}`}</span>
+                </button>
+              );
+            })}
+          </div>
+          {line(
+            'dup',
+            'bad',
+            'clone',
+            g.orig ? `${same ? 'The same photo' : 'The same prescription'}, ${n} times` : rxDupText(g.dup),
+            g.orig
+              ? `Keep the original. Remove the ${m === 1 ? 'duplicate' : `${m} duplicates`}: the original then goes back with your other prescriptions.`
+              : `${m === 1 ? 'This photo repeats' : `These ${m} photos repeat`} the one already sent, so they can’t be sent. Remove them.`,
+          )}
+          {g.asked.length
+            ? line('asked', 'ai', 'clock', 'With Survey Center', `They check ${g.asked.length === m ? (m === 1 ? 'the duplicate' : `all ${m} duplicates`) : `${g.asked.length} of the duplicates`}. Their answer shows here.`)
+            : g.said
+              ? line('said', 'bad', 'times-circle', `Survey Center: ${String(g.said.claim.words || 'duplicate').replace(/\s*·\s*not sent$/, '')}`, `${g.said.claim.note ? `“${g.said.claim.note}” ` : ''}Remove the duplicates.`)
+              : null}
+          {isOrig || cur.claim ? null : (
+            <div className="flex items-center gap-3 px-3.5 py-2.5">
+              <span className="min-w-0 flex-1 text-12 leading-4 text-ds-secondary">
+                {m > 1 ? `Not the same prescription? Report it: Survey Center gets all ${m} duplicates and the original.` : 'Not the same prescription? Report it and Survey Center checks it.'}
+              </span>
+              {reportBtn(() => reportIt(cur))}
+            </div>
+          )}
+        </div>
+      </>
+    );
+  };
+  const dupBar = (e, me) => {
+    const g = e.d;
+    const m = g.free.length;
+    const armed = armDel === e.id;
+    if (!m)
+      return (
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="m-0 truncate text-14 font-bold leading-5 text-heading">{g.its.length} photos</p>
+            <p className="m-0 truncate text-12 leading-4 text-ds-secondary">{dupWords(g)}</p>
+          </div>
+          <span className="inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-tint px-4 text-14 font-bold text-brand-text">
+            <Icon name="clock" size="var(--fs-14, 14px)" />
+            With Survey Center
+          </span>
+        </div>
+      );
+    return (
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="m-0 truncate text-14 font-bold leading-5 text-heading">{g.its.length} photos</p>
+          <p className={cx('m-0 truncate text-12 leading-4', armed ? 'font-semibold text-danger-text' : 'text-ds-secondary')}>{armed ? 'Tap again. They can’t be brought back.' : dupWords(g)}</p>
+        </div>
+        <button
+          type="button"
+          tabIndex={me ? 0 : -1}
+          onClick={() => {
+            if (!armed) return setArmDel(e.id);
+            setPeek(null);
+            dropCopies(g);
+          }}
+          className={cx(
+            'inline-flex h-11 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-14 font-bold text-white shadow-[0_8px_18px_-10px_rgba(16,24,40,0.5)] transition-[filter,transform,background-color] duration-150 hover:brightness-105 active:scale-[0.97]',
+            armed ? 'bg-[#912018]' : 'bg-danger-text',
+          )}
+        >
+          <Icon name="trash" size="var(--fs-14, 14px)" />
+          {armed ? `Yes, remove ${m}` : m === 1 ? 'Remove duplicate' : `Remove ${m} duplicates`}
+        </button>
       </div>
     );
   };
@@ -2258,6 +2471,8 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
               ? ['text-pending-text', 'user-plus', read ? 'No doctor matched' : 'Name not readable']
               : maybeDup(it)
                 ? ['text-pending-text', 'flag', it.read.dup.local ? 'Maybe twice here' : 'Maybe already sent']
+              : rxAiMade(it)
+                ? ['text-pending-text', 'flag', 'Looks AI generated']
               : it.anyway && found !== true
                 ? ['text-pending-text', 'flag', 'Sending anyway']
                 : ['text-approved-text', 'check-circle', product];
@@ -2368,8 +2583,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       };
     }),
     ...docGroups.map((g) => ({ key: g.id, cat: g.nf.length ? 'need' : 'ready', doc: g.doctor.name, label: g.doctor.label, day: rxDate(g.its[0]), n: g.its.length, node: () => docRow(g) })),
+    ...dupSets.map((g) => {
+      const h = g.orig || g.copies[0];
+      return { key: g.id, cat: 'need', doc: h.doctor?.name || '_none', label: h.doctor?.label || 'No doctor', day: rxDate(h), n: g.its.length, node: () => dupRow(g) };
+    }),
     ...items
-      .filter((x) => !inDoc.has(x.id))
+      .filter((x) => !inDoc.has(x.id) && !inDup.has(x.id))
       .map((it) => {
         const st = rxState(it);
         return {
@@ -2459,12 +2678,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     return i >= 0 ? i : Math.min(peekAt.current, peekEntries.length - 1);
   })();
   if (peekIdx >= 0) peekAt.current = peekIdx;
-  const peekPhotos = (e) => (e.s ? sentMedia(e.s.files, e.s.row.subject?.label || 'A doctor') : e.r ? toDeckCard(e).media : e.g ? e.g.its : [e.it]);
+  const peekPhotos = (e) => (e.s ? sentMedia(e.s.files, e.s.row.subject?.label || 'A doctor') : e.r ? toDeckCard(e).media : e.g ? e.g.its : e.d ? e.d.its : [e.it]);
   const peekCur = (e) => {
     const ps = peekPhotos(e);
     return ps[(peekMi[e.id] || 0) % Math.max(1, ps.length)] || null;
   };
-  const peekTitle = (e) => (e.s ? e.s.row.subject?.label || 'A doctor' : e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : rxState(e.it) === 'reading' ? 'Reading the photo…' : e.it.doctor?.label || 'Which doctor is it?');
+  const peekTitle = (e) => (e.s ? e.s.row.subject?.label || 'A doctor' : e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : e.d ? dupName(e.d) || 'Which doctor is it?' : rxState(e.it) === 'reading' ? 'Reading the photo…' : e.it.doctor?.label || 'Which doctor is it?');
   /* THE PHOTO at the card's top — the photo is its own control, no words on it: a tap and it grows in the card (dark
      around it, to read it clearly), a tap again and it settles back. Grown: double tap / pinch / ctrl + wheel / + − zoom
      in place, drag to look around (zoomed in, a tap never shrinks it). The same picture in both sizes, so it grows
@@ -2770,15 +2989,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           <p className="m-0 flex items-start gap-1.5 rounded-xl bg-warning-wash px-3 py-2 text-13 leading-5 text-pending-text">
             <Icon name="flag" size="var(--fs-12, 12px)" className="mt-[3px] shrink-0" />
             <span className="min-w-0 flex-1">Sent marked “{product} not found”.</span>
-            <button
-              type="button"
-              onClick={() =>
-                setReport({ key: g.files[k].url, job: '', record: '', photo: g.files[k].url, doctor: name, flag: 'Not found', tone: 'danger', sent: 1, at: '', claim: { type: 'sent_nf', response: g.row.response, url: g.files[k].url } })
-              }
-              className="shrink-0 font-semibold text-brand-text hover:underline"
-            >
-              On it? Report
-            </button>
           </p>
         ) : null}
         {/* the prescription, as it was sent */}
@@ -2823,6 +3033,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   };
   const peekBody = (e) => {
     if (e.s) return sentBody(e.s, peekMi[e.id] || 0);
+    if (e.d) return dupBody(e);
     const cat = catOfKey.get(e.id) || 'need';
     const [word, wordTone, dot] = STATUS[cat] || STATUS.need;
     const it = e.r ? null : peekCur(e);
@@ -2847,7 +3058,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       rows.push(claimLine(it));
     } else if (st === 'dup') {
       const stop = rxStop(it);
-      if (stop?.kind === 'flag') rows.push(line('flag', 'bad', 'times-circle', stop.label, stop.say, actions(reportBtn(() => reportIt(it)), reportBtn(() => retake(it), 'Retake'))));
+      if (stop?.kind === 'flag') rows.push(line('flag', 'bad', 'times-circle', stop.label, stop.say, reportBtn(() => retake(it), 'Retake')));
       else
         rows.push(
           line(
@@ -2875,6 +3086,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             null,
           ),
         );
+      if (rxAiMade(it)) rows.push(line('aimade', 'warn', 'flag', 'Looks AI generated', 'It can still be sent. It goes marked, so it gets checked.', null));
       /* 7 Dec 2026 · THE PRESCRIPTION AS ONE TABLE (the same as the approver's): Doctor, Date, then the medicine —
          each changed right there (Change, the date picker, how many), and the card above follows */
       const iso = rxIso(date);
@@ -2901,14 +3113,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                 ) : (
                   <span className="text-ds-secondary">
                     {rxUnread(it) ? 'Retake it in good light, flat and close, or send it anyway' : 'Retake the photo, or send it anyway'}
-                    {!it.claim && !rxUnread(it) ? (
-                      <>
-                        {' · '}
-                        <button type="button" onClick={() => reportIt(it)} className="font-semibold text-brand-text hover:underline">
-                          It’s on it? Report
-                        </button>
-                      </>
-                    ) : null}
                   </span>
                 ),
             },
@@ -2989,6 +3193,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   };
   const peekBar = (e, me) => {
     if (e.s) return sentBar(e.s);
+    if (e.d) return dupBar(e, me);
     const g = e.g;
     const it = e.it;
     const st = it ? rxState(it) : '';

@@ -99,18 +99,22 @@ const FLAG_SAY = {
 export function rxFlags(it) {
   const r = it?.read;
   if (!r || it?.claim?.status === 'allowed' || r.flags_cleared) return [];
-  const out = (Array.isArray(r.flags) ? r.flags : []).filter((f) => f && f.code).map((f) => ({ code: f.code, label: f.label || f.code }));
+  /* 14 Dec 2026 (user: "AI generated: flag it and send, don't block them"): not a stop (rxAiMade) */
+  const out = (Array.isArray(r.flags) ? r.flags : []).filter((f) => f && f.code && f.code !== 'ai_generated').map((f) => ({ code: f.code, label: f.label || f.code }));
   if (r.readable === false && !out.some((f) => f.code === 'blurred' || f.code === 'unreadable'))
     out.push(/blur/i.test(r.reason || '') ? { code: 'blurred', label: 'Blurred' } : { code: 'unreadable', label: 'Can’t read' });
   return out;
 }
+/* 14 Dec 2026 · the AI thinks it may be made by AI: a warning only — it can be sent, and goes marked for the approver */
+export const rxAiMade = (it) =>
+  Boolean(it?.read && !it.read.flags_cleared && it?.claim?.status !== 'allowed' && (Array.isArray(it.read.flags) ? it.read.flags : []).some((f) => f && f.code === 'ai_generated'));
 export function rxStop(it) {
   if (!it || it.step !== 'done') return null;
   /* 13 Dec 2026 · Survey Center saying "not on it" doesn't stop it: the rep can still send it anyway (marked not found) */
   if (it.claim?.status === 'rejected' && it.claim.type !== 'notfound') return { kind: 'rejected', label: `Survey Center: ${it.claim.words || 'not allowed'}`, flag: 'Not allowed', say: it.claim.note ? `“${it.claim.note}” Remove it, or retake it.` : 'Remove it, or retake it.' };
   if (it.read?.dup?.block) return { kind: 'dup', label: rxDupText(it.read.dup), flag: 'Duplicate', say: '' };
   const f = rxFlags(it);
-  if (f.length) return { kind: 'flag', label: f.map((x) => x.label).join(' · '), flag: f[0].label, codes: f.map((x) => x.code), say: FLAG_SAY[f[0].code] || 'Remove it, retake it, or report it.' };
+  if (f.length) return { kind: 'flag', label: f.map((x) => x.label).join(' · '), flag: f[0].label, codes: f.map((x) => x.code), say: FLAG_SAY[f[0].code] || 'Remove it, or retake it.' };
   return null;
 }
 export function rxState(it) {
