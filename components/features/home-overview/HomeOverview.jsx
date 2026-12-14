@@ -1073,6 +1073,8 @@ export default function HomeOverview({
   onOpenPrimary, onOpenSecondary, onOpenVisit, onOpenSupport,
   reviewPath = "/review-report", onOpenReview, showReview = true,
   showClaims = true, claimsPath = "/claims", onOpenClaims,
+  /* 14 Dec 2026 · more widgets in the Settle row (the Surveys widget): ({ pad, desk }) => node */
+  widgets,
 }) {
   const rootRef = useRef(null);
   const topRef = useRef(null);
@@ -1194,9 +1196,20 @@ export default function HomeOverview({
           this week's bills). The camera opens "Add a bill" right here;
           anywhere else is On open Claims -- the one event the page redirects
           with (Claims page when not wired). */}
-      {showClaims && (live || useSample) && (
-        <ClaimsStrip url={url} token={token} today={today} pad={L.pad} sample={useSample} desk={isDesk && cw >= 900}
-          onOpen={() => (onOpenClaims ? onOpenClaims() : nav(claimsPath))} />
+      {/* 14 Dec 2026 (user: "the survey one is a widget, in a good place, aligned every time"): ONE row of widgets on
+          the page's grid -- Settle, then any the page passes (Surveys). A wide screen: 520px columns from the left edge
+          (Settle's own width); a tablet: two equal columns; a phone: one under the other. An empty slot takes no room. */}
+      {((showClaims && (live || useSample)) || widgets) && (
+        <div className="ho-widgets" style={{ display: "grid", gridTemplateColumns: isDesk && cw >= 900 ? "repeat(2, minmax(0, 520px))" : cw >= 720 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: 16, padding: `0 ${L.pad}`, alignItems: "start" }}>
+          <style>{".ho-widgets>div:empty{display:none}"}</style>
+          {showClaims && (live || useSample) && (
+            <div style={{ minWidth: 0 }}>
+              <ClaimsStrip url={url} token={token} today={today} pad="0" sample={useSample} desk={isDesk && cw >= 900}
+                onOpen={() => (onOpenClaims ? onOpenClaims() : nav(claimsPath))} />
+            </div>
+          )}
+          {widgets ? <div style={{ minWidth: 0 }}>{typeof widgets === "function" ? widgets({ pad: "0", desk: isDesk && cw >= 900 }) : widgets}</div> : null}
+        </div>
       )}
 
       {liveState.error && <div style={{ margin: `16px ${L.pad} 0`, padding: "14px 16px", borderRadius: 12, background: "#fef3f2", color: "#b42318", fontSize: 13 }}>{liveState.error}</div>}
