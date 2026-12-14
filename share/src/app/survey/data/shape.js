@@ -972,7 +972,8 @@ export function distinctNames(titles, max = 11) {
 }
 
 export function shortName(title, max = 11) {
-  const words = String(title ?? '').replace(/[—–:|(].*$/, '').trim().split(/\s+/).filter(Boolean);
+  /* 14 Dec 2026 · a lone "-" ("OPD - CALBRIT 60K") is not a word: the circle said "OPD -" */
+  const words = String(title ?? '').replace(/[—–:|(].*$/, '').trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
   if (!words.length) return 'Survey';
   const two = words.slice(0, 2).join(' ');
   const pick = two.length <= max ? two : words[0];
