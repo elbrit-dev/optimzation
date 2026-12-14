@@ -29,21 +29,48 @@
  * linking /survey/<campaign>. Until then the app builds them here. */
 
 import { daysLeft, distinctNames, shortDate, shortName, surveysFromMyList } from './shape';
+import { rxSent } from './rx';
 
 export const SURVEY_TILE_PREFIX = 'survey-';
 
+/* 14 Dec 2026 (user) · a prescriptions survey with a target (rx.min): the circle counts the prescriptions sent
+   against it, as the rep's dashboard does ("1 of 10 · 9 to go") — one sent is 1 green and 9 red, never "Sent".
+   null when the survey has no target (or isn't one). */
+function rxGoal(s) {
+  let rx = s?.rx;
+  if (typeof rx === 'string') {
+    try {
+      rx = JSON.parse(rx);
+    } catch {
+      rx = null;
+    }
+  }
+  const min = Number(rx?.min) || 0;
+  if (!rx || min <= 0 || s.state === 'missed') return null;
+  return { min, sent: rxSent(s.rows).filter((x) => x.file).length };
+}
+
+/* The state the circle shows: a prescriptions survey short of its target is still to do. */
+function stateOf(s) {
+  const g = rxGoal(s);
+  return g && g.sent < g.min ? 'todo' : s.state;
+}
+
 /* What a survey still owes: its pending rows, or 1 for an open Self-tag
-   survey nobody has been added to yet. */
+   survey nobody has been added to yet; a prescriptions survey, what is left of its target. */
 function owed(s) {
+  const g = rxGoal(s);
+  if (g) return Math.max(0, g.min - g.sent);
   if (s.state !== 'todo') return 0;
   return s.selfTag && s.total === 0 ? 1 : s.left;
 }
 
 /* Sort key: open work first, the most urgent soonest; then done; then missed. */
 function rank(s, today) {
-  const group = { todo: 0, done: 1, missed: 2 }[s.state] ?? 3;
+  const st = stateOf(s);
+  const group = { todo: 0, done: 1, missed: 2 }[st] ?? 3;
   const days = daysLeft(today, s.due_date) ?? 9999;
-  return [group, s.state === 'todo' && days <= 0 ? 0 : 1, days, s.title];
+  return [group, st === 'todo' && days <= 0 ? 0 : 1, days, s.title];
 }
 function byRank(today) {
   return (a, b) => {
@@ -94,6 +121,7 @@ export function surveyTile(s, today, { hrefBase = '/survey' } = {}) {
   const dueToday = days === 0;
   const urgent = late || dueToday;
   const when = s.due_date ? (late ? 'overdue' : dueToday ? 'due today' : `due ${shortDate(s.due_date)}`) : null;
+  const goal = rxGoal(s);
   return {
     ...base,
     caption: s.due_date ? (late ? 'Late' : dueToday ? 'Today' : shortDate(s.due_date)) : undefined,
@@ -101,10 +129,16 @@ export function surveyTile(s, today, { hrefBase = '/survey' } = {}) {
     count: left,
     countTone: 'danger',
     segments: [
-      { key: 'sent', value: s.done, tone: 'success', label: 'Submitted' },
-      { key: 'left', value: left, tone: 'danger', label: 'Left' },
+      { key: 'sent', value: goal ? goal.sent : s.done, tone: 'success', label: goal ? 'Sent' : 'Submitted' },
+      { key: 'left', value: left, tone: 'danger', label: goal ? 'To go' : 'Left' },
     ],
-    ariaLabel: [s.title, s.selfTag && s.total === 0 ? 'nothing added yet' : `${left} left of ${s.total}`, when].filter(Boolean).join(', '),
+    ariaLabel: [
+      s.title,
+      goal ? `${goal.sent} of ${goal.min} prescriptions sent` : s.selfTag && s.total === 0 ? 'nothing added yet' : `${left} left of ${s.total}`,
+      when,
+    ]
+      .filter(Boolean)
+      .join(', '),
   };
 }
 
