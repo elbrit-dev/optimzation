@@ -1,7 +1,6 @@
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { Avatar, AvatarFallback, AvatarImage } from "@calendar/components/ui/avatar";
 import { Button } from "@calendar/components/ui/button";
-import { Checkbox } from "@calendar/components/ui/checkbox";
 import { Input } from "@calendar/components/ui/input";
 import {
   Popover,
@@ -10,7 +9,15 @@ import {
 } from "@calendar/components/ui/popover";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
 import { Check, ChevronDown, Minus, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {resolveVisibleEmployeeIds, seesAllOtherWork} from "@calendar/lib/employeeHeirachy";
 import { getAvatarColorBySeed, getFirstLetters } from "@calendar/components/calendar/helpers";
 import { cn } from "@calendar/lib/utils";
@@ -218,63 +225,200 @@ function FilterMenu({ name, label, allLabel, value, options, onChange, openMenu,
   );
 }
 
-function EmployeeFilterList({ users, isChecked, onToggleUser, onOnly, soleSelectedId }) {
+/* A row's face: a plain circle with initials. The Radix Avatar (an image
+   loader per row) is only used when there is a picture to load. */
+function RowAvatar({ user }) {
+  if (user.picturePath) return <PersonAvatar user={user} />;
+
   return (
-    <div className="space-y-0.5">
-      {users.map((user) => (
-        <label
-          key={user.id}
-          className="group flex w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition hover:bg-muted"
-        >
-          <Checkbox
-            checked={isChecked(user.id)}
-            onCheckedChange={() => onToggleUser(user.id)}
-          />
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white",
+        getAvatarColorBySeed(user.name || user.id)
+      )}
+    >
+      {getFirstLetters(user.name)}
+    </span>
+  );
+}
 
-          <PersonAvatar user={user} />
+/* Every row is exactly this tall (the list below draws only the rows in
+   view and works out where they go from it). */
+const ROW_HEIGHT = 48;
+const ROW_OVERSCAN = 6;
+const ROW_VIEWPORT_GUESS = 480;
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium leading-5 text-foreground">
-              {user.name}
-              {user.id === LOGGED_IN_USER.id ? (
-                <span className="ml-1 text-xs font-normal text-muted-foreground">
-                  (you)
-                </span>
-              ) : null}
-            </p>
-            {user.detail ? (
-              <p
-                className="truncate text-xs leading-4 text-muted-foreground"
-                title={user.detail}
-              >
-                {user.detail}
-              </p>
-            ) : null}
-          </div>
+/* One person. Memoized: ticking a name redraws that row only. Its props are
+   plain values and handlers the panel keeps the same from tick to tick. */
+const EmployeeRow = memo(function EmployeeRow({
+  user,
+  checked,
+  isYou,
+  showOnly,
+  onToggle,
+  onOnly,
+}) {
+  return (
+    <label className="group flex h-12 w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 text-left transition hover:bg-muted">
+      {/* A native check box drawn like the calendar's Checkbox (same size,
+          border, fill and tick). The Radix one measures its styles each
+          time it appears, which added up while scrolling a long list. */}
+      <span className="relative flex size-4 shrink-0">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={() => onToggle(user.id)}
+          className="peer size-4 shrink-0 cursor-pointer appearance-none rounded-sm border border-primary shadow checked:bg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        />
+        <Check
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 hidden size-4 text-primary-foreground peer-checked:block"
+        />
+      </span>
 
-          {/* "Only": just this person. Shown on hover (or keyboard focus);
-              always shown where there is no hover (touch screens). A button
-              inside the label does not tick the row's checkbox. */}
-          {onOnly && user.id !== soleSelectedId ? (
-            <button
-              type="button"
-              aria-label={`Show only ${user.name}`}
-              title={`Show only ${user.name}`}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onOnly(user.id);
-              }}
-              className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-accent hover:underline focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-            >
-              Only
-            </button>
+      <RowAvatar user={user} />
+
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium leading-5 text-foreground">
+          {user.name}
+          {isYou ? (
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              (you)
+            </span>
           ) : null}
-        </label>
-      ))}
+        </p>
+        {user.detail ? (
+          <p
+            className="truncate text-xs leading-4 text-muted-foreground"
+            title={user.detail}
+          >
+            {user.detail}
+          </p>
+        ) : null}
+      </div>
+
+      {/* "Only": just this person. Shown on hover (or keyboard focus);
+          always shown where there is no hover (touch screens). A button
+          inside the label does not tick the row's checkbox. */}
+      {showOnly ? (
+        <button
+          type="button"
+          aria-label={`Show only ${user.name}`}
+          title={`Show only ${user.name}`}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onOnly(user.id);
+          }}
+          className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-accent hover:underline focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+        >
+          Only
+        </button>
+      ) : null}
+    </label>
+  );
+});
+
+/* The scrolling names list. It draws only the rows in view plus a few
+   above and below (ROW_OVERSCAN), not all of them: Vishnu sees 452 people,
+   and drawing every row made the panel take ~1.5 s to open. A spacer as
+   tall as all the rows keeps the scrollbar true. The visible window is
+   worked out again on scroll (once per frame) and when the list resizes. */
+function EmployeeRowList({
+  users,
+  listRef,
+  className,
+  isAllChecked,
+  checkedIdSet,
+  soleSelectedId,
+  onToggle,
+  onOnly,
+  emptyText,
+}) {
+  const [range, setRange] = useState({
+    start: 0,
+    end: Math.ceil(ROW_VIEWPORT_GUESS / ROW_HEIGHT) + ROW_OVERSCAN,
+  });
+
+  const measure = useCallback(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const top = element.scrollTop;
+    const height = element.clientHeight || ROW_VIEWPORT_GUESS;
+    const start = Math.max(0, Math.floor(top / ROW_HEIGHT) - ROW_OVERSCAN);
+    const end = Math.ceil((top + height) / ROW_HEIGHT) + ROW_OVERSCAN;
+    setRange((current) =>
+      current.start === start && current.end === end ? current : { start, end }
+    );
+  }, [listRef]);
+
+  // The list's size comes from the ResizeObserver (it reports once the
+  // browser has laid the panel out anyway) and its position from scroll
+  // events. Nothing reads them while the panel is being drawn: that forced
+  // an extra layout of the whole page and made opening slower.
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return undefined;
+
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+
+    element.addEventListener("scroll", onScroll, { passive: true });
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener("scroll", onScroll);
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [listRef, measure]);
+
+  const start = Math.min(range.start, Math.max(0, users.length - 1));
+  const rows = users.slice(start, range.end);
+
+  return (
+    <div
+      ref={listRef}
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto overscroll-contain border-t p-1",
+        className
+      )}
+    >
+      {users.length ? (
+        <div className="relative" style={{ height: users.length * ROW_HEIGHT }}>
+          <div style={{ transform: `translateY(${start * ROW_HEIGHT}px)` }}>
+            {rows.map((user) => (
+              <EmployeeRow
+                key={user.id}
+                user={user}
+                checked={isAllChecked || checkedIdSet.has(user.id)}
+                isYou={user.id === LOGGED_IN_USER.id}
+                showOnly={user.id !== soleSelectedId}
+                onToggle={onToggle}
+                onOnly={onOnly}
+              />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</p>
+      )}
     </div>
   );
 }
+
+const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+const EMPTY_ID_SET = new Set();
+// Ticks are sent to the calendar this long after the last one.
+const SEND_DELAY_MS = 300;
 
 export function UserSelect({ mode = "popover", onAddCalendar }) {
   const {
@@ -301,12 +445,72 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   const namesListRef = useRef(null);
   const shouldForceSingleFallback = mode === "inline";
 
+  /* A TICK SHOWS AT ONCE; THE CALENDAR FOLLOWS LATER.
+
+     checkedIds is the panel's own copy of the selection. A change is drawn
+     in the panel straight away and handed to the calendar
+     (filterEventsBySelectedUser) SEND_DELAY_MS after the last change, as a
+     low-priority update (startTransition): five quick ticks reload the
+     calendar once, and the panel stays responsive while it redraws.
+     Closing the panel sends a waiting change at once.
+
+     selectionRef is the latest selection, read by the handlers so they can
+     stay the same function from tick to tick (the rows are memoized on
+     them). It is written only in handlers and effects, never during render.
+     The old toggleUser called filterEventsBySelectedUser INSIDE a setState
+     updater, i.e. while React was rendering this component, which is what
+     raised "Cannot update a component (CalendarProvider) while rendering a
+     different component (UserSelect)". */
+  const selectionRef = useRef([]);
+  const pendingSendRef = useRef(null);
+  const sendTimerRef = useRef(null);
+  const filterEventsRef = useRef(filterEventsBySelectedUser);
+
   useEffect(() => {
+    filterEventsRef.current = filterEventsBySelectedUser;
+  }, [filterEventsBySelectedUser]);
+
+  const flushSend = useCallback(() => {
+    if (sendTimerRef.current !== null) {
+      clearTimeout(sendTimerRef.current);
+      sendTimerRef.current = null;
+    }
+    const next = pendingSendRef.current;
+    if (next === null) return;
+    pendingSendRef.current = null;
+    startTransition(() => {
+      filterEventsRef.current(next);
+    });
+  }, []);
+
+  const commitSelection = useCallback(
+    (next, { now = false } = {}) => {
+      selectionRef.current = next;
+      setCheckedIds(next);
+      pendingSendRef.current = next;
+      if (sendTimerRef.current !== null) clearTimeout(sendTimerRef.current);
+      sendTimerRef.current = null;
+      if (now) flushSend();
+      else sendTimerRef.current = setTimeout(flushSend, SEND_DELAY_MS);
+    },
+    [flushSend]
+  );
+
+  // Leaving the page with a change still waiting: send it rather than lose it.
+  useEffect(() => flushSend, [flushSend]);
+
+  useEffect(() => {
+    // A change is waiting to be sent, so the panel is ahead of the calendar:
+    // keep it (the waiting send wins) instead of going back to the old list.
+    if (pendingSendRef.current !== null) return;
+
     if (!Array.isArray(selectedUserId) || selectedUserId.length === 0) {
       if (shouldForceSingleFallback) {
         filterEventsBySelectedUser([LOGGED_IN_USER.id]);
       }
+      selectionRef.current = [];
       setCheckedIds([]);
+      setPinnedIds((current) => current ?? new Set());
       return;
     }
 
@@ -315,35 +519,28 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
       return;
     }
 
+    selectionRef.current = selectedUserId;
     setCheckedIds(selectedUserId);
+    setPinnedIds((current) => current ?? new Set(selectedUserId));
   }, [filterEventsBySelectedUser, selectedUserId, shouldForceSingleFallback]);
 
   const isAllChecked = checkedIds.length === 0;
 
+  // The phone's viewer ("Clear filter" and its bin buttons): sent at once.
   const toggleAll = () => {
-    const next = isAllChecked ? [LOGGED_IN_USER.id] : [];
-    setCheckedIds(next);
-    filterEventsBySelectedUser(next);
+    const next = selectionRef.current.length === 0 ? [LOGGED_IN_USER.id] : [];
+    commitSelection(next, { now: true });
   };
 
   const toggleUser = (id) => {
-    setCheckedIds((prev) => {
-      let next;
+    const prev = selectionRef.current;
+    let next = prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id];
+    if (next.length === 0) next = [LOGGED_IN_USER.id];
+    commitSelection(next, { now: true });
+  };
 
-      if (prev.includes(id)) {
-        next = prev.filter((v) => v !== id);
-      } else {
-        next = [...prev, id];
-      }
-
-      if (next.length === 0) {
-        next = [LOGGED_IN_USER.id];
-      }
-
-      filterEventsBySelectedUser(next);
-
-      return next;
-    });
+  const scrollNamesToTop = () => {
+    if (namesListRef.current) namesListRef.current.scrollTop = 0;
   };
 
   // 🔒 Trigger shows only first 4
@@ -395,9 +592,30 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
         // The grey line under the name: designation, then HQ (or the
         // department when the seat has no HQ), so look-alike names differ.
         detail: [user.role, hq || department].filter(Boolean).join(" · "),
+        // What the search box matches, lower-cased once. Fields are joined
+        // by a line break, which cannot be typed, so a search never matches
+        // across two fields.
+        searchText: [user.name, user.email, user.role, user.roleId, department, hq]
+          .filter(Boolean)
+          .join("\n")
+          .toLowerCase(),
       };
     });
   }, [roleInfoById, visibleUsers]);
+
+  // A→Z once per list, not on every keystroke or tick.
+  const sortedVisibleUsers = useMemo(
+    () =>
+      [...enrichedVisibleUsers].sort((left, right) =>
+        NAME_COLLATOR.compare(left.name ?? "", right.name ?? "")
+      ),
+    [enrichedVisibleUsers]
+  );
+
+  const allVisibleIds = useMemo(
+    () => enrichedVisibleUsers.map((user) => user.id),
+    [enrichedVisibleUsers]
+  );
 
   const designationOptions = useMemo(() => {
     return [...new Set(enrichedVisibleUsers.map((user) => user.role).filter(Boolean))]
@@ -414,12 +632,12 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   // "All departments" clears back to everyone (or self, in single-select mode).
   const handleDepartmentChange = (dept) => {
     setDepartmentFilter(dept);
+    scrollNamesToTop();
 
     if (dept === "all") {
       const next = shouldForceSingleFallback ? [LOGGED_IN_USER.id] : [];
       setPinnedIds(new Set(next));
-      setCheckedIds(next);
-      filterEventsBySelectedUser(next);
+      commitSelection(next);
       return;
     }
 
@@ -428,23 +646,19 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
       .map((user) => user.id);
 
     setPinnedIds(new Set(deptUserIds));
-    setCheckedIds(deptUserIds);
-    filterEventsBySelectedUser(deptUserIds);
+    commitSelection(deptUserIds);
   };
 
+  const handleDesignationChange = (designation) => {
+    setDesignationFilter(designation);
+    scrollNamesToTop();
+  };
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
 
-    return enrichedVisibleUsers.filter((user) => {
-      const matchesSearch =
-        !q ||
-        user.name?.toLowerCase().includes(q) ||
-        user.email?.toLowerCase().includes(q) ||
-        user.role?.toLowerCase().includes(q) ||
-        user.roleId?.toLowerCase().includes(q) ||
-        user.department?.toLowerCase().includes(q) ||
-        user.hq?.toLowerCase().includes(q);
+    return sortedVisibleUsers.filter((user) => {
+      const matchesSearch = !q || user.searchText.includes(q);
 
       const matchesDesignation =
         designationFilter === "all" || user.role === designationFilter;
@@ -457,24 +671,28 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   }, [
     departmentFilter,
     designationFilter,
-    enrichedVisibleUsers,
+    sortedVisibleUsers,
     search,
   ]);
 
   const checkedIdSet = useMemo(() => new Set(checkedIds), [checkedIds]);
 
-  // You first (always), then the other selected people, then A→Z.
+  // You first (always), then the people selected when the panel opened,
+  // then A→Z. Ticking does not re-sort: the rows stay under the pointer.
   const orderedUsers = useMemo(() => {
-    const first = pinnedIds ?? checkedIdSet;
-    const rankOf = (user) =>
-      user.id === LOGGED_IN_USER.id ? 0 : first.has(user.id) ? 1 : 2;
+    const first = pinnedIds ?? EMPTY_ID_SET;
+    const you = [];
+    const picked = [];
+    const rest = [];
 
-    return [...filteredUsers].sort((left, right) => {
-      const rank = rankOf(left) - rankOf(right);
-      if (rank !== 0) return rank;
-      return (left.name ?? "").localeCompare(right.name ?? "");
-    });
-  }, [checkedIdSet, filteredUsers, pinnedIds]);
+    for (const user of filteredUsers) {
+      if (user.id === LOGGED_IN_USER.id) you.push(user);
+      else if (first.has(user.id)) picked.push(user);
+      else rest.push(user);
+    }
+
+    return you.concat(picked, rest);
+  }, [filteredUsers, pinnedIds]);
 
   const selectedUsers = useMemo(() => {
     if (!checkedIds.length) return [];
@@ -498,39 +716,43 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
       ? "some"
       : "none";
 
-  const isRowChecked = (id) => isAllChecked || checkedIdSet.has(id);
+  // A row's tick. The same function from tick to tick (rows are memoized
+  // on it); it reads the latest selection from selectionRef.
+  const toggleRow = useCallback(
+    (id) => {
+      const prev = selectionRef.current;
+      let next;
 
-  const toggleRow = (id) => {
-    if (pinnedIds === null) setPinnedIds(new Set(checkedIds));
+      if (prev.length === 0) {
+        // Everyone is in view and every row shows ticked, so unticking one
+        // keeps all the others.
+        next = allVisibleIds.filter((v) => v !== id);
+      } else if (prev.includes(id)) {
+        next = prev.filter((v) => v !== id);
+      } else {
+        next = [...prev, id];
+      }
 
-    if (!isAllChecked) {
-      toggleUser(id);
-      return;
-    }
-
-    // Everyone is in view and every row shows ticked, so unticking one keeps
-    // all the others.
-    let next = enrichedVisibleUsers.map((user) => user.id).filter((v) => v !== id);
-    if (next.length === 0) next = [LOGGED_IN_USER.id];
-    setCheckedIds(next);
-    filterEventsBySelectedUser(next);
-  };
+      if (next.length === 0) next = [LOGGED_IN_USER.id];
+      commitSelection(next);
+    },
+    [allVisibleIds, commitSelection]
+  );
 
   // "Only" on a row: just that person. The rows stay where they are.
-  const selectOnly = (id) => {
-    if (pinnedIds === null) setPinnedIds(new Set(checkedIds));
-    const next = [id];
-    setCheckedIds(next);
-    filterEventsBySelectedUser(next);
-  };
+  const selectOnly = useCallback(
+    (id) => {
+      commitSelection([id]);
+    },
+    [commitSelection]
+  );
 
   // All ticked → back to just you (the same fallback as unticking the last
   // name). Dash or empty → everyone.
   const toggleAllRows = () => {
     const next = allState === "all" ? [LOGGED_IN_USER.id] : [];
     setPinnedIds(new Set(next));
-    setCheckedIds(next);
-    filterEventsBySelectedUser(next);
+    commitSelection(next);
   };
 
   // Clear: untick everyone (you stay, as the fallback) and reset the filters.
@@ -541,10 +763,9 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
     setDepartmentFilter("all");
     setOpenMenu(null);
     setPinnedIds(new Set(next));
-    setCheckedIds(next);
-    filterEventsBySelectedUser(next);
+    commitSelection(next);
     // Back to the top of the names, where "you" now is.
-    if (namesListRef.current) namesListRef.current.scrollTop = 0;
+    scrollNamesToTop();
   };
 
   const canClear =
@@ -556,7 +777,9 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   const handlePanelOpenChange = (next) => {
     setPanelOpen(next);
     setOpenMenu(null);
-    if (next) setPinnedIds(new Set(checkedIds));
+    if (next) setPinnedIds(new Set(selectionRef.current));
+    // Done / a click outside: a change still waiting goes to the calendar now.
+    else flushSend();
   };
 
   const hasDesignations = designationOptions.length > 0;
@@ -569,7 +792,10 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
       <div className="relative z-20 shrink-0 space-y-2 p-2 pb-1.5">
         <Input
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            scrollNamesToTop();
+          }}
           placeholder="Search employees…"
           aria-label="Search employees"
           className="h-9"
@@ -589,7 +815,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
                 allLabel="All designations"
                 value={designationFilter}
                 options={designationOptions}
-                onChange={setDesignationFilter}
+                onChange={handleDesignationChange}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
               />
@@ -624,27 +850,17 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
         </div>
       </div>
 
-      <div
-        ref={namesListRef}
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain border-t p-1",
-          listClassName
-        )}
-      >
-        <EmployeeFilterList
-          users={orderedUsers}
-          isChecked={isRowChecked}
-          onToggleUser={toggleRow}
-          onOnly={selectOnly}
-          soleSelectedId={checkedIds.length === 1 ? checkedIds[0] : null}
-        />
-
-        {orderedUsers.length === 0 && (
-          <p className="px-2 py-3 text-sm text-muted-foreground">
-            {elbritRoleLoading ? "Loading employees…" : "No employees found"}
-          </p>
-        )}
-      </div>
+      <EmployeeRowList
+        users={orderedUsers}
+        listRef={namesListRef}
+        className={listClassName}
+        isAllChecked={isAllChecked}
+        checkedIdSet={checkedIdSet}
+        soleSelectedId={checkedIds.length === 1 ? checkedIds[0] : null}
+        onToggle={toggleRow}
+        onOnly={selectOnly}
+        emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
+      />
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t p-2">
         <Button
@@ -810,7 +1026,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
                   />
                 ))}
                 {extraCount > 0 ? (
-                  <span className="-ml-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold text-muted-foreground ring-2 ring-white">
+                  <span className="relative -ml-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold text-muted-foreground ring-2 ring-white">
                     +{extraCount}
                   </span>
                 ) : null}
