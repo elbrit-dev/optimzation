@@ -8,7 +8,7 @@ import {
   PopoverTrigger,
 } from "@calendar/components/ui/popover";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
-import { Check, ChevronDown, Minus, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Minus } from "lucide-react";
 import {
   memo,
   startTransition,
@@ -58,6 +58,8 @@ function AllCheckbox({ state, onToggle }) {
 
 const MENU_MAX_HEIGHT = 288;
 const MENU_ROW_HEIGHT = 32;
+// On a phone every option is a 44 px finger target.
+const MENU_TOUCH_ROW_HEIGHT = 44;
 const MENU_EDGE_GAP = 12;
 
 /* A filter box with its own short list (designation, department).
@@ -71,8 +73,19 @@ const MENU_EDGE_GAP = 12;
    room; an option wraps to two lines rather than being cut. It sits above
    the rows, with its own scroll, and opens upward when there is no room
    below. Only one is open at a time (the parent holds which). An outside
-   press, Esc, or Tab away closes it; Esc closes only it, not the panel. */
-function FilterMenu({ name, label, allLabel, value, options, onChange, openMenu, setOpenMenu }) {
+   press, Esc, or Tab away closes it; Esc closes only it, not the panel.
+   `touch` (the phone sheet) makes the box and every option 44 px tall. */
+function FilterMenu({
+  name,
+  label,
+  allLabel,
+  value,
+  options,
+  onChange,
+  openMenu,
+  setOpenMenu,
+  touch = false,
+}) {
   const open = openMenu === name;
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
@@ -120,7 +133,8 @@ function FilterMenu({ name, label, allLabel, value, options, onChange, openMenu,
       const viewBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
       const below = viewBottom - rect.bottom - MENU_EDGE_GAP;
       const above = rect.top - viewTop - MENU_EDGE_GAP;
-      const wanted = Math.min(MENU_MAX_HEIGHT, (options.length + 1) * MENU_ROW_HEIGHT + 10);
+      const rowHeight = touch ? MENU_TOUCH_ROW_HEIGHT : MENU_ROW_HEIGHT;
+      const wanted = Math.min(MENU_MAX_HEIGHT, (options.length + 1) * rowHeight + 10);
       const up = below < wanted && above > below;
       setPlacement({
         up,
@@ -178,6 +192,7 @@ function FilterMenu({ name, label, allLabel, value, options, onChange, openMenu,
         }}
         className={cn(
           "flex h-9 w-full items-center justify-between gap-1 rounded-md border border-input bg-background px-2.5 text-sm shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          touch && "h-11",
           open && "ring-1 ring-ring",
           value === "all" ? "text-muted-foreground" : "font-medium text-foreground"
         )}
@@ -212,10 +227,15 @@ function FilterMenu({ name, label, allLabel, value, options, onChange, openMenu,
                 tabIndex={-1}
                 title={text}
                 onClick={() => choose(option)}
-                className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm leading-5 outline-none hover:bg-accent focus:bg-accent"
+                className={cn(
+                  "flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm leading-5 outline-none hover:bg-accent focus:bg-accent",
+                  touch && "min-h-11 items-center py-2"
+                )}
               >
                 <span className="line-clamp-2 min-w-0 flex-1 break-words">{text}</span>
-                {selected ? <Check className="mt-0.5 size-4 shrink-0" /> : null}
+                {selected ? (
+                  <Check className={touch ? "size-4 shrink-0" : "mt-0.5 size-4 shrink-0"} />
+                ) : null}
               </button>
             );
           })}
@@ -258,6 +278,7 @@ const EmployeeRow = memo(function EmployeeRow({
   showOnly,
   onToggle,
   onOnly,
+  touch,
 }) {
   return (
     <label className="group flex h-12 w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 text-left transition hover:bg-muted">
@@ -299,8 +320,9 @@ const EmployeeRow = memo(function EmployeeRow({
       </div>
 
       {/* "Only": just this person. Shown on hover (or keyboard focus);
-          always shown where there is no hover (touch screens). A button
-          inside the label does not tick the row's checkbox. */}
+          always shown where there is no hover (touch screens), and always
+          in the phone sheet, where it is a 44 px target. A button inside
+          the label does not tick the row's checkbox. */}
       {showOnly ? (
         <button
           type="button"
@@ -311,7 +333,11 @@ const EmployeeRow = memo(function EmployeeRow({
             event.stopPropagation();
             onOnly(user.id);
           }}
-          className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-accent hover:underline focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          className={
+            touch
+              ? "-mr-1 flex h-11 shrink-0 items-center rounded-md px-3 text-xs font-medium text-primary active:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              : "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-accent hover:underline focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          }
         >
           Only
         </button>
@@ -335,6 +361,7 @@ function EmployeeRowList({
   onToggle,
   onOnly,
   emptyText,
+  touch = false,
 }) {
   const [range, setRange] = useState({
     start: 0,
@@ -404,6 +431,7 @@ function EmployeeRowList({
                 showOnly={user.id !== soleSelectedId}
                 onToggle={onToggle}
                 onOnly={onOnly}
+                touch={touch}
               />
             ))}
           </div>
@@ -420,7 +448,15 @@ const EMPTY_ID_SET = new Set();
 // Ticks are sent to the calendar this long after the last one.
 const SEND_DELAY_MS = 300;
 
-export function UserSelect({ mode = "popover", onAddCalendar }) {
+/* mode:
+   "popover" (default) — the desktop header's button and its panel.
+   "inline"            — the panel on its own, always open.
+   "sheet"             — the panel filling a phone sheet (the eye button's
+                         bottom sheet, the Scheduler menu): 44 px targets,
+                         Done calls onDone. On a phone no button leaves the
+                         selection empty: "All" and "All departments" pick
+                         every person in the list by name, Clear leaves you. */
+export function UserSelect({ mode = "popover", onDone }) {
   const {
     users = [],
     usersLoading,
@@ -444,6 +480,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   // The scrolling names list, so Clear can take it back to the top.
   const namesListRef = useRef(null);
   const shouldForceSingleFallback = mode === "inline";
+  const isSheet = mode === "sheet";
 
   /* A TICK SHOWS AT ONCE; THE CALENDAR FOLLOWS LATER.
 
@@ -526,19 +563,6 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
 
   const isAllChecked = checkedIds.length === 0;
 
-  // The phone's viewer ("Clear filter" and its bin buttons): sent at once.
-  const toggleAll = () => {
-    const next = selectionRef.current.length === 0 ? [LOGGED_IN_USER.id] : [];
-    commitSelection(next, { now: true });
-  };
-
-  const toggleUser = (id) => {
-    const prev = selectionRef.current;
-    let next = prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id];
-    if (next.length === 0) next = [LOGGED_IN_USER.id];
-    commitSelection(next, { now: true });
-  };
-
   const scrollNamesToTop = () => {
     if (namesListRef.current) namesListRef.current.scrollTop = 0;
   };
@@ -617,6 +641,15 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
     [enrichedVisibleUsers]
   );
 
+  // "Everyone" for the All box and "All departments". The desktop sends an
+  // empty list (no filter). The phone sheet names every person in the list
+  // instead, so no button there leaves the selection empty; with nobody in
+  // the list it falls back to you.
+  const everyoneSelection = () => {
+    if (!isSheet) return [];
+    return allVisibleIds.length ? allVisibleIds : [LOGGED_IN_USER.id];
+  };
+
   const designationOptions = useMemo(() => {
     return [...new Set(enrichedVisibleUsers.map((user) => user.role).filter(Boolean))]
       .sort((left, right) => left.localeCompare(right));
@@ -635,7 +668,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
     scrollNamesToTop();
 
     if (dept === "all") {
-      const next = shouldForceSingleFallback ? [LOGGED_IN_USER.id] : [];
+      const next = shouldForceSingleFallback ? [LOGGED_IN_USER.id] : everyoneSelection();
       setPinnedIds(new Set(next));
       commitSelection(next);
       return;
@@ -701,9 +734,6 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   }, [checkedIdSet, checkedIds.length, enrichedVisibleUsers]);
   const shouldShowAllOption = enrichedVisibleUsers.length > 1;
 
-  const effectiveViewedCount = checkedIds.length || enrichedVisibleUsers.length;
-  const isViewerMode = mode === "mobile-viewer";
-
   const visibleCount = enrichedVisibleUsers.length;
   const selectedCount = isAllChecked ? visibleCount : checkedIds.length;
   // No filter (empty selection) means everyone is in view: every row shows
@@ -750,7 +780,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   // All ticked → back to just you (the same fallback as unticking the last
   // name). Dash or empty → everyone.
   const toggleAllRows = () => {
-    const next = allState === "all" ? [LOGGED_IN_USER.id] : [];
+    const next = allState === "all" ? [LOGGED_IN_USER.id] : everyoneSelection();
     setPinnedIds(new Set(next));
     commitSelection(next);
   };
@@ -782,14 +812,28 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
     else flushSend();
   };
 
+  // Done in the phone sheet: a change still waiting goes to the calendar
+  // now, then the sheet closes.
+  const finishSheet = () => {
+    setOpenMenu(null);
+    flushSend();
+    onDone?.();
+  };
+
   const hasDesignations = designationOptions.length > 0;
   const hasDepartments = departmentOptions.length > 0;
 
-  // Search, filters, the list and Clear / Done: the same in the popover and
-  // in the inline (non-popover) mode.
-  const renderPanel = ({ onDone, listClassName } = {}) => (
+  // Search, filters, the list and Clear / Done: the same panel in the
+  // popover, the inline mode and the phone sheet. `touch` (the sheet) makes
+  // every control a 44 px finger target; only the names list scrolls.
+  const renderPanel = ({ onDone: onPanelDone, listClassName, touch = false } = {}) => (
     <>
-      <div className="relative z-20 shrink-0 space-y-2 p-2 pb-1.5">
+      <div
+        className={cn(
+          "relative z-20 shrink-0 space-y-2 p-2 pb-1.5",
+          touch && "px-3 pb-1 pt-1"
+        )}
+      >
         <Input
           value={search}
           onChange={(event) => {
@@ -798,7 +842,8 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
           }}
           placeholder="Search employees…"
           aria-label="Search employees"
-          className="h-9"
+          // 16 px text on the phone: a smaller one makes iPhone zoom in.
+          className={touch ? "h-11 text-base md:text-base" : "h-9"}
         />
 
         {hasDesignations || hasDepartments ? (
@@ -818,6 +863,7 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
                 onChange={handleDesignationChange}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
+                touch={touch}
               />
             ) : null}
             {hasDepartments ? (
@@ -830,14 +876,25 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
                 onChange={handleDepartmentChange}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
+                touch={touch}
               />
             ) : null}
           </div>
         ) : null}
 
-        <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+        <div
+          className={cn(
+            "flex min-h-7 items-center justify-between gap-2 px-1",
+            touch && "min-h-11"
+          )}
+        >
           {shouldShowAllOption ? (
-            <label className="flex cursor-pointer select-none items-center gap-2.5 text-sm font-medium">
+            <label
+              className={cn(
+                "flex cursor-pointer select-none items-center gap-2.5 text-sm font-medium",
+                touch && "min-h-11 pr-6"
+              )}
+            >
               <AllCheckbox state={allState} onToggle={toggleAllRows} />
               All
             </label>
@@ -860,20 +917,33 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
         onToggle={toggleRow}
         onOnly={selectOnly}
         emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
+        touch={touch}
       />
 
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t p-2">
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-2 border-t p-2",
+          // Clear of the phone's home bar.
+          touch && "px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        )}
+      >
         <Button
           type="button"
           variant="ghost"
           size="sm"
+          className={touch ? "h-11 min-w-24 px-5 text-sm" : undefined}
           disabled={!canClear}
           onClick={clearSelection}
         >
           Clear
         </Button>
-        {onDone ? (
-          <Button type="button" size="sm" onClick={onDone}>
+        {onPanelDone ? (
+          <Button
+            type="button"
+            size="sm"
+            className={touch ? "h-11 min-w-24 px-5 text-sm" : undefined}
+            onClick={onPanelDone}
+          >
             Done
           </Button>
         ) : null}
@@ -882,6 +952,9 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
   );
 
   if (usersLoading) {
+    if (isSheet) {
+      return <p className="px-4 py-6 text-sm text-muted-foreground">Loading employees…</p>;
+    }
     return (
       <div className="w-full rounded-md border px-3 py-2 text-sm text-muted-foreground">
         Loading employees…
@@ -897,103 +970,11 @@ export function UserSelect({ mode = "popover", onAddCalendar }) {
     );
   }
 
-  if (isViewerMode) {
+  // The phone sheet: the panel fills the sheet, and only the names scroll.
+  if (isSheet) {
     return (
-      <div className="w-full rounded-lg bg-background">
-        <div className="flex items-start justify-between gap-3 px-2 pb-2 pt-1">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold">
-              Viewing {effectiveViewedCount} {effectiveViewedCount === 1 ? "calendar" : "calendars"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {checkedIds.length
-                ? "Selected employees shown below"
-                : "No employee filter applied"}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 px-2 text-xs"
-            disabled={checkedIds.length === 0}
-            onClick={toggleAll}
-          >
-            Clear filter
-          </Button>
-        </div>
-
-        {selectedUsers.length > 0 && (
-          <div className="space-y-1 px-2 pb-2">
-            {selectedUsers.map((user) => (
-              <div
-                key={user.id}
-                className="flex items-center gap-3 rounded-md border px-2 py-2"
-              >
-                <Avatar className="size-7 shrink-0">
-                  <AvatarImage
-                    src={user.picturePath ?? undefined}
-                    alt={user.name}
-                  />
-                  <AvatarFallback
-                    className={cn(
-                      "text-xs font-semibold text-white",
-                      getAvatarColorBySeed(user.name || user.id)
-                    )}
-                  >
-                    {getFirstLetters(user.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {user.name}
-                    {user.id === LOGGED_IN_USER.id ? (
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        (you)
-                      </span>
-                    ) : null}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {user.email}
-                  </p>
-                </div>
-
-                {/* Every row can be dropped, your own included — looking at a
-                    colleague's calendar should not force yours to stay in the
-                    view. Removing the last one falls back to your own calendar
-                    rather than an empty screen. */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0 text-red-600 hover:bg-red-50 hover:text-red-700"
-                  aria-label={`Stop viewing ${user.name}'s calendar`}
-                  title={`Stop viewing ${user.name}'s calendar`}
-                  onClick={() => toggleUser(user.id)}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Adding hands off to the scheduler sheet, which is the one place
-            people are picked — no second, smaller picker to keep in step. */}
-        {onAddCalendar ? (
-          <div className="px-2 pb-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 w-full justify-center text-xs"
-              onClick={onAddCalendar}
-            >
-              <Plus className="size-4" />
-              Add calendar
-            </Button>
-          </div>
-        ) : null}
+      <div className="flex min-h-0 w-full flex-1 flex-col">
+        {renderPanel({ onDone: finishSheet, touch: true })}
       </div>
     );
   }
