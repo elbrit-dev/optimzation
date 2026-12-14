@@ -62,7 +62,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
   const wide = useWide();
   const titleId = useId();
   const panelRef = useRef(null);
-  const { brand = "", tone = { bg: "#ccfbf1", fg: "#0f766e" }, init = "", list = [] } = product ?? {};
+  const { brand = "", tone = { bg: "#e6f2f1", fg: "#115e59" }, init = "", list = [], therapy = "" } = product ?? {};
   const [idx, setIdx] = useState(0);
   const [opening, setOpening] = useState(false);
 
@@ -84,6 +84,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
   const total = num(row?.total_stock) ?? 0;
   const st = stockOf(total);
   const comp = row?._comp || "";
+  const tags = row?._tags ?? [];
   const extras = useProductExtras();
   const extra = extraFor(extras, row?.item_name);
   const strip = stripLabel(extra?.strip);
@@ -118,6 +119,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
                     <i aria-hidden="true" />
                     {brand}
                   </span>
+                  {therapy ? <span className="pp-pill pp-type">{therapy}</span> : null}
                   <span className={`pp-pill pp-st pp-st--${st}`}>{STOCK_LABEL[st]}</span>
                   {strip ? <span className="pp-pill pp-grey" title={`${strip.slice(2)} per strip`}>Strip {strip}</span> : null}
                   {list.length > 1 ? <span className="pp-pill pp-grey">{list.length} variants</span> : null}
@@ -152,10 +154,18 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
                 <div><span>PTS</span><b>{money(row?.custom_last_pts)}</b></div>
               </div>
 
-              {comp ? (
+              {tags.length || comp ? (
                 <section className="pp-sec">
                   <h3 className="pp-h">{I.flask}Composition</h3>
-                  <p className="pp-comp">{comp}</p>
+                  {tags.length ? (
+                    <div className="pp-tags">
+                      {tags.map((t) => (
+                        <span key={t} className="pp-tag">{t}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="pp-comp">{comp}</p>
+                  )}
                 </section>
               ) : null}
 
@@ -231,6 +241,9 @@ const CSS = `
 .pp-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 9px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px rgba(18,52,59,.08);font-size:11.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .pp-pill>i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .pp-grey{background:#f1f4f6;color:#364153;box-shadow:none}
+.pp-type{background:#f0fdfa;color:#115e59;box-shadow:inset 0 0 0 1px #cfe6e3;letter-spacing:.02em}
+.pp-tags{display:flex;flex-wrap:wrap;gap:6px}
+.pp-tag{display:inline-flex;align-items:center;min-height:26px;padding:3px 10px;border-radius:7px;background:#f6f8fa;border:1px solid #e6eaee;color:#364153;font-size:12.5px;font-weight:600;line-height:1.3}
 .pp-st--ok{color:#15803d;background:#dcfce7;box-shadow:none}
 .pp-st--low{color:#b45309;background:#fef3c7;box-shadow:none}
 .pp-st--out{color:#b91c1c;background:#fee2e2;box-shadow:none}

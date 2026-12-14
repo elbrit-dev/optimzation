@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { erpGql, getToken } from "../lib/erp/client";
+import { THERAPIES, therapyOf } from "./productTherapy";
 
 /**
  * ProductStock — stock by warehouse, shared by the product popup
@@ -145,21 +146,38 @@ export function warehousesFrom(levels, scope) {
 
 /* ---------- strip size + batch prices ---------- */
 
-const EXTRAS_QUERY = `query ProductExtras {
+/* Therapy area: Item.custom_therapy_area (a Select, added 14 Dec 2026) when
+   it is set; otherwise worked out from the ERP texts (productTherapy.js).
+   Where GraphQL does not know the field yet (not created on that ERP, or its
+   schema cache not cleared), the query is asked again without it. */
+const extrasQuery = (withArea) => `query ProductExtras {
   Items(first: 500, filter: [{fieldname: "item_group", operator: EQ, value: "Products"}, {fieldname: "disabled", operator: EQ, value: "0"}]) {
-    edges { node { item_name fsl_box fsl_packing custom_price_table { batch__name pts ptr mrp month } } }
+    edges { node { item_name fsl_box fsl_packing${withArea ? " custom_therapy_area" : ""} custom_therapeutic_class kly_target_doc whg_composition custom_price_table { batch__name pts ptr mrp month } } }
   }
 }`;
 const keyOf = (name) => String(name ?? "").trim().toUpperCase();
+const AREAS = new Set(THERAPIES);
 let extrasLoad = null;
 function loadExtras() {
   if (!extrasLoad) {
-    extrasLoad = erpGql(EXTRAS_QUERY)
+    extrasLoad = erpGql(extrasQuery(true))
+      .catch((err) => {
+        if (/custom_therapy_area/.test(String(err?.message ?? err))) return erpGql(extrasQuery(false));
+        throw err;
+      })
       .then((d) => {
         const m = new Map();
         for (const e of d?.Items?.edges ?? []) {
           const n = e?.node;
-          if (n?.item_name) m.set(keyOf(n.item_name), { strip: num(n.fsl_box), strips: num(n.fsl_packing), prices: n.custom_price_table ?? [] });
+          if (n?.item_name)
+            m.set(keyOf(n.item_name), {
+              strip: num(n.fsl_box),
+              strips: num(n.fsl_packing),
+              prices: n.custom_price_table ?? [],
+              therapy: AREAS.has(n.custom_therapy_area)
+                ? n.custom_therapy_area
+                : therapyOf({ cls: n.custom_therapeutic_class, comp: n.whg_composition, targets: n.kly_target_doc }),
+            });
         }
         return m;
       })
@@ -176,7 +194,8 @@ export function useProductExtras() {
   const [map, setMap] = useState(null);
   useEffect(() => {
     let live = true;
-    loadExtras().then((m) => { if (live) setMap(m); }).catch(() => {});
+    // An empty map on failure: "read, nothing found", so nothing waits on it forever.
+    loadExtras().then((m) => { if (live) setMap(m); }).catch(() => { if (live) setMap(new Map()); });
     return () => { live = false; };
   }, []);
   return map;

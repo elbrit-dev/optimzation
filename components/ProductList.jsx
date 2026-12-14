@@ -3,6 +3,7 @@ import { TableOperationsContext } from "@/app/datatable/contexts/TableOperations
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "./ProductCard";
 import { STOCK_LABEL, cleanComp, extraFor, money, stockOf, stripLabel, useProductExtras, useStockScope, warehousesFrom } from "./ProductStock";
+import { OTHERS, THERAPIES, brandTherapy, compTags, therapyOf } from "./productTherapy";
 
 /**
  * ProductList — the Product page's catalogue, drawn like the Doctor list
@@ -11,13 +12,19 @@ import { STOCK_LABEL, cleanComp, extraFor, money, stockOf, stripLabel, useProduc
  *
  * WHERE IT GOES: straight inside the Items "DataProvider (Views)" (header
  * hidden), BEFORE its views. It draws:
- *   - the top bar: search box (brand, product or composition) and, in the
- *     Table view, the list engine's own Filter / Sort button;
- *   - the stock chips (All / In stock / Low / Out), counted per product;
+ *   - the top bar: search box (brand, product or composition) with the stock
+ *     select (All / In stock / Low / Out) at its end and, in the Table view,
+ *     the list engine's own Filter / Sort button;
+ *   - the therapy chips (All / Diabetes / Cardiac / Ortho / Gyno…, see
+ *     productTherapy.js), counted per product, only the areas there are;
  *   - the view row: "N brands · M products" and the Cards | Table switch;
  *   - in the Cards view, one card per brand: initials tile, brand, its
- *     composition, the variant pills, stock and the MRP / PTR / PTS strip.
+ *     therapy area, the composition as one line of scrolling tags, the
+ *     variant pills, stock and the MRP / PTR / PTS strip.
  *     On a phone the brands sit under sticky letters with an A to Z rail.
+ *
+ * Colour: one teal for everything that is the product's own (tile, area,
+ * selected pill/chip), greys for the rest; green / amber / red only say stock.
  *
  * The rows are the provider's raw rows (all products load at once, ~400 at
  * most), searched and filtered here. In the Table view the term goes to the
@@ -30,21 +37,14 @@ import { STOCK_LABEL, cleanComp, extraFor, money, stockOf, stripLabel, useProduc
 
 const PHONE = "(max-width: 767px)";
 
-const TONES = [
-  { bg: "#ccfbf1", fg: "#0f766e" },
-  { bg: "#cffafe", fg: "#0e7490" },
-  { bg: "#d1fae5", fg: "#047857" },
-  { bg: "#e0f2fe", fg: "#0369a1" },
-  { bg: "#ecfccb", fg: "#4d7c0f" },
-  { bg: "#fef3c7", fg: "#b45309" },
-];
+/* One tone for every brand (was six hashed hues): the tile, the popup and the
+   product page's header all draw from it. */
+const TONE = { bg: "#e6f2f1", fg: "#115e59" };
 
 const toList = (v) => (Array.isArray(v) ? v : v == null ? [] : typeof v === "object" ? Object.values(v) : []);
 
-export function toneFor(name) {
-  let h = 0;
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return TONES[h % TONES.length];
+export function toneFor() {
+  return TONE;
 }
 
 export function initials(brand) {
@@ -67,6 +67,7 @@ function toProducts(rows, scope) {
       custom_last_pts: r.custom_last_pts,
       whg_composition: r.whg_composition,
       _comp: cleanComp(r.whg_composition),
+      _tags: compTags(r.whg_composition, r.brand__name),
       total_stock: total,
       warehouses,
       _stock: stockOf(total),
@@ -74,8 +75,9 @@ function toProducts(rows, scope) {
   });
 }
 
-/** Products -> brands (A to Z), variants in pill order. */
-function toBrands(products) {
+/** Products -> brands (A to Z), variants in pill order, each brand's therapy
+ *  area (from the extras' ERP texts; the composition alone until they load). */
+function toBrands(products, extras) {
   const map = new Map();
   for (const p of products) {
     const brand = String(p.brand__name || "").trim() || "Other";
@@ -90,7 +92,9 @@ function toBrands(products) {
         .sort((a, b) => compareVariantSortKeys(parseVariantSortKey(a.label), parseVariantSortKey(b.label)));
       const comps = [...new Set(items.map((i) => i._comp).filter(Boolean))];
       const letter = /[A-Z]/.test(brand[0]?.toUpperCase()) ? brand[0].toUpperCase() : "#";
-      return { brand, letter, variants, composition: comps[0] || "", tone: toneFor(brand), init: initials(brand) };
+      const therapy = brandTherapy(items.map((i) => extraFor(extras, i.item_name)?.therapy ?? therapyOf({ comp: i.whg_composition })));
+      const tags = items.find((i) => i._tags.length)?._tags ?? [];
+      return { brand, letter, variants, composition: comps[0] || "", tags, therapy, tone: toneFor(brand), init: initials(brand) };
     });
 }
 
@@ -151,6 +155,11 @@ const Icon = {
       <path d="m8.5 8.5 7 7" />
     </svg>
   ),
+  down: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  ),
   chev: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m9 6 6 6-6 6" />
@@ -175,8 +184,10 @@ function BrandCard({ b, onOpen, extras }) {
       startIdx: Math.max(0, b.allV.findIndex((x) => x.row === active)),
       tone: b.tone,
       init: b.init,
+      therapy: b.therapy,
     });
   const st = active?._stock ?? "ok";
+  const tags = active?._tags?.length ? active._tags : b.tags;
   // Units in one strip of the variant on show ("1×15"), from useProductExtras.
   const strip = stripLabel(extraFor(extras, active?.item_name)?.strip);
   return (
@@ -203,9 +214,9 @@ function BrandCard({ b, onOpen, extras }) {
             <h3 className="pl-name" title={b.brand}>{b.brand}</h3>
             {strip ? <span className="pl-strip" title={`${strip.slice(2)} per strip`}>{strip}</span> : null}
           </div>
-          {/* In full: the composition is what a rep reads the card for. */}
-          <p className="pl-comp">
-            {active?._comp || b.composition || `${b.all.length} ${b.all.length === 1 ? "product" : "products"}`}
+          <p className="pl-meta">
+            <span className="pl-type">{b.therapy}</span>
+            {b.all.length > 1 ? <span>{b.all.length} variants</span> : null}
           </p>
         </div>
         <div className={`pl-stock pl-stock--${st}`}>
@@ -214,6 +225,18 @@ function BrandCard({ b, onOpen, extras }) {
             {st === "ok" ? "In stock" : st === "low" ? "Low" : "Out"}
           </span>
         </div>
+      </div>
+
+      {/* One line on every card, scrolling sideways when it is long, so all
+          cards keep one height. */}
+      <div className="pl-tags" aria-label="Composition">
+        {tags.length ? (
+          tags.map((t) => (
+            <span key={t} className="pl-tag">{t}</span>
+          ))
+        ) : (
+          <span className="pl-tag pl-tag--none">Composition not added</span>
+        )}
       </div>
 
       {many ? (
@@ -316,21 +339,46 @@ export default function ProductList({ onOpen, className }) {
   const view = views?.activeView ?? "cards";
   const [term, setTerm] = useState("");
   const [stock, setStock] = useState("all");
+  const [area, setArea] = useState("all");
   const [activeLetter, setActiveLetter] = useState(null);
   const listRef = useRef(null);
 
   const raw = list?.rawData;
   const products = useMemo(() => toProducts(raw, scope), [raw, scope]);
+  const allBrands = useMemo(() => toBrands(products, extras), [products, extras]);
+
+  // Each filter counts under the other: the stock select's numbers are for
+  // the chosen area, the area chips' for the chosen stock.
   const counts = useMemo(() => {
-    const c = { all: products.length, ok: 0, low: 0, out: 0 };
-    for (const p of products) c[p._stock] += 1;
+    const c = { all: 0, ok: 0, low: 0, out: 0 };
+    for (const b of allBrands) {
+      if (area !== "all" && b.therapy !== area) continue;
+      for (const v of b.variants) {
+        c.all += 1;
+        c[v.row._stock] += 1;
+      }
+    }
     return c;
-  }, [products]);
+  }, [allBrands, area]);
+  const areas = useMemo(() => {
+    const n = new Map();
+    let all = 0;
+    for (const b of allBrands) {
+      const k = b.variants.filter((v) => stock === "all" || v.row._stock === stock).length;
+      all += k;
+      n.set(b.therapy, (n.get(b.therapy) ?? 0) + k);
+    }
+    const list = [...n.entries()]
+      .filter(([id, k]) => k > 0 || id === area)
+      .sort((a, b) => (a[0] === OTHERS) - (b[0] === OTHERS) || b[1] - a[1] || THERAPIES.indexOf(a[0]) - THERAPIES.indexOf(b[0]))
+      .map(([id, k]) => ({ id, label: id, n: k }));
+    return [{ id: "all", label: "All", n: all }, ...list];
+  }, [allBrands, stock, area]);
 
   const brands = useMemo(() => {
     const q = term.trim().toLowerCase();
-    const all = toBrands(products);
-    return all
+    return allBrands
+      .filter((b) => area === "all" || b.therapy === area)
       .map((b) => {
         const brandHit = q && b.brand.toLowerCase().includes(q);
         const variants = b.variants.filter(
@@ -344,7 +392,7 @@ export default function ProductList({ onOpen, className }) {
         return { ...b, all: b.variants.map((v) => v.row), allV: b.variants, variants };
       })
       .filter((b) => b.variants.length > 0);
-  }, [products, term, stock]);
+  }, [allBrands, term, stock, area]);
 
   const shown = useMemo(() => brands.reduce((s, b) => s + b.variants.length, 0), [brands]);
   const groups = useMemo(() => {
@@ -403,14 +451,17 @@ export default function ProductList({ onOpen, className }) {
     !!list && (list.executingQuery === true || Boolean(list.isLoading) || list.isRevalidating === true);
   // Not before the reader's divisions are known: every card would flash "Out".
   const loading = !scope.ready || (products.length === 0 && (busy || !list || raw === undefined));
-  const filtering = term.trim() !== "" || stock !== "all";
+  const filtering = term.trim() !== "" || stock !== "all" || area !== "all";
+  // The areas need the extras' ERP texts: no chips until they are read.
+  const areasLoading = loading || extras === null;
 
-  const chips = [
-    { id: "all", label: "All", n: counts.all },
+  const stockOpts = [
+    { id: "all", label: "All stock", n: counts.all },
     { id: "ok", label: "In stock", n: counts.ok },
-    { id: "low", label: "Low", n: counts.low },
+    { id: "low", label: "Low stock", n: counts.low },
     { id: "out", label: "Out of stock", n: counts.out },
   ];
+  const stockNow = stockOpts.find((o) => o.id === stock) ?? stockOpts[0];
 
   return (
     <div className={`pl${className ? ` ${className}` : ""}`}>
@@ -434,6 +485,26 @@ export default function ProductList({ onOpen, className }) {
                 {Icon.x}
               </button>
             ) : null}
+            {view === "cards" ? (
+              // The phone's own picker opens over the box; the face shows the choice.
+              <span className={`pl-sel pl-sel--${stock}`}>
+                {stock !== "all" ? <i aria-hidden="true" /> : null}
+                <span>{phone && stock === "all" ? "Stock" : stockNow.label}</span>
+                {Icon.down}
+                <select
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                  disabled={loading}
+                  aria-label="Stock"
+                >
+                  {stockOpts.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}{loading ? "" : ` (${o.n.toLocaleString("en-IN")})`}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            ) : null}
           </label>
           {view === "table" && typeof list?.openFilterSortSidebar === "function" ? (
             <button
@@ -448,21 +519,21 @@ export default function ProductList({ onOpen, className }) {
           ) : null}
         </div>
         {view === "cards" ? (
-          <div className="pl-chips" role="group" aria-label="Stock">
-            {chips.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`pl-chip pl-chip--${c.id}`}
-                aria-pressed={stock === c.id}
-                onClick={() => setStock(stock === c.id && c.id !== "all" ? "all" : c.id)}
-                disabled={loading}
-              >
-                {c.id !== "all" ? <i aria-hidden="true" /> : null}
-                {c.label}
-                <b>{loading ? "…" : c.n.toLocaleString("en-IN")}</b>
-              </button>
-            ))}
+          <div className="pl-chips" role="group" aria-label="Therapy area">
+            {areasLoading
+              ? [56, 84, 72, 64, 60].map((w, i) => <span key={i} className="pl-chip pl-chip--sk pl-sk" style={{ width: w }} aria-hidden="true" />)
+              : areas.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="pl-chip"
+                    aria-pressed={area === c.id}
+                    onClick={() => setArea(area === c.id && c.id !== "all" ? "all" : c.id)}
+                  >
+                    {c.label}
+                    <b>{c.n.toLocaleString("en-IN")}</b>
+                  </button>
+                ))}
           </div>
         ) : null}
       </div>
@@ -506,6 +577,7 @@ export default function ProductList({ onOpen, className }) {
                   <span className="pl-sk" style={{ width: "80%", height: 10, marginTop: 8 }} />
                 </div>
               </div>
+              <span className="pl-sk" style={{ width: "70%", height: 24 }} />
               <span className="pl-sk" style={{ width: "40%", height: 24, borderRadius: 999 }} />
               <span className="pl-sk" style={{ width: "100%", height: 34 }} />
             </div>
@@ -521,6 +593,7 @@ export default function ProductList({ onOpen, className }) {
               onClick={() => {
                 setTerm("");
                 setStock("all");
+                setArea("all");
               }}
             >
               Clear search and filter
@@ -540,7 +613,7 @@ export default function ProductList({ onOpen, className }) {
                   </span>
                 </div>
                 {g.brands.map((b) => (
-                  <BrandCard key={`${b.brand}|${term}|${stock}`} b={b} onOpen={onOpen} extras={extras} />
+                  <BrandCard key={`${b.brand}|${term}|${stock}|${area}`} b={b} onOpen={onOpen} extras={extras} />
                 ))}
               </section>
             ))}
@@ -574,15 +647,20 @@ const CSS = `
 .pl-chips{display:flex;gap:6px;margin-top:12px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pl-chips::-webkit-scrollbar{display:none}
 .pl-chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid #e5e7eb;background:#fff;color:#364153;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .18s,border-color .18s,color .18s,transform .12s}
-.pl-chip>b{font-weight:700;color:var(--pl-ink);font-variant-numeric:tabular-nums}
-.pl-chip>i{width:7px;height:7px;border-radius:50%}
-.pl-chip--ok>i{background:#16a34a}.pl-chip--low>i{background:#f59e0b}.pl-chip--out>i{background:#dc2626}
+.pl-chip>b{font-weight:600;color:var(--pl-mut);font-variant-numeric:tabular-nums}
 .pl-chip:active{transform:scale(.97)}
 .pl-chip[aria-pressed="true"]{background:var(--pl-p);border-color:var(--pl-p);color:#fff;box-shadow:0 6px 14px -8px rgba(15,118,110,.7)}
-.pl-chip[aria-pressed="true"]>b{color:#fff}
-.pl-chip[aria-pressed="true"]>i{box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-.pl-chip:disabled{cursor:default}
+.pl-chip[aria-pressed="true"]>b{color:rgba(255,255,255,.85)}
+.pl-chip--sk{height:28px;padding:0;border:0;border-radius:999px}
 .pl-chip:focus-visible,.pl-seg button:focus-visible,.pl-card:focus-visible,.pl-var:focus-visible,.pl-fbtn:focus-visible{outline:2px solid var(--pl-p);outline-offset:2px}
+.pl-sel{position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 9px 0 11px;border-radius:8px;background:#fff;border:1px solid #e3e7eb;color:var(--pl-ink);font-size:12.5px;font-weight:600;white-space:nowrap;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.pl-sel>svg{flex:none;color:#6a7282}
+.pl-sel>i{width:7px;height:7px;border-radius:50%}
+.pl-sel--ok>i{background:#16a34a}.pl-sel--low>i{background:#f59e0b}.pl-sel--out>i{background:#dc2626}
+.pl-sel>select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}
+.pl-sel>select:disabled{cursor:default}
+.pl-sel:focus-within{border-color:var(--pl-p);box-shadow:0 0 0 2px rgba(15,118,110,.18)}
+@media (hover:hover){.pl-sel:hover{border-color:#b7d9d5}}
 .pl-vrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 10px;min-height:30px}
 .pl-note{display:flex;align-items:center;gap:6px;min-width:0;margin:0;font-size:12.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-note>svg{flex:none;color:var(--pl-p)}
@@ -606,13 +684,19 @@ const CSS = `
 .pl-nrow{display:flex;align-items:center;gap:7px;min-width:0}
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
-.pl-comp{margin:3px 0 0;font-size:12px;font-weight:500;line-height:1.35;color:var(--pl-mut);overflow-wrap:anywhere}
+.pl-meta{display:flex;align-items:center;gap:8px;min-width:0;margin:4px 0 0;font-size:11.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap}
+.pl-type{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cfe6e3;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;padding-top:2px}
-.pl-stock>span{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
-.pl-stock>span>i{width:6px;height:6px;border-radius:50%;background:currentColor}
-.pl-stock--ok>span{background:#dcfce7;color:#15803d}
-.pl-stock--low>span{background:#fef3c7;color:#b45309}
-.pl-stock--out>span{background:#fee2e2;color:#b91c1c}
+.pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
+.pl-stock>span>i{width:6px;height:6px;border-radius:50%}
+.pl-stock--ok>span{background:#f3f5f7;color:#364153}.pl-stock--ok>span>i{background:#16a34a}
+.pl-stock--low>span{background:#fef3c7;color:#b45309}.pl-stock--low>span>i{background:#f59e0b}
+.pl-stock--out>span{background:#fee2e2;color:#b91c1c}.pl-stock--out>span>i{background:#dc2626}
+.pl-tags{display:flex;gap:6px;margin:0 -14px;padding:0 14px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 24px),transparent)}
+.pl-tags::-webkit-scrollbar{display:none}
+.pl-tag{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:6px;background:#f6f8fa;border:1px solid #e6eaee;color:#364153;font-size:11.5px;font-weight:600;white-space:nowrap}
+.pl-tag:last-child{margin-right:10px}
+.pl-tag--none{background:transparent;border-style:dashed;color:#99a1af;font-weight:500}
 .pl-vars{display:flex;flex-wrap:wrap;gap:6px}
 .pl-var{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;border:1px solid #dfe5ea;background:#fff;color:#364153;font-size:12.5px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s,border-color .16s,color .16s}
 .pl-var--out{color:#9aa3af;text-decoration:line-through;text-decoration-color:rgba(185,28,28,.5)}
