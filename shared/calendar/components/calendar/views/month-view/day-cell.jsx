@@ -138,6 +138,8 @@ export function DayCell({
     <motion.div
       className={cn(
         "flex h-full flex-col gap-1 border-l border-t transition-colors",
+        // Phone: the "+N more" tap area below stays inside its own day.
+        isMobile && "overflow-hidden",
         isSunday(date) && "border-l-0",
         currentMonth && !isSelected && "lg:hover:bg-muted/40",
         holiday && !isSelected && HOLIDAY_STYLES.wash,
@@ -243,7 +245,12 @@ export function DayCell({
                 setSelectedDate(date);
                 setEventListDate(date);
               }}
-              className="px-1 text-[8px] leading-[8px] lg:text-xs font-semibold text-muted-foreground hover:text-foreground pointer-events-auto"
+              className={cn(
+                "px-1 text-[8px] leading-[8px] lg:text-xs font-semibold text-muted-foreground hover:text-foreground pointer-events-auto",
+                // Phone: the label stays small, but the tap area is 44 x 44 px,
+                // from the label down (not up over the event above it).
+                isMobile && "relative after:absolute after:left-0 after:top-0 after:h-11 after:w-11 after:content-['']"
+              )}
             >
               +{hiddenEventsCount} more
             </button>
@@ -254,6 +261,7 @@ export function DayCell({
   ), [
     date,
     day,
+    isMobile,
     currentMonth,
     cellEvents,
     isLeaveDay,
