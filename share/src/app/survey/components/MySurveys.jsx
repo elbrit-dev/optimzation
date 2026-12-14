@@ -152,7 +152,7 @@ export function ProgressBlock({ p, due, empty = 'Nothing sent yet' }) {
 
 /* ---------------------------------------------------------------- the home card */
 
-export function SurveyUpdates({ api, className }) {
+export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', desk = false }) {
   const [state, setState] = useState(null); /* { team, items, due } */
   /* 13 Dec 2026: your issues' bubble (red: needs you · green: resolved, not read) on the card */
   const tk = useTickets(api, { every: 30000 }).data;
@@ -181,22 +181,61 @@ export function SurveyUpdates({ api, className }) {
   }, [api]);
   if (!state || !state.items.length) return null;
   const p = progressOf(state.items);
+  const bubble = (() => {
+    /* only the surveys on this card: a closed survey's issue would be a number with nowhere to go */
+    const liveIds = new Set(state.items.map((x) => x.s?.campaign).filter(Boolean));
+    const its = (tk?.items || []).filter((t) => liveIds.has(t.campaign));
+    return state.team ? issueBubble(its.filter((t) => t.role === 'manager'), { team: true }) : issueBubble(mineOnly(its));
+  })();
+  const go = () => Router.push(state.team ? '/survey/team' : '/survey/mine');
+  /* 14 Dec 2026 (user: "a widget, beside Settle"): the home page's widget row -- the same eyebrow and card as Settle
+     (12px caps over a white card, 520px wide on a big screen), the numbers in one line and a thin bar */
+  if (variant === 'widget') {
+    /* 14 Dec 2026 (user: "a widget like Settle, aligned"): Settle's own shape -- 12px caps over a 60px white card, a small
+       label then one bold value, and how far it is as a light fill (sent / approved / waiting for a manager, of all) */
+    const sentN = p.bar.filter((b) => ['approved', 'done', 'waiting', 'formsDone', 'found', 'notfound'].includes(b.k)).reduce((a, b) => a + b.n, 0);
+    const pct = Math.min(100, Math.round((sentN / p.total) * 100));
+    const needN = (p.bar.find((b) => b.k === 'need') || {}).n || 0;
+    const main = p.hasRx ? `${fmt(p.photos)} ${plural(p.photos, 'prescription')}` : `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}`;
+    const sub = [p.hasRx ? `${fmt(p.doctors)} ${plural(p.doctors, 'doctor')}` : '', p.hasRx && p.hasForms ? `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}` : '', needN ? `${fmt(needN)} need you` : ''].filter(Boolean).join(' · ');
+    return (
+      <section aria-label="Surveys" className={cx('flex min-w-0 flex-col gap-2', className)} style={{ padding: `14px ${pad} 0` }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#5b6576' }}>
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#2563eb' }} />
+          Surveys · {state.items.length} live
+        </span>
+        <button
+          type="button"
+          onClick={go}
+          aria-label={`Surveys${state.team ? ', your team' : ''}: ${main}${sub ? `, ${sub}` : ''}, ${pct}% sent${state.due ? `. ${dueLabel(state.due)}` : ''}${bubble ? `. ${bubble.label}` : ''}. Open`}
+          className="relative flex min-h-[60px] w-full items-center gap-2.5 text-left outline-none transition-[box-shadow] duration-200 hover:shadow-[0_0_0_1px_#cfd4dc] focus-visible:ring-2 focus-visible:ring-brand-fill"
+          style={{ borderRadius: 14, boxShadow: '0 0 0 1px #e4e7ec', padding: '0 10px 0 14px', background: `linear-gradient(90deg, rgba(37,99,235,.08) ${pct}%, #fff ${pct}%)` }}
+        >
+          <Bubble b={bubble} className="absolute -right-1.5 -top-1.5" />
+          <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+            <span className="flex min-w-0 items-center gap-1.5" style={{ fontSize: 12.5, fontWeight: 600, color: '#5b6576' }}>
+              <Icon name="chart-bar" size="15px" className="shrink-0 text-brand-text" />
+              <span className="min-w-0 truncate">{state.team ? 'Your team' : 'Your progress'}</span>
+            </span>
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="shrink-0 whitespace-nowrap tabular-nums" style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em', color: '#0b1220' }}>{main}</span>
+              {sub ? <span className="min-w-0 truncate" style={{ fontSize: 12, color: needN ? '#b54708' : '#8a93a3' }}>{sub}</span> : null}
+            </span>
+          </span>
+          {state.due ? <span className="shrink-0 rounded-full border border-warning-border bg-warning-wash px-2 py-px text-11 font-semibold text-warning-text">{dueLabel(state.due)}</span> : null}
+          <Icon name="chevron-right" size="var(--fs-12, 12px)" className="shrink-0 text-ds-muted" />
+        </button>
+      </section>
+    );
+  }
   return (
     <section aria-label="Surveys" className={cx('flex w-full min-w-0 self-stretch px-4 pb-3', className)}>
       <button
         type="button"
-        onClick={() => Router.push(state.team ? '/survey/team' : '/survey/mine')}
+        onClick={go}
         className="relative flex w-full flex-col gap-2.5 rounded-2xl border border-line bg-surface px-3.5 py-3 text-left shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-transform active:scale-[0.99]"
       >
-        <Bubble
-          b={(() => {
-            /* only the surveys on this card: a closed survey's issue would be a number with nowhere to go */
-            const live = new Set(state.items.map((x) => x.s?.campaign).filter(Boolean));
-            const its = (tk?.items || []).filter((t) => live.has(t.campaign));
-            return state.team ? issueBubble(its.filter((t) => t.role === 'manager'), { team: true }) : issueBubble(mineOnly(its));
-          })()}
-          className="absolute -right-1.5 -top-1.5"
-        />
+        <Bubble b={bubble} className="absolute -right-1.5 -top-1.5" />
         <span className="flex items-center gap-2">
           <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand-text">
             <Icon name="chart-bar" size="var(--fs-12, 12px)" />

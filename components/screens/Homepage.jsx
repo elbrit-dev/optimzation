@@ -42,11 +42,11 @@ function Home() {
         surveyHref="/survey"
         surveys
       />
-      {surveyApi ? <SurveyUpdates api={surveyApi} className="mt-3" /> : null}
       <div className={`all ${sty.freeBox}`}>
         <HomeOverview
           className={sty.homeOverview}
           claimsPath="/claims"
+          widgets={surveyApi ? ({ pad, desk }) => <SurveyUpdates api={surveyApi} variant="widget" pad={pad} desk={desk} /> : null}
           isMineStockist={isMineStockist}
           onOpenClaims={() => router.push('/claims')}
           onOpenPrimary={() => router.push('/primary')}
