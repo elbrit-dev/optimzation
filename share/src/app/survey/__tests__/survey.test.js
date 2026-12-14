@@ -48,6 +48,7 @@ describe('surveys and circles', () => {
     expect(shortName('Rx audit — vascular range')).toBe('Rx audit');
     expect(shortName('Secondary statement — October')).toBe('Secondary');
     expect(shortName('Pharmacovigilance')).toBe('Pharmacovi…');
+    expect(shortName('OPD - CALBRIT 60K')).toBe('OPD CALBRIT');
   });
 
   it('gives two circles with the same short name names that tell them apart', () => {
