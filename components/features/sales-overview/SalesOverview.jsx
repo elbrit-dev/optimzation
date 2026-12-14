@@ -178,30 +178,47 @@ function TodayStrip({ today, needPerDay, fm, onOpen }) {
   );
 }
 
-/* One unit: a team, or an HQ inside it (`hq` set). Value against target,
-   the bar, then the page's figures; each part opens its drawer. */
-function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, children = null, wide = false, onOpen, fm }) {
+/* One unit: a team, or an HQ inside it (`hq` set).
+   Closed (the user, 14 Dec 2026): name, value against target, a thin bar and
+   one line of Gross / Returns / Offers. Tapping the card opens it: the full
+   Sales / Returns / Offers rows with room to read, each opening its drawer,
+   and for a team its HQ cards. Secondary has no detail rows: a team opens its
+   HQ cards, an HQ opens its drawer. */
+function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, children = null, wide = false, onOpen, onToggle = null, isOpen = false, fm }) {
   const K = KINDS[kind];
   const m = K.main(row), t = pick(row, 'target_value'), a = ratio(m, t);
+  const figs = kind === 'primary'
+    ? [
+      { l: 'Gross', t: fm(pick(row, 'gross_primary')), c: GREEN, drawer: 'sales' },
+      { l: 'Returns', t: fm(pick(row, 'credit_note')), c: pick(row, 'credit_note') < 0 ? RED : undefined, drawer: 'returns' },
+      { l: 'Offers', t: fm(offers(row)), drawer: 'offers' },
+    ]
+    : K.cols.map((c) => { const v = c.v(row, fm); return c.raw ? { l: c.l, t: v.t, c: v.c } : { l: c.l, t: v }; });
+  const showDetail = kind === 'primary' && isOpen;
   return (
     <article className={`${sty.card} ${nested ? sty.cardNested : ''} ${wide ? sty.cardWide : ''}`}>
-      <button type="button" className={sty.cardBody} onClick={() => onOpen?.(dept, hq)}>
-        <span className={sty.cardHead}>{title}</span>
+      <button type="button" className={sty.cardBody} aria-expanded={onToggle ? isOpen : undefined}
+        onClick={() => (onToggle ? onToggle() : onOpen?.(dept, hq))}>
+        <span className={sty.cardHead}>
+          {title}
+          {onToggle && <span className={sty.cardChevron} aria-hidden="true">{isOpen ? '▴' : '▾'}</span>}
+        </span>
         <span className={sty.cardMain}>
           <span className={sty.cardValue} style={m < 0 ? { color: RED } : undefined}>{fm(m)}</span>
           <span className={sty.cardOf}>{t ? `of ${fm(t)}` : K.mainLabel}</span>
+          <b className={sty.cardPct} style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b>
         </span>
-        <span className={sty.cardBar}><Bar r={a} /><b style={{ color: a < 0 ? RED : TEXT }}>{pct(a)}</b></span>
+        <span className={sty.cardBar}><Bar r={a} thin /></span>
       </button>
-      {kind === 'primary' ? (
-        <div className={sty.cardRows}>
+      {showDetail ? (
+        <div className={sty.detail}>
           {SECTIONS.map((s) => (
-            <button type="button" key={s.name} className={sty.cardRow} onClick={() => onOpen?.(dept, hq, s.drawer)}>
-              <span className={sty.rowName} style={{ color: s.color }}>{s.name}</span>
+            <button type="button" key={s.name} className={sty.detailRow} onClick={() => onOpen?.(dept, hq, s.drawer)}>
+              <span className={sty.detailName} style={{ color: s.color }}>{s.name}</span>
               {s.items.map(([l, k]) => {
                 const v = pick(row, k);
                 return (
-                  <span key={k} className={sty.rowCell}>
+                  <span key={k} className={sty.detailCell}>
                     <span className={sty.rowLabel}>{l}</span>
                     <b style={{ color: itemColor(s, v) }}>{fm(v)}</b>
                   </span>
@@ -212,15 +229,12 @@ function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, chil
         </div>
       ) : (
         <div className={sty.cardFigs}>
-          {K.cols.map((c) => {
-            const v = c.v(row, fm);
-            return (
-              <button type="button" key={c.l} className={sty.cardFig} onClick={() => onOpen?.(dept, hq, c.drawer)}>
-                <span className={sty.rowLabel}>{c.l}</span>
-                <b style={c.raw ? { color: v.c } : undefined}>{c.raw ? v.t : v}</b>
-              </button>
-            );
-          })}
+          {figs.map((f) => (
+            <button type="button" key={f.l} className={sty.cardFig} onClick={() => onOpen?.(dept, hq, f.drawer)}>
+              <span className={sty.rowLabel}>{f.l}</span>
+              <b style={f.c ? { color: f.c } : undefined}>{f.t}</b>
+            </button>
+          ))}
         </div>
       )}
       {children}
@@ -228,32 +242,36 @@ function UnitCard({ kind, dept, hq = undefined, title, row, nested = false, chil
   );
 }
 
+/* An HQ card: on Primary it opens its own detail rows; on Secondary it opens
+   its drawer. */
+function HqCard({ kind, dept, h, onOpen, fm }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <UnitCard nested kind={kind} dept={dept} hq={h.label} row={h.row} onOpen={onOpen} fm={fm}
+      isOpen={open} onToggle={kind === 'primary' ? () => setOpen((x) => !x) : null}
+      title={<span className={sty.cardHqTitle}>{h.label}</span>} />
+  );
+}
+
 /* One card per team (the user, 12 Dec 2026: Cards view = cards, Table view =
-   the report table). "Show HQ" opens a card per HQ inside it, as the old
-   SummaryCards did; an opened team spans the whole row on desktop. */
+   the report table). An opened team spans the whole row on desktop and shows
+   its HQ cards, as the old SummaryCards did. */
 function TeamCards({ kind, groups, onOpen, fm }) {
   const [open, setOpen] = useState(() => (groups.length === 1 ? { [groups[0].label]: true } : {}));
   return (
     <section className={sty.cards} aria-label="Teams">
       {groups.map((g) => {
         const isOpen = !!open[g.label];
+        const hasHq = g.hqs.length > 0;
+        const canOpen = hasHq || kind === 'primary';
         return (
-          <UnitCard key={g.label} kind={kind} dept={g.label} row={g.row} wide={isOpen} onOpen={onOpen} fm={fm}
-            title={<><span className={sty.cardName}>{g.short}</span>{g.hqs.length > 0 && <span className={sty.count}>{g.hqs.length} HQ</span>}</>}>
-            {g.hqs.length > 0 && (
-              <>
-                <button type="button" className={sty.cardToggle} aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [g.label]: !o[g.label] }))}>
-                  {isOpen ? 'Hide HQ' : 'Show HQ'} <span aria-hidden="true">{isOpen ? '▴' : '▾'}</span>
-                </button>
-                {isOpen && (
-                  <div className={sty.hqCards}>
-                    {g.hqs.map((h) => (
-                      <UnitCard key={h.label} nested kind={kind} dept={g.label} hq={h.label} row={h.row} onOpen={onOpen} fm={fm}
-                        title={<span className={sty.cardHqTitle}>{h.label}</span>} />
-                    ))}
-                  </div>
-                )}
-              </>
+          <UnitCard key={g.label} kind={kind} dept={g.label} row={g.row} wide={isOpen && hasHq} onOpen={onOpen} fm={fm}
+            isOpen={isOpen} onToggle={canOpen ? () => setOpen((o) => ({ ...o, [g.label]: !o[g.label] })) : null}
+            title={<><span className={sty.cardName}>{g.short}</span>{hasHq && <span className={sty.count}>{g.hqs.length} HQ</span>}</>}>
+            {hasHq && isOpen && (
+              <div className={sty.hqCards}>
+                {g.hqs.map((h) => <HqCard key={h.label} kind={kind} dept={g.label} h={h} onOpen={onOpen} fm={fm} />)}
+              </div>
             )}
           </UnitCard>
         );

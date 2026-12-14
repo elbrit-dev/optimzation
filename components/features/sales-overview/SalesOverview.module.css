@@ -178,3 +178,57 @@ button.todayHead { border: 0; background: none; padding: 0; font: inherit; color
   button.todayHead { padding: 0 14px; }
   .bandToggle { position: absolute; top: 10px; right: 0; padding: 0 12px; }
 }
+
+/* ---- tighter cards (14 Dec 2026) ---- */
+.card { padding: 8px 12px 4px; gap: 2px; }
+.cardBody { gap: 2px; }
+.cardHead { width: 100%; }
+.cardChevron { margin-left: auto; font-size: 11px; font-weight: 600; color: #6b7280; white-space: nowrap; }
+.cardMain { gap: 6px; }
+.cardValue { font-size: 18px; }
+.cardOf { font-size: 12px; }
+.cardPct { margin-left: auto; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cardBar { display: flex; padding: 2px 0 4px; }
+.cardBar .barThin { max-width: none; height: 4px; }
+.cardRows { margin-top: 0; }
+.cardRow { grid-template-columns: 52px repeat(3, minmax(0, 1fr)); column-gap: 6px; padding: 3px 0; }
+.rowName { font-size: 11px; }
+.rowLabel { font-size: 10.5px; line-height: 1.2; }
+.rowCell b { font-size: 12.5px; line-height: 1.25; }
+.cardFigs { padding: 4px 0 2px; }
+.cardNested { padding: 6px 10px 3px; gap: 1px; }
+.cardNested .cardValue { font-size: 16px; }
+.hqCards { gap: 6px; padding: 2px 0 6px; }
+.cards { gap: 8px; }
+@container (max-width: 420px) {
+  .cardRow { grid-template-columns: 46px repeat(3, minmax(0, 1fr)); column-gap: 4px; padding: 3px 0; }
+  .rowName { grid-column: auto; font-size: 10.5px; }
+  .rowCell b, .cardFig { font-size: 12px; }
+}
+@container (max-width: 330px) {
+  .cardRow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rowName { grid-column: 1 / -1; }
+}
+
+/* ---- an opened card's detail rows: room to read (14 Dec 2026) ---- */
+.detail { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 4px; border-top: 1px solid #f2f4f7; }
+.cardWide > .detail { max-width: 760px; }
+.detailRow {
+  display: grid; grid-template-columns: 72px repeat(3, minmax(0, 1fr)); align-items: center; column-gap: 10px;
+  border: 1px solid #f2f4f7; border-radius: 10px; background: #fcfcfd; padding: 6px 10px;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.detailRow:hover { background: #f5f7fa; }
+.cardNested .detailRow { background: #fff; }
+.detailName { font-size: 12px; font-weight: 700; }
+.detailCell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.detailCell b { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.detailCell .rowLabel { font-size: 11px; }
+.cardFig b { font-size: 13px; }
+@container (max-width: 420px) {
+  .detailRow { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 3px; column-gap: 8px; padding: 6px 10px; }
+  .detailName { grid-column: 1 / -1; }
+  .detailCell b { font-size: 13px; }
+}
+
+.hqCards { align-items: start; }
