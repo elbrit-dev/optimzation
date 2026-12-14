@@ -68,8 +68,10 @@ export default function SectionPage({
   stat2Value, stat2Label, stat2Tone = "default",
   stats = null, // more chips: [{ value, label, tone }] (12 Dec 2026)
   showBack = true, sticky = true, stickyTop = 0, contentPadding = false,
+  actions = null, // controls in the header itself, e.g. a month picker (14 Dec 2026)
   onBack, children, className,
 }) {
+  const hasStats = [stat1Value, stat2Value, ...(stats || []).map((x) => x.value)].some((v) => v != null && v !== "");
   const rootRef = useRef(null);
   const headRef = useRef(null);
   const cw = useContainerWidth(rootRef);
@@ -103,11 +105,20 @@ export default function SectionPage({
           </div>
           {/* On a phone the chips take their own row, under the title, so the
               title and period are not squeezed into a narrow column. */}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", ...(desk ? {} : { width: "100%" }) }}>
-            <Stat value={stat1Value} label={stat1Label} tone={stat1Tone} />
-            <Stat value={stat2Value} label={stat2Label} tone={stat2Tone} />
-            {(stats || []).map((x, i) => <Stat key={i} value={x.value} label={x.label} tone={x.tone} />)}
-          </div>
+          {hasStats && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", ...(desk ? {} : { width: "100%" }) }}>
+              <Stat value={stat1Value} label={stat1Label} tone={stat1Tone} />
+              <Stat value={stat2Value} label={stat2Label} tone={stat2Tone} />
+              {(stats || []).map((x, i) => <Stat key={i} value={x.value} label={x.label} tone={x.tone} />)}
+            </div>
+          )}
+          {/* Header controls: right of the title on a wide screen, their own
+              full row under it on a phone. */}
+          {actions && (
+            <div style={{ display: "flex", minWidth: 0, ...(desk ? { flex: "0 1 460px", marginLeft: "auto" } : { width: "100%" }) }}>
+              {actions}
+            </div>
+          )}
         </div>
       </section>
 
