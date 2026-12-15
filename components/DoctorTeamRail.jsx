@@ -269,7 +269,8 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
           </svg>
         </button>
         <nav aria-label="Where you are in the team" className="dtr-crumb">
-          {(team.root ? path : ["", ...path.filter(Boolean)]).map((s, i, arr) => {
+          {/* Only once someone below you is picked: your own name alone isn't shown. */}
+          {(team.root ? path : ["", ...path.filter(Boolean)]).filter((_, i, arr) => arr.length > 1).map((s, i, arr) => {
             const last = i === arr.length - 1;
             return (
               <React.Fragment key={s || "top"}>

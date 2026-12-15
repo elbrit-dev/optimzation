@@ -16,9 +16,8 @@ import { gpsPlace, locateMe, pickPlace, reverseTown, searchPlaces } from "./doct
  *   2 · Pharmacies nearby    for each picked place: patients a day, the
  *                            pharmacy set-up (attached / outside) and the
  *                            pharmacies within 500 m on Google's map
- *                            (PharmacyPicker). The BE ticks "I've checked…"
- *                            before Save turns on: they verify every place
- *                            and pharmacy on the map first.
+ *                            (PharmacyPicker). Patients a day is required
+ *                            for every place before Save turns on.
  *
  * The drawer only collects; the caller saves. Used by the doctor popup's
  * clinic cards ("+ Add", ✎) and by the Add doctor wizard's Locations step.
@@ -92,8 +91,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const [working, setWorking] = useState("");
   const [err, setErr] = useState("");
   const [replace, setReplace] = useState(-1); // step 1 opened by "Change" on this draft
-  // The BE has checked the places and pharmacies on the map (needed to save).
-  const [verified, setVerified] = useState(false);
   const here = useRef(null);
   // The phone's location, for the step-1 map's blue dot (asked on open).
   const [meLL, setMeLL] = useState(null);
@@ -149,7 +146,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     setWorking("");
     setErr("");
     setReplace(-1);
-    setVerified(false);
     if (!start.length && String(query || "").trim().length >= 3) runSearch(String(query).trim());
     if (!start.length) {
       asked.current = true;
@@ -182,7 +178,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
 
   const addDraft = (full) => {
     const d = draftOf(full);
-    setVerified(false); // a new or changed place needs checking again
     if (replace >= 0) {
       setDrafts((ds) => ds.map((x, i) => (i === replace ? { ...x, ...d, opd: x.opd, att: x.att, out: x.out, pharmacies: [] } : x)));
       setTab(replace);
@@ -240,11 +235,9 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   };
 
   const upd = (i, patch) => {
-    setVerified(false);
     setDrafts((ds) => ds.map((d, k) => (k === i ? { ...d, ...patch } : d)));
   };
   const drop = (i) => {
-    setVerified(false);
     setDrafts((ds) => ds.filter((_, k) => k !== i));
     setTab((t) => Math.max(0, Math.min(t, drafts.length - 2)));
   };
@@ -253,6 +246,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const curIx = Math.min(tab, drafts.length - 1);
   const nPh = drafts.reduce((n, d) => n + d.pharmacies.length, 0);
   const shownErr = err || error;
+  // Patients a day (OPD) is required for every place.
+  const noOpd = drafts.find((d) => !d.opd);
 
   const steps = (
     <div className="cdr-steps">
@@ -346,7 +341,9 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         </button>
       </div>
 
-      <div className="cdr-lbl">PATIENTS A DAY (OPD)</div>
+      <div className="cdr-lbl">
+        PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
+      </div>
       <div role="radiogroup" aria-label="Patients a day" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {OPD_CHOICES.map(([v, l]) => (
           <button key={v} type="button" role="radio" aria-checked={cur.opd === v} className={"cdr-chip" + (cur.opd === v ? " on" : "")} onClick={() => upd(curIx, { opd: v })}>
@@ -369,7 +366,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         </div>
       )}
 
-      <div className="cdr-lbl">PHARMACIES NEARBY · OPTIONAL</div>
+      <div className="cdr-lbl">PHARMACIES NEARBY (OPTIONAL)</div>
       <PharmacyPicker key={curIx + "|" + (cur.ll ? cur.ll.join(",") : "none")} center={cur.ll} name={cur.name} picked={cur.pharmacies} linked={linked} onChange={(ph) => upd(curIx, { pharmacies: ph })} />
     </>
   ) : null;
@@ -389,8 +386,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         <button type="button" className="cdr-btn g" onClick={() => (initial?.length ? onClose?.() : setStep(1))} disabled={busy}>
           {initial?.length ? "Cancel" : "Back"}
         </button>
-        <button type="button" className="cdr-btn p" disabled={busy || !drafts.length || !verified} onClick={() => onDone?.(drafts)}>
-          {busy ? "Saving…" : drafts.length && !verified ? "Tick “I've checked” to save" : nPh ? `${saveLabel} · ${nPh} ${nPh === 1 ? "pharmacy" : "pharmacies"}` : saveLabel}
+        <button type="button" className="cdr-btn p" disabled={busy || !drafts.length || !!noOpd} onClick={() => onDone?.(drafts)}>
+          {busy ? "Saving…" : noOpd ? (drafts.length > 1 ? `Pick patients a day · ${noOpd.name || "a place"}` : "Pick patients a day") : nPh ? `${saveLabel} · ${nPh} ${nPh === 1 ? "pharmacy" : "pharmacies"}` : saveLabel}
         </button>
       </>
     );
@@ -402,8 +399,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       <div className="cdr" role="dialog" aria-modal="true" aria-label={title}>
         <div style={{ width: 40, height: 4, borderRadius: 3, background: "#d0d5dd", margin: "8px auto 6px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 16px 8px" }}>
-          <b style={{ fontSize: 15.5 }}>{title}</b>
-          <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 600, color: "#667085" }}>Step {step} of 2</span>
+          <b style={{ fontSize: 15.5, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</b>
+          <span style={{ marginLeft: "auto", flex: "none", whiteSpace: "nowrap", fontSize: 11, fontWeight: 600, color: "#667085" }}>Step {step} of 2</span>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" style={{ border: 0, background: "none", color: "#475467", cursor: "pointer", marginLeft: 2, width: 36, height: 36, display: "grid", placeItems: "center" }}>
             <X size={20} />
           </button>
@@ -411,15 +408,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         {steps}
         <div className="cdr-body">{step === 1 ? stepOne : stepTwo}</div>
         {shownErr ? <div style={{ padding: "6px 16px 0", fontSize: 12, color: "#b42318" }}>{shownErr}</div> : null}
-        {step === 2 ? (
-          <label style={{ display: "flex", alignItems: "flex-start", gap: 9, padding: "10px 16px 2px", fontSize: 12.5, color: "#1e2a5a", cursor: "pointer" }}>
-            <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} style={{ width: 18, height: 18, marginTop: 1, accentColor: "#1e2a5a", flex: "none" }} />
-            <span>
-              I&apos;ve checked {drafts.length > 1 ? `all ${drafts.length} locations` : "the location"} and {nPh ? "the ticked pharmacies" : "that no pharmacy is needed"} on the Google map.
-              <span style={{ display: "block", fontSize: 10.5, color: "#667085", marginTop: 2 }}>They go for approval together.</span>
-            </span>
-          </label>
-        ) : null}
         <div style={{ display: "flex", gap: 10, padding: "8px 16px 14px", borderTop: "1px solid #edf0f5" }}>{footer}</div>
       </div>
     </>,

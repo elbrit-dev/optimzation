@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { googleMapOn, pickerGoogleMap } from "./googleMaps";
+import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
 import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
 
 /**
@@ -41,6 +41,15 @@ const CSS = `
 .pkp-tag{font-size:9.5px;font-weight:600;background:#f2f4f7;color:#475467;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:1px}
 .pkp-in{width:100%;height:40px;border:1px solid #d0d5dd;border-radius:10px;padding:0 12px;font:400 13.5px system-ui,sans-serif;color:#1e2a5a;box-sizing:border-box;outline:none}
 .pkp-in:focus{border-color:#1e2a5a}
+.pkp-cards{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pkp-cards::-webkit-scrollbar{display:none}
+.pkp-card{flex:none;width:168px;scroll-snap-align:start;display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid #e4e7ec;border-radius:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
+.pkp-card.on{border-color:#12805c;background:#f3faf6}
+.pkp-card.on .pkp-n{background:#12805c;border-color:#12805c;color:#fff}
+.pkp-card.on .pkp-ck{background:#12805c;border-color:#12805c}
+.pkp-card:focus-visible{outline:2px solid #1e2a5a;outline-offset:1px}
+.pkp-nm{font-size:13px;font-weight:600;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pkp-ad{font-size:11px;color:#667085;line-height:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 `;
 
 function Tick() {
@@ -58,7 +67,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const [extra, setExtra] = useState([]); // added by name search, outside the nearby list
   const [q, setQ] = useState("");
   const [sr, setSr] = useState({ busy: false, results: null, failed: false });
-  const [searchOpen, setSearchOpen] = useState(false);
+
   const boxRef = useRef(null);
   const mapRef = useRef(null); // { L, map, layer }
   const session = useRef({ token: null });
@@ -113,9 +122,9 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const numberOf = new Map(shown.map((p, i) => [p.placeId, i + 1]));
 
   // The map: Google's, borrowed once the clinic is known, redrawn with every change.
-  const [mapState, setMapState] = useState(googleMapOn() ? "loading" : "off");
+  const [mapState, setMapState] = useState(googlePickerOn() ? "loading" : "off");
   useEffect(() => {
-    if (lat == null || lng == null || !boxRef.current || !googleMapOn()) return;
+    if (lat == null || lng == null || !boxRef.current || !googlePickerOn()) return;
     let dead = false;
     pickerGoogleMap(boxRef.current).then(
       (g) => {
@@ -203,7 +212,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
     setQ("");
     setSr({ busy: false, results: null, failed: !ph });
     if (!ph) return;
-    setSearchOpen(false);
+
     if (!shown.some((s) => s.placeId === ph.placeId)) setExtra((x) => [...x, ph]);
     if (!pickedRef.current.some((p) => p.placeId === ph.placeId)) changeRef.current?.([...pickedRef.current, ph]);
   };
@@ -217,6 +226,9 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         : found.status === "error"
           ? "Couldn't load pharmacies. Try again in a moment, or save without them."
           : "";
+
+  // No pin yet: one plain line, no empty map box.
+  if (!center) return <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 4px" }}>Pin the clinic address to see pharmacies nearby.</div>;
 
   return (
     <div>
@@ -239,64 +251,61 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 4px", fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em" }}>
+      {found.status !== "off" ? (
+        <div style={{ paddingTop: 8 }}>
+          <div style={{ position: "relative" }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667085" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ position: "absolute", left: 11, top: 12 }}>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input className="pkp-in" style={{ paddingLeft: 34 }} value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Search a pharmacy by name" aria-label="Search a pharmacy by name" />
+          </div>
+          {sr.busy ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>Searching…</div> : null}
+          {sr.failed ? <div style={{ fontSize: 12, color: "#b42318", padding: "8px 2px" }}>Couldn&apos;t search. Try again.</div> : null}
+          {q && sr.results && !sr.results.length ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>No pharmacy found by that name.</div> : null}
+          {q
+            ? (sr.results ?? []).map((r) => (
+                <button key={r.placeId} type="button" className="pkp-row" onClick={() => pickSearched(r)}>
+                  <span className="pkp-n" style={{ borderStyle: "dashed" }}>+</span>
+                  <span style={{ minWidth: 0, flex: 1 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{r.name}</span>
+                    <span style={{ display: "block", fontSize: 11, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
+              ))
+            : null}
+        </div>
+      ) : null}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 6px", fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em" }}>
         <span>{found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>
         <span style={{ letterSpacing: 0, fontWeight: 600 }}>{picked.length ? `${picked.length} ticked` : ""}</span>
       </div>
 
       {note ? <div style={{ background: "#f5f7fb", borderRadius: 10, padding: "9px 11px", fontSize: 12, color: "#475467", marginBottom: 6 }}>{note}</div> : null}
       {found.status === "ready" && !found.list.length ? (
-        <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px 8px" }}>Google lists no pharmacy within {PHARMACY_RADIUS_M} m. Search one by name below.</div>
+        <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 8px" }}>Google lists no pharmacy within {PHARMACY_RADIUS_M} m. Search one by name above.</div>
       ) : null}
 
-      <div role="group" aria-label="Pharmacies">
+      <div role="group" aria-label="Pharmacies" className="pkp-cards">
         {shown.map((ph) => {
           const on = isOn(ph);
           const n = numberOf.get(ph.placeId);
           const m = Number.isFinite(ph.m) ? ph.m : metresBetween(center, ph.ll);
           return (
-            <button key={ph.placeId} type="button" className={"pkp-row" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggle(ph)}>
-              <span className="pkp-n">{n}</span>
-              <span style={{ minWidth: 0, flex: 1 }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{ph.name}</span>
-                {linked?.has?.(ph.placeId) ? <span className="pkp-tag">Linked</span> : null}
-                <span style={{ display: "block", fontSize: 11, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {[metresText(m), ph.line1 || ph.street || ph.addr].filter(Boolean).join(" · ")}
-                </span>
+            <button key={ph.placeId} type="button" className={"pkp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggle(ph)}>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span className="pkp-n">{n}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>{metresText(m)}</span>
+                <span className="pkp-ck">{on ? <Tick /> : null}</span>
               </span>
-              <span className="pkp-ck">{on ? <Tick /> : null}</span>
+              <span className="pkp-nm">{ph.name}</span>
+              <span className="pkp-ad">{ph.line1 || ph.street || ph.addr}</span>
+              {linked?.has?.(ph.placeId) ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Linked</span> : null}
             </button>
           );
         })}
       </div>
-
-      {found.status !== "off" ? (
-        searchOpen ? (
-          <div style={{ paddingTop: 8 }}>
-            <input className="pkp-in" autoFocus value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Pharmacy name" aria-label="Search a pharmacy by name" />
-            {sr.busy ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>Searching…</div> : null}
-            {sr.failed ? <div style={{ fontSize: 12, color: "#b42318", padding: "8px 2px" }}>Couldn&apos;t search. Try again.</div> : null}
-            {sr.results && !sr.results.length ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>No pharmacy found by that name.</div> : null}
-            {(sr.results ?? []).map((r) => (
-              <button key={r.placeId} type="button" className="pkp-row" onClick={() => pickSearched(r)}>
-                <span className="pkp-n" style={{ borderStyle: "dashed" }}>+</span>
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{r.name}</span>
-                  <span style={{ display: "block", fontSize: 11, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <button type="button" className="pkp-row" onClick={() => setSearchOpen(true)}>
-            <span className="pkp-n" style={{ borderStyle: "dashed" }}>+</span>
-            <span>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Search a pharmacy</span>
-              <span style={{ display: "block", fontSize: 11, color: "#667085" }}>Not listed? Search by name</span>
-            </span>
-          </button>
-        )
-      ) : null}
     </div>
   );
 }

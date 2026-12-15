@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { specialityLabel } from "./doctorRow";
 
 /**
@@ -151,11 +151,6 @@ const TOP_CSS = `
 .dab-card{flex:none;width:210px;box-sizing:border-box;padding:7px 10px 3px;border:1px solid #e4e6f1;border-radius:12px;background:#fff}
 .dab-ch{display:block;margin-bottom:1px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6a7282}
 .dab-cd{display:block;margin:2px 0 4px;font-size:11px;line-height:1.35;color:#5d6779}
-.dab-chr{display:flex;align-items:center;justify-content:flex-start;gap:4px}
-.dab-chr .dab-ch{margin:0}
-.dab-info{position:relative;flex:none;width:20px;height:20px;margin:-2px 0;padding:0;border:0;border-radius:50%;background:none;color:#98a2b3;display:grid;place-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.dab-info::before{content:"";position:absolute;inset:-8px}
-.dab-info.on,.dab-info:hover{color:#432dd7}
 .dab-pr{width:100%;display:flex;align-items:center;gap:7px;height:30px;padding:0;border:0;background:none;font:inherit;color:#1e2a5a;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dab-pr+.dab-pr{border-top:1px solid #f0f1f5}
 .dab-pr>svg{flex:none;display:block;color:#6a7282}
@@ -167,7 +162,13 @@ const TOP_CSS = `
 .dab-pn b{font-weight:800}
 .dab-pn small{font-size:11px;font-weight:600;color:#6a7282}
 .dab-miss{font-size:11px;font-weight:700;color:#432dd7}
-.dab-card1{width:196px}
+.dab-card1{width:236px;padding-bottom:6px}
+.dab-card1 .dab-pr{height:40px;gap:8px}
+.dab-card1 .dab-pt{flex:none;font-size:13.5px;font-weight:700}
+.dab-card1 .dab-trk{flex:1;width:auto;min-width:36px;height:8px}
+.dab-card1 .dab-pn{min-width:0;font-size:15px}
+.dab-card1 .dab-pn small{font-size:12px}
+.dab-card1 .dab-miss{font-size:12.5px}
 .dab-card-on{border-color:#432dd7;box-shadow:0 0 0 1px #432dd7 inset}
 .dab-pc{width:190px;display:flex;flex-direction:column;gap:5px;padding:7px 10px 8px;text-align:left;font:inherit;color:#1e2a5a;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dab-pc:disabled{cursor:default}
@@ -176,7 +177,7 @@ const TOP_CSS = `
 .dab-ph .dab-ch{flex:1;min-width:0;margin:0}
 .dab-pbig{font-size:15px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 .dab-psub{font-size:10.5px;color:#6a7282;line-height:1.2}
-.dab-sp{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.dab-sp{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .dab-sp::-webkit-scrollbar{display:none}
 .dab-sp>span{flex:none;display:inline-flex;align-items:center;gap:2px;height:19px;padding:0 6px;border-radius:5px;background:#f3f4f6;font-size:10.5px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dab-sp small{font-size:10px;font-weight:500;color:#6a7282}
@@ -637,9 +638,6 @@ function PlanCards({ plan, on, onTap }) {
 
 /** The action bar's two cards: Clinics and Visiting card, one card each. Tapping one filters the list (shown in the filter row). */
 function ProfileCards({ rows, gap, onTap }) {
-  // Which card's description is open (its info button). Lives here, so it
-  // closes by itself when the action bar closes (these cards unmount then).
-  const [info, setInfo] = useState("");
   return (
     <>
       {rows.map((r) => {
@@ -649,27 +647,11 @@ function ProfileCards({ rows, gap, onTap }) {
         const p = known && r.n ? Math.round((r.have / r.n) * 100) : 0;
         return (
           <div key={r.k} className={`dab-card dab-card1${isOn ? " dab-card-on" : ""}`}>
-          <span className="dab-chr">
-            <span className="dab-ch">{r.k === "pl" ? "Clinics" : "Visiting card"}</span>
-            <button
-              type="button"
-              className={`dab-info${info === r.k ? " on" : ""}`}
-              aria-expanded={info === r.k}
-              aria-label={info === r.k ? "Hide what this card is for" : "What is this card for?"}
-              onClick={() => setInfo((v) => (v === r.k ? "" : r.k))}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9.5" />
-                <path d="M12 11v5.5M12 7.5h.01" />
-              </svg>
-            </button>
+          <span className="dab-ch">{r.k === "pl" ? "Clinics" : "Visiting card"}</span>
+          {/* What the card is for: always shown. */}
+          <span className="dab-cd">
+            {r.k === "pl" ? "Geo-tagged clinic location, used to work out field expenses" : "Visiting card or other proof, used to verify the doctor"}
           </span>
-          {/* What the card is for: shown from the info button only. */}
-          {info === r.k ? (
-            <span className="dab-cd" role="note">
-              {r.k === "pl" ? "Geo-tagged clinic location, used to work out field expenses" : "Visiting card or other proof, used to verify the doctor"}
-            </span>
-          ) : null}
           <button
             type="button"
             onClick={() => onTap(r)}
@@ -677,7 +659,7 @@ function ProfileCards({ rows, gap, onTap }) {
             aria-label={known ? `${r.title}: ${r.have} of ${r.n} doctors. ${isOn ? "Tap to show all doctors" : miss ? `Tap to show the ${miss} missing` : "All done"}` : r.title}
             className="dab-pr"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={TILE_ICON[r.k]} />
             </svg>
             <span className="dab-pt">{isOn ? "Missing only" : "Added"}</span>

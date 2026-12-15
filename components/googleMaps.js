@@ -61,6 +61,19 @@ export function googleMapOn() {
   return googleOn() && MAP_ID !== "" && !mapDown;
 }
 
+let pickerDown = false; // only the picker map's own error box turns it off
+
+/**
+ * True when the small picker map (the clinic drawer and the pharmacy step)
+ * may draw. Not switched off by the Map view's slow-draw check (mapDown): a
+ * list map that took over 8 seconds once must not hide the drawer's map for
+ * the rest of the visit. Only a key / quota refusal (down) or the picker
+ * map's own error box does.
+ */
+export function googlePickerOn() {
+  return googleOn() && MAP_ID !== "" && !pickerDown;
+}
+
 function say(reason) {
   if (warned) return;
   warned = true;
@@ -220,7 +233,7 @@ let picker = null;
  * (AdvancedMarkerElement) and Circle.
  */
 export function pickerGoogleMap(host) {
-  if (!googleMapOn()) return Promise.reject(new Error("Google map is off"));
+  if (!googlePickerOn()) return Promise.reject(new Error("Google map is off"));
   if (!picker) {
     picker = Promise.all([googleLib("maps"), googleLib("marker")]).then(([maps, marker]) => {
       const div = document.createElement("div");
@@ -242,6 +255,7 @@ export function pickerGoogleMap(host) {
         const watch = new MutationObserver(() => {
           if (div.querySelector(".gm-err-container")) {
             watch.disconnect();
+            pickerDown = true;
             googleMapDown("Google map showed its error box (key or quota)");
           }
         });

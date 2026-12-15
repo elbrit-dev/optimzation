@@ -14,7 +14,7 @@ import {
 import { useToast } from "./doctorToast";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
-import { VisitingCardButton, VisitingCardRow, sendCardRequest, useVisitingCard } from "./DoctorVisitingCard";
+import { VisitingCardButton, VisitingCardConfirm, VisitingCardRow, checkCard, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -70,8 +70,9 @@ const PEEK_CSS = `
 .dpk-ghost:hover{background:#f3f4f6}
 .dpk-primary:hover{background:#2b3a75}
 .dpk-press:focus-visible,.dpk-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
-.dpk-x::before{content:"";position:absolute;inset:-4px;border:2px solid #432dd7;border-radius:16px;pointer-events:none}
-.dpk-x:focus-visible{outline:none;background:#eef2ff}
+.dpk-x::before{content:"";position:absolute;inset:-6px}
+.dpk-x,.dpk-x:hover,.dpk-x:focus,.dpk-x:focus-visible,.dpk-x:active{background:transparent!important;outline:none!important;box-shadow:none!important;border:0!important}
+.dpk-x:hover,.dpk-x:focus-visible{color:#1e2a5a}
 .dpk-body{scrollbar-width:none}
 .dpk-body::-webkit-scrollbar{display:none}
 .dpk-hx{border:1px solid #eef0f4;border-radius:12px;overflow:hidden;background:#fff}
@@ -792,17 +793,45 @@ export default function DoctorPeekDialog({
   // The visiting card (DoctorVisitingCard): shown here at once; with the
   // switch on it is also sent for approval (ERP "Visiting Cards"), never
   // written to the doctor itself. Off: "Demo – not saved".
+  // A card is read first and must carry this doctor's name; then the rep
+  // checks the details read from it and sends those (DoctorVisitingCard).
   const [vcard, keepVcard] = useVisitingCard({ erpUrl, authToken }, code);
+  const [vcCheck, setVcCheck] = useState(null); // { file, checked } while confirming
+  const [vcSending, setVcSending] = useState(false);
+  const vcName = doctor?.rawName || name;
   const pickVcard = (file) => {
-    if (!keepVcard(file)) return;
+    if (!file || !String(file.type || "").startsWith("image/")) return;
+    flash("Reading the card…");
+    checkCard({ creds: { erpUrl, authToken }, doctorName: vcName, file }).then(
+      (r) => {
+        if (r.same) flash(`This card was already sent (${r.same})`);
+        else if (!r.ok) flash(r.why, "error");
+        else setVcCheck({ file, checked: r });
+      },
+      (e) => flash(e?.message || "Couldn't read the card. Try again.", "error"),
+    );
+  };
+  const sendVcard = (details) => {
+    const job = vcCheck;
+    if (!job) return;
     if (!saveClinicsToErp) {
-      flash("Visiting card uploaded", true);
+      keepVcard(job.file);
+      setVcCheck(null);
+      flash("Card checked", true);
       return;
     }
-    flash("Sending the card for approval…");
-    sendCardRequest({ creds: { erpUrl, authToken }, code, doctorName: doctor?.rawName || name, file }).then(
-      (r) => flash(r.same ? `This card was already sent (${r.same})` : "Card sent for approval"),
-      (e) => flash(e?.message || "Couldn't send the card. Try again.", "error"),
+    setVcSending(true);
+    sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details }).then(
+      () => {
+        keepVcard(job.file);
+        setVcSending(false);
+        setVcCheck(null);
+        flash("Card sent for approval");
+      },
+      (e) => {
+        setVcSending(false);
+        flash(e?.message || "Couldn't send the card. Try again.", "error");
+      },
     );
   };
 
@@ -962,9 +991,9 @@ export default function DoctorPeekDialog({
             type="button"
             onClick={close}
             aria-label="Close"
-            className="dpk-press dpk-ghost dpk-x absolute right-2 top-2 grid h-11 w-11 cursor-pointer place-items-center rounded-[12px] border-0 bg-transparent text-[#4a5565]"
+            className="dpk-x absolute right-3 top-3 grid h-8 w-8 cursor-pointer place-items-center rounded-[8px] border-0 bg-transparent text-[#6a7282]"
           >
-            <Icon name="close" size={20} />
+            <Icon name="close" size={17} />
           </button>
         </div>
 
@@ -1079,6 +1108,16 @@ export default function DoctorPeekDialog({
           </div>
         ) : null}
         {toastNode}
+        {vcCheck ? (
+          <VisitingCardConfirm
+            doctorName={vcName}
+            checked={vcCheck.checked}
+            sending={vcSending}
+            onSend={sendVcard}
+            onCancel={() => setVcCheck(null)}
+            container={panelRef.current}
+          />
+        ) : null}
 
         {/* The design's toast, for the code copied from the strip above. */}
         {copied ? (

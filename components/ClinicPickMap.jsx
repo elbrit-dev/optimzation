@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { googleMapOn, pickerGoogleMap } from "./googleMaps";
+import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
 
 /**
  * ClinicPickMap — the Google map on the clinic drawer's first step.
@@ -19,13 +19,14 @@ import { googleMapOn, pickerGoogleMap } from "./googleMaps";
 export default function ClinicPickMap({ me, picks, height = 170 }) {
   const boxRef = useRef(null);
   const drawnRef = useRef([]);
-  const [state, setState] = useState(googleMapOn() ? "loading" : "off");
+  const [state, setState] = useState(googlePickerOn() ? "loading" : "off");
+  const [tries, setTries] = useState(0);
 
   const meKey = me ? `${me[0]},${me[1]}` : "";
   const pickKey = (picks ?? []).map((p) => `${p.name}@${p.ll?.[0]},${p.ll?.[1]}`).join("|");
 
   useEffect(() => {
-    if (!boxRef.current || !googleMapOn()) return undefined;
+    if (!boxRef.current || !googlePickerOn()) return undefined;
     let dead = false;
     pickerGoogleMap(boxRef.current).then(
       (g) => {
@@ -62,14 +63,16 @@ export default function ClinicPickMap({ me, picks, height = 170 }) {
           g.map.setZoom(5);
         }
       },
-      () => !dead && setState("off"),
+      // A key / quota refusal: no Google map this visit. Anything else (a slow
+      // or dropped connection): say so, with Try again.
+      () => !dead && setState(googlePickerOn() ? "failed" : "off"),
     );
     return () => {
       dead = true;
     };
     // Redrawn only when the spot or the picks change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meKey, pickKey]);
+  }, [meKey, pickKey, tries]);
 
   useEffect(() => () => clear(drawnRef.current), []);
 
@@ -78,6 +81,23 @@ export default function ClinicPickMap({ me, picks, height = 170 }) {
     <div style={{ position: "relative", height, borderRadius: 12, overflow: "hidden", background: "#e8ecf2", margin: "8px 0 4px" }}>
       <style href="elbrit-clinic-pick-map" precedence="default">{CSS}</style>
       <div ref={boxRef} style={{ position: "absolute", inset: 0 }} />
+      {state === "failed" ? (
+        <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 12, color: "#667085", textAlign: "center" }}>
+          <div>
+            The map didn&rsquo;t load.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setState("loading");
+                setTries((n) => n + 1);
+              }}
+              style={{ border: 0, background: "none", padding: 0, color: "#1e2a5a", fontWeight: 600, textDecoration: "underline", cursor: "pointer", font: "inherit" }}
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      ) : null}
       {state === "loading" ? (
         <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 12, color: "#667085" }}>Loading Google map…</div>
       ) : null}

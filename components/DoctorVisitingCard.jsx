@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { SPECS } from "./addDoctorForm";
 
 /**
  * DoctorVisitingCard -- the doctor popup's visiting card.
@@ -11,56 +12,229 @@ import { createPortal } from "react-dom";
  *   - VisitingCardRow: once there is a card, its photo in the popup's details;
  *     a tap shows it full screen.
  *
- * The photo is shown from this browser tab until the page reloads. With the
- * popup's switch on (saveClinicsToErp) it is also sent for approval as one ERP
- * "Visiting Cards" request (sendCardRequest): the doctor's code and name,
- * "Existing doctor", the photo as a private ERP file, its fingerprints and,
- * when the AI can read the card, the details on it. Nothing is written to the
- * doctor itself. Off: nothing is sent and the toast says "Demo – not saved".
+ * Uploading a card: it is READ first (checkCard) and the doctor's main name
+ * must be on it (cardNameMatches); a card that can't be read, or is someone
+ * else's, is refused and nothing is sent. On a match the rep checks the
+ * details read from the card (VisitingCardConfirm) and sends exactly those for
+ * approval as one ERP "Visiting Cards" request (sendCheckedCard), with the
+ * photo as a private ERP file and its fingerprints. Nothing is written to the
+ * doctor itself. With the popup's switch off: "Demo – not saved".
  */
 
+/* ------------------------------------------------------- the name check */
+
+/** "Dr. K. Balasubramanian" -> ["balasubramanian"]: words of 3+ letters, no Dr. */
+function nameWords(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/\bdr\b\.?/g, " ")
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+}
+
+/** Edit distance, stopping early above `max`. */
+function within(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      best = Math.min(best, cur[j]);
+    }
+    if (best > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+
 /**
- * Send an existing doctor's card for approval. -> { name } (ERP's record) or
- * { same } when this very photo was already sent. Throws a SaveError
- * (plain words) when ERP refuses.
+ * Is the card this doctor's? The doctor's MAIN name (the longest word, Dr,
+ * dots and initials ignored) must be on the card, in any order, allowing one
+ * letter's slip. "Bala Subramanian" on the card also matches
+ * "Balasubramanian". A doctor whose ERP name has no word of 3+ letters
+ * ("Dr A K") must have exactly those letters on the card.
  */
-export async function sendCardRequest({ creds, code, doctorName, file }) {
-  const [{ findSameRequest, photoPrints, sendDoctorRequest, shrinkPhoto, textPrint, typedRequestRow }, { specName }] = await Promise.all([
-    import("./doctorSave"),
-    import("./addDoctorForm"),
-  ]);
+export function cardNameMatches(doctorName, cardName) {
+  const mine = nameWords(doctorName);
+  const theirs = nameWords(cardName);
+  if (!mine.length) {
+    const a = String(doctorName || "").toLowerCase().replace(/\bdr\b|[^a-z]/g, "");
+    const b = String(cardName || "").toLowerCase().replace(/\bdr\b|[^a-z]/g, "");
+    return Boolean(a) && a === b;
+  }
+  if (!theirs.length) return false;
+  const main = mine.reduce((x, y) => (y.length > x.length ? y : x));
+  const slip = main.length >= 5 ? 1 : 0;
+  if (theirs.some((w) => within(main, w, slip))) return true;
+  // The main name written as two words on the card ("Bala Subramanian").
+  for (let i = 0; i + 1 < theirs.length; i += 1) {
+    if (within(main, theirs[i] + theirs[i + 1], slip)) return true;
+  }
+  // Two of the doctor's words written as one on the card ("Senthil Kumar"
+  // as "Senthilkumar").
+  for (let i = 0; i + 1 < mine.length; i += 1) {
+    const two = mine[i] + mine[i + 1];
+    if (theirs.some((w) => within(two, w, 1))) return true;
+  }
+  return false;
+}
+
+/* ------------------------------------------------------ read, then send */
+
+/**
+ * Read an existing doctor's card and check it is theirs. Nothing is sent.
+ * -> { ok: true, photo, prints, card }      the card is this doctor's
+ *    { ok: false, why: "..." }               refused, in plain words
+ *    { same: "<ERP record>" }                this very photo was already sent
+ */
+export async function checkCard({ creds, doctorName, file }) {
+  const { findSameRequest, photoPrints, shrinkPhoto } = await import("./doctorSave");
   const [photo, prints] = await Promise.all([shrinkPhoto(file), photoPrints(file)]);
   if (prints.file_sha256) {
-    const hit = await findSameRequest(creds, { file_sha256: prints.file_sha256 });
+    const hit = await findSameRequest(creds, { file_sha256: prints.file_sha256 }).catch(() => null);
     if (hit) return { same: hit.name };
   }
-  // What the card says, when the AI is on here (a failed read only leaves it out).
-  let card = {};
+  let res;
+  let body = {};
   try {
-    const res = await fetch("/api/doctors/read-card", {
+    res = await fetch("/api/doctors/read-card", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: String(creds?.authToken || "") },
       body: JSON.stringify({ image: photo.dataUrl }),
     });
-    if (res.ok) card = (await res.json())?.fields || {};
+    body = await res.json().catch(() => ({}));
   } catch {
-    /* no AI or no network: the photo still goes */
+    return { ok: false, why: "Couldn't read the card: no connection. Try again." };
   }
-  const text_hash = await textPrint(doctorName, card.mobile);
+  if (!res.ok) {
+    if (body?.off) return { ok: false, why: "Reading cards isn't switched on here, so the card can't be checked." };
+    return { ok: false, why: body?.error ? `Couldn't read the card: ${body.error}.` : "Couldn't read the card. Take a clearer photo." };
+  }
+  const card = body?.fields || {};
+  if (body?.readable === false || !String(card.name || "").trim()) {
+    return { ok: false, why: "Couldn't read the doctor's name on the card. Take a clearer photo." };
+  }
+  if (!cardNameMatches(doctorName, card.name)) {
+    return { ok: false, why: `This card is for "${String(card.name).trim()}", not ${String(doctorName || "this doctor").trim()}. Not sent.` };
+  }
+  return { ok: true, photo, prints, card };
+}
+
+/**
+ * Send a checked card for approval, with the details the rep confirmed.
+ * `details`: { degree, speciality, mobile, place, type, address }.
+ * -> { name } (ERP's record). Throws a SaveError (plain words) when ERP refuses.
+ */
+export async function sendCheckedCard({ creds, code, doctorName, checked, details }) {
+  const { sendDoctorRequest, textPrint, typedRequestRow } = await import("./doctorSave");
+  const d = details || {};
+  const text_hash = await textPrint(doctorName, d.mobile);
   const doc = {
     doctor_name: String(doctorName || "").trim() || code,
     doctor: code,
     card_for: "Existing doctor",
     source_type: "Visiting card",
-    degree: card.degrees,
-    speciality: card.spec ? specName(card.spec) || card.spec : "",
-    mobile: card.mobile,
-    addresses: card.address ? [typedRequestRow({ action: "Add", kind: card.type, name: card.place, address: card.address })] : undefined,
-    ...prints,
+    degree: d.degree || "",
+    speciality: d.speciality || "",
+    mobile: d.mobile || "",
+    remarks: `Name on the card: ${String(checked.card?.name || "").trim()} (matched)`,
+    addresses: d.address ? [typedRequestRow({ action: "Add", kind: d.type || "Clinic", name: d.place, address: d.address })] : undefined,
+    ...checked.prints,
     text_hash,
   };
-  const saved = await sendDoctorRequest(creds, doc, { blob: photo.blob, name: "visiting-card.jpg" });
+  const saved = await sendDoctorRequest(creds, doc, { blob: checked.photo.blob, name: "visiting-card.jpg" });
   return { name: String(saved?.name || "") };
+}
+
+/** The details the rep checks before sending, from what the card said. */
+export function detailsOf(card) {
+  return {
+    degree: String(card?.degrees || "").trim(),
+    speciality: card?.spec ? SPEC_NAME[card.spec] || String(card.spec) : "",
+    mobile: String(card?.mobile || "").replace(/\D/g, "").slice(-10),
+    type: card?.type === "Hospital" ? "Hospital" : "Clinic",
+    place: String(card?.place || "").trim(),
+    address: String(card?.address || "").trim(),
+  };
+}
+
+const SPEC_NAME = Object.fromEntries(SPECS.map(([c, n]) => [c, n]));
+
+/**
+ * The confirm sheet: "Name matches", then the details read from the card,
+ * each one editable. Send for approval sends exactly these.
+ */
+export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCancel, container }) {
+  const [d, setD] = useState(() => detailsOf(checked.card));
+  const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
+  const mobileBad = d.mobile !== "" && !/^[6-9]\d{9}$/.test(d.mobile);
+  if (typeof document === "undefined") return null;
+  const field = (label, k, props = {}) => (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={{ fontSize: 11.5, fontWeight: 600, color: "#6a7282" }}>{label}</span>
+      <input
+        value={d[k]}
+        onChange={set(k)}
+        style={{ height: 40, padding: "0 12px", border: "1px solid #d9dcea", borderRadius: 10, font: "inherit", fontSize: 14, color: "#1e2a5a", background: "#fff" }}
+        {...props}
+      />
+    </label>
+  );
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Check the card's details"
+      className="dpk-fade"
+      style={{ position: "fixed", inset: 0, zIndex: 2147483001, display: "flex", alignItems: "flex-end", justifyContent: "center", background: "rgba(17,24,39,.45)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !sending) onCancel();
+      }}
+    >
+      <div style={{ width: "100%", maxWidth: 480, maxHeight: "90dvh", overflowY: "auto", boxSizing: "border-box", padding: "18px 16px calc(16px + env(safe-area-inset-bottom))", borderRadius: "18px 18px 0 0", background: "#fff", display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <img src={checked.photo.dataUrl} alt="" style={{ width: 84, height: 54, objectFit: "cover", borderRadius: 8, boxShadow: "0 0 0 1px rgba(30,42,90,.1)" }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#1e2a5a" }}>Check the card&rsquo;s details</div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: 12.5, fontWeight: 600, color: "#15803d" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+              Name matches: {String(checked.card?.name || "").trim()}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#6a7282", marginTop: 2 }}>{doctorName}</div>
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: "#5d6779" }}>These details go for approval. Fix anything read wrongly.</div>
+        {field("Degree", "degree")}
+        {field("Speciality", "speciality")}
+        {field("Mobile", "mobile", { inputMode: "numeric", maxLength: 10 })}
+        {mobileBad ? <div style={{ marginTop: -6, fontSize: 11.5, color: "#b42318" }}>A mobile number is 10 digits starting with 6–9.</div> : null}
+        {field(d.type === "Hospital" ? "Hospital" : "Clinic", "place")}
+        {field("Address", "address")}
+        <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={sending}
+            style={{ flex: 1, height: 46, border: "1px solid #d9dcea", borderRadius: 12, background: "#fff", color: "#1e2a5a", font: "inherit", fontSize: 15, fontWeight: 600, cursor: "pointer" }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onSend(d)}
+            disabled={sending || mobileBad}
+            style={{ flex: 2, height: 46, border: 0, borderRadius: 12, background: sending || mobileBad ? "#9aa1b9" : "#1e2a5a", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: sending || mobileBad ? "default" : "pointer" }}
+          >
+            {sending ? "Sending…" : "Send for approval"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    container || document.body,
+  );
 }
 
 const cards = new Map();
