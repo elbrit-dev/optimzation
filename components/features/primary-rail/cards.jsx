@@ -610,8 +610,28 @@ export function DailyCard() {
   );
 }
 
-/* Today's bills, read when the peek opens: a section per HQ (or customer)
-   with its bills, each with its date and value. */
+/* One HQ (or customer) in today's peek: closed it shows its totals; open,
+   its bills with date and value (the user, 15 Dec 2026). */
+function DayGroup({ g, date, byHq }) {
+  const [open, setOpen] = useState(false);
+  const n = g.bills.length;
+  return (
+    <Fold
+      title={byHq ? hqLabel(g.name) : g.name}
+      badge={<small className={sty.count}>{n} {n === 1 ? 'bill' : 'bills'}</small>}
+      value={short(g.f.inc)}
+      valueColor={neg(g.f.inc)}
+      below={<MiniFigs f={{ ...g.f, target: 0 }} inc />}
+      open={open}
+      onToggle={() => setOpen((x) => !x)}
+      body={<div className={sty.bills}>{g.bills.map((b) => <BillRow key={b.id} bill={b} date={date} sub={b.customer} flat />)}</div>}
+    />
+  );
+}
+
+/* Today's bills, read when the peek opens: one closed row per HQ (or
+   customer) with its totals, opening to its bills; a customer's own bills
+   are listed as they are. */
 function DayBills({ date, path, day }) {
   const load = useCallback(() => fetchDay({ date, scope: scopeOf(path) }), [date, path]);
   const st = useAsync(load);
@@ -630,14 +650,15 @@ function DayBills({ date, path, day }) {
       {st.status === 'loading' && <Skeleton lines={4} />}
       {st.status === 'error' && <Retry onClick={st.retry} />}
       {st.data && !groups.length && <Muted>No bills</Muted>}
-      {groups.map((g) => (
-        <PeekSection key={g.name || 'bills'} title={g.name ? (byHq ? hqLabel(g.name) : g.name) : 'Bills'} count={g.bills.length}
-          right={g.name ? <b className={sty.dayGroupAmt} style={{ color: neg(g.f.inc) }}>{short(g.f.inc)}</b> : null}>
-          <div className={sty.bills}>
-            {g.bills.map((b) => <BillRow key={b.id} bill={b} date={date} sub={b.customer} flat />)}
-          </div>
+      {groups.length === 1 && !groups[0].name ? (
+        <PeekSection title="Bills" count={groups[0].bills.length}>
+          <div className={sty.bills}>{groups[0].bills.map((b) => <BillRow key={b.id} bill={b} date={date} flat />)}</div>
         </PeekSection>
-      ))}
+      ) : groups.length > 0 && (
+        <PeekSection title={byHq ? 'HQs' : 'Customers'} count={groups.length}>
+          <FoldList>{groups.map((g) => <DayGroup key={g.name} g={g} date={date} byHq={byHq} />)}</FoldList>
+        </PeekSection>
+      )}
     </>
   );
 }

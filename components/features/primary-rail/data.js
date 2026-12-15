@@ -248,7 +248,7 @@ export async function fetchDay({ date, scope }) {
     const name = text(n.label), d = depth(n);
     if (!known(name)) continue;
     if (d === deep) {
-      if (!g) { g = { name: scope.customer || '', f: figs(r.totals), bills: [] }; groups.push(g); }
+      if (!g) { g = { name: '', f: figs(r.totals), bills: [] }; groups.push(g); }
       g.bills.push({ id: name, f: figs(n), customer: deep === 2 ? cust : '' });
     } else if (d === 0) { g = { name, f: figs(n), bills: [] }; groups.push(g); }
     else cust = name;
