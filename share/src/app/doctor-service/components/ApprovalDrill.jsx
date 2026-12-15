@@ -93,20 +93,26 @@ function Facts({ className, items }) {
 
 /* ---- the levels ---- */
 
+/* An HQ by its place: "HQ-Coimbatore" → "Coimbatore" (the prefix says nothing
+   here), and its circle by the code people say (CBE, TRY). */
+const hqName = (h) => String(h || '').replace(/^HQ[-\s]+/i, '').trim();
+/* Everyday city codes for the HQ circles (Coimbatore → CBE), else initials. */
+const PLACES = { coimbatore: 'CBE', chennai: 'CHE', madurai: 'MDU', trichy: 'TRY', tiruchirappalli: 'TRY', tirunelveli: 'TEN', salem: 'SLM', erode: 'ERD', tiruppur: 'TUP', vellore: 'VLR', thanjavur: 'TJV', nagercoil: 'NCJ', tuticorin: 'TCR', thoothukudi: 'TCR', bengaluru: 'BLR', bangalore: 'BLR', mysuru: 'MYS', mysore: 'MYS', mangaluru: 'MLR', mangalore: 'MLR', hubli: 'HBX', hyderabad: 'HYD', vijayawada: 'VGA', kochi: 'KOC', cochin: 'KOC', ernakulam: 'KOC', kozhikode: 'KOZ', calicut: 'KOZ', thiruvananthapuram: 'TRV', trivandrum: 'TRV', puducherry: 'PY', pondicherry: 'PY' };
+const placeCode = (name) => PLACES[String(name || '').toLowerCase().split(/[\s-]+/)[0]] || null;
 const initials = (s) => String(s || '').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '·';
-const unitLabel = (kid, depth) => (depth === 0 ? short(kid.name) || 'No team' : depth === 1 ? kid.name || 'No HQ' : kid.label || kid.name);
+const unitLabel = (kid, depth) => (depth === 0 ? short(kid.name) || 'No team' : depth === 1 ? hqName(kid.name) || 'No HQ' : kid.label || kid.name);
 const railOf = (depth) => (kid, ctx) => {
   const label = unitLabel(kid, depth);
   const pending = ctx.env.tab === ctx.env.needTab;
   return {
     label,
-    initials: initials(label),
+    initials: (depth === 1 && placeCode(label)) || initials(label),
     value: pending || !kid.need ? String(kid.n) : `${kid.need} · ${kid.n}`,
     color: kid.need ? BLUE : '#344054',
     avatar: kid.need ? AV_NEED : AV_NONE,
   };
 };
-const nameHere = (path) => (path[2] != null ? NAMES.get(path[2]) || path[2] : path[1] != null ? path[1] || 'No HQ' : path[0] != null ? short(path[0]) || 'No team' : 'All teams');
+const nameHere = (path) => (path[2] != null ? NAMES.get(path[2]) || path[2] : path[1] != null ? hqName(path[1]) || 'No HQ' : path[0] != null ? short(path[0]) || 'No team' : 'All teams');
 const railTop = (ctx) => ({ label: nameHere(ctx.path), short: 'All', value: ctx.data?.total ? compact(ctx.data.total.v) : '', color: '#344054' });
 
 /* The band on top (the design's header): where everything here stands --
@@ -156,7 +162,7 @@ const emptyText = (ctx) => `No services ${ctx.env.tabLabel.toLowerCase()} in ${n
 
 const LEVELS = [
   { id: 'teams', railLabel: 'Teams', name: (n) => short(n) || 'No team', fetch: fetchPage, railTop, rail: railOf(0), summary, sorts: unitSorts, card: unitCard(0), empty: emptyText },
-  { id: 'hqs', railLabel: 'HQs', name: (n) => n || 'No HQ', fetch: fetchPage, railTop, rail: railOf(1), summary, sorts: unitSorts, card: unitCard(1), empty: emptyText },
+  { id: 'hqs', railLabel: 'HQs', name: (n) => hqName(n) || 'No HQ', fetch: fetchPage, railTop, rail: railOf(1), summary, sorts: unitSorts, card: unitCard(1), empty: emptyText },
   { id: 'people', railLabel: 'People', name: (n) => NAMES.get(n) || n, fetch: fetchPage, railTop, rail: railOf(2), summary, sorts: peopleSorts, card: unitCard(2), empty: emptyText },
   {
     id: 'services', railFrom: 'parent', fetch: fetchPage, summary,
@@ -187,9 +193,13 @@ const CAT_ICON = {
   Utilities: ['#B45309', 'M13 2 4 14h7l-1 8 9-12h-7z'],
 };
 function CatIcon({ cat }) {
-  const [c, d] = CAT_ICON[cat] || ['#64748B', 'M4 4h16v16H4z'];
-  return <svg className="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+  const d = (CAT_ICON[cat] || [null, 'M4 4h16v16H4z'])[1];
+  // One quiet colour for every kind: line icons, never read as emoji.
+  return <svg className="ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#667085" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-label={cat || 'Service'} role="img"><path d={d} /></svg>;
 }
+const CHECK = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
+const DASH = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="M6 12h12" /></svg>;
+const CLIP = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>;
 const FLAG = <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 21V4h11l-1.5 4L16 12H7v9z" /></svg>;
 /* What to look twice at, in red / amber: the ones that decide. */
 function flagsOf(e) {
@@ -211,13 +221,13 @@ const ServiceRow = memo(function ServiceRow({ e, who, on, focus, can, onTick, on
     <div className={'dsv-srow' + (focus ? ' focus' : on ? ' sel' : '') + (can ? '' : ' notick')} data-row={e.id} onClick={() => onOpen(e)}>
       {can ? (
         <button type="button" className="tick" aria-label={`Tick ${e.doctorName}`} aria-pressed={on} onClick={(ev) => { ev.stopPropagation(); onTick(e.id); }}>
-          <span className={'dsv-tickbox' + (on ? ' on' : '')} aria-hidden="true">{on ? '✓' : ''}</span>
+          <span className={'dsv-tickbox' + (on ? ' on' : '')} aria-hidden="true">{on ? CHECK : null}</span>
         </button>
       ) : null}
       <div className="body">
         <div className="r1"><b className="doc">{e.doctorName}</b><b className="amt">{cmp(e.amount)}</b></div>
         <div className="r2">
-          <span className="what"><CatIcon cat={e.category} />{e.service}{who ? <span className="who"> · {e.byName}</span> : null}{e.att ? <span className="att" title="Bill attached"> ⎘</span> : null}</span>
+          <span className="what"><CatIcon cat={e.category} />{e.service}{who ? <span className="who"> · {e.byName}</span> : null}{e.att ? <span className="att" title="Bill attached" aria-label="Bill attached">{CLIP}</span> : null}</span>
           <span className="age">{wait(e.lastAt)}</span>
         </div>
         {flags.length || st ? (
@@ -264,7 +274,7 @@ function TickBox({ rows, label, text = false }) {
     <button type="button" className={'dsv-tickall' + (text ? '' : ' bare')} aria-pressed={on} aria-label={`${on ? 'Untick' : 'Tick'} ${label} (${ids.length})`}
       onClick={(ev) => { ev.stopPropagation(); s.setSel((p) => { const n = { ...p }; ids.forEach((id) => { if (on) delete n[id]; else n[id] = true; }); return n; }); }}>
       {text ? <span className="long">{on ? 'Untick all' : 'Select all'} {ids.length}</span> : null}
-      <span className={'dsv-tickbox' + (on ? ' on' : some ? ' some' : '')} aria-hidden="true">{on ? '✓' : some ? '–' : ''}</span>
+      <span className={'dsv-tickbox' + (on ? ' on' : some ? ' some' : '')} aria-hidden="true">{on ? CHECK : some ? DASH : null}</span>
     </button>
   );
 }

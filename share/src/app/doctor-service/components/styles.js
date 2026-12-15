@@ -464,11 +464,24 @@ const CSS = `
 .dsv-drillpane div:has(> [data-drill-key] > .dsv-card){grid-template-columns:minmax(0,1fr);gap:0;border-bottom:1px solid #EEF0F3}
 .dsv-drillpane .dsv-card .dsv-bars{display:none}
 .dsv-unitbar .dsv-openunit{white-space:nowrap;display:inline-flex!important;flex-direction:row!important;align-items:center;flex:none}
-/* the bulk bar in the drill: count + Clear on top, the decisions in a row (two by two on a narrow phone) */
-.dsv-drillpane .dsv-bulk{gap:8px;padding:10px}
-.dsv-drillpane .dsv-bulk .lab{flex:1 1 60%;font-size:13.5px}
-.dsv-drillpane .dsv-bulk .rej,.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-drillpane .dsv-bulk .fin,.dsv-drillpane .dsv-bulk .pri{flex:1 1 calc(50% - 8px);padding:0 8px}
-.dsv-wide .dsv-drillpane .dsv-bulk .rej,.dsv-wide .dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-wide .dsv-drillpane .dsv-bulk .fin,.dsv-wide .dsv-drillpane .dsv-bulk .pri{flex:1 1 0}
+.dsv-srow .att{display:inline-flex;vertical-align:-1px;margin-left:5px;color:var(--mute)}
+/* the bulk bar in the drill (the user, 15 Dec): light and small -- a white card, count + Clear, then the decisions on one line */
+.dsv-drillpane .dsv-bulk{background:#fff;color:var(--ink);border:1px solid #D5DCE6;border-radius:14px;box-shadow:0 10px 28px rgba(15,23,42,.14);padding:8px;gap:6px;animation:dsvIn .16s ease-out}
+.dsv-drillpane .dsv-bulk .lab{flex:1 1 auto;font-size:13px;font-weight:700;padding-left:4px}
+.dsv-drillpane .dsv-bulk button{height:34px;border-radius:9px;font-size:12.5px;font-weight:600;padding:0 10px}
+.dsv-drillpane .dsv-bulk .ghost:nth-child(2){flex:none;height:28px;border:0;background:transparent;color:var(--mute);font-weight:500;padding:0 6px}
+.dsv-drillpane .dsv-bulk .rej,.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-drillpane .dsv-bulk .fin,.dsv-drillpane .dsv-bulk .pri{flex:1 1 0;min-width:0}
+.dsv-drillpane .dsv-bulk .rej{background:#fff;border:1px solid #F3C4C4;color:#B91C1C}
+.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)){background:#fff;border:1px solid #D5DCE6;color:var(--ink2)}
+.dsv-drillpane .dsv-bulk .fin{background:#fff;border:1px solid #B7E1C6;color:#15803D}
+.dsv-drillpane .dsv-bulk .pri{background:var(--blue);border:0;color:#fff}
+.dsv-drillpane .dsv-bulk .rej:hover,.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)):hover,.dsv-drillpane .dsv-bulk .fin:hover{background:#F8FAFC}
+.dsv-drillpane .dsv-bulk .rej{order:3}.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)){order:4}.dsv-drillpane .dsv-bulk .fin{order:5}.dsv-drillpane .dsv-bulk .pri{order:6}
+.dsv-drillpane .dsv-bulk .lab{order:1}.dsv-drillpane .dsv-bulk .ghost:nth-child(2){order:2}
+.dsv-narrow .dsv-drillpane .dsv-bulk .lab{flex-basis:calc(100% - 80px)}
+/* phone: the decisions wrap to their own line, side by side (a 0 basis never wraps) */
+.dsv-narrow .dsv-drillpane .dsv-bulk .rej,.dsv-narrow .dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-narrow .dsv-drillpane .dsv-bulk .fin,.dsv-narrow .dsv-drillpane .dsv-bulk .pri{flex:1 1 20%;padding:0 6px}
+.dsv-narrow .dsv-drillpane .dsv-bulk .pri{flex-grow:1.35}
 .dsv-bare .dsv-drillpane [role=group][aria-label=Status]{margin-top:4px}
 .dsv-reload{flex:none;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);display:grid;place-items:center;cursor:pointer}
 .dsv-reload svg[data-spin='1']{animation:dsvSpin 1s linear infinite}
