@@ -177,6 +177,8 @@ export function teamTile(team, { hrefBase = '/survey', today } = {}) {
   const reps = list.reduce((t, s) => t + (s.reps || 0), 0);
   const done = list.reduce((t, s) => t + Math.min(s.done || 0, s.reps || 0), 0);
   const left = reps - done;
+  /* 15 Dec 2026 · "your team" only when the reps are theirs (someone who runs a survey may have none of them) */
+  const whose = list.every((s) => s.mine == null || s.mine >= (s.reps || 0)) ? 'Survey · your team' : 'Survey';
   const base = { id: `${SURVEY_TILE_PREFIX}team`, label: 'Survey', href: `${hrefBase}/team`, icon: 'users', statusIcon: 'chart-bar' };
   if (left <= 0) {
     return {
@@ -186,7 +188,7 @@ export function teamTile(team, { hrefBase = '/survey', today } = {}) {
       captionTone: 'success',
       statusTone: 'success',
       segments: [{ key: 'done', value: 1, tone: 'success', label: 'All done' }],
-      ariaLabel: `Survey · your team: all ${reps} done`,
+      ariaLabel: `${whose}: all ${reps} done`,
     };
   }
   const open = list.filter((s) => s.status === 'Active' && s.due_date).map((s) => s.due_date).sort();
@@ -204,6 +206,6 @@ export function teamTile(team, { hrefBase = '/survey', today } = {}) {
       { key: 'done', value: done, tone: 'success', label: 'Done' },
       { key: 'left', value: left, tone: 'danger', label: 'Still to finish' },
     ],
-    ariaLabel: `Survey · your team: ${left} of ${reps} still to finish`,
+    ariaLabel: `${whose}: ${left} of ${reps} still to finish`,
   };
 }

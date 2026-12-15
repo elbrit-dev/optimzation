@@ -44,6 +44,22 @@ describe('the team view', () => {
     expect(screen.getByRole('tab', { selected: true }).textContent).toContain('9%');
     expect(within(tree).queryByText('Gita')).toBeNull();
   });
+  it('says "Your team" only when the reps are theirs, and counts their issues for head office too', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const mk = (mine) => ({
+      team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ campaign: 'S1', title: 'OPD', status: 'Active', due_date: '2099-12-19', rx, reps: 7, mine }] } : opd),
+      tickets: async () => ({ items: [{ name: 'T1', campaign: 'S1', employee: 'B1', role: 'center', status: 'Open' }, { name: 'T2', campaign: 'S1', employee: 'X9', role: 'center', status: 'Open' }], counts: {} }),
+    });
+    const a = render(<TeamView api={mk(0)} />);
+    expect(await screen.findByText('Everyone on this survey · 7 reps · 3 managers')).toBeTruthy();
+    expect(screen.queryByText('Your dashboard')).toBeNull();
+    expect(await screen.findByText('1 in this survey')).toBeTruthy();
+    expect(screen.getByText('Issues')).toBeTruthy();
+    a.unmount();
+    render(<TeamView api={mk(7)} />);
+    expect(await screen.findByText('Your dashboard')).toBeTruthy();
+    expect(await screen.findByText("Your team's issues")).toBeTruthy();
+  });
   it('another survey shows its own people', async () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<TeamView api={api} />);
