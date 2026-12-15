@@ -259,9 +259,10 @@ function Figures({ f }) {
   );
 }
 
-/* Every card and row opens in place, one level at a time, right down to the
-   items (the user, 14 Dec 2026): Team > HQ > Customer > Bill > Items. The
-   side bar is still how you move to a level's own page. */
+/* A card opens ONE level, and the rows inside it don't open (the user, 15 Dec
+   2026): home Team > its HQs; a team's page HQ > its customers; an HQ's page
+   Customer > its bills; a customer's page Bill > its items. The side bar is
+   how you go one level down. */
 function UnitCard({ kid, level, team, pace, open, onToggle, cmp, gap, range, pageOf, need }) {
   const f = kid.f, r = ratio(f), s = statusOf(f, pace);
   const name = level === 'teams' ? shortTeam(kid.name) : kid.name;
@@ -272,7 +273,7 @@ function UnitCard({ kid, level, team, pace, open, onToggle, cmp, gap, range, pag
     <article className={sty.card} data-open={open ? '1' : '0'}>
       <button type="button" className={sty.cardHead} aria-expanded={open} onClick={onToggle}>
         <span className={sty.cardRow}>
-          <span className={sty.cardName}>{name}{level === 'teams' && kid.subs.length > 0 && <small className={sty.count}>{kid.subs.length} HQ</small>}</span>
+          <span className={sty.cardName} title={kid.name}>{name}{level === 'teams' && kid.subs.length > 0 && <small className={sty.count}>{kid.subs.length} HQ</small>}</span>
           <span className={sty.tags}>
             {gap && <span className={sty.gapTag}>Gap</span>}
             <Growth g={g} />
@@ -290,12 +291,12 @@ function UnitCard({ kid, level, team, pace, open, onToggle, cmp, gap, range, pag
             kid.subs.length ? (
               <div className={sty.subList}>
                 {kid.subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((h) => (
-                  <HqFold key={h.name} team={kid.name} h={h} pace={pace} g={growthOf(h.f.inc, cmp?.by?.[`${kid.name}|${h.name}`])} range={range} pageOf={pageOf} need={need} />
+                  <HqRow key={h.name} h={h} pace={pace} g={growthOf(h.f.inc, cmp?.by?.[`${kid.name}|${h.name}`])} />
                 ))}
               </div>
             ) : <p className={sty.muted}>No HQs</p>
           ) : (
-            <CustomerFolds page={pageOf(hqScope)} scope={hqScope} range={range} onRetry={() => need(hqScope, true)} />
+            <CustomerRows page={pageOf(hqScope)} onRetry={() => need(hqScope, true)} />
           )}
         </div>
       )}
@@ -303,78 +304,50 @@ function UnitCard({ kid, level, team, pace, open, onToggle, cmp, gap, range, pag
   );
 }
 
-/* An HQ inside a team card: opens to its customers. */
-function HqFold({ team, h, pace, g, range, pageOf, need }) {
-  const [open, setOpen] = useState(false);
-  const sc = useMemo(() => ({ team, hq: h.name }), [team, h.name]);
-  useEffect(() => { if (open) need(sc); }, [open, sc]); // eslint-disable-line react-hooks/exhaustive-deps
+/* An HQ inside a team card: figures only. */
+function HqRow({ h, pace, g }) {
   const hr = ratio(h.f);
   return (
-    <div className={sty.fold} data-open={open ? '1' : '0'}>
-      <button type="button" className={sty.childRow} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+    <div className={sty.fold}>
+      <div className={sty.childRow}>
         <span className={sty.childTop}>
-          <span className={sty.childName}>{h.name}</span>
+          <span className={sty.childName} title={h.name}>{h.name}</span>
           {g != null && <small className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</small>}
           <b className={sty.subPct} style={hr != null && hr < 0 ? { color: RED } : undefined}>{h.f.target ? pctText(hr) : short(h.f.inc)}</b>
-          <Chevron open={open} />
         </span>
         {h.f.target > 0 && <Progress r={hr} pace={pace} thin />}
         <MiniFigs f={h.f} />
-      </button>
-      {open && (
-        <div className={sty.foldBody}>
-          <CustomerFolds page={pageOf(sc)} scope={sc} range={range} onRetry={() => need(sc, true)} />
-        </div>
-      )}
+      </div>
     </div>
   );
 }
 
-/* An HQ's customers: billed ones by amount, then the not-billed. Each opens
-   to its bills, and a bill to its items. */
-function CustomerFolds({ page, scope, range, onRetry }) {
+/* An HQ's customers: billed ones by amount, then the not-billed. Figures only. */
+function CustomerRows({ page, onRetry }) {
   if (!page || (page.status === 'loading' && !page.data)) return <div className={sty.items}><span className={sty.skelLine} /><span className={sty.skelLine} /><span className={sty.skelLine} /></div>;
   if (page.status === 'error' && !page.data) return <button type="button" className={sty.retry} onClick={onRetry}>Could not load · Retry</button>;
   const kids = (page.data?.kids || []).slice().sort((a, b) => (a.notBilled - b.notBilled) || (a.notBilled ? (b.avg || 0) - (a.avg || 0) : b.f.inc - a.f.inc));
   if (!kids.length) return <p className={sty.muted}>No customers</p>;
   return (
     <div className={sty.subList}>
-      {kids.map((c) => <CustFold key={c.name} c={c} g={c.notBilled ? null : growthOf(c.f.inc, page.data?.cmp?.by?.[c.name])} scope={scope} range={range} />)}
+      {kids.map((c) => <CustRow key={c.name} c={c} g={c.notBilled ? null : growthOf(c.f.inc, page.data?.cmp?.by?.[c.name])} />)}
     </div>
   );
 }
 
-function CustFold({ c, g, scope, range }) {
-  const [open, setOpen] = useState(false);
-  const custScope = useMemo(() => ({ ...scope, customer: c.name }), [scope, c.name]);
-  const top = (
-    <span className={sty.childTop}>
-      <span className={sty.childName}>{c.name}</span>
-      {g != null && <small className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</small>}
-      <b className={sty.subPct} style={{ color: c.notBilled || c.f.inc < 0 ? RED : undefined }}>{c.notBilled ? 'Not billed' : short(c.f.inc)}</b>
-      {!c.notBilled && <Chevron open={open} />}
-    </span>
-  );
-  if (c.notBilled) {
-    return (
-      <div className={sty.fold}>
-        <div className={sty.childRow} data-nb="1">{top}<small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small></div>
-      </div>
-    );
-  }
+function CustRow({ c, g }) {
   return (
-    <div className={sty.fold} data-open={open ? '1' : '0'}>
-      <button type="button" className={sty.childRow} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
-        {top}
-        <MiniFigs f={c.f} bills={c.bills.length} />
-      </button>
-      {open && (
-        <div className={sty.foldBody}>
-          <div className={sty.bills}>
-            {c.bills.map((b) => <BillRow key={b.id} bill={b} range={range} scope={custScope} />)}
-          </div>
-        </div>
-      )}
+    <div className={sty.fold}>
+      <div className={sty.childRow} data-nb={c.notBilled ? '1' : undefined}>
+        <span className={sty.childTop}>
+          <span className={sty.childName} title={c.name}>{c.name}</span>
+          {g != null && <small className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</small>}
+          <b className={sty.subPct} style={{ color: c.notBilled || c.f.inc < 0 ? RED : undefined }}>{c.notBilled ? 'Not billed' : short(c.f.inc)}</b>
+        </span>
+        {c.notBilled
+          ? <small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small>
+          : <MiniFigs f={c.f} bills={c.bills.length} />}
+      </div>
     </div>
   );
 }
@@ -438,14 +411,15 @@ function BillItems({ load }) {
   );
 }
 
-function BillRow({ bill, date, range, scope }) {
+function BillRow({ bill, date, range, scope, flat = false }) {
   const [open, setOpen] = useState(false);
   const cn = bill.f.inc < 0 || /^CN-/i.test(bill.id);
   const load = useCallback(() => fetchBillItems({ from: range[0], to: range[1], scope, bill: bill.id }), [range, scope, bill.id]);
   const d = date ? new Date(`${date}T00:00:00`) : null;
+  const Tag = flat ? 'div' : 'button';
   return (
     <div className={sty.bill} data-open={open ? '1' : '0'}>
-      <button type="button" className={sty.billHead} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+      <Tag type={flat ? undefined : 'button'} className={sty.billHead} aria-expanded={flat ? undefined : open} onClick={flat ? undefined : () => setOpen((x) => !x)}>
         {d ? (
           <span className={sty.dateTile} data-cn={cn ? '1' : '0'}>
             <b>{d.getDate()}</b><small>{d.toLocaleDateString('en-IN', { month: 'short' })}</small>
@@ -453,9 +427,9 @@ function BillRow({ bill, date, range, scope }) {
         ) : <span className={sty.billDot} data-cn={cn ? '1' : '0'} aria-hidden="true" />}
         <span className={sty.billId}>{bill.id}<small>{cn ? 'Credit note' : 'Invoice'}</small></span>
         <b className={sty.billAmt} style={bill.f.inc < 0 ? { color: RED } : undefined}>{short(bill.f.inc)}</b>
-        <Chevron open={open} />
-      </button>
-      {open && (
+        {!flat && <Chevron open={open} />}
+      </Tag>
+      {open && !flat && (
         <div className={sty.billBody}>
           <BillItems load={load} />
         </div>
@@ -481,12 +455,13 @@ function CustomerCard({ kid, open, onToggle, range, scope, cmp }) {
   const custScope = useMemo(() => ({ ...scope, customer: kid.name }), [scope, kid.name]);
   return (
     <article className={sty.card} data-open={open ? '1' : '0'} data-nb={kid.notBilled ? '1' : '0'}>
-      <button type="button" className={sty.cardHead} aria-expanded={open} onClick={onToggle}>
+      <button type="button" className={sty.cardHead} aria-expanded={kid.notBilled ? undefined : open} onClick={kid.notBilled ? undefined : onToggle}>
         <span className={sty.cardRow}>
-          <span className={sty.cardName}>{kid.name}</span>
+          <span className={sty.cardName} title={kid.name}>{kid.name}</span>
           <span className={sty.tags}>
             <Growth g={g} />
             <span className={sty.cardPct} style={{ color: kid.notBilled || f.inc < 0 ? RED : undefined }}>{kid.notBilled ? 'Not billed' : short(f.inc)}</span>
+            {!kid.notBilled && <Chevron open={open} />}
           </span>
         </span>
         {kid.notBilled ? (
@@ -499,13 +474,8 @@ function CustomerCard({ kid, open, onToggle, range, scope, cmp }) {
       {open && !kid.notBilled && (
         <div className={sty.cardBody}>
           <div className={sty.bills}>
-            {kid.bills.map((b) => <BillRow key={b.id} bill={b} range={range} scope={custScope} />)}
+            {kid.bills.map((b) => <BillRow key={b.id} bill={b} range={range} scope={custScope} flat />)}
           </div>
-        </div>
-      )}
-      {open && kid.notBilled && (
-        <div className={sty.cardBody}>
-          <p className={sty.muted}>{notBilledLine(kid)}{kid.avg > 0 ? ` · averaged ${short(kid.avg)} a month over the last 3` : ''}</p>
         </div>
       )}
     </article>

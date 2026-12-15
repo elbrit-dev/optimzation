@@ -364,7 +364,7 @@
   gap: 3px;
 }
 .cardRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
-.cardName { min-width: 0; font-size: 13px; line-height: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.cardName { flex: 1; min-width: 0; font-size: 13px; line-height: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .count { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--faint); }
 .cardPct { flex: none; font-size: 14px; line-height: 17px; font-weight: 800; white-space: nowrap; }
 .cardSub { font-size: 11.5px; line-height: 15px; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -405,13 +405,10 @@
   text-align: left;
 }
 .childRow:last-child { border-bottom: 0; }
-/* rows that open in place inside a card (HQ > customer > bill > items) */
+/* rows inside an open card (figures only; they don't open) */
 .fold { border-bottom: 1px solid #f0f2f5; background: #fff; }
 .fold:last-child { border-bottom: 0; }
 .fold > .childRow { border-bottom: 0; }
-.fold[data-open='1'] > .childRow { background: #f7f9ff; }
-.foldBody { padding: 4px 6px 8px 10px; background: #fafbfd; border-top: 1px solid #f0f2f5; display: flex; flex-direction: column; gap: 6px; }
-.foldBody .subList, .foldBody .bills { border-color: #e9edf2; }
 .childTop .chev, .tags .chev { flex: none; color: #98a2b3; }
 .childRow[data-nb='1'] { background: #fffbfa; }
 .childTop { display: flex; align-items: center; gap: 6px; min-width: 0; }

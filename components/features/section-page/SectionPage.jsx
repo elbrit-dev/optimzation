@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /* Section page -- the shell a "See all" / "Open" from the Home overview lands
  * on: the design's detail header (back arrow, section name, period, two stat
@@ -69,6 +69,7 @@ export default function SectionPage({
   stats = null, // more chips: [{ value, label, tone }] (12 Dec 2026)
   showBack = true, sticky = true, stickyTop = 0, contentPadding = false,
   actions = null, // controls in the header itself, e.g. a month picker (14 Dec 2026)
+  compactOnScroll = false, // phone: once scrolled, only the actions row stays (15 Dec 2026)
   onBack, children, className,
 }) {
   const hasStats = [stat1Value, stat2Value, ...(stats || []).map((x) => x.value)].some((v) => v != null && v !== "");
@@ -78,28 +79,43 @@ export default function SectionPage({
   const desk = cw >= 768;
   const headH = useHeaderHeight(headRef);
   const pad = desk ? "24px" : "12px";
+  /* A marker a little way down the page: once it has scrolled off the top the
+     header drops its title row. It sits on the page, not in the header, so the
+     header getting shorter never brings it back into view (no flicker). */
+  const markRef = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
+  const watch = compactOnScroll && !desk && !!actions;
+  useEffect(() => {
+    const el = markRef.current;
+    if (!watch || !el || typeof IntersectionObserver === "undefined") { setScrolled(false); return undefined; }
+    const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [watch]);
+  const compact = watch && scrolled;
 
   return (
     <div ref={rootRef} className={"sp-root" + (className ? " " + className : "")} 
       // Where the pinned header ends, for anything in the slot that pins itself
       // under it (the Summary Card's sticky figures read this by default).
-      style={{ width: "100%", "--sp-header-h": sticky ? `${(Number(stickyTop) || 0) + headH}px` : "0px" }}>
+      style={{ width: "100%", position: "relative", "--sp-header-h": sticky ? `${(Number(stickyTop) || 0) + headH}px` : "0px" }}>
       <link rel="stylesheet" href={FONT_HREF} />
       <style>{CSS}</style>
 
+      {watch && <div ref={markRef} aria-hidden="true" style={{ position: "absolute", top: 140, left: 0, width: 1, height: 1, pointerEvents: "none" }} />}
       <section ref={headRef} style={{
         position: sticky ? "sticky" : "relative", top: sticky ? stickyTop : undefined, zIndex: 20,
         background: "rgba(255,255,255,.96)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
-        boxShadow: "0 1px 0 #e4e7ec", padding: `${desk ? 12 : 10}px ${pad}`,
+        boxShadow: "0 1px 0 #e4e7ec", padding: `${desk ? 12 : compact ? 6 : 10}px ${pad}`,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: desk ? 12 : 8, flexWrap: "wrap" }}>
-          {showBack && (
+          {showBack && !compact && (
             <button type="button" className="sp-back" onClick={() => onBack?.()} aria-label="Back"
               style={{ width: 38, height: 38, flex: "none", borderRadius: 10, border: "1px solid #e4e7ec", background: "#fff", display: "grid", placeItems: "center", cursor: "pointer", color: "#344054" }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
             </button>
           )}
-          <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
+          <div style={{ display: compact ? "none" : "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
             <h1 style={{ margin: 0, fontSize: desk ? 24 : 20, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.15 }}>{title}</h1>
             {period && <span style={{ fontSize: 12, color: "#8a93a3" }}>{period}</span>}
           </div>

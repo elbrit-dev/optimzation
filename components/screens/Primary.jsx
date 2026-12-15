@@ -70,6 +70,7 @@ export default function PrimaryScreen() {
             period={period}
             actions={<PeriodBar range={range} onRange={setRange} extra={switcher} />}
             showBack
+            compactOnScroll
             sticky
             stickyTop={0}
             title="Primary"
