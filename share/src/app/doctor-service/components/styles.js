@@ -432,12 +432,129 @@ const CSS = `
 .dsv-svrow .m span{font-size:11px;color:var(--mute)}
 .dsv-svrow .a{min-width:84px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 .dsv-svcard .more{align-self:flex-start;border:none;background:none;color:var(--blue2);font-size:13px;font-weight:600;cursor:pointer;padding:4px 0}
+
+/* ---- approval on the drill layout (15 Dec 2026): side list, cards that open to their services */
+.dsv-drillsplit{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.dsv-wide .dsv-drillsplit{grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr)}
+.dsv-drillpane{display:flex;flex-direction:column;gap:8px;min-width:0;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:clip}
+.dsv-drillpane .dsv-bulk{margin:0 8px 8px}
+.dsv-drillpane .dsv-kbd{padding:0 12px 10px}
+.dsv-wide .dsv-detailwrap.dsv-sticky{position:sticky;top:8px;height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+.dsv-role{display:inline-block;margin-right:6px;padding:0 5px;border-radius:5px;background:#EEF2F6;color:#344054;font-size:10px;line-height:16px;font-weight:700;vertical-align:1px}
+.dsv-cardsub,.dsv-sumline{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11.5px;line-height:15px;color:var(--mute);text-align:left}
+.dsv-cardsub .sep,.dsv-sumline .sep{font-style:normal;color:#C5CCD6;white-space:pre}
+.dsv-cardsub b,.dsv-sumline b{color:var(--blue2);font-weight:600}
+/* an opened card: its services run edge to edge, a line between each */
+.dsv-unitbody{display:flex;flex-direction:column;margin:-8px -10px -10px}
+.dsv-unitbar{display:flex;align-items:center;gap:8px;padding:2px 10px}
+.dsv-unitbar .dsv-openunit{margin-left:auto}
+.dsv-rows{display:flex;flex-direction:column}
+.dsv-drillpane .dsv-card{border:0;border-top:1px solid #EEF0F3;border-radius:0;padding:10px 12px 10px 8px;gap:8px;box-shadow:none;background:#fff}
+.dsv-drillpane .dsv-card:hover{box-shadow:none;background:#FAFBFC}
+.dsv-drillpane .dsv-card.sel{background:#F5F8FF}
+.dsv-drillpane .dsv-card.focus{background:#EEF4FF;box-shadow:inset 3px 0 0 var(--blue)}
+.dsv-drillpane .dsv-card .body{gap:4px}
+.dsv-drillpane .dsv-card .doc,.dsv-drillpane .dsv-card .amt{font-size:14px}
+.dsv-drillpane .dsv-card .r2{font-size:12px;gap:2px 8px}
+.dsv-drillpane .dsv-card .dsv-svc{height:20px;line-height:20px;font-size:11.5px;padding:0 6px}
+.dsv-drillpane .dsv-card .r3{gap:4px 8px}
+.dsv-drillpane .dsv-card .dsv-pill{height:20px;font-size:10.5px}
+.dsv-drillpane .dsv-card .cb{width:36px;height:36px;margin:-8px -4px}
+/* a person's services (the last level): one list, a line above and below */
+.dsv-drillpane div:has(> [data-drill-key] > .dsv-card){grid-template-columns:minmax(0,1fr);gap:0;border-bottom:1px solid #EEF0F3}
+.dsv-drillpane .dsv-card .dsv-bars{display:none}
+.dsv-unitbar .dsv-openunit{white-space:nowrap;display:inline-flex!important;flex-direction:row!important;align-items:center;flex:none}
+/* the bulk bar in the drill: count + Clear on top, the decisions in a row (two by two on a narrow phone) */
+.dsv-drillpane .dsv-bulk{gap:8px;padding:10px}
+.dsv-drillpane .dsv-bulk .lab{flex:1 1 60%;font-size:13.5px}
+.dsv-drillpane .dsv-bulk .rej,.dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-drillpane .dsv-bulk .fin,.dsv-drillpane .dsv-bulk .pri{flex:1 1 calc(50% - 8px);padding:0 8px}
+.dsv-wide .dsv-drillpane .dsv-bulk .rej,.dsv-wide .dsv-drillpane .dsv-bulk .ghost:not(:nth-child(2)),.dsv-wide .dsv-drillpane .dsv-bulk .fin,.dsv-wide .dsv-drillpane .dsv-bulk .pri{flex:1 1 0}
+.dsv-bare .dsv-drillpane [role=group][aria-label=Status]{margin-top:4px}
+.dsv-reload{flex:none;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);display:grid;place-items:center;cursor:pointer}
+.dsv-reload svg[data-spin='1']{animation:dsvSpin 1s linear infinite}
+@keyframes dsvSpin{to{transform:rotate(360deg)}}
+.dsv-tickall.bare{width:36px;height:36px;margin:-4px -4px -4px -6px;padding:0;justify-content:center;flex:none}
+.dsv-tickall:not(.bare){flex:none;gap:8px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.dsv-drillpane .dsv-tickall .long{display:none}
+@container drill (min-width:480px){.dsv-drillpane .dsv-tickall .long{display:inline}}
+.dsv-tickbox.some{background:#EAF1FF;border-color:var(--blue);color:var(--blue)}
+/* the band (the design's header) */
+.dsv-band{display:flex;flex-direction:column;gap:7px;padding:8px 0 4px}
+.dsv-band .bar{display:flex;gap:2px;height:6px;border-radius:999px;overflow:hidden;background:#EEF0F3}
+.dsv-band .bar span{min-width:4px}
+.dsv-band .line{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;justify-content:space-between;font-size:12px;color:var(--mute)}
+.dsv-band .facts{display:flex;flex-wrap:wrap;align-items:center}
+.dsv-band .facts b{color:var(--ink);font-weight:700}
+.dsv-band .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.dsv-band .need{font-weight:700;color:#B54708;white-space:nowrap}
+.dsv-band .need .dot{background:#F59E0B}
+/* a team / HQ / person card */
+.dsv-ucard{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dsv-ucard[data-open='1']{border-color:#D5DCE6;box-shadow:0 2px 10px rgba(15,23,42,.05)}
+.dsv-ucard .head{display:flex;align-items:center;gap:4px;padding:0 4px 0 10px}
+.dsv-ucard .toggle{flex:1;min-width:0;border:0;background:none;padding:8px 6px 8px 2px;text-align:left;display:flex;flex-direction:column;gap:2px;cursor:pointer}
+.dsv-ucard .top{display:flex;align-items:center;gap:8px;min-width:0}
+.dsv-ucard .nm{flex:1;min-width:0;font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsv-ucard .need{font-weight:700;color:#B54708}
+.dsv-ucard .amt{flex:none;font-size:13.5px;font-weight:800;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsv-ucard .chev{flex:none;color:#98A2B3;transition:transform .15s}
+.dsv-ucard[data-open='1'] .chev{transform:rotate(180deg)}
+.dsv-ucard .sub{display:flex;flex-wrap:wrap;font-size:11px;color:var(--faint)}
+.dsv-ucard .sep{font-style:normal;color:#C5CCD6;white-space:pre}
+.dsv-ucard .rows{display:flex;flex-direction:column;border-top:1px solid #EEF0F3}
+.dsv-ucard .more{border:0;border-top:1px solid #EEF0F3;background:#fff;min-height:40px;display:flex;align-items:center;justify-content:center;gap:4px;color:var(--blue2);font-size:12.5px;font-weight:600;cursor:pointer}
+/* a service row */
+.dsv-srow{display:flex;align-items:flex-start;gap:2px;padding:8px 10px 8px 4px;background:#fff;cursor:pointer;border-top:1px solid #F0F2F5}
+.dsv-ucard .rows>.dsv-srow:first-child{border-top:0}
+.dsv-srow.notick{padding-left:12px}
+.dsv-srow:hover{background:#FAFBFC}
+.dsv-srow.sel{background:#F5F8FF}
+.dsv-srow.focus{background:#EEF4FF;box-shadow:inset 3px 0 0 var(--blue)}
+.dsv-srow .tick{flex:none;width:36px;height:36px;margin:-7px 0 -7px 0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
+.dsv-srow .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dsv-srow .r1{display:flex;align-items:baseline;gap:8px}
+.dsv-srow .doc{flex:1;min-width:0;font-size:13.5px;font-weight:700;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsv-srow .amt{flex:none;font-size:13.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.dsv-srow .r2{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--ink3)}
+.dsv-srow .what{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsv-srow .ic{display:inline-block;vertical-align:-2px;margin-right:5px}
+.dsv-srow .who{color:var(--mute)}
+.dsv-srow .att{color:var(--mute)}
+.dsv-srow .age{flex:none;font-size:11.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.dsv-srow .r3{display:flex;flex-wrap:wrap;gap:2px 10px}
+.dsv-srow .flag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600}
+.dsv-srow .flag.red{color:#DC2626}
+.dsv-srow .flag.amber{color:#B45309}
+/* a person's own page: the rows as one list */
+.dsv-drillpane div:has(> [data-drill-key] > .dsv-srow){grid-template-columns:minmax(0,1fr);gap:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dsv-drillpane div:has(> [data-drill-key] > .dsv-srow) > [data-drill-key]:first-child .dsv-srow{border-top:0}
+.dsv-pathneed{flex:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;background:#FEF3E2;color:#B54708;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsv-pathneed i{width:7px;height:7px;border-radius:50%;background:#F59E0B}
+.dsv-srow .st{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:600;white-space:nowrap}
+.dsv-listbar{display:flex;align-items:center;gap:8px;min-height:36px}
+.dsv-tickall{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:36px;border:none;background:none;padding:0 2px;color:var(--ink2);font-size:13px;font-weight:600;cursor:pointer}
+.dsv-tickbox{width:20px;height:20px;border-radius:6px;border:1.5px solid #C5CCD6;background:#fff;display:grid;place-items:center;font-size:12px;color:#fff;flex:none}
+.dsv-tickbox.on{background:var(--blue);border-color:var(--blue)}
+.dsv-hotcount{background:var(--blue)!important;color:#fff!important;border-radius:999px;padding:0 6px;min-width:18px;text-align:center}
+.dsv-elsewhere{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:22px 14px;border:1px dashed var(--line);border-radius:14px;background:#FAFBFC}
+.dsv-elsewhere b{font-size:14px;font-weight:600;color:var(--ink)}
+.dsv-elsewhere button{min-height:36px;border:none;background:none;padding:0;color:var(--blue2);font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.dsv-bare{gap:0}
+.dsv-bare .dsv-err,.dsv-bare .dsv-note{margin:8px}
+.dsv-bare .dsv-drillsplit{gap:0}
+.dsv-bare .dsv-drillpane{border:none;border-radius:0;background:transparent;overflow:visible}
+.dsv-bare.dsv-wide .dsv-drillpane{border-right:1px solid var(--line)}
+.dsv-bare.dsv-wide .dsv-detailwrap.dsv-sticky{top:calc(var(--sp-header-h,0px) + 8px);height:calc(100dvh - var(--sp-header-h,0px) - 16px);max-height:none;padding:0 8px}
 `;
 
 const STYLE_ID = 'elbrit-doctor-service-styles';
 
 export function ensureStyles() {
-  if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
+  if (typeof document === 'undefined') return;
+  // Already there: refresh it if this code's CSS is newer (a live reload
+  // otherwise keeps the first version for the life of the page).
+  const had = document.getElementById(STYLE_ID);
+  if (had) { if (had.textContent !== CSS) had.textContent = CSS; return; }
   const el = document.createElement('style');
   el.id = STYLE_ID;
   el.textContent = CSS;

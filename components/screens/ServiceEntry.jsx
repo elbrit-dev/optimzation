@@ -1,27 +1,29 @@
-/* /service/entry — was the Plasmic page "ServiceEntry" (v100). */
+/* /service/entry — was the Plasmic page "ServiceEntry" (v100).
 
-import { useRouter } from 'next/router';
-import AppShell from '../shell/AppShell';
-import PageRoot from '../shell/PageRoot';
-import { ERP_GRAPHQL_URL, getToken } from '../../lib/erp/client';
+   15 Dec 2026 (the user): the same frame and drill layout as Service approval
+   -- the report page header, then team › HQ › person in a side list; "to fix"
+   (sent back) is what needs the MIS team. No month: every service. */
+
+import { ReportScreen } from '../features/report-screen';
+import { getToken } from '../../lib/erp/client';
 import { DoctorServiceEntry } from '../../share/src/app/doctor-service/components/ServiceWorkspace';
-import sty from './ServiceEntry.module.css';
+
+const VIEWS = [
+  {
+    id: 'list',
+    label: 'List',
+    render: () => (
+      <DoctorServiceEntry
+        bare
+        gqlEnvironment="ERP"
+        gqlToken={getToken()}
+        sampleData={false}
+        title="Services"
+      />
+    ),
+  },
+];
 
 export default function ServiceEntryScreen() {
-  const router = useRouter();
-  return (
-    <PageRoot className={sty.root}>
-      <AppShell className={sty.layoutNew}>
-        <div className={`all ${sty.freeBox}`}>
-          <DoctorServiceEntry
-            className={sty.doctorServiceEntry}
-            gqlEnvironment="ERP"
-            gqlToken={getToken()}
-            sampleData={false}
-            title="Services"
-          />
-        </div>
-      </AppShell>
-    </PageRoot>
-  );
+  return <ReportScreen title="Services" views={VIEWS} month={false} compactOnScroll />;
 }

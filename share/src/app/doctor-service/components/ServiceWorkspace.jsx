@@ -6,11 +6,13 @@
  *                    approval / Approved / Rejected / All; edit and resubmit
  *                    what was sent back — one or many at once. Status only
  *                    otherwise: no approving here.
- *   mode "approval"  SERVICE APPROVAL — GM and CEO: Awaiting you / In
- *                    approval / Approved / Rejected / All, a team strip,
- *                    group by team / on behalf of / entered by, bulk approve,
- *                    send back or reject; GM can send on to CEO or approve as
- *                    final. Every approval asks for a confirmation first.
+ *   mode "approval"  SERVICE APPROVAL — RBM / SM / GM / CEO, on the drill
+ *                    layout since 15 Dec 2026 (ApprovalDrill.jsx): team ›
+ *                    HQ › person in a side list, status chips (Awaiting you /
+ *                    In approval / Approved / Rejected / All), a card per
+ *                    unit that opens to its services, tick and decide many;
+ *                    GM can send on to CEO or approve as final. Every
+ *                    approval asks for a confirmation first.
  *
  * Both: search, Filter & sort, a list beside the detail on a wide screen
  * (on a narrow one the detail is a peek card -- ServicePeek, 10 Dec 2026), "Is this doctor worth it?" on
@@ -30,6 +32,7 @@ import {
   APPROVED, CEO, GM, NOT_SUBMITTED, WAITING, isLowerStep, QUICK_REJECT, QUICK_REVISIT, REJECTED, REWORK,
   approverRoles, bars, canDecide, canEdit, cmp, executed, fDY, money, normalize, short, stageText, statusOf, tierOf, wait,
 } from '../data/workflow';
+import { ServiceDrill } from './ApprovalDrill';
 import { Detail } from './Detail';
 import { FilterPanel } from './FilterPanel';
 import { Box, Icon, Modal, Toast, useToast } from './parts';
@@ -66,16 +69,22 @@ export function ServiceWorkspace({
   onBack,
   onOpenDoctor,
   onFindDoctor,
+  /* bare: the page's own frame (ReportScreen) has the title -- no header,
+     no box; the drill runs the full width (15 Dec 2026). */
+  bare = false,
   className = '',
   style,
 }) {
   ensureStyles();
   const approval = mode === 'approval';
+  /* The drill layout (ApprovalDrill): always for approval; for the MIS
+     Services page when it sits in the app's report frame (bare). */
+  const drillView = approval || bare;
   const { client, error: clientErr } = useServiceClient({ gqlToken, gqlEnvironment, sampleData, sampleRole: sampleRole || (approval ? 'GM' : 'MIS') });
   const [ref, width] = useWidth();
   const wide = width >= 900;
 
-  const [data, setData] = useState({ loading: true, error: null, viewer: null, setup: null, rows: [] });
+  const [data, setData] = useState({ loading: true, error: null, viewer: null, setup: null, rows: [], at: 0 });
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((a) => a + 1), []);
   useEffect(() => {
@@ -83,7 +92,7 @@ export function ServiceWorkspace({
     let live = true;
     setData((d) => ({ ...d, loading: true, error: null }));
     client.list()
-      .then((r) => { if (live) setData({ loading: false, error: null, viewer: r.viewer, setup: r.setup, rows: (r.rows || []).map(normalize) }); })
+      .then((r) => { if (live) setData({ loading: false, error: null, viewer: r.viewer, setup: r.setup, rows: (r.rows || []).map(normalize), at: Date.now() }); })
       .catch((error) => { if (live) setData((d) => ({ ...d, loading: false, error })); });
     return () => { live = false; };
   }, [client, attempt]);
@@ -110,6 +119,8 @@ export function ServiceWorkspace({
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(null);
+  /* approval: where the drill is -- [team, hq, person] (ApprovalDrill) */
+  const [drillPath, setDrillPath] = useState([]);
 
   const scope = E;
   const roles = approverRoles(viewer);
@@ -174,7 +185,17 @@ export function ServiceWorkspace({
     // A team spans HQs: name them all, not the first card's.
     if (groupKey === 'team') groups.forEach((g) => { g.sub = [...new Set(g.items.map((e) => e.hq).filter(Boolean))].join(', '); });
   }
-  const items = groupKey === 'none' ? flat : groups.flatMap((g) => g.items);
+  /* APPROVAL (15 Dec 2026): the drill layout -- team › HQ › person. The
+     list is the services where the drill is, in the status picked, oldest
+     waiting first; the filter panel and group-by are the entry page's. */
+  const live = useMemo(() => (drillView ? E.filter((e) => !approval || e.state !== NOT_SUBMITTED).filter(match) : []), [drillView, approval, E, search]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drillRows = useMemo(() => live.filter(tabFn(tabKey)), [live, tabKey, viewer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inDrill = (e) => (drillPath[0] == null || e.dept === drillPath[0]) && (drillPath[1] == null || e.hq === drillPath[1]) && (drillPath[2] == null || e.by === drillPath[2]);
+  const drillItems = drillView ? drillRows.filter(inDrill).sort(sorters.wait) : [];
+  const drillTabs = drillView ? tabs.map(([k, l, fn]) => ({ key: k, label: l, n: live.filter(inDrill).filter(fn).length })) : [];
+  // What needs this viewer: a decision (approval) or a fix (MIS).
+  const needs = useCallback((e) => (approval ? canDecide(e, viewer) : canEdit(e, viewer)), [approval, viewer]);
+  const items = drillView ? drillItems : groupKey === 'none' ? flat : groups.flatMap((g) => g.items);
 
   const selectable = (e) => (approval ? tabKey === 'pending' && canDecide(e, viewer)
     : canEdit(e, viewer));
@@ -318,6 +339,12 @@ export function ServiceWorkspace({
   // Keep the focused card in view as J/K move it.
   const listRef = useRef(null);
   useEffect(() => {
+    if (drillView) {
+      // The drill scrolls with the page: bring the row into view there.
+      const row = focus && ref.current?.querySelector(`.dsv-drillpane [data-row="${CSS.escape(focus.id)}"]`);
+      row?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const c = listRef.current;
     const el = c && focus && c.querySelector(`[data-row="${CSS.escape(focus.id)}"]`);
     if (!el || c.scrollHeight <= c.clientHeight) return;
@@ -391,6 +418,7 @@ export function ServiceWorkspace({
   const findDoctor = () => (onFindDoctor ? onFindDoctor() : (typeof window !== 'undefined' ? (window.location.href = '/doctor') : null));
 
   /* ---- render */
+  const openRow = useCallback((e) => { if (wide) { setFocusId(e.id); setComment(''); } else setSheetId(e.id); }, [wide]);
   const card = (e) => {
     const st = statusOf(e);
     const s = selectable(e);
@@ -410,11 +438,12 @@ export function ServiceWorkspace({
           <div className="r2">
             <span className="dsv-svc">{e.service}</span>
             <span style={{ whiteSpace: 'nowrap' }}>{fDY(e.date)}</span>
-            <span className="who">for {e.byName}{e.byRole ? ' · ' + e.byRole : ''}{groupKey === 'team' ? '' : ' · ' + short(e.dept)}</span>
+            {approval && drillPath.length >= 3 ? null : <span className="who">for {e.byName}{e.byRole ? ' · ' + e.byRole : ''}{approval ? (drillPath.length >= 2 ? '' : ' · ' + (drillPath.length ? e.hq : short(e.dept))) : groupKey === 'team' ? '' : ' · ' + short(e.dept)}</span>}
             {e.att ? <span aria-label="Has attachment" style={{ display: 'flex' }}><Icon name="clip" size={13} color="#6B7280" /></span> : null}
           </div>
           <div className="r3">
-            <span className="dsv-pill" style={{ background: st.bg, color: st.fg }}>{st.label}</span>
+            {/* Awaiting you: every one is at your step -- the stage line says so */}
+            {approval && tabKey === 'pending' ? null : <span className="dsv-pill" style={{ background: st.bg, color: st.fg }}>{st.label}</span>}
             {tier ? <span className="dsv-pill dsv-tier" style={{ background: tier[1], color: tier[2] }}>{e.doctorAvg ? `Sales ${cmp(e.doctorAvg)}/mo` : tier[0]}</span> : null}
             <span className="dsv-bars" aria-hidden="true">{bars(e).map((b, i) => <span key={i} style={{ background: b }} />)}</span>
             <span className="dsv-stage">{stageText(e)}</span>
@@ -540,10 +569,33 @@ export function ServiceWorkspace({
   const modalEl = reasonEl || confirmEl;
   const peekOpen = !wide && !!sheet;
 
+  const bulkEl = chosen.length ? (
+      <div className="dsv-bulk" style={{ bottom: bottomGap }}>
+        <span className="lab">{bulkLabel}</span>
+        <button type="button" className="ghost" onClick={() => setSel({})}>Clear</button>
+        {approval ? (
+          <button type="button" className="rej" disabled={!!busy} onClick={() => setModal({ kind: 'reject', ids: chosen.map((e) => e.id), note: '' })}>Reject</button>
+        ) : null}
+        {approval ? <button type="button" className="ghost" disabled={!!busy} onClick={() => setModal({ kind: 'revisit', ids: chosen.map((e) => e.id), note: '' })}>Send back</button> : null}
+        {approval && !isCeo && chosen.every((e) => e.state === GM) ? <button type="button" className="fin" disabled={!!busy} onClick={() => confirmApprove(chosen.map((e) => e.id), 'final', '')}>{approval ? 'As final' : 'Approve as final'}</button> : null}
+        <button type="button" className="pri" disabled={!!busy}
+          onClick={() => (approval ? confirmApprove(chosen.map((e) => e.id), approveKind(), '') : submit(chosen.map((e) => e.id)))}>
+          {busy ? 'Working…' : approval ? (!isCeo && chosen.every((e) => e.state === GM) ? 'Send to CEO' : `Approve ${chosen.length}`) : `Resubmit ${chosen.length}`}
+        </button>
+      </div>
+    ) : null;
+  const kbdEl = wide && items.length ? (
+      <div className="dsv-kbd">
+        <span><i>J</i><i>K</i>move</span>
+        {selIds.length ? <span><i>X</i>select</span> : null}
+        {approval && focus && canDecide(focus, viewer) ? <><span><i>A</i>approve</span><span><i>R</i>reject</span></> : null}
+      </div>
+    ) : null;
+
   const err = clientErr || data.error;
   return (
-    <div ref={ref} className={'dsv dsv-page' + (wide ? ' dsv-wide' : ' dsv-narrow') + (className ? ' ' + className : '')} style={style}>
-      <div className="dsv-head">
+    <div ref={ref} className={'dsv dsv-page' + (wide ? ' dsv-wide' : ' dsv-narrow') + (bare ? ' dsv-bare' : '') + (className ? ' ' + className : '')} style={style}>
+      {bare ? null : <div className="dsv-head">
         {onBack ? <button type="button" className="dsv-iconbtn" onClick={onBack} aria-label="Back"><Icon name="back" size={20} /></button> : null}
         <div style={{ flex: 1, minWidth: 170, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <span className="dsv-eyebrow">{eyebrow}</span>
@@ -552,7 +604,7 @@ export function ServiceWorkspace({
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {headStats.map(([v, l, c]) => <div key={l} className="dsv-headstat"><b style={{ color: c }}>{v}</b>{l}</div>)}
         </div>
-      </div>
+      </div>}
 
       {err ? <div className="dsv-err" role="alert"><span>{err.message || String(err)}</span><button type="button" onClick={reload}>Retry</button></div> : null}
       {data.setup?.missing?.includes('custom_via_app') ? (
@@ -560,6 +612,48 @@ export function ServiceWorkspace({
       ) : null}
       {viewer && !viewer.can_view ? <div className="dsv-note">Doctor services are open to IT, the MIS team, GM and CEO only.</div> : null}
 
+      {drillView ? (
+        <div className="dsv-drillsplit">
+          <div className="dsv-drillpane">
+            {data.loading && !E.length ? (
+              <div className="dsv-list">{[0, 1, 2].map((i) => <div key={i} className="dsv-card" style={{ cursor: 'default' }}><div className="body"><div className="dsv-skel" style={{ width: '60%' }} /><div className="dsv-skel" style={{ width: '80%' }} /><div className="dsv-skel" style={{ width: '40%' }} /></div></div>)}</div>
+            ) : !err ? (
+              <ServiceDrill
+                rows={drillRows}
+                all={live}
+                version={data.at}
+                viewer={viewer}
+                needs={needs}
+                tab={tabKey}
+                tabs={drillTabs}
+                onTab={(k) => { setTab(k === tabKey && k !== 'all' ? 'all' : k); setFocusId(null); setSel({}); }}
+                search={search}
+                onSearch={(v) => { setSearch(v); setFocusId(null); }}
+                sel={sel}
+                setSel={setSel}
+                selectable={selectable}
+                needTab={approval ? 'pending' : 'back'}
+                needWord={approval ? 'need you' : 'to fix'}
+                onOpen={openRow}
+                focusId={wide ? focus?.id : sheetId}
+                onReload={reload}
+                scopeRows={items}
+                onPath={(p) => { setDrillPath(p); setFocusId(null); }}
+              />
+            ) : null}
+            {bulkEl}
+            {kbdEl}
+          </div>
+          {wide ? (
+            <div className="dsv-detailwrap dsv-sticky">
+              {detail || (
+                <div className="dsv-detail"><div className="dsv-nodetail"><b>Nothing selected</b><span>Pick a service to see its details here.</span></div></div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+      <>
       <div className="dsv-tabs" role="tablist" aria-label="Status">
         {tabs.map(([k, l]) => {
           const n = listFor({ ...applied, tab: k }).length;
@@ -631,28 +725,8 @@ export function ServiceWorkspace({
             ) : null}
           </div>
 
-          {chosen.length ? (
-            <div className="dsv-bulk" style={{ bottom: bottomGap }}>
-              <span className="lab">{bulkLabel}</span>
-              <button type="button" className="ghost" onClick={() => setSel({})}>Clear</button>
-              {approval ? (
-                <button type="button" className="rej" disabled={!!busy} onClick={() => setModal({ kind: 'reject', ids: chosen.map((e) => e.id), note: '' })}>Reject</button>
-              ) : null}
-              {approval ? <button type="button" className="ghost" disabled={!!busy} onClick={() => setModal({ kind: 'revisit', ids: chosen.map((e) => e.id), note: '' })}>Send back</button> : null}
-              {approval && !isCeo && chosen.every((e) => e.state === GM) ? <button type="button" className="fin" disabled={!!busy} onClick={() => confirmApprove(chosen.map((e) => e.id), 'final', '')}>Approve as final</button> : null}
-              <button type="button" className="pri" disabled={!!busy}
-                onClick={() => (approval ? confirmApprove(chosen.map((e) => e.id), approveKind(), '') : submit(chosen.map((e) => e.id)))}>
-                {busy ? 'Working…' : approval ? (!isCeo && chosen.every((e) => e.state === GM) ? `Send ${chosen.length} to CEO` : `Approve ${chosen.length}`) : `Resubmit ${chosen.length}`}
-              </button>
-            </div>
-          ) : null}
-          {wide && items.length ? (
-            <div className="dsv-kbd">
-              <span><i>J</i><i>K</i>move</span>
-              {selIds.length ? <span><i>X</i>select</span> : null}
-              {approval && focus && canDecide(focus, viewer) ? <><span><i>A</i>approve</span><span><i>R</i>reject</span></> : null}
-            </div>
-          ) : null}
+          {bulkEl}
+          {kbdEl}
         </div>
 
         {wide ? (
@@ -663,6 +737,9 @@ export function ServiceWorkspace({
           </div>
         ) : null}
       </div>
+
+      </>
+      )}
 
       {fpOpen ? (
         <FilterPanel
