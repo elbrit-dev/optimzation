@@ -208,7 +208,7 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
             <div style={{ fontSize: 11.5, color: "#6a7282", marginTop: 2 }}>{doctorName}</div>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: "#5d6779" }}>These details go for approval. Fix anything read wrongly.</div>
+        <div style={{ fontSize: 12, color: "#5d6779" }}>Fix anything read wrongly, then save.</div>
         {field("Degree", "degree")}
         {field("Speciality", "speciality")}
         {field("Mobile", "mobile", { inputMode: "numeric", maxLength: 10 })}
@@ -230,7 +230,7 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
             disabled={sending || mobileBad}
             style={{ flex: 2, height: 46, border: 0, borderRadius: 12, background: sending || mobileBad ? "#9aa1b9" : "#1e2a5a", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: sending || mobileBad ? "default" : "pointer" }}
           >
-            {sending ? "Sending…" : mapNext && d.address.trim() ? "Next · Pin on map" : "Send for approval"}
+            {sending ? "Saving…" : mapNext && d.address.trim() ? "Next · Pin on map" : "Save"}
           </button>
         </div>
       </div>

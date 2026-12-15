@@ -85,13 +85,18 @@ const tone = (kind) =>
 const lc = (v) => String(v ?? "").trim().toLowerCase();
 const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
 
-/* A place sent for approval and not yet in ERP: the tag on its card. */
-const PENDING_TAG = { flex: "none", display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", boxSizing: "border-box", borderRadius: 999, background: "#fff7e6", border: "1px solid #f5d9a6", color: "#9a5b00", fontSize: 11.5, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" };
+/* A place saved from the app (sent to ERP, not yet in its Address list):
+   just a small "✓ Verified" tag on its card, no word about approval (the
+   user, 15 Dec 2026). */
+const PENDING_TAG = { flex: "none", display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", boxSizing: "border-box", borderRadius: 6, background: "#ecfdf3", border: "1px solid #abefc6", color: "#067647", fontSize: 10.5, fontWeight: 700, lineHeight: 1.4, whiteSpace: "nowrap" };
 function PendingTag({ c }) {
   if (!c.pending) return null;
   return (
-    <span title={typeof c.pending === "string" ? `Request ${c.pending}` : "Waiting for approval"} style={PENDING_TAG}>
-      Pending approval
+    <span style={PENDING_TAG}>
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m5 12.5 4.5 4.5L19 7.5" />
+      </svg>
+      Verified
     </span>
   );
 }
@@ -427,14 +432,14 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     const card = (d, k) => ({ id: editing ? c.id : `new-${Date.now()}-${k}-${d.name}`, name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: id || true, pharmacies: d.pharmacies.length, opd: d.opd || "", phList: d.pharmacies });
     if (editing) {
       setLoad((l) => ({ ...l, list: l.list.map((x, k) => (k === i ? { ...x, ...card(drafts[0], 0) } : x)) }));
-      flash(saveClinicsToErp ? "Change sent for approval" : "Location updated", !saveClinicsToErp);
+      flash("Location updated", !saveClinicsToErp);
     } else {
       const added = drafts.map(card);
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
       const n = added.length;
-      if (drawer.mode === "card") flash(saveClinicsToErp ? "Card and clinic sent for approval" : "Card checked", !saveClinicsToErp);
-      else if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
+      if (drawer.mode === "card") flash("Visiting card saved", !saveClinicsToErp);
+      else if (saveClinicsToErp) flash(n === 1 ? "Location saved" : `${n} locations saved`);
       else flash(n === 1 ? "Location added" : `${n} locations added`, true);
     }
     setDrawer(null);
@@ -449,7 +454,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       initial={drawer?.initial ?? null}
       single={drawer?.mode === "edit"}
       linked={linkedPh}
-      saveLabel={drawer?.mode === "edit" ? "Save changes" : drawer?.mode === "card" ? "Send for approval" : "Save"}
+      saveLabel={drawer?.mode === "edit" ? "Update" : "Save"}
       busy={saving}
       error={error}
       home={home.code === code ? home.v : null}
@@ -531,7 +536,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         list: l.list.map((x, k) => (k === i ? { ...x, name, addr: edit.addr, kind, map: mapsLink(name, edit.addr), pending: id || true } : x)),
       }));
       setEdit(null);
-      flash(saveClinicsToErp ? "Change sent for approval" : "Location updated", !saveClinicsToErp);
+      flash("Location updated", !saveClinicsToErp);
       return;
     }
 
@@ -564,7 +569,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
       const n = added.length;
-      if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
+      if (saveClinicsToErp) flash(n === 1 ? "Location saved" : `${n} locations saved`);
       else flash(n === 1 ? "Location added" : `${n} locations added`, true);
     }
     if (left.length) {
@@ -687,8 +692,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
             <>
               <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: "#667085" }}>
                 FROM THE VISITING CARD
-                <span style={{ marginLeft: "auto", padding: "1px 7px", borderRadius: 999, background: cardRead.status === "sent" ? "#fef6e7" : "#eef2ff", color: cardRead.status === "sent" ? "#93370d" : "#1e2a5a", fontSize: 10.5 }}>
-                  {cardRead.status === "sent" ? "Pending approval" : "Check and send"}
+                <span style={{ marginLeft: "auto", padding: "1px 7px", borderRadius: 999, background: cardRead.status === "sent" ? "#ecfdf3" : "#eef2ff", color: cardRead.status === "sent" ? "#067647" : "#1e2a5a", fontSize: 10.5 }}>
+                  {cardRead.status === "sent" ? "✓ Verified" : "Check and save"}
                 </span>
               </span>
               <span style={{ fontSize: 14, fontWeight: 700, color: "#1e2a5a" }}>

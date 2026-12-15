@@ -173,15 +173,18 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
 
   // Where the map starts: the doctor's known spot (ERP, else the visits),
   // with the clinics around it suggested; only with neither, the phone's spot.
-  const homeKey = home?.ll ? home.ll.join(",") : homeBusy ? "busy" : "none";
+  // Edit: the clinic being changed is the centre when the doctor has no known spot.
+  const editingNow = Array.isArray(initial) && initial.length > 0;
+  const centre = home?.ll || (editingNow && Array.isArray(initial[0]?.ll) ? initial[0].ll : null);
+  const homeKey = centre ? centre.join(",") : homeBusy ? "busy" : "none";
   useEffect(() => {
     if (!open) return undefined;
-    if (home?.ll) {
-      here.current = home.ll;
+    if (centre) {
+      here.current = centre;
       setMeLL(null);
       setNear({ busy: true, failed: false, list: null });
       let dead = false;
-      nearbyClinics(home.ll, 500).then((r) => {
+      nearbyClinics(centre, 500).then((r) => {
         if (!dead && live.current) setNear({ busy: false, failed: !!r.failed, list: r.failed ? null : r.results });
       });
       return () => {
@@ -229,8 +232,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       setStep(2);
     } else {
       // One clinic at a time: a new pick replaces the one picked before, and
-      // its patients a day (OPD) is asked again.
-      setDrafts([d]);
+      // its patients a day (OPD) is asked again (Edit keeps the OPD entered).
+      setDrafts((ds) => (editingNow && ds[0] ? [{ ...d, opd: ds[0].opd, att: ds[0].att, out: ds[0].out }] : [d]));
       setTab(0);
     }
   };
@@ -327,7 +330,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
 
   // Once a clinic is picked, only its type and OPD are asked; the
   // suggestions go. Typing a new name still searches, to change the pick.
-  const hasPick = drafts.length > 0 && replace < 0;
+  // In Edit the nearby clinics stay, so another one can be chosen instead.
+  const hasPick = drafts.length > 0 && replace < 0 && !editingNow;
   const stepOne = (
     <>
       <input className="cdr-in" value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Search hospital or clinic" aria-label="Search hospital or clinic" autoComplete="off" />
@@ -338,11 +342,13 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       ) : null}
       <ClinicPickMap me={meLL} home={home?.ll ? { ll: home.ll, label: homeLabel } : null} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
       {homeBusy && !home?.ll ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding the doctor&apos;s location…</div> : null}
-      {home?.ll && !q.trim() && !hasPick ? (
+      {centre && !q.trim() && !hasPick ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>
             <MapPin size={13} aria-hidden="true" style={{ color: "#1e2a5a", flex: "none" }} />
-            {home.from === "erp"
+            {!home?.ll
+              ? "Around the clinic you're editing"
+              : home.from === "erp"
               ? `Doctor's location from ERP${home.visits ? ` · ${home.visits} visit${home.visits === 1 ? "" : "s"} here` : ""}`
               : `Where the doctor was visited · ${home.visits} visit${home.visits === 1 ? "" : "s"} within 500 m`}
           </div>
@@ -364,7 +370,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
               </button>
             );
           })}
-          <button type="button" className="cdr-res" style={{ fontWeight: 600, fontSize: 13 }} onClick={() => pinAt(home.ll)} disabled={!!working}>
+          <button type="button" className="cdr-res" style={{ fontWeight: 600, fontSize: 13 }} onClick={() => pinAt(centre)} disabled={!!working}>
             <MapPin size={16} aria-hidden="true" style={{ color: "#1e2a5a" }} /> Use the doctor&apos;s location as the clinic
           </button>
         </>

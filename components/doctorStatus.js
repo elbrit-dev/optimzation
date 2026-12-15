@@ -69,12 +69,31 @@ export function monthDays(now = new Date()) {
  * { planned:Set, visited:Set } of doctor codes for this month. `employees`
  * narrows to the visits of those employees; null reads all the login may see.
  */
-export function readMonthStatus({ erpUrl, authToken, employees }) {
+export function readMonthStatus({ erpUrl, authToken, employees, seat = "" }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const days = monthDays();
   const emp = Array.isArray(employees) ? [...new Set(employees.filter(Boolean))].sort() : null;
-  const key = `doctor-month-status-1|${days[0]}|${emp ? emp.join(",") : "*"}`;
+  const key = `doctor-month-status-2|${days[0]}|${seat}|${emp ? emp.join(",") : "*"}`;
   return cached(conn, key, async () => {
+    // First the app's server (pages/api/doctors/month-status.js): a manager's
+    // own login can't read the visits of the people under them (ERP shares a
+    // visit no higher than the SM), the server can, for the caller's own part
+    // of the tree only (the user, 15 Dec 2026). Without it, the login's own read.
+    if (seat && typeof fetch === "function") {
+      try {
+        const res = await fetch("/api/doctors/month-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: String(authToken || "") },
+          body: JSON.stringify({ seat }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (Array.isArray(j?.planned) && Array.isArray(j?.visited)) return { planned: new Set(j.planned), visited: new Set(j.visited) };
+        }
+      } catch {
+        /* the login's own read below */
+      }
+    }
     const planned = new Set();
     const visited = new Set();
     if (emp && emp.length === 0) return { planned, visited };

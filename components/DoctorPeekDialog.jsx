@@ -897,7 +897,7 @@ export default function DoctorPeekDialog({
         setVcRead({ status: "sent", ...details });
         setVcSending(false);
         setVcCheck(null);
-        flash("Card sent for approval");
+        flash("Visiting card saved");
       },
       (e) => {
         setVcSending(false);

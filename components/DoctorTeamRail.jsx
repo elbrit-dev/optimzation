@@ -168,7 +168,7 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
     }
     let alive = true;
     const employees = seatsUnder(node, team.children).map((s) => team.employeeOf(s)).filter(Boolean);
-    readMonthStatus({ erpUrl, authToken, employees })
+    readMonthStatus({ erpUrl, authToken, employees, seat: node || "" })
       .then(async (sets) => {
         if (!alive) return;
         setStatusSets(node, sets);

@@ -2014,12 +2014,12 @@ class Wizard extends React.Component {
           </svg>
           {demo && <span style={S.amberPill}>Demo – not saved</span>}
           <h1 id="adw-title" style={S.doneH1}>
-            {demo ? s.doneName + " is in your list" : s.doneName + " is sent for approval"}
+            {demo ? s.doneName + " is in your list" : s.doneName + " is saved"}
           </h1>
           <p style={S.doneP}>
             {demo
-              ? "It goes to your ABM for approval when you submit from the doctor list."
-              : "Your ABM approves it, then the doctor joins your list." + (s.doneId ? " Request " + s.doneId + "." : "")}
+              ? "It is kept in your list."
+              : s.doneId ? "Saved as " + s.doneId + "." : ""}
           </p>
           <div style={S.doneBtns}>
             <button type="button" onClick={() => this.props.onClose?.()} className="adw-press adw-primary" style={S.doneMain}>

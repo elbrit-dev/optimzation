@@ -29,7 +29,7 @@ const rank = (seat) => {
  */
 export function loadTeam({ erpUrl, authToken }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
-  return cached(conn, "doctor-team-rail-3", async () => {
+  return cached(conn, "doctor-team-rail-4", async () => {
     const [{ resolveRequester }, { fetchOrg }] = await Promise.all([
       import("./doctorSave"),
       import("./DoctorDetail/lib/source"),
@@ -82,7 +82,11 @@ export function loadTeam({ erpUrl, authToken }) {
           .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
       : [];
     if (!mySeat) children.set("", tops);
-    return { mySeat, root: mySeat, children, parent, nameOf, isBe, employeeOf, hqOf, allSeats };
+    // GM and above (the CEO and CTO seats sit outside the sales tree) start
+    // at the GM seat, so the panel lists the SMs first (the user, 15 Dec 2026).
+    const top = /^(GM|CEO)$/i.test(mySeat) || /(^|-)CTO\d*$/i.test(mySeat);
+    const root = top && (plan?.seats?.has("GM") || children.has("GM")) ? "GM" : mySeat;
+    return { mySeat, root, children, parent, nameOf, isBe, employeeOf, hqOf, allSeats };
   });
 }
 

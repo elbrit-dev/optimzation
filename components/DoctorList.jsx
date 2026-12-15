@@ -2038,7 +2038,7 @@ export default function DoctorList({
     if (got.length === 0) return;
     const demo = got.every((x) => x.demo);
     const who = got.length === 1 ? got[0].name || "The doctor" : `${got.length} doctors`;
-    flash(demo ? `${who} added to your list` : `${who} sent for approval`, demo);
+    flash(demo ? `${who} added to your list` : `${who} saved`, demo);
   }, [flash]);
 
   // A letter is a letter on the bar when ERP counts doctors under it (the
