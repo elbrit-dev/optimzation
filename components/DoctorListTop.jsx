@@ -153,19 +153,19 @@ const TOP_CSS = `
 .dab-card{flex:none;width:210px;box-sizing:border-box;padding:7px 10px 3px;border:1px solid #e4e6f1;border-radius:12px;background:#fff}
 .dab-ch{display:block;margin-bottom:1px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6a7282}
 .dab-cd{display:block;margin:2px 0 4px;font-size:11px;line-height:1.35;color:#5d6779}
-.dab-pr{width:100%;display:flex;align-items:center;gap:7px;height:30px;padding:0;border:0;background:none;font:inherit;color:#1e2a5a;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dab-pr{width:100%;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;min-height:30px;padding:0;border:0;background:none;font:inherit;color:#1e2a5a;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dab-pr+.dab-pr{border-top:1px solid #f0f1f5}
 .dab-pr>svg{flex:none;display:block;color:#6a7282}
 .dab-pr[aria-pressed="true"]>svg,.dab-pr[aria-pressed="true"] .dab-pt{color:#432dd7}
 .dab-pt{flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dab-trk{flex:none;width:34px;height:5px;border-radius:9px;background:#eceef3;overflow:hidden}
 .dab-trk>b{display:block;height:100%;border-radius:9px;background:#1e2a5a;transition:width .6s cubic-bezier(.22,1,.36,1)}
-.dab-pn{flex:none;min-width:42px;text-align:right;font-size:12px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dab-pn{flex:none;min-width:42px;margin-left:auto;text-align:right;font-size:12px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dab-pn b{font-weight:800}
 .dab-pn small{font-size:11px;font-weight:600;color:#6a7282}
 .dab-miss{font-size:11px;font-weight:700;color:#432dd7}
 .dab-card1{width:236px;padding-bottom:6px}
-.dab-card1 .dab-pr{height:40px;gap:8px}
+.dab-card1 .dab-pr{min-height:40px;gap:6px 8px}
 .dab-card1 .dab-pt{flex:none;font-size:13.5px;font-weight:700}
 .dab-card1 .dab-trk{flex:1;width:auto;min-width:36px;height:8px}
 .dab-card1 .dab-pn{min-width:0;font-size:15px}
