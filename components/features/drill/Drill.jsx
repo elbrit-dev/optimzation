@@ -125,9 +125,24 @@ function Refresh() {
   );
 }
 
-/* Without children: toggle · path · refresh. */
+/* Without children: toggle · path · refresh. It stays pinned under the page
+   header while the page scrolls (the user, 15 Dec 2026); its height goes on
+   the root as --dr-path-h so the side bar and the mini bar pin under it. */
 function Path({ children }) {
-  return <div className={ui.pathRow}>{children ?? <><RailToggle /><Crumbs /><Refresh /></>}</div>;
+  const ref = useRef(null);
+  // The parent, not rootRef: a child's layout effect runs before the
+  // parent's ref is attached, so rootRef is still empty on the first pass.
+  useLayoutEffect(() => {
+    const el = ref.current, root = el?.parentElement;
+    if (!el || !root) return undefined;
+    const put = () => root.style.setProperty('--dr-path-h', `${Math.round(el.getBoundingClientRect().height)}px`);
+    put();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(put);
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty('--dr-path-h'); };
+  }, []);
+  return <div className={ui.pathRow} ref={ref}>{children ?? <><RailToggle /><Crumbs /><Refresh /></>}</div>;
 }
 
 /* ---- side bar + list ----------------------------------------------------- */
@@ -176,7 +191,8 @@ function useRailHeight(ref, dep) {
       const sc = scrollParent(el);
       const top = sc ? sc.getBoundingClientRect().top : 0;
       const bottom = sc ? Math.min(sc.getBoundingClientRect().bottom, window.innerHeight) : window.innerHeight;
-      const head = parseFloat(getComputedStyle(el).getPropertyValue('--sp-header-h')) || 0;
+      const cs = getComputedStyle(el);
+    const head = (parseFloat(cs.getPropertyValue('--sp-header-h')) || 0) + (parseFloat(cs.getPropertyValue('--dr-path-h')) || 0);
       setH(Math.max(220, Math.round(bottom - top - head)));
     };
     calc();
@@ -277,7 +293,8 @@ function useScrolledPast(el, dep) {
   const [past, setPast] = useState(false);
   useEffect(() => {
     if (!el || typeof IntersectionObserver === 'undefined') { setPast(false); return undefined; }
-    const head = parseFloat(getComputedStyle(el).getPropertyValue('--sp-header-h')) || 0;
+    const cs = getComputedStyle(el);
+    const head = (parseFloat(cs.getPropertyValue('--sp-header-h')) || 0) + (parseFloat(cs.getPropertyValue('--dr-path-h')) || 0);
     const io = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < head + 10), { rootMargin: `-${Math.round(head)}px 0px 0px 0px` });
     io.observe(el);
     return () => io.disconnect();

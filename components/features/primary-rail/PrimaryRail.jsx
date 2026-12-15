@@ -14,6 +14,7 @@ import { Drill, useDrill } from '../drill';
 import { startPath } from './data';
 import { paceOf } from './format';
 import { LEVELS } from './levels';
+import { DailyCard } from './cards';
 
 export default function PrimaryRail({ range, onError }) {
   const [from, to] = range;
@@ -24,7 +25,7 @@ export default function PrimaryRail({ range, onError }) {
     envKey: `${from}|${to}`,
     start: startPath,
     rootLabel: 'All teams',
-    cacheTag: 'pr2',
+    cacheTag: 'pr3',
     onError,
   });
   return (
@@ -36,6 +37,7 @@ export default function PrimaryRail({ range, onError }) {
           <Drill.Mini />
           <Drill.Title />
           <Drill.Summary />
+          <DailyCard />
           <Drill.Chips />
           <Drill.Callout />
           <Drill.Search />

@@ -10,6 +10,7 @@
    useAsync  a lazy read for a row that opens (items of a bill, top products) */
 
 import { useCallback, useEffect, useState } from 'react';
+import { Peek } from './Peek';
 import ui from './Drill.module.css';
 
 const RED = '#dc2626', GREEN = '#16a34a';
@@ -83,7 +84,7 @@ export function Card({ title, extra, tags, value, valueColor, open = false, onTo
         <span className={ui.tags}>
           {tags}
           {value != null && <span className={ui.cardValue} style={valueColor ? { color: valueColor } : undefined}>{value}</span>}
-          {onToggle && chevron && <Chevron open={open} />}
+          {onToggle && chevron && (chevron === 'more' ? <span className={ui.moreIcon}><Arrow /></span> : <Chevron open={open} />)}
         </span>
       </span>
       {below}
@@ -121,12 +122,14 @@ export function Fold({ title, badge, value, valueColor, open = false, onToggle, 
 }
 export const FoldList = ({ children }) => <div className={ui.subList}>{children}</div>;
 
-/* The scope's own panel. The head toggles `more`; stats and chart always show. */
-export function SummaryPanel({ label, amount, amountColor, of, status, progress, line, aside, stats, chart, more }) {
+/* The scope's own panel. Stats and chart always show; the head (or the
+   details icon at its top right) opens `more` in a Peek -- a sheet on a phone,
+   a popup on a desktop (the user, 15 Dec 2026). */
+export function SummaryPanel({ label, title, kicker, amount, amountColor, of, status, progress, line, aside, stats, chart, more }) {
   const [open, setOpen] = useState(false);
   return (
     <section className={ui.summary} aria-label={label}>
-      <button type="button" className={ui.sumHead} aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+      <button type="button" className={ui.sumHead} aria-haspopup="dialog" onClick={() => more && setOpen(true)}>
         <span className={ui.sumTop}>
           <span className={ui.sumFig}>
             <span className={ui.sumAmt} style={amountColor ? { color: amountColor } : undefined}>{amount}</span>
@@ -134,7 +137,7 @@ export function SummaryPanel({ label, amount, amountColor, of, status, progress,
           </span>
           <span className={ui.sumRight}>
             <Status s={status} />
-            <Chevron open={open} />
+            {more && <span className={ui.sumIcon} title="Details">{EXPAND}</span>}
           </span>
         </span>
         {progress}
@@ -142,10 +145,20 @@ export function SummaryPanel({ label, amount, amountColor, of, status, progress,
       </button>
       {stats && <Stats items={stats} />}
       {chart}
-      {open && more && <div className={ui.sumMore}>{more}</div>}
+      {more && (
+        <Peek open={open} onClose={() => setOpen(false)} kicker={kicker} title={title || label} tint={status?.c}
+          pills={<><span className={ui.peekAmt} style={amountColor ? { color: amountColor } : undefined}>{amount}</span>{of && <span className={ui.sumOf}>{of}</span>}<Status s={status} /></>}>
+          {progress}
+          <span className={ui.sumLine}>{line}{aside}</span>
+          {more}
+        </Peek>
+      )}
     </section>
   );
 }
+const EXPAND = (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /></svg>
+);
 
 /* A read that starts when the row mounts (i.e. opens). */
 export function useAsync(fn) {

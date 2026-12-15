@@ -141,3 +141,53 @@
 @container pane (min-width: 700px) {
   .paceChart { height: 150px; }
 }
+
+/* the day's card */
+.dayCard { background: #fff; border: 1px solid var(--line, #e4e7ec); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.dayHead { display: flex; align-items: center; gap: 10px; }
+.dayWhen { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.dayWhen b { font-size: 14px; font-weight: 700; }
+.dayWhen small { font-size: 11.5px; color: var(--muted, #5b6576); }
+.dayAmt { flex: none; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dayFigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; background: #f7f9fc; border-radius: 10px; padding: 7px 10px; }
+.dayFigs span { min-width: 0; display: flex; flex-direction: column; }
+.dayFigs small { font-size: 10px; line-height: 12px; color: var(--faint, #8a93a3); }
+.dayFigs b { font-size: 12.5px; line-height: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dayOpen { align-self: stretch; display: flex; align-items: center; justify-content: space-between; border: 0; background: none; padding: 2px 2px; min-height: 30px; font-size: 12.5px; font-weight: 600; color: var(--blue, #2563eb) !important; }
+.dayList { display: flex; flex-direction: column; border-top: 1px solid #f0f2f5; }
+.dayKid { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px; font-size: 12.5px; border-bottom: 1px dashed #eaedf1; }
+.dayKid:last-child { border-bottom: 0; }
+.dayKid span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dayKid small { flex: none; font-size: 11px; }
+.dayKid b { flex: none; font-variant-numeric: tabular-nums; }
+.dayNone { margin: 0; font-size: 12px; color: var(--muted, #5b6576); }
+
+/* card peeks */
+.peekAmt { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+.peekOf { font-size: 12px; color: var(--muted, #5b6576); white-space: nowrap; }
+.peekLine { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted, #5b6576); }
+.peekLine b { color: var(--ink, #0b1220); }
+.peekSec { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.peekH { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink, #0b1220); }
+.peekH span { font-size: 11px; font-weight: 600; color: var(--muted, #5b6576); background: #f2f4f7; border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.billArrow { flex: none; display: grid; place-items: center; color: #98a2b3; }
+
+/* months: strip on a card, bars on the summary / a peek, table in a peek */
+.monStrip { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; padding-top: 5px; border-top: 1px dashed #eaedf1; }
+.monCol { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.monBarBox { width: 100%; height: 20px; display: flex; align-items: flex-end; justify-content: center; }
+.monBar { width: min(70%, 26px); border-radius: 3px 3px 0 0; background: #86efac; }
+.monBar[data-neg='1'] { background: #fca5a5; }
+.monCol b { font-size: 10.5px; line-height: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.monCol small { font-size: 9.5px; line-height: 11px; color: var(--faint, #8a93a3); white-space: nowrap; }
+.monBig { border-top: 0; padding-top: 0; gap: 6px; }
+.monBig .monBarBox { height: 64px; }
+.monBig .monBar { width: min(64%, 40px); background: #4ade80; }
+.monBig .monBar[data-neg='1'] { background: #f87171; }
+.monBig b { font-size: 12px; line-height: 15px; }
+.monBig small { font-size: 11px; line-height: 13px; }
+.monTable { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.monTable th { font-size: 10.5px; font-weight: 600; color: var(--faint, #8a93a3); text-align: right; padding: 0 4px 5px; border-bottom: 1px solid #eaecf0; white-space: nowrap; }
+.monTable td { text-align: right; padding: 6px 4px; border-bottom: 1px dashed #eaedf1; white-space: nowrap; }
+.monTable th:first-child, .monTable td:first-child { text-align: left; color: var(--ink, #0b1220); font-weight: 600; }
+.monTable tfoot td { border-bottom: 0; border-top: 1px solid #eaecf0; font-weight: 700; }

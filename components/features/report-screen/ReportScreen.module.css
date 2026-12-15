@@ -58,4 +58,25 @@
   .headBar { gap: 6px; }
   .headBar > :last-child:not(.headPicker) button { font-size: 0 !important; gap: 0 !important; padding-inline: 10px !important; }
 }
-.help { max-width: 100%; background: #ffffff; }
+
+/* Phone, one row (15 Dec 2026): back · title · ‹ month ▾ › · view switch.
+   The month is said once, in one joined pill (its "Month · FY" line and the
+   page's period line are dropped: the summary card has the days left). */
+.oneRow { gap: 6px; }
+.oneRow .headPicker { display: flex; justify-content: flex-end; }
+.oneRow .headPicker :global(.fymp) {
+  gap: 0 !important; flex: 0 1 auto; height: 36px;
+  border: 1px solid #d0d5dd; border-radius: 10px; overflow: hidden; background: #fff;
+}
+.oneRow .headPicker :global(.fymp) > button:not(:global(.fymp-hb)) {
+  width: 28px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important;
+}
+.oneRow .headPicker :global(.fymp-hb) {
+  border: 0 !important; border-radius: 0 !important; padding: 0 6px !important; gap: 4px !important;
+  border-inline: 1px solid #eaecf0 !important; min-width: 0 !important;
+}
+.oneRow .headPicker :global(.fymp-hb) > span:first-child > span:nth-child(2) { display: none; }
+.oneRow .headPicker :global(.fymp-hb) > span:first-child > span:first-child { font-size: 13.5px !important; font-weight: 700 !important; }
+.oneRow .headPicker :global(.fymp-hb) > span:last-child { font-size: 8px !important; }
+.oneRow > :last-child:not(.headPicker) { padding: 0 !important; }
+.oneRow > :last-child:not(.headPicker) button { padding-inline: 8px !important; }

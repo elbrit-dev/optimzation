@@ -37,6 +37,10 @@
   padding: 8px clamp(8px, 3cqw, 16px) 4px;
 }
 .pathRow {
+  position: sticky;
+  top: var(--sp-header-h, 0px);
+  z-index: 5;
+  background: #fff;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -120,8 +124,8 @@
 
 .rail {
   position: sticky;
-  top: var(--sp-header-h, 0px);
-  max-height: calc(100dvh - var(--sp-header-h, 0px));
+  top: calc(var(--sp-header-h, 0px) + var(--dr-path-h, 0px));
+  max-height: calc(100dvh - var(--sp-header-h, 0px) - var(--dr-path-h, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -324,7 +328,7 @@
 
 /* ---- cards ---- */
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-items: start; }
-.slot { min-width: 0; scroll-margin: calc(var(--sp-header-h, 0px) + 8px) 0 8px; }
+.slot { min-width: 0; scroll-margin: calc(var(--sp-header-h, 0px) + var(--dr-path-h, 0px) + 8px) 0 8px; }
 .card {
   min-width: 0;
   background: #fff;
@@ -412,7 +416,7 @@
 }
 
 /* ---- pinned mini summary ---- */
-.miniWrap { position: sticky; top: var(--sp-header-h, 0px); z-index: 3; height: 0; margin: -8px calc(-1 * clamp(6px, 2.4cqw, 16px)) -8px; }
+.miniWrap { position: sticky; top: calc(var(--sp-header-h, 0px) + var(--dr-path-h, 0px)); z-index: 3; height: 0; margin: -8px calc(-1 * clamp(6px, 2.4cqw, 16px)) -8px; }
 .mini {
   position: absolute;
   inset: 0 0 auto 0;
@@ -485,3 +489,8 @@
   .cardValue { font-size: 16px; }
   .av { width: 34px; height: 34px; font-size: 12px; }
 }
+
+/* details icon (summary, top right) and the "opens a peek" arrow on cards */
+.sumIcon { margin-left: 8px; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line, #e4e7ec); color: #475467; background: #fff; }
+.moreIcon { flex: none; display: grid; place-items: center; color: #98a2b3; }
+.peekAmt { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }

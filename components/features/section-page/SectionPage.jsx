@@ -70,6 +70,7 @@ export default function SectionPage({
   showBack = true, sticky = true, stickyTop = 0, contentPadding = false,
   actions = null, // controls in the header itself, e.g. a month picker (14 Dec 2026)
   compactOnScroll = false, // phone: once scrolled, only the actions row stays (15 Dec 2026)
+  oneRow = false, // phone: title and actions share one row (15 Dec 2026)
   onBack, children, className,
 }) {
   const hasStats = [stat1Value, stat2Value, ...(stats || []).map((x) => x.value)].some((v) => v != null && v !== "");
@@ -84,7 +85,8 @@ export default function SectionPage({
      header getting shorter never brings it back into view (no flicker). */
   const markRef = useRef(null);
   const [scrolled, setScrolled] = useState(false);
-  const watch = compactOnScroll && !desk && !!actions;
+  const row1 = oneRow && !desk && !!actions;
+  const watch = compactOnScroll && !desk && !!actions && !row1;
   useEffect(() => {
     const el = markRef.current;
     if (!watch || !el || typeof IntersectionObserver === "undefined") { setScrolled(false); return undefined; }
@@ -108,16 +110,16 @@ export default function SectionPage({
         background: "rgba(255,255,255,.96)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
         boxShadow: "0 1px 0 #e4e7ec", padding: `${desk ? 12 : compact ? 6 : 10}px ${pad}`,
       }}>
-        <div style={{ display: "flex", alignItems: "center", gap: desk ? 12 : 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: desk ? 12 : 8, flexWrap: row1 ? "nowrap" : "wrap" }}>
           {showBack && !compact && (
             <button type="button" className="sp-back" onClick={() => onBack?.()} aria-label="Back"
-              style={{ width: 38, height: 38, flex: "none", borderRadius: 10, border: "1px solid #e4e7ec", background: "#fff", display: "grid", placeItems: "center", cursor: "pointer", color: "#344054" }}>
+              style={{ width: row1 ? 34 : 38, height: row1 ? 36 : 38, flex: "none", borderRadius: 10, border: "1px solid #e4e7ec", background: "#fff", display: "grid", placeItems: "center", cursor: "pointer", color: "#344054" }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
             </button>
           )}
-          <div style={{ display: compact ? "none" : "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
-            <h1 style={{ margin: 0, fontSize: desk ? 24 : 20, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.15 }}>{title}</h1>
-            {period && <span style={{ fontSize: 12, color: "#8a93a3" }}>{period}</span>}
+          <div style={{ display: compact ? "none" : "flex", flexDirection: "column", minWidth: 0, flex: row1 ? "0 1 auto" : 1 }}>
+            <h1 style={{ margin: 0, fontSize: desk ? 24 : row1 ? 18 : 20, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.15, whiteSpace: row1 ? "nowrap" : undefined }}>{title}</h1>
+            {period && <span style={{ fontSize: row1 ? 11 : 12, color: "#8a93a3", whiteSpace: row1 ? "nowrap" : undefined }}>{period}</span>}
           </div>
           {/* On a phone the chips take their own row, under the title, so the
               title and period are not squeezed into a narrow column. */}
@@ -131,7 +133,7 @@ export default function SectionPage({
           {/* Header controls: right of the title on a wide screen, their own
               full row under it on a phone. */}
           {actions && (
-            <div style={{ display: "flex", minWidth: 0, ...(desk ? { flex: "0 1 460px", marginLeft: "auto" } : { width: "100%" }) }}>
+            <div style={{ display: "flex", minWidth: 0, ...(desk ? { flex: "0 1 460px", marginLeft: "auto" } : row1 ? { flex: "1 1 0" } : { width: "100%" }) }}>
               {actions}
             </div>
           )}

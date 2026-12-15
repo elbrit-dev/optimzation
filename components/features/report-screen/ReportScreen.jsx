@@ -26,9 +26,9 @@ import { iso, periodLabel, thisMonth } from './period';
 import sty from './ReportScreen.module.css';
 
 /* The month picker (and anything beside it) for a page header. */
-export function PeriodBar({ range, onRange, extra = null }) {
+export function PeriodBar({ range, onRange, extra = null, oneRow = false }) {
   return (
-    <div className={sty.headBar}>
+    <div className={`${sty.headBar}${oneRow ? ` ${sty.oneRow}` : ''}`}>
       <div className={sty.headPicker}>
         <FyMonthPicker value={range} onChange={([a, b]) => onRange([iso(a), iso(b)])} />
       </div>
@@ -42,7 +42,9 @@ export default function ReportScreen({ title, views, defaultView, help = null, o
   const isMobile = useIsMobile();
   const [view, setView] = useState(defaultView || views[0].id);
   const [range, setRange] = useState(initialRange);
-  const period = useMemo(() => (month ? periodLabel(range[0], range[1]) : periodText), [month, range, periodText]);
+  /* On a phone the title, month and view switch share one row (the user, 15 Dec
+     2026) and the month is said once, in the picker: no period line. */
+  const period = useMemo(() => (month ? (isMobile ? '' : periodLabel(range[0], range[1])) : periodText), [month, range, periodText, isMobile]);
   const [loadError, setLoadError] = useState(false);
   const onError = useCallback(() => setLoadError(true), []);
   const current = views.find((v) => v.id === view) || views[0];
@@ -67,9 +69,10 @@ export default function ReportScreen({ title, views, defaultView, help = null, o
             contentPadding={false}
             onBack={onBack || (() => router.push('/'))}
             period={period}
-            actions={month ? <PeriodBar range={range} onRange={setRange} extra={switcher} /> : (switcher || null)}
+            actions={month ? <PeriodBar range={range} onRange={setRange} extra={switcher} oneRow={isMobile} /> : (switcher || null)}
             showBack
             compactOnScroll={compactOnScroll}
+            oneRow
             sticky
             stickyTop={0}
             title={title}

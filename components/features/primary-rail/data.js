@@ -170,7 +170,9 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
     // Not billed (yet): billed in the 3 months before, not in this one. The
     // 3-month read comes back by month; last month's by day, for a date.
     const [r, prev3, prev1] = await Promise.all([
-      run({ ...base, group_by: ['CUSTOMER', 'INVOICE'], metrics: [...METRICS, 'QTY'], options: { period_data_by: 'CUSTOMER' } }),
+      // Day-wise by INVOICE (15 Dec 2026): each bill gets its date, and a
+      // customer's days are its bills' days added up.
+      run({ ...base, group_by: ['CUSTOMER', 'INVOICE'], metrics: [...METRICS, 'QTY'], options: { period_data_by: 'INVOICE' } }),
       live ? run({ date_range: monthsBefore(from, 3), dimension_filters, group_by: ['CUSTOMER'], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY'], options: { include_today_totals: false, period_data_by: 'CUSTOMER' } }).catch(() => null) : null,
       live ? run({ date_range: monthsBefore(from, 1), dimension_filters, group_by: ['CUSTOMER'], metrics: ['INC_PRIMARY'], options: { include_today_totals: false, period_data_by: 'CUSTOMER' } }).catch(() => null) : null,
     ]);
@@ -180,11 +182,23 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
     for (const n of r.rows) {
       const name = text(n.label);
       if (depth(n) === 0) {
-        cur = known(name) ? { name, f: figs(n), days: byKid.get(name) || [], bills: [] } : null;
+        cur = known(name) ? { name, f: figs(n), days: [], bills: [] } : null;
         if (cur) kids.push(cur);
       } else if (cur && known(name)) {
-        cur.bills.push({ id: name, f: figs(n) });
+        const bd = byKid.get(name) || [];
+        const hitDays = bd.filter((p) => p.inc || p.gross || p.ret);
+        cur.bills.push({ id: name, f: figs(n), date: hitDays.length ? hitDays[hitDays.length - 1].date : '', days: bd });
       }
+    }
+    for (const k of kids) {
+      const by = new Map();
+      for (const b of k.bills) {
+        for (const p of b.days) {
+          const a = by.get(p.date) || { inc: 0, gross: 0, ret: 0 };
+          by.set(p.date, { inc: a.inc + p.inc, gross: a.gross + p.gross, ret: a.ret + p.ret });
+        }
+      }
+      k.days = total.map((t) => ({ date: t.date, ...(by.get(t.date) || { inc: 0, gross: 0, ret: 0 }) }));
     }
     const billed = new Set(kids.map((k) => k.name));
     const lastDay = {};
