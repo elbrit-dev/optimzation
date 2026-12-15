@@ -104,11 +104,19 @@ env:
     value: 6b511e761926ec40e2eb9f84
     availability: [BUILD, RUNTIME]
 
-  # Doctor page: "Save" in a doctor's "Clinics & hospitals" really saves
-  # (ERP's save_doctor_location, as the signed-in user). "1" on app-uat only;
-  # "0" on live (apphosting.prod.yaml). The Add doctor wizard and Inactivate
-  # are NOT affected (they stay off: saveToErp={false} in code).
+  # Doctor page: clinic Add / Edit and the Add doctor wizard send a "Visiting
+  # Cards" request to ERP for approval. "1" on app-uat only; "0" on live
+  # (apphosting.prod.yaml).
   - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  # Doctor page: Plan visit saves the planner's "Doctor Visit plan" to ERP.
+  - variable: NEXT_PUBLIC_DOCTOR_PLAN_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  # Doctor page: Inactivate sends a "Doctor Delete Request" per doctor to ERP
+  # for approval (the doctor is not deactivated directly).
+  - variable: NEXT_PUBLIC_DOCTOR_INACTIVATE_SAVE
     value: "1"
     availability: [BUILD, RUNTIME]
 
