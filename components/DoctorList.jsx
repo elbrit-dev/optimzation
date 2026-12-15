@@ -2467,7 +2467,7 @@ export default function DoctorList({
         <DoctorPlannerVisit erpUrl={erpUrl} authToken={authToken} me={me} onClose={closePlanner} />
       ) : null}
       {wizardOpen ? (
-        <AddDoctorWizard open onClose={closeWizard} saveToErp={Boolean(saveToErp || saveClinicsToErp)}erpUrl={erpUrl} authToken={authToken} onSaved={doctorSaved} />
+        <AddDoctorWizard open onClose={closeWizard} saveToErp={Boolean(saveToErp || saveClinicsToErp)} erpUrl={erpUrl} authToken={authToken} me={me} onSaved={doctorSaved} />
       ) : null}
       {planOn && planFor ? (
         <DoctorPlanVisit

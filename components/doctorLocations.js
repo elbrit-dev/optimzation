@@ -33,7 +33,7 @@
 
 import { fetchAddresses } from "./DoctorDetail/lib/source";
 import { makeConn } from "./features/support-report/data/erpClient";
-import { googleFailed, googleOn, googlePlace, googleSuggest } from "./googleMaps";
+import { HEALTH_TYPES, googleFailed, googleLib, googleOn, googlePlace, googleSuggest } from "./googleMaps";
 
 const PHOTON = "https://photon.komoot.io/api/";
 const PHOTON_REVERSE = "https://photon.komoot.io/reverse";
@@ -312,6 +312,42 @@ export function placeFromGoogle(place, name) {
     ll,
     placeId: String(place?.id ?? ""),
   };
+}
+
+/**
+ * Google's hospitals and clinics within `radius` metres of `ll`, nearest
+ * first, as picked places (with lat/long). -> { results } or { failed }.
+ * displayName is a "Pro" field, but a nearby search has no other way to
+ * know the place's name.
+ */
+export async function nearbyClinics(ll, radius = 500) {
+  if (!ll) return { results: [] };
+  if (!googleOn()) return { failed: "off" };
+  try {
+    const { Place, SearchNearbyRankPreference } = await googleLib("places");
+    const { places } = await Place.searchNearby({
+      fields: ["id", "displayName", "location", "formattedAddress", "addressComponents", "types"],
+      locationRestriction: { center: { lat: ll[0], lng: ll[1] }, radius },
+      includedTypes: [...HEALTH_TYPES],
+      maxResultCount: 10,
+      rankPreference: SearchNearbyRankPreference?.DISTANCE ?? "DISTANCE",
+      language: "en",
+      region: "in",
+    });
+    const results = (places ?? [])
+      .map((pl) => {
+        const nm = pl?.displayName;
+        const p = placeFromGoogle(pl, typeof nm === "string" ? nm : String(nm?.text ?? nm ?? ""));
+        const d = p.ll ? km(ll, p.ll) : null;
+        return { ...p, m: d == null ? null : Math.round(d * 1000), dist: d == null ? "" : distText(d) };
+      })
+      .filter((r) => r.ll && r.name)
+      .sort((a, b) => (a.m ?? 1e9) - (b.m ?? 1e9));
+    return { results };
+  } catch (e) {
+    googleFailed(e, "Google nearby clinics");
+    return { failed: googleOn() ? "error" : "off" };
+  }
 }
 
 /* ------------------------------------------------------------ the search */

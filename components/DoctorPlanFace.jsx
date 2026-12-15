@@ -45,7 +45,7 @@ const SCROLL_CSS = `.dpf-x{display:flex;gap:5px;overflow-x:auto;overscroll-behav
  *   2026): one line "ROI 7.5x | Need None | Since 2.6y", then the issues and
  *   tags, then the visits with POB. The popup draws the name line itself.
  */
-export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = null, big = false, noPlaces = false, codeEl = null, peek = false }) {
+export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = null, big = false, noPlaces = false, codeEl = null, peek = false, compact = false }) {
   const loading = metrics === undefined;
   const failed = metrics === "error";
   const m = loading || failed ? null : metrics;
@@ -187,6 +187,8 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
       {/* Speciality and HQ give way first; Need and Since always show whole. */}
       <div style={P.sub}>
         <span style={P.subL}>{[spec, info.hq].filter(Boolean).join(" · ") || "—"}</span>
+        {compact ? null : (
+        <>
         <span style={P.subR} title={needFull}>
           {" · Need "}
           {loading ? <Bar w={30} h={9} /> : <b style={P.subB}>{need}</b>}
@@ -195,9 +197,12 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
           {" · Since "}
           {loading ? <Bar w={18} h={9} /> : <b style={P.subB}>{m?.firstT ? since(m.firstT) : "—"}</b>}
         </span>
+        </>
+        )}
       </div>
 
-      {loading ? (
+      {/* compact (the map's collapsed card): name, ROI and one line only */}
+      {compact ? null : loading ? (
         <>
           <div style={{ ...P.row, marginTop: 6, gap: 4 }}>
             <Bar w={96} h={20} r={5} />

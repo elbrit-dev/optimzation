@@ -13,10 +13,11 @@ import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
  *
  * Props
  *   me      [lat, lng] | null    the phone's location
+ *   home    { ll, label } | null  the doctor's known spot (ERP or visits), a navy pin
  *   picks   [{ name, ll: [lat, lng] }]   picked places with a map point
  *   height  px (default 170)
  */
-export default function ClinicPickMap({ me, picks, height = 240, onPin = null }) {
+export default function ClinicPickMap({ me, home = null, picks, height = 240, onPin = null }) {
   const boxRef = useRef(null);
   // A tap on the map drops the clinic there (onPin([lat, lng])).
   const pinRef = useRef(onPin);
@@ -27,6 +28,7 @@ export default function ClinicPickMap({ me, picks, height = 240, onPin = null })
   const [tries, setTries] = useState(0);
 
   const meKey = me ? `${me[0]},${me[1]}` : "";
+  const homeKey = home?.ll ? `${home.ll[0]},${home.ll[1]}|${home.label || ""}` : "";
   const pickKey = (picks ?? []).map((p) => `${p.name}@${p.ll?.[0]},${p.ll?.[1]}`).join("|");
 
   useEffect(() => {
@@ -46,6 +48,12 @@ export default function ClinicPickMap({ me, picks, height = 240, onPin = null })
           dot.title = "You are here";
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: me[0], lng: me[1] }, content: dot, zIndex: 900 }));
         }
+        if (home?.ll) {
+          const el = document.createElement("div");
+          el.className = "cpm-pin cpm-home";
+          el.innerHTML = `<span>${esc(home.label || "Doctor's location")}</span>${HOME_SVG}`;
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: home.ll[0], lng: home.ll[1] }, content: el, title: home.label || "Doctor's location", zIndex: 950 }));
+        }
         const pts = (picks ?? []).filter((p) => Array.isArray(p.ll));
         pts.forEach((p, i) => {
           const el = document.createElement("div");
@@ -59,10 +67,13 @@ export default function ClinicPickMap({ me, picks, height = 240, onPin = null })
           const ll = e?.latLng;
           if (ll && pinRef.current) pinRef.current([+ll.lat().toFixed(6), +ll.lng().toFixed(6)]);
         });
-        // The newest pick in the middle; else the phone's spot; else India.
+        // The newest pick in the middle; else the doctor's spot; else the phone's; else India.
         const last = pts[pts.length - 1];
         if (last) {
           g.map.setCenter({ lat: last.ll[0], lng: last.ll[1] });
+          g.map.setZoom(16);
+        } else if (home?.ll) {
+          g.map.setCenter({ lat: home.ll[0], lng: home.ll[1] });
           g.map.setZoom(16);
         } else if (me) {
           g.map.setCenter({ lat: me[0], lng: me[1] });
@@ -83,7 +94,7 @@ export default function ClinicPickMap({ me, picks, height = 240, onPin = null })
     };
     // Redrawn only when the spot or the picks change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meKey, pickKey, tries]);
+  }, [meKey, homeKey, pickKey, tries]);
 
   useEffect(() => () => clear(drawnRef.current), []);
 
@@ -117,7 +128,7 @@ export default function ClinicPickMap({ me, picks, height = 240, onPin = null })
           Tap the map to pin the clinic
         </div>
       ) : null}
-      {!me && !(picks ?? []).length && state === "ready" ? (
+      {!me && !home?.ll && !(picks ?? []).length && state === "ready" ? (
         <div style={{ position: "absolute", left: 8, bottom: 8, padding: "3px 8px", borderRadius: 6, background: "rgba(255,255,255,.92)", fontSize: 11, color: "#475467" }}>
           Turn on location to see where you are
         </div>
@@ -141,9 +152,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const PIN_SVG =
   '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#d92d20"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
 
+const HOME_SVG =
+  '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#1e2a5a"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
+
 const CSS = `
 .cpm-me{width:14px;height:14px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.22),0 1px 3px rgba(0,0,0,.3)}
 .cpm-pin{display:flex;flex-direction:column;align-items:center;transform:translateY(4px)}
 .cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cpm-pin:not(.last){opacity:.75}
+.cpm-pin:not(.last):not(.cpm-home){opacity:.75}
 `;

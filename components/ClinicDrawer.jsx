@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, LocateFixed, MapPin, X } from "lucide-react";
 import ClinicPickMap from "./ClinicPickMap";
 import PharmacyPicker from "./PharmacyPicker";
-import { gpsPlace, locateMe, pickPlace, reverseTown, searchPlaces } from "./doctorLocations";
+import { gpsPlace, locateMe, nearbyClinics, pickPlace, reverseTown, searchPlaces } from "./doctorLocations";
 
 /**
  * ClinicDrawer — "Add location" / "Edit <clinic>": a drawer from the bottom
@@ -82,7 +82,13 @@ function draftOf(r) {
   };
 }
 
-export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", onClose, onDone }) {
+/*
+ * home       the doctor's known spot { ll, from: "erp" | "visits", visits } or
+ *            null: step 1's map starts there with the clinics within 500 m
+ *            as suggestions; the phone's location only when there is none.
+ * homeBusy   that spot is still being read from ERP.
+ */
+export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", home = null, homeBusy = false, onClose, onDone }) {
   const [step, setStep] = useState(1);
   const [drafts, setDrafts] = useState([]);
   const [tab, setTab] = useState(0);
@@ -91,6 +97,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const [working, setWorking] = useState("");
   const [err, setErr] = useState("");
   const [replace, setReplace] = useState(-1); // step 1 opened by "Change" on this draft
+  // Google's clinics within 500 m of the doctor's known spot.
+  const [near, setNear] = useState({ busy: false, failed: false, list: null });
   const here = useRef(null);
   // The phone's location, for the step-1 map's blue dot (asked on open).
   const [meLL, setMeLL] = useState(null);
@@ -113,7 +121,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     clearTimeout(timer.current);
     const s = value.trim();
     const mine = ++seq.current;
-    if (!asked.current && s.length >= 3) {
+    if (!asked.current && s.length >= 3 && !home?.ll) {
       asked.current = true;
       locateMe().then((ll) => {
         if (ll && live.current) {
@@ -145,6 +153,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   // A fresh start every time the drawer opens.
   useEffect(() => {
     if (!open) return;
+    asked.current = false;
     const start = Array.isArray(initial) ? initial.map((d) => ({ pharmacies: [], opd: "", att: false, out: false, ...d })) : [];
     setDrafts(start);
     setStep(1); // patients a day is asked with the place (step 1)
@@ -159,7 +168,29 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       autoPick.current = true;
       runSearch(String(query).trim());
     }
-    if (!start.length) {
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Where the map starts: the doctor's known spot (ERP, else the visits),
+  // with the clinics around it suggested; only with neither, the phone's spot.
+  const homeKey = home?.ll ? home.ll.join(",") : homeBusy ? "busy" : "none";
+  useEffect(() => {
+    if (!open) return undefined;
+    if (home?.ll) {
+      here.current = home.ll;
+      setMeLL(null);
+      setNear({ busy: true, failed: false, list: null });
+      let dead = false;
+      nearbyClinics(home.ll, 500).then((r) => {
+        if (!dead && live.current) setNear({ busy: false, failed: !!r.failed, list: r.failed ? null : r.results });
+      });
+      return () => {
+        dead = true;
+      };
+    }
+    setNear({ busy: false, failed: false, list: null });
+    const editing = Array.isArray(initial) && initial.length;
+    if (!homeBusy && !editing && !asked.current) {
       asked.current = true;
       locateMe().then((ll) => {
         if (!ll || !live.current) return;
@@ -167,8 +198,9 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         setMeLL(ll);
       });
     }
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, homeKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -283,6 +315,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const shownErr = err || error;
   // Patients a day (OPD) is required for every place.
   const noOpd = drafts.find((d) => !d.opd);
+  const homeLabel = home?.from === "erp" ? "Doctor's location" : "Visited here";
 
   const steps = (
     <div className="cdr-steps">
@@ -297,7 +330,39 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
         <LocateFixed size={16} aria-hidden="true" /> Use my current location
       </button>
-      <ClinicPickMap me={meLL} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
+      <ClinicPickMap me={meLL} home={home?.ll ? { ll: home.ll, label: homeLabel } : null} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
+      {homeBusy && !home?.ll ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding the doctor&apos;s location…</div> : null}
+      {home?.ll && !q.trim() ? (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>
+            <MapPin size={13} aria-hidden="true" style={{ color: "#1e2a5a", flex: "none" }} />
+            {home.from === "erp"
+              ? `Doctor's location from ERP${home.visits ? ` · ${home.visits} visit${home.visits === 1 ? "" : "s"} here` : ""}`
+              : `Where the doctor was visited · ${home.visits} visit${home.visits === 1 ? "" : "s"} within 500 m`}
+          </div>
+          <div className="cdr-lbl">CLINICS NEAR THE DOCTOR</div>
+          {near.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding clinics within 500 m…</div> : null}
+          {!near.busy && (near.failed || (near.list && !near.list.length)) ? (
+            <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>No clinic or hospital on Google within 500 m. Use the doctor&apos;s location below, search by name, or tap the map.</div>
+          ) : null}
+          {(near.list ?? []).map((r, i) => {
+            const taken = takenOf(r);
+            return (
+              <button key={(r.placeId || r.name) + i} type="button" className="cdr-res" disabled={!!taken || !!working} onClick={() => pick(r)}>
+                <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, background: "#f2f4f7", display: "grid", placeItems: "center", flex: "none", color: "#667085" }}><MapPin size={15} /></span>
+                <span style={{ minWidth: 0, flex: 1 }}>
+                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{r.name}</span>
+                  <span style={{ display: "block", fontSize: 11.5, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 600, background: "#f2f4f7", borderRadius: 5, padding: "2px 6px", color: "#475467", flex: "none" }}>{taken || r.kind || "Clinic"}</span>
+              </button>
+            );
+          })}
+          <button type="button" className="cdr-res" style={{ fontWeight: 600, fontSize: 13 }} onClick={() => pinAt(home.ll)} disabled={!!working}>
+            <MapPin size={16} aria-hidden="true" style={{ color: "#1e2a5a" }} /> Use the doctor&apos;s location as the clinic
+          </button>
+        </>
+      ) : null}
       {working ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>{working}</div> : null}
       {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
       {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}

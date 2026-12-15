@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { REQUEST_DOCTYPE, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
 import { locationKey, pharmacyRow } from "./doctorPharmacies";
 import ClinicDrawer from "./ClinicDrawer";
+import { doctorHome } from "./doctorHome";
 import { gpsPlace, locateMe, mapsLink, pickPlace, readClinics, rememberClinics, reverseTown, searchPlaces } from "./doctorLocations";
 import { preloadGoogle } from "./googleMaps";
 
@@ -296,6 +297,22 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
   // Google's map; the BE confirms they checked it before Save.
   const [drawer, setDrawer] = useState(null); // null | { mode: "add" } | { mode: "edit", i, initial }
   const [linkedPh, setLinkedPh] = useState(null);
+  // The doctor's known spot (ERP lat/long, else the visits), read when the
+  // drawer first opens: its map starts there instead of the phone's spot.
+  const [home, setHome] = useState({ busy: false, v: null, code: "" });
+  const drawerOpen = !!drawer;
+  useEffect(() => {
+    if (!drawerOpen || !code) return undefined;
+    let dead = false;
+    setHome((h) => (h.code === code && !h.busy ? h : { busy: true, v: null, code }));
+    doctorHome(creds.current, code).then(
+      (v) => !dead && setHome({ busy: false, v, code }),
+      () => !dead && setHome({ busy: false, v: null, code }),
+    );
+    return () => {
+      dead = true;
+    };
+  }, [drawerOpen, code]);
   const readLinked = () => {
     readLinkedPharmacies(creds.current, code).then((set) => live.current && setLinkedPh(set));
   };
@@ -418,6 +435,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       saveLabel={drawer?.mode === "edit" ? "Save changes" : drawer?.mode === "card" ? "Send for approval" : "Save"}
       busy={saving}
       error={error}
+      home={home.code === code ? home.v : null}
+      homeBusy={home.code === code ? home.busy : !!drawer}
       onClose={() => {
         if (saving) return;
         setError("");

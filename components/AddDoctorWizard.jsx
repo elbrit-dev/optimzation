@@ -29,7 +29,8 @@ import {
   sx,
   tone,
 } from "./addDoctorForm";
-import { checkSameName, isBound } from "./addDoctorErp";
+import { isBound } from "./addDoctorErp";
+import { BLOCK_AT, findDuplicates } from "./doctorDupes";
 import { findSameRequest, photoPrints, resolveRequester, sendDoctorRequest, shrinkPhoto, textPrint } from "./doctorSave";
 import ClinicDrawer from "./ClinicDrawer";
 import { metresText } from "./doctorPharmacies";
@@ -403,6 +404,31 @@ const S = {
   hidden: sx("display:none"),
 };
 
+/* The ERP duplicate check's panel. */
+const DU = {
+  line: sx("display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px"),
+  spin: sx("width:12px;height:12px;border-width:2px"),
+  box: sx("border-radius:12px;padding:12px;margin:10px 0;border:1px solid"),
+  boxBlock: sx("background:#fef3f2;border-color:#fecdca"),
+  boxWarn: sx("background:#fffaeb;border-color:#fedf89"),
+  head: sx("display:flex;align-items:center;gap:8px"),
+  title: sx("font-size:14px;font-weight:700"),
+  sub: sx("font-size:12.5px;color:#475467;margin-top:2px"),
+  list: sx("display:flex;flex-direction:column;gap:6px;margin-top:10px"),
+  row: sx("display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #eaecf0;border-radius:10px;padding:8px 10px"),
+  rowTx: sx("flex:1;min-width:0"),
+  nm: sx("font-size:13.5px;font-weight:600;color:#1e2a5a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"),
+  code: sx("font-weight:500;color:#98a2b3;font-size:12px"),
+  meta: sx("font-size:12px;color:#667085;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"),
+  pct: sx("flex:none;font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 8px"),
+  pctBlock: sx("background:#fee4e2;color:#b42318"),
+  pctWarn: sx("background:#fef0c7;color:#92400e"),
+  whyWrap: sx("display:flex;flex-direction:column;gap:4px;margin-top:10px"),
+  whyL: sx("font-size:12.5px;font-weight:600;color:#344054"),
+  why: sx("font:inherit;font-size:13.5px;border:1px solid;border-radius:10px;padding:8px 10px;resize:vertical;background:#fff"),
+  whyErr: sx("font-size:12px;color:#b42318"),
+};
+
 /* ---------------------------------------------------------------- icons */
 
 const TICK = "m5 12.5 4.5 4.5L19 7.5";
@@ -510,6 +536,10 @@ function fresh() {
     specOpen: false,
     specHi: 0,
     dup: null,
+    // The ERP duplicate check: null | { status: "busy" | "ready" | "nohq" | "error", list, top }.
+    dupes: null,
+    // Why this doctor is not the similar one already in ERP (50-79% match).
+    dupWhy: "",
     doneName: "",
     doneDemo: true,
     doneId: "",
@@ -525,6 +555,7 @@ function fresh() {
 
 class Wizard extends React.Component {
   fieldRefs = {
+    dupes: createRef(),
     name: createRef(),
     mobile: createRef(),
     degrees: createRef(),
@@ -613,24 +644,45 @@ class Wizard extends React.Component {
       }
     }
 
-    // "Not in your list yet" / "Already in your list".
-    const nm = s.form.name;
-    if (nm !== (this.lastName ?? "")) {
-      this.lastName = nm;
+    // The ERP duplicate check: the doctors of my HQs, scored on name,
+    // speciality and place (lat/long, plus code). Runs again whenever any changes.
+    const dk = this.dupKey();
+    if (dk !== (this.lastDupKey ?? "")) {
+      this.lastDupKey = dk;
       clearTimeout(this.dupT);
       const seq = ++this.dupSeq;
-      if (errorsOf(s.form, s.locs).name) {
-        if (s.dup) this.setState({ dup: null });
+      const creds = this.creds();
+      if (errorsOf(s.form, s.locs).name || !isBound(creds)) {
+        if (s.dupes) this.setState({ dupes: null });
       } else {
-        const creds = this.creds();
+        if (s.dupes?.status !== "busy") this.setState({ dupes: { status: "busy", list: s.dupes?.list || [], top: s.dupes?.top || 0 } });
         this.dupT = setTimeout(() => {
-          checkSameName({ ...creds, name: nm }).then((known) => {
-            if (this.dead || seq !== this.dupSeq) return;
-            this.setState({ dup: known == null ? null : { name: nm, known } });
+          this.checkDupes().then((r) => {
+            if (!this.dead && seq === this.dupSeq) this.setState({ dupes: r });
           });
-        }, isBound(creds) ? 450 : 0);
+        }, 600);
       }
     }
+  }
+
+  dupMine() {
+    const s = this.state;
+    return { name: s.form.name, spec: s.form.spec, points: s.locs.map((l) => l.ll).filter(Boolean) };
+  }
+  dupKey() {
+    const m = this.dupMine();
+    return [String(m.name || "").trim().toLowerCase(), m.spec || "", m.points.map((p) => p.join(",")).join(";")].join("|");
+  }
+  checkDupes() {
+    return findDuplicates(this.creds(), this.props.me, this.dupMine());
+  }
+  /** What the approver reads in the request's remarks about a similar doctor. */
+  dupNote() {
+    const d = this.state.dupes;
+    if (d?.status === "nohq") return "Duplicate check: no HQ found for the requester, not checked.";
+    if (d?.status !== "ready" || !d.list.length) return "";
+    const who = d.list.map((x) => `${x.name} (${x.code}) ${x.pct}%`).join(", ");
+    return `Similar doctor in ERP: ${who}. Reason: ${this.state.dupWhy.trim()}`;
   }
 
   /* ------------------------------------------------------- helpers */
@@ -854,6 +906,35 @@ class Wizard extends React.Component {
       }
       return;
     }
+    // The ERP duplicate check must have run on what is being sent.
+    if (this.props.saveToErp && isBound(this.creds())) {
+      const d = s.dupes;
+      if (!d || d.status === "busy" || d.status === "error") {
+        this.setState({ saving: true, toast: null });
+        clearTimeout(this.dupT);
+        const seq = ++this.dupSeq;
+        this.lastDupKey = this.dupKey();
+        this.checkDupes().then((r) => {
+          if (this.dead || seq !== this.dupSeq) return;
+          this.setState({ dupes: r, saving: false }, () => {
+            if (r.status === "ready" || r.status === "nohq") this.submit();
+            else this.flash("Couldn't check ERP for the same doctor. Check the network and try again.", true);
+          });
+        });
+        return;
+      }
+      if (d.status === "ready" && d.top >= BLOCK_AT) {
+        const x = d.list[0];
+        this.setState({ step: 4 }, () => this.jump("dupes"));
+        this.flash(`${x.name} (${x.code}) is already in ERP. The same doctor can't be added again.`, true);
+        return;
+      }
+      if (d.status === "ready" && d.list.length && s.dupWhy.trim().length < 5) {
+        this.setState({ tried: true }, () => this.jump("dupes"));
+        this.flash("A similar doctor is in ERP. Say why this is a different doctor.", true);
+        return;
+      }
+    }
     this.setState({ saving: true, toast: null });
     if (!this.props.saveToErp) {
       this.later(() => this.finish(null), 1000);
@@ -883,6 +964,8 @@ class Wizard extends React.Component {
     const fromPhoto = photo ? this.prints || (await photoPrints(this.photoFile)) : {};
     const prints = { ...fromPhoto, text_hash };
     const { doc } = buildDoctorRequest({ form, scanned, geoPlace, requester, prints, hasPhoto: !!photo, photoKind: this.state.photoKind, locs: this.state.locs });
+    const dn = this.dupNote();
+    if (dn) doc.remarks = [doc.remarks, dn].filter(Boolean).join("\n");
     return sendDoctorRequest(creds, doc, photo);
   }
 
@@ -909,7 +992,7 @@ class Wizard extends React.Component {
     clearTimeout(this.dupT);
     this.dupSeq++;
     this.lastAddr = "";
-    this.lastName = "";
+    this.lastDupKey = "";
     this.photo = null;
     this.photoFile = null;
     this.prints = null;
@@ -1208,7 +1291,6 @@ class Wizard extends React.Component {
     const s = this.state;
     const errs = errorsOf(s.form, s.locs);
     const lit = Object.values(s.scanned).filter(Boolean).length;
-    const showDup = !errs.name && !!s.dup && s.dup.name === s.form.name;
     const spErr = (s.tried || !!s.triedStep[2]) && !!errs.spec;
     const spScanned = !!s.scanned.spec;
     const cur = SPECS.find((x) => x[0] === s.form.spec);
@@ -1238,12 +1320,7 @@ class Wizard extends React.Component {
             {this.renderInput("mobile", { label: "Mobile", placeholder: "10-digit number", mobile: true })}
             {this.renderInput("degrees", { label: "Degrees", placeholder: "MBBS, MD" })}
           </div>
-          {showDup && (
-            <div aria-live="polite" className="adw-fade" style={{ ...S.dup, color: s.dup.known ? "#92400e" : "#0f7b5a" }}>
-              <span style={S.dupDot} />
-              {s.dup.known ? "Already in your list. Check before adding again." : "Not in your list yet"}
-            </div>
-          )}
+          {!errs.name && this.renderDupes()}
           <div ref={this.fieldRefs.spec} style={S.specWrap}>
             <div style={S.labelRowC}>
               <span id="adw-spec-l" style={S.label}>Speciality</span>
@@ -1676,6 +1753,7 @@ class Wizard extends React.Component {
     return (
       <React.Fragment key="rv">
         <div className={anim} style={S.rvWrap}>
+          {this.renderDupes()}
           <section aria-label="New doctor" style={S.rvTop}>
             <span aria-hidden="true" style={{ ...S.rvAv, background: tn.avatarBg, color: tn.fg }}>{initialsFor(nm)}</span>
             <div style={S.rvTopTx}>
@@ -1797,9 +1875,76 @@ class Wizard extends React.Component {
 
   /* ---- the bar */
 
+  /** The ERP duplicate check's result: checking, none, a warning or a block. */
+  renderDupes() {
+    const s = this.state;
+    const d = s.dupes;
+    if (!d) return null;
+    if (d.status === "busy" && !d.list.length) {
+      return (
+        <div aria-live="polite" style={DU.line}>
+          <span className="adw-spin" style={DU.spin} />
+          Checking ERP for the same doctor…
+        </div>
+      );
+    }
+    if (d.status === "error") return <div style={{ ...DU.line, color: "#6b7280" }}>{"Couldn't check ERP for the same doctor. It will check again when you add."}</div>;
+    if (d.status === "nohq") return <div style={{ ...DU.line, color: "#6b7280" }}>{"No HQ found for you, so ERP wasn't checked for the same doctor."}</div>;
+    if (!d.list.length) {
+      return (
+        <div aria-live="polite" style={{ ...DU.line, color: "#0f7b5a" }}>
+          <span style={S.dupDot} />
+          No matching doctor in ERP for your HQs
+        </div>
+      );
+    }
+    const block = d.top >= BLOCK_AT;
+    const whyErr = !block && s.tried && s.dupWhy.trim().length < 5;
+    return (
+      <div ref={this.fieldRefs.dupes} role="alert" style={{ ...DU.box, ...(block ? DU.boxBlock : DU.boxWarn) }}>
+        <div style={DU.head}>
+          <span style={{ ...DU.title, color: block ? "#b42318" : "#92400e" }}>{block ? "Already in ERP" : "Similar doctor in ERP"}</span>
+          {d.status === "busy" && <span className="adw-spin" style={DU.spin} />}
+        </div>
+        <div style={DU.sub}>
+          {block ? "This doctor is already added. The same doctor can't be sent again." : "Check these doctors. If yours is different, say why below."}
+        </div>
+        <div style={DU.list}>
+          {d.list.slice(0, 3).map((x) => (
+            <div key={x.code} style={DU.row}>
+              <div style={DU.rowTx}>
+                <div style={DU.nm}>
+                  {x.name} <span style={DU.code}>{x.code}</span>
+                </div>
+                <div style={DU.meta}>
+                  {[specialityLabel(x.spec) || x.spec, x.hq, x.noPlace ? "no location in ERP" : x.metres != null ? metresText(x.metres) + " away" : ""].filter(Boolean).join(" · ")}
+                </div>
+              </div>
+              <span style={{ ...DU.pct, ...(x.pct >= BLOCK_AT ? DU.pctBlock : DU.pctWarn) }}>{x.pct}%</span>
+            </div>
+          ))}
+        </div>
+        {!block && (
+          <label style={DU.whyWrap}>
+            <span style={DU.whyL}>Why is this a different doctor?</span>
+            <textarea
+              rows={2}
+              value={s.dupWhy}
+              onChange={(e) => this.setState({ dupWhy: e.target.value })}
+              placeholder="e.g. Same hospital, different doctor"
+              style={{ ...DU.why, borderColor: whyErr ? "#b42318" : "#e5e7eb" }}
+            />
+            {whyErr && <span style={DU.whyErr}>Add a reason to send this doctor.</span>}
+          </label>
+        )}
+      </div>
+    );
+  }
+
   renderBar() {
     const s = this.state;
     const stp = s.step || 1;
+    const blocked = stp === 4 && s.dupes?.status === "ready" && s.dupes.top >= BLOCK_AT;
     // Step 1 shows this bar only once the card is read (the design's barShow),
     // or a read failed (Save to ERP on), so Back to step 1 can go on again.
     const label = stp === 1
@@ -1824,9 +1969,9 @@ class Wizard extends React.Component {
             className="adw-press adw-primary"
             style={{
               ...S.barNext,
-              background: "#432dd7",
+              background: blocked ? "#9ca3af" : "#432dd7",
               color: "#fff",
-              boxShadow: "0 8px 18px -10px rgba(67,45,215,.8)",
+              boxShadow: blocked ? "none" : "0 8px 18px -10px rgba(67,45,215,.8)",
             }}
           >
             {s.saving ? (
@@ -1839,7 +1984,7 @@ class Wizard extends React.Component {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                 </svg>
-                Add doctor
+                {blocked ? "Already in ERP" : "Add doctor"}
               </>
             ) : (
               <>

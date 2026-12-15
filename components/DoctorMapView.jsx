@@ -397,6 +397,11 @@ const MapStrip = React.forwardRef(function MapStrip({ rows, curKey, onPick, onOp
   // answered with a scroll back.
   const settled = useRef("");
   const n = rows.length;
+  // The card starts collapsed (name, ROI, one line) for every doctor; ▴ or a
+  // swipe up opens it, ▾ or a swipe down closes it.
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [curKey]);
+  const toggleOpen = useCallback((to) => setOpen((o) => (typeof to === "boolean" ? to : !o)), []);
   // The new doctor card is a full-width rectangle, as in the list (no peek).
   const cardW = width ? (metricsOf ? Math.max(200, width - 2 * STRIP_PAD) : Math.max(200, Math.min(STRIP_MAX, width - 2 * STRIP_PAD - STRIP_PEEK))) : 0;
   const pitch = cardW + STRIP_GAP;
@@ -489,6 +494,8 @@ const MapStrip = React.forwardRef(function MapStrip({ rows, curKey, onPick, onOp
               onPress={onPress}
               plan={Boolean(metricsOf)}
               metrics={metricsOf ? metricsOf(rows[i].key) : undefined}
+              expanded={open}
+              onToggle={toggleOpen}
             />
           ))}
         </div>
@@ -497,8 +504,44 @@ const MapStrip = React.forwardRef(function MapStrip({ rows, curKey, onPick, onOp
   );
 });
 
-const MapStripCard = memo(function MapStripCard({ x, width, on, pos, onOpen, onPlan, plannedOn, selecting, ticked, onTick, onPress, plan = false, metrics }) {
+const MapStripCard = memo(function MapStripCard({ x, width, on, pos, onOpen, onPlan, plannedOn, selecting, ticked, onTick, onPress, plan = false, metrics, expanded = true, onToggle = null }) {
   const away = awayText(x.dist);
+  // A swipe up opens the card, a swipe down closes it (sideways still moves on).
+  const swipe = useRef(null);
+  const vSwipe = onToggle
+    ? {
+        onTouchStart: (e) => {
+          const t = e.touches[0];
+          swipe.current = { x: t.clientX, y: t.clientY };
+        },
+        onTouchEnd: (e) => {
+          const s = swipe.current;
+          swipe.current = null;
+          const t = e.changedTouches[0];
+          if (!s || !t) return;
+          const dx = t.clientX - s.x;
+          const dy = t.clientY - s.y;
+          if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(dx) * 1.5) onToggle(dy < 0);
+        },
+      }
+    : null;
+  const chev = onToggle ? (
+    <button
+      type="button"
+      data-noswipe=""
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      aria-expanded={expanded}
+      aria-label={expanded ? "Show less" : "Show more"}
+      style={S.cardChev}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform .2s" }}>
+        <path d="m6 15 6-6 6 6" />
+      </svg>
+    </button>
+  ) : null;
   const lp = useLongPress(onPress && !selecting ? () => onPress(x) : null);
   // In Select mode the card ticks the doctor; otherwise the photo or name opens it.
   const open = () => {
@@ -517,9 +560,12 @@ const MapStripCard = memo(function MapStripCard({ x, width, on, pos, onOpen, onP
       style={{ ...S.card, ...S.stripCard, ...S.noCallout, ...S.faceCard, ...(plan ? S.planCard : null), width, ...(on ? S.stripCardOn : null), ...(selecting && ticked ? S.cardTicked : null), cursor: selecting ? "pointer" : undefined }}
     >
       {plan ? (
+        <div {...vSwipe}>
         <DoctorPlanFace
           info={x.info}
           metrics={metrics}
+          compact={!expanded}
+          corner={chev}
           ticked={selecting ? ticked : undefined}
           foot={
             <span style={S.planFoot}>
@@ -529,6 +575,7 @@ const MapStripCard = memo(function MapStripCard({ x, width, on, pos, onOpen, onP
             </span>
           }
         />
+        </div>
       ) : (
       <DoctorCardFace
         info={x.info}
@@ -1340,6 +1387,7 @@ const S = {
   // The shared card body brings its own layout; the strip card is just the white box.
   // Same box as the list's card: 16px corners, a thin border, 14px / 16px inside.
   planCard: { padding: "10px 12px", borderRadius: 12, border: "1px solid #edf0f5", boxShadow: "0 1px 3px rgba(16,24,40,.08), 0 10px 22px -14px rgba(30,42,90,.35)" },
+  cardChev: { flex: "none", width: 28, height: 28, marginLeft: 6, display: "grid", placeItems: "center", border: 0, borderRadius: 8, background: "#f2f4f7", color: "#475467", cursor: "pointer", padding: 0 },
   planFoot: { display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#6a7282", whiteSpace: "nowrap", overflow: "hidden" },
   faceCard: { padding: "14px 16px", gap: 0, boxShadow: "0 1px 3px rgba(16,24,40,.08), 0 12px 24px -14px rgba(30,42,90,.35)" },
   sideFace: { boxSizing: "border-box", height: "100%", padding: "14px 16px", borderRadius: 13, cursor: "pointer", outline: "none" },
