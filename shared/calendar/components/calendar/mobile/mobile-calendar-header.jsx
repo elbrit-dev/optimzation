@@ -267,7 +267,7 @@ export function MobileCalendarHeader() {
       />
 
       {/* Whose calendars: a bottom sheet with the desktop filter's list
-          (search, designation, department, All, the names, Clear / Done).
+          (search, designation, department, All, the names, Just me / Done).
           Fixed height, so typing in the search does not make it jump; only
           the names scroll. A drag down from the top of the names, the grab
           bar or the dim area closes it, and so does the back button. Full
