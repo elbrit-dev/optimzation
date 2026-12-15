@@ -9,11 +9,15 @@
 //        the phone keeps this call open while the form is open — that is what keeps the check going
 //   POST form/json  { action: "pending", erp }                 -> { ran, … }
 //        the ERP's every-minute tick: one job waiting or stalled is run (no data comes back; nothing else is done)
+//   POST json       { action: "dups", job, jobs?, sent?, file_url? }  (the rep)  -> { dup?, twin? }
+//        a prescription photo looked at again: just before it is sent, and against the others waiting on the phone
+//   POST json       { action: "prints", campaign }  (the rep)  -> { sent, with_print }
+//        after a send: the prescriptions sent get their fingerprint
 //   GET  ?job=…     (the rep)                                  -> { status, parts_done, parts_total, elapsed, result? }
 
 import { allowedErpHosts } from "../../../lib/erpServer";
 import { fileReaderOn } from "../../../lib/fileReader";
-import { getJob, runJob, runPending, serviceFor, startJob, statusOf, tokenHeader } from "../../../lib/surveyAiJob";
+import { dupsOf, fillPrints, getJob, runJob, runPending, serviceFor, startJob, statusOf, tokenHeader } from "../../../lib/surveyAiJob";
 
 export const config = { api: { bodyParser: false }, maxDuration: 300 };
 const MAX = 40 * 1024 * 1024;
@@ -110,6 +114,18 @@ export default async function handler(req, res) {
       const job = await getJob(origin, svc.auth, String(body.job || "")).catch(() => null);
       if (!job || job.user !== user) return res.status(404).json({ error: "No such check." });
       return res.status(200).json(await runJob(origin, svc.auth, job.name));
+    }
+    if (action === "dups") {
+      const job = await getJob(origin, svc.auth, String(body.job || "")).catch(() => null);
+      if (!job || job.user !== user) return res.status(404).json({ error: "No such check." });
+      const fileUrl = /^\/private\/files\//.test(String(body.file_url || "")) ? String(body.file_url).slice(0, 500) : "";
+      const jobs = Array.isArray(body.jobs) ? body.jobs.map((j) => String(j).slice(0, 140)).filter(Boolean) : [];
+      return res.status(200).json(await dupsOf(origin, svc.auth, job, { sent: Boolean(body.sent), jobs, fileUrl, userAuth: tokenHeader(userErp) }));
+    }
+    if (action === "prints") {
+      const campaign = String(body.campaign || "").slice(0, 140);
+      if (!campaign) return res.status(400).json({ error: "Missing campaign." });
+      return res.status(200).json(await fillPrints(origin, svc.auth, { campaign, user }));
     }
     return res.status(400).json({ error: "Unknown action." });
   } catch (e) {

@@ -294,6 +294,38 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       return json;
     },
 
+    /* 15 Dec 2026 · a prescription photo looked at again (the app server, lib/rxDupCheck.js): just before it is sent (sent: 1, the
+       photo's address once uploaded) and against the other photos waiting here (jobs) → { dup?, twin?: { job, how } }; {} when
+       it can't be asked (the ERP still checks at send) */
+    async rxDups({ job, jobs = [], sent = 0, file_url = '' }) {
+      try {
+        needAuth();
+        const base = await origin();
+        const res = await doFetch('/api/survey/ai-job', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-erp-token': auth, 'x-erp-endpoint': base },
+          body: JSON.stringify({ action: 'dups', job, jobs, sent, file_url }),
+          signal: AbortSignal.timeout(45000),
+        });
+        return res.ok ? await res.json().catch(() => ({})) : {};
+      } catch {
+        return {};
+      }
+    },
+    /* after a send: the prescriptions sent get their fingerprint (nothing to wait for) */
+    rxPrints(campaign) {
+      return (async () => {
+        needAuth();
+        const base = await origin();
+        await doFetch('/api/survey/ai-job', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-erp-token': auth, 'x-erp-endpoint': base },
+          body: JSON.stringify({ action: 'prints', campaign }),
+          keepalive: true,
+        });
+      })().catch(() => {});
+    },
+
     async submitResponse(response, answers) {
       needWrites();
       return call('POST', 'survey_submit_response', { body: { response, answers: JSON.stringify(answers ?? {}) } });
