@@ -8,7 +8,7 @@ import {
   PopoverTrigger,
 } from "@calendar/components/ui/popover";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
-import { Check, ChevronDown, Info, Loader2, Minus } from "lucide-react";
+import { Check, ChevronDown, Info, Loader2, Minus, UserRound } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -56,6 +56,24 @@ function AllCheckbox({ state, onToggle }) {
     </CheckboxPrimitive.Root>
   );
 }
+
+/* A slim scrollbar, for the names list and the designation / department
+   lists only: 6 px wide, a rounded light-slate thumb (a little darker under
+   the pointer), no track, no arrow buttons. Chrome, Edge and Safari draw it
+   from the ::-webkit-scrollbar rules. Firefox has no such rules, so it gets
+   the standard thin one instead, and ONLY Firefox: once scrollbar-width or
+   scrollbar-color is set, Chrome ignores every ::-webkit-scrollbar rule and
+   draws its own wider bar. */
+const SLIM_SCROLLBAR = [
+  "[&::-webkit-scrollbar]:w-1.5",
+  "[&::-webkit-scrollbar-track]:bg-transparent",
+  "[&::-webkit-scrollbar-button]:hidden",
+  "[&::-webkit-scrollbar-thumb]:rounded-full",
+  "[&::-webkit-scrollbar-thumb]:bg-[#cbd5e1]",
+  "[&::-webkit-scrollbar-thumb:hover]:bg-[#94a3b8]",
+  "supports-[not(selector(::-webkit-scrollbar))]:[scrollbar-width:thin]",
+  "supports-[not(selector(::-webkit-scrollbar))]:[scrollbar-color:#cbd5e1_transparent]",
+].join(" ");
 
 const MENU_MAX_HEIGHT = 288;
 const MENU_ROW_HEIGHT = 32;
@@ -213,6 +231,7 @@ function FilterMenu({
           style={{ maxHeight: placement.maxHeight }}
           className={cn(
             "absolute inset-x-0 z-50 overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-lg",
+            SLIM_SCROLLBAR,
             placement.up ? "bottom-full mb-1" : "top-full mt-1"
           )}
         >
@@ -249,7 +268,7 @@ function FilterMenu({
 /* "LOADING CALENDARS…" WHILE THE CALENDAR DRAWS A BIG SELECTION.
 
    The picker puts the note up just before it hands a big selection to the
-   calendar (see flushSend), and the note goes away once the calendar
+   calendar (see sendToCalendar), and the note goes away once the calendar
    holds that selection. It lives outside the panel, so it stays up after the
    panel or the phone sheet closes. Mounted once, by the Calendar. */
 const loadingNote = {
@@ -267,13 +286,303 @@ const subscribeLoadingNote = (listener) => {
 const readLoadingTarget = () => loadingNote.target;
 const readNoLoadingTarget = () => null;
 
+// From this many people on, the calendar takes long enough to draw that
+// "Loading calendars…" goes up while it does.
+const LOADING_NOTE_MIN_PEOPLE = 20;
+// Each send gets a number; a big send still waiting for its frame is
+// dropped if a newer one has gone out by then.
+let lastSendNumber = 0;
+
+/* Hands a selection to the calendar (filterEventsBySelectedUser). A big one
+   first puts up "Loading calendars…" and goes once the note is on the
+   screen (the frame after next; the timer covers a hidden tab, where frames
+   do not come). everyoneCount: how many people an empty list (everyone)
+   means. Used by the panel and by the Undo on the calendar. */
+function sendToCalendar(filterEvents, next, everyoneCount) {
+  lastSendNumber += 1;
+  const sendNumber = lastSendNumber;
+
+  const people = next.length === 0 ? everyoneCount : next.length;
+  if (people < LOADING_NOTE_MIN_PEOPLE) {
+    if (readLoadingTarget() !== null) setLoadingTarget(null);
+    filterEvents(next);
+    return;
+  }
+
+  setLoadingTarget(next);
+  let sent = false;
+  const send = () => {
+    if (sent || sendNumber !== lastSendNumber) return;
+    sent = true;
+    filterEvents(next);
+  };
+  requestAnimationFrame(() => setTimeout(send, 0));
+  setTimeout(send, 250);
+}
+
+/* "SHOWING ONLY …" WITH UNDO, ON THE CALENDAR.
+
+   A double tap on a row (Enter from the keyboard) shows only that person
+   and closes the panel. This toast, at the bottom of the calendar, is the
+   way back. Like the loading note it lives outside the panel, so the panel
+   closing does not take it away.
+
+   run    what Undo puts back: the selection from before the FIRST "only"
+          of a run (from before the double tap's first tap; null =
+          everyone), in the same order, and how many people everyone is.
+          Only one, open again, only another, Undo: back to the start.
+   offer  the toast on screen ({ name }, a new one each time), or null.
+
+   The toast goes on Undo, when its 5 s are up, on any other change to the
+   selection (a tick, All, Just me, a department), and when the panel opens
+   again. All but the last also end the run: opening again keeps it, for a
+   second "only". A panel that then closes without one ends it (seen when
+   the panel next opens). */
+const viewOnlyUndo = {
+  run: null,
+  offer: null,
+  listeners: new Set(),
+};
+const notifyViewOnlyUndo = () => viewOnlyUndo.listeners.forEach((listener) => listener());
+const subscribeViewOnlyUndo = (listener) => {
+  viewOnlyUndo.listeners.add(listener);
+  return () => viewOnlyUndo.listeners.delete(listener);
+};
+const readViewOnlyOffer = () => viewOnlyUndo.offer;
+const readNoViewOnlyOffer = () => null;
+const readViewOnlyRun = () => viewOnlyUndo.run;
+
+// "Only them". `before` is what was in view; a run already going keeps its own.
+function offerViewOnlyUndo({ before, everyoneCount, name }) {
+  const run = viewOnlyUndo.run;
+  viewOnlyUndo.run = {
+    before: run ? run.before : before,
+    everyoneCount,
+    // An "only" since the panel last opened.
+    tapped: true,
+  };
+  viewOnlyUndo.offer = { name };
+  notifyViewOnlyUndo();
+}
+
+// Undo, the 5 s up, or another change: no toast and no run.
+function endViewOnlyUndo() {
+  if (viewOnlyUndo.run === null && viewOnlyUndo.offer === null) return;
+  viewOnlyUndo.run = null;
+  viewOnlyUndo.offer = null;
+  notifyViewOnlyUndo();
+}
+
+// The panel (or a phone sheet) opens: the toast goes. The run stays for one
+// more "only", unless the last opening closed with none.
+function viewOnlyPanelOpened() {
+  const run = viewOnlyUndo.run;
+  if (run !== null && !run.tapped) {
+    endViewOnlyUndo();
+    return;
+  }
+  if (run !== null) viewOnlyUndo.run = { ...run, tapped: false };
+  if (viewOnlyUndo.offer !== null) {
+    viewOnlyUndo.offer = null;
+    notifyViewOnlyUndo();
+  }
+}
+
+// Undo: the selection from before the run, back on the calendar.
+function undoViewOnly(filterEvents) {
+  const run = viewOnlyUndo.run;
+  if (run === null) return;
+  endViewOnlyUndo();
+  sendToCalendar(filterEvents, toCalendarSelection(run.before), run.everyoneCount);
+}
+
+const UNDO_SHOW_MS = 5000;
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+/* The toast: dark slate, "Showing only <name>" and Undo in a light tint of
+   the primary colour, 12 px corners, a soft shadow, and a thin line along
+   its bottom edge that runs down with the 5 s. The time stands still while
+   the pointer is on it or it holds the focus. In: up 8 px and fade in
+   (200 ms); out: fade (150 ms). With reduced motion it does not slide and
+   the line is left out; the 5 s still run. The animations are the
+   browser's own (element.animate), so a busy page (the calendar drawing)
+   does not stall them. Undo is a 44 px finger target. */
+function ViewOnlyUndoToast({ offer, onUndo, onTimeUp }) {
+  // What is drawn: the offer, or the last one while it fades out.
+  const [shown, setShown] = useState(offer);
+  if (offer && offer !== shown) setShown(offer);
+  const leaving = !offer && shown !== null;
+  const visible = shown !== null;
+
+  const toastRef = useRef(null);
+  const lineRef = useRef(null);
+  const staleLineRef = useRef(null);
+  const onTimeUpRef = useRef(onTimeUp);
+  // Pointer on it / focus in it: the time stands still.
+  const holdRef = useRef({ pointer: false, focus: false });
+  const syncClockRef = useRef(null);
+
+  useEffect(() => {
+    onTimeUpRef.current = onTimeUp;
+  }, [onTimeUp]);
+
+  // In. A fresh toast starts with nothing holding its time.
+  useEffect(() => {
+    if (!visible) return;
+    holdRef.current = { pointer: false, focus: false };
+    const toast = toastRef.current;
+    if (!toast?.animate) return;
+    toast.animate(
+      prefersReducedMotion()
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+      { duration: 200, easing: "ease-out" }
+    );
+  }, [visible]);
+
+  // Out: fade, then drop it. A new offer during the fade brings it back.
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const toast = toastRef.current;
+    if (!toast?.animate) {
+      setShown(null);
+      return undefined;
+    }
+    const fade = toast.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 150,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    fade.onfinish = () => setShown(null);
+    return () => {
+      fade.onfinish = null;
+      fade.cancel();
+    };
+  }, [leaving]);
+
+  // The 5 s, from each new offer.
+  useEffect(() => {
+    if (!offer) return undefined;
+    staleLineRef.current?.cancel();
+    staleLineRef.current = null;
+
+    let left = UNDO_SHOW_MS;
+    let since = 0;
+    let timer = null;
+    const line = lineRef.current?.animate
+      ? lineRef.current.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], {
+          duration: UNDO_SHOW_MS,
+          easing: "linear",
+          fill: "forwards",
+        })
+      : null;
+
+    const run = () => {
+      line?.play();
+      if (timer !== null) return;
+      since = Date.now();
+      timer = setTimeout(() => onTimeUpRef.current?.(), left);
+    };
+    const hold = () => {
+      line?.pause();
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      left = Math.max(0, left - (Date.now() - since));
+    };
+    const sync = () => {
+      const { pointer, focus } = holdRef.current;
+      if (pointer || focus) hold();
+      else run();
+    };
+    syncClockRef.current = sync;
+    sync();
+
+    return () => {
+      clearTimeout(timer);
+      syncClockRef.current = null;
+      // Stopped where it is, not snapped back, while the toast fades out.
+      line?.pause();
+      staleLineRef.current = line;
+    };
+  }, [offer]);
+
+  const setHold = (key, value) => {
+    holdRef.current = { ...holdRef.current, [key]: value };
+    syncClockRef.current?.();
+  };
+
+  if (!visible) return null;
+  const still = prefersReducedMotion();
+
+  return (
+    <div
+      ref={toastRef}
+      onPointerEnter={() => setHold("pointer", true)}
+      onPointerLeave={() => setHold("pointer", false)}
+      onFocus={() => setHold("focus", true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHold("focus", false);
+      }}
+      className={cn(
+        "pointer-events-auto relative flex min-h-11 w-full max-w-[22rem] items-center gap-2 overflow-hidden rounded-[12px] bg-slate-800 pl-4 pr-1.5 text-sm text-white shadow-lg",
+        leaving && "pointer-events-none"
+      )}
+    >
+      <p className="min-w-0 flex-1 truncate leading-5">
+        Showing only <span className="font-semibold">{shown.name}</span>
+      </p>
+      <button
+        type="button"
+        tabIndex={leaving ? -1 : undefined}
+        onClick={onUndo}
+        className={cn(
+          // A light tint of the primary colour, readable on the dark toast.
+          "relative h-8 shrink-0 cursor-pointer rounded-md px-3 font-semibold text-[color:color-mix(in_srgb,hsl(var(--primary))_40%,white)] transition-colors duration-150 hover:bg-white/10 active:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 motion-reduce:transition-none",
+          // An invisible strip above and below: a 44 px finger target.
+          "before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"
+        )}
+      >
+        Undo
+      </button>
+      {still ? null : (
+        <span
+          ref={lineRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/35"
+        />
+      )}
+    </div>
+  );
+}
+
+const subscribeNothing = () => () => {};
+const inTheBrowser = () => true;
+const onTheServer = () => false;
+
+/* The picker's notes on the calendar: "Loading calendars…" (top centre) and
+   the Undo toast (bottom centre, clear of the phone's bottom bar and home
+   bar). Mounted once, by the Calendar. */
 export function CalendarsLoadingNote() {
-  const { selectedUserId } = useCalendar();
+  const { selectedUserId, filterEventsBySelectedUser } = useCalendar();
   const target = useSyncExternalStore(
     subscribeLoadingNote,
     readLoadingTarget,
     readNoLoadingTarget
   );
+  const undoOffer = useSyncExternalStore(
+    subscribeViewOnlyUndo,
+    readViewOnlyOffer,
+    readNoViewOnlyOffer
+  );
+  // The page is first drawn on the server, where there is no document.
+  const inBrowser = useSyncExternalStore(subscribeNothing, inTheBrowser, onTheServer);
 
   // The calendar is given the very list the picker sent, so it holds it
   // (same array) once it has drawn it.
@@ -281,9 +590,34 @@ export function CalendarsLoadingNote() {
     if (target !== null && selectedUserId === target) setLoadingTarget(null);
   }, [selectedUserId, target]);
 
-  if (target === null || typeof document === "undefined") return null;
+  if (!inBrowser) return null;
 
-  return createPortal(
+  return (
+    <>
+      {target !== null ? createPortal(<LoadingCalendarsPill />, document.body) : null}
+      {createPortal(
+        // Always there, so a screen reader reads the toast out when it
+        // appears. Phone (under 768 px, where the "+" bar sits at the
+        // bottom): above that bar. Otherwise near the bottom edge.
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom)_+_1rem)] z-[100] flex justify-center px-3 max-md:bottom-[max(5.5rem,env(safe-area-inset-bottom)_+_1rem)]"
+        >
+          <ViewOnlyUndoToast
+            offer={undoOffer}
+            onUndo={() => undoViewOnly(filterEventsBySelectedUser)}
+            onTimeUp={endViewOnlyUndo}
+          />
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
+function LoadingCalendarsPill() {
+  return (
     <div
       role="status"
       aria-live="polite"
@@ -300,8 +634,7 @@ export function CalendarsLoadingNote() {
         />
         Loading calendars…
       </div>
-    </div>,
-    document.body
+    </div>
   );
 }
 
@@ -324,42 +657,86 @@ function RowAvatar({ user }) {
 }
 
 /* Every row is exactly this tall (the list below draws only the rows in
-   view and works out where they go from it). */
-const ROW_HEIGHT = 48;
+   view and works out where they go from it): 48 px on a phone, 44 on a
+   laptop. */
+const ROW_HEIGHT_TOUCH = 48;
+const ROW_HEIGHT_POINTER = 44;
 const ROW_OVERSCAN = 6;
 const ROW_VIEWPORT_GUESS = 480;
 
-/* One person. Memoized: ticking a name redraws that row only. Its props are
-   plain values and a handler the panel keeps the same from tick to tick.
-   The whole row is the label of its check box, so a tap anywhere on it
-   ticks or unticks that person. */
-const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, onToggle }) {
+/* One person, and ONE target: tick box, face, name (+ "(you)") and the grey
+   line. Memoized: ticking a name redraws that row only; its props are plain
+   values and handlers the panel keeps the same from tick to tick.
+
+   A tap / click ticks or unticks the person. Two on the same row in quick
+   succession show only that person (the panel works that out: see tapRow).
+   From the keyboard each row is one Tab stop: Space ticks, Enter shows only
+   them. Its name for a screen reader says who, ticked or not, and Enter.
+
+   touch-action: manipulation, so a double tap never zooms the page and a
+   tap is not held back. No text selection, so a double-click never
+   highlights the name. A tap that turns into a scroll is no click, so it
+   ticks nobody. The press state is a darker tint from pointer-down until
+   the finger or button lets go, leaves the row, or the press turns into
+   a scroll (pointercancel). It is set on the row itself (data-pressed)
+   because :active is late or missing on phones. It comes at once, without
+   the 150 ms colour change of the hover tint. The flash layer (under the
+   content, see `isolate`) confirms "only them". A selected row keeps a
+   light tint of the primary colour. */
+const pressRow = (event) => {
+  if (event.button === 0) event.currentTarget.dataset.pressed = "";
+};
+const releaseRow = (event) => {
+  delete event.currentTarget.dataset.pressed;
+};
+
+const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, touch, onTap, onKey }) {
+  const who = [`${user.name || "This employee"}${isYou ? " (you)" : ""}`, user.detail]
+    .filter(Boolean)
+    .join(", ");
+
   return (
-    <label
+    <div
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={`${who}, ${checked ? "selected" : "not selected"}. Enter: view only them.`}
+      tabIndex={0}
+      onClick={(event) => onTap(user, event.currentTarget)}
+      onKeyDown={(event) => onKey(user, event)}
+      onPointerDown={pressRow}
+      onPointerUp={releaseRow}
+      onPointerCancel={releaseRow}
+      onPointerLeave={releaseRow}
       className={cn(
-        "flex h-12 w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 text-left transition-colors duration-150 motion-reduce:transition-none",
-        // Ticked rows carry a very light tint of the primary colour.
+        "relative isolate flex w-full cursor-pointer touch-manipulation select-none items-center gap-2.5 rounded-md px-2",
+        "transition-colors duration-150 data-[pressed]:transition-none motion-reduce:transition-none",
+        touch ? "h-12" : "h-11",
         checked
-          ? "bg-primary/5 hover:bg-primary/10 active:bg-primary/10"
-          : "hover:bg-muted active:bg-muted",
-        // Reached with the keyboard: a ring round the whole row.
-        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
+          ? "bg-primary/5 hover:bg-primary/10 data-[pressed]:bg-primary/15"
+          : "hover:bg-muted data-[pressed]:bg-slate-200/70",
+        // Reached with the keyboard: a ring round the row.
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       )}
     >
-      {/* A native check box drawn like the calendar's Checkbox (same size,
-          border, fill and tick). The Radix one measures its styles each
-          time it appears, which added up while scrolling a long list. */}
-      <span className="relative flex size-4 shrink-0">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={() => onToggle(user.id)}
-          className="peer size-4 shrink-0 cursor-pointer appearance-none rounded-sm border border-primary shadow transition-colors duration-150 checked:bg-primary focus-visible:outline-none motion-reduce:transition-none"
+      <span
+        data-flash=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-primary/20 opacity-0"
+      />
+
+      {/* Drawn like the calendar's Checkbox (same size, border, fill and
+          tick). The Radix one measures its styles each time it appears,
+          which added up while scrolling a long list. */}
+      <span aria-hidden="true" className="relative flex size-4 shrink-0">
+        <span
+          className={cn(
+            "size-4 rounded-sm border border-primary shadow transition-colors duration-150 motion-reduce:transition-none",
+            checked && "bg-primary"
+          )}
         />
-        <Check
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden size-4 text-primary-foreground peer-checked:block"
-        />
+        {checked ? (
+          <Check className="absolute inset-0 size-4 text-primary-foreground" />
+        ) : null}
       </span>
 
       <RowAvatar user={user} />
@@ -368,21 +745,16 @@ const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, onToggle }
         <p className="truncate text-sm font-medium leading-5 text-foreground">
           {user.name}
           {isYou ? (
-            <span className="ml-1 text-xs font-normal text-muted-foreground">
-              (you)
-            </span>
+            <span className="ml-1 text-xs font-normal text-muted-foreground">(you)</span>
           ) : null}
         </p>
         {user.detail ? (
-          <p
-            className="truncate text-xs leading-4 text-muted-foreground"
-            title={user.detail}
-          >
+          <p className="truncate text-xs leading-4 text-muted-foreground" title={user.detail}>
             {user.detail}
           </p>
         ) : null}
       </div>
-    </label>
+    </div>
   );
 });
 
@@ -390,32 +762,58 @@ const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, onToggle }
    above and below (ROW_OVERSCAN), not all of them: Vishnu sees 452 people,
    and drawing every row made the panel take ~1.5 s to open. A spacer as
    tall as all the rows keeps the scrollbar true. The visible window is
-   worked out again on scroll (once per frame) and when the list resizes. */
+   worked out again on scroll (once per frame) and when the list resizes.
+
+   A soft white fade lies over the top edge once the list is scrolled (the
+   names slide under the filters instead of being cut off), and over the
+   bottom edge while there are more names below. The fades let taps through. */
 function EmployeeRowList({
   users,
   listRef,
   className,
   isAllChecked,
   checkedIdSet,
-  onToggle,
+  touch,
+  onTap,
+  onKey,
   emptyText,
 }) {
+  const rowHeight = touch ? ROW_HEIGHT_TOUCH : ROW_HEIGHT_POINTER;
   const [range, setRange] = useState({
     start: 0,
-    end: Math.ceil(ROW_VIEWPORT_GUESS / ROW_HEIGHT) + ROW_OVERSCAN,
+    end: Math.ceil(ROW_VIEWPORT_GUESS / rowHeight) + ROW_OVERSCAN,
   });
+  // Which fades show. It starts as a list at the top with more below.
+  const [edges, setEdges] = useState({ above: false, below: true });
 
   const measure = useCallback(() => {
     const element = listRef.current;
     if (!element) return;
     const top = element.scrollTop;
     const height = element.clientHeight || ROW_VIEWPORT_GUESS;
-    const start = Math.max(0, Math.floor(top / ROW_HEIGHT) - ROW_OVERSCAN);
-    const end = Math.ceil((top + height) / ROW_HEIGHT) + ROW_OVERSCAN;
+    const start = Math.max(0, Math.floor(top / rowHeight) - ROW_OVERSCAN);
+    const end = Math.ceil((top + height) / rowHeight) + ROW_OVERSCAN;
     setRange((current) =>
       current.start === start && current.end === end ? current : { start, end }
     );
-  }, [listRef]);
+    const above = top > 1;
+    const below = top + height < element.scrollHeight - 1;
+    setEdges((current) =>
+      current.above === above && current.below === below ? current : { above, below }
+    );
+  }, [listRef, rowHeight]);
+
+  // A search or a filter makes the list longer or shorter without a
+  // scroll: look again at the next frame (the one that lays it out anyway).
+  // The first look, on opening, comes from the ResizeObserver below.
+  const usersCount = users.length;
+  const measuredCountRef = useRef(usersCount);
+  useEffect(() => {
+    if (measuredCountRef.current === usersCount) return undefined;
+    measuredCountRef.current = usersCount;
+    const frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  }, [usersCount, measure]);
 
   // The list's size comes from the ResizeObserver (it reports once the
   // browser has laid the panel out anyway) and its position from scroll
@@ -448,31 +846,57 @@ function EmployeeRowList({
   const start = Math.min(range.start, Math.max(0, users.length - 1));
   const rows = users.slice(start, range.end);
 
+  // The fades stop short of the scrollbar (right-1.5, its width), so its
+  // thumb is never washed out.
+  const fadeClass =
+    "pointer-events-none absolute left-0 right-1.5 z-10 h-3.5 from-white to-transparent transition-opacity duration-150 motion-reduce:transition-none";
+
   return (
-    <div
-      ref={listRef}
-      className={cn(
-        "min-h-0 flex-1 overflow-y-auto overscroll-contain border-t p-1",
-        className
-      )}
-    >
-      {users.length ? (
-        <div className="relative" style={{ height: users.length * ROW_HEIGHT }}>
-          <div style={{ transform: `translateY(${start * ROW_HEIGHT}px)` }}>
-            {rows.map((user) => (
-              <EmployeeRow
-                key={user.id}
-                user={user}
-                checked={isAllChecked || checkedIdSet.has(user.id)}
-                isYou={user.id === LOGGED_IN_USER.id}
-                onToggle={onToggle}
-              />
-            ))}
+    <div className="relative flex min-h-0 flex-1 flex-col border-t">
+      <div
+        ref={listRef}
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain p-1",
+          SLIM_SCROLLBAR,
+          className
+        )}
+      >
+        {users.length ? (
+          <div className="relative" style={{ height: users.length * rowHeight }}>
+            <div style={{ transform: `translateY(${start * rowHeight}px)` }}>
+              {rows.map((user) => (
+                <EmployeeRow
+                  key={user.id}
+                  user={user}
+                  checked={isAllChecked || checkedIdSet.has(user.id)}
+                  isYou={user.id === LOGGED_IN_USER.id}
+                  touch={touch}
+                  onTap={onTap}
+                  onKey={onKey}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      ) : (
-        <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</p>
-      )}
+        ) : (
+          <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</p>
+        )}
+      </div>
+      <div
+        aria-hidden="true"
+        className={cn(
+          fadeClass,
+          "top-0 bg-gradient-to-b",
+          edges.above ? "opacity-100" : "opacity-0"
+        )}
+      />
+      <div
+        aria-hidden="true"
+        className={cn(
+          fadeClass,
+          "bottom-0 bg-gradient-to-t",
+          edges.below ? "opacity-100" : "opacity-0"
+        )}
+      />
     </div>
   );
 }
@@ -481,9 +905,13 @@ const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 const EMPTY_ID_SET = new Set();
 // Ticks are sent to the calendar this long after the last one.
 const SEND_DELAY_MS = 300;
-// From this many people on, the calendar takes long enough to draw that
-// "Loading calendars…" goes up while it does.
-const LOADING_NOTE_MIN_PEOPLE = 20;
+// Two taps on the same row this close together are a double tap. No longer
+// than SEND_DELAY_MS: the first tap's change is then still waiting, so the
+// double tap can drop it and the calendar loads once.
+const DOUBLE_TAP_MS = 300;
+// The row's "only them" flash, before the panel closes.
+const FLASH_MS = 150;
+const TOUCH_HINT = "Tap to select · double-tap a name to view only them";
 
 /* The panel's selection, and the calendar's.
 
@@ -525,6 +953,9 @@ export function UserSelect({ mode = "popover", onDone }) {
   // Which filter list is open ("designation" | "department" | null): one at a time.
   const [openMenu, setOpenMenu] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  // The laptop button's width while its panel is open (null when closed):
+  // see the button below.
+  const [openTriggerWidth, setOpenTriggerWidth] = useState(null);
   // Who goes on top of the list: the people selected when the panel opened
   // (or after Just me / All / a department). Ticking one name does not move
   // the rows under the pointer; the next opening sorts again.
@@ -560,10 +991,13 @@ export function UserSelect({ mode = "popover", onDone }) {
   const selectionRef = useRef(checkedIds);
   const pendingSendRef = useRef(null);
   const sendTimerRef = useRef(null);
-  const sendCountRef = useRef(0);
   const filterEventsRef = useRef(filterEventsBySelectedUser);
   // How many people "everyone" is, for the loading note.
   const everyoneCountRef = useRef(0);
+  // The last tap on a row, to tell a double tap (see tapRow).
+  const lastTapRef = useRef(null);
+  // A row is flashing "only them" and the panel is about to close.
+  const closingRef = useRef(false);
 
   useEffect(() => {
     filterEventsRef.current = filterEventsBySelectedUser;
@@ -577,31 +1011,7 @@ export function UserSelect({ mode = "popover", onDone }) {
     const next = pendingSendRef.current;
     if (next === null) return;
     pendingSendRef.current = null;
-
-    // Each send gets a number; a big send still waiting for its frame is
-    // dropped if a newer one has gone out by then.
-    sendCountRef.current += 1;
-    const sendNumber = sendCountRef.current;
-
-    const people = next.length === 0 ? everyoneCountRef.current : next.length;
-    if (people < LOADING_NOTE_MIN_PEOPLE) {
-      if (readLoadingTarget() !== null) setLoadingTarget(null);
-      filterEventsRef.current(next);
-      return;
-    }
-
-    // Big: "Loading calendars…" first, then the calendar, once the note is
-    // on the screen (the frame after next; the timer covers a hidden tab,
-    // where frames do not come).
-    setLoadingTarget(next);
-    let sent = false;
-    const send = () => {
-      if (sent || sendNumber !== sendCountRef.current) return;
-      sent = true;
-      filterEventsRef.current(next);
-    };
-    requestAnimationFrame(() => setTimeout(send, 0));
-    setTimeout(send, 250);
+    sendToCalendar(filterEventsRef.current, next, everyoneCountRef.current);
   }, []);
 
   const commitSelection = useCallback(
@@ -625,6 +1035,16 @@ export function UserSelect({ mode = "popover", onDone }) {
 
   // Leaving the page with a change still waiting: send it rather than lose it.
   useEffect(() => flushSend, [flushSend]);
+
+  // A phone sheet is drawn afresh each time it opens: that is its opening,
+  // for the Undo toast (see viewOnlyUndo). The ref keeps React's
+  // development double run of effects from counting it twice.
+  const sheetOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!isSheet || sheetOpenedRef.current) return;
+    sheetOpenedRef.current = true;
+    viewOnlyPanelOpened();
+  }, [isSheet]);
 
   useEffect(() => {
     // A change is waiting to be sent, so the panel is ahead of the calendar:
@@ -768,6 +1188,7 @@ export function UserSelect({ mode = "popover", onDone }) {
   // department → show that whole team's events (auto-select all its employees).
   // "All departments" clears back to everyone (or self, in single-select mode).
   const handleDepartmentChange = (dept) => {
+    endViewOnlyUndo();
     setDepartmentFilter(dept);
     scrollNamesToTop();
 
@@ -850,9 +1271,9 @@ export function UserSelect({ mode = "popover", onDone }) {
       ? "some"
       : "none";
 
-  // A row's tick. The same function from tick to tick (rows are memoized
-  // on it); it reads the latest selection from selectionRef. Unticking the
-  // last person (you included) leaves nobody ticked.
+  // A row's tick. The same function from tick to tick; it reads the latest
+  // selection from selectionRef and returns the new one. Unticking the last
+  // person (you included) leaves nobody ticked.
   const toggleRow = useCallback(
     (id) => {
       const prev = selectionRef.current;
@@ -868,7 +1289,10 @@ export function UserSelect({ mode = "popover", onDone }) {
         next = [...prev, id];
       }
 
+      // A change of its own: the Undo for an earlier "only" is over.
+      endViewOnlyUndo();
       commitSelection(next);
+      return next;
     },
     [allVisibleIds, commitSelection]
   );
@@ -877,6 +1301,7 @@ export function UserSelect({ mode = "popover", onDone }) {
   // Some or nobody → everyone.
   const toggleAllRows = () => {
     const next = allState === "all" ? [] : everyoneSelection();
+    endViewOnlyUndo();
     setPinnedIds(new Set(next ?? []));
     commitSelection(next);
   };
@@ -885,6 +1310,7 @@ export function UserSelect({ mode = "popover", onDone }) {
   // back at the top, where "you" is.
   const selectJustMe = () => {
     const next = [LOGGED_IN_USER.id];
+    endViewOnlyUndo();
     setSearch("");
     setDesignationFilter("all");
     setDepartmentFilter("all");
@@ -904,7 +1330,11 @@ export function UserSelect({ mode = "popover", onDone }) {
   const handlePanelOpenChange = (next) => {
     setPanelOpen(next);
     setOpenMenu(null);
+    if (!next) setOpenTriggerWidth(null);
     if (next) {
+      viewOnlyPanelOpened();
+      lastTapRef.current = null;
+      closingRef.current = false;
       setPinnedIds(new Set(selectionRef.current ?? []));
       return;
     }
@@ -922,14 +1352,132 @@ export function UserSelect({ mode = "popover", onDone }) {
     onDone?.();
   };
 
+  // What Undo goes back to if the next change is "only them": the start of
+  // an Undo run still going, else what is in view now (nobody ticked was
+  // never sent, so then the calendar's own selection).
+  const undoStartNow = () => {
+    const run = readViewOnlyRun();
+    if (run) return run.before;
+    const current = selectionRef.current;
+    return isNobody(current) ? fromCalendarSelection(selectedUserId) : current;
+  };
+
+  const closePanel = () => {
+    if (isSheet) finishSheet();
+    else if (mode === "popover") handlePanelOpenChange(false);
+  };
+
+  /* "ONLY THEM": a double tap on a row, or Enter on it.
+
+     The selection becomes just that person and is sent at once: a first
+     tap's change still waiting is dropped, so the calendar loads once. The
+     row flashes (FLASH_MS, opacity only), then the panel or sheet closes
+     and the toast on the calendar offers Undo back to `undoBefore` (see
+     viewOnlyUndo). Taps during the flash are ignored.
+     If that person was already the only one in view, it just closes. */
+  const viewOnly = (user, { shownBefore, undoBefore, row }) => {
+    if (shownBefore?.length === 1 && shownBefore[0] === user.id) {
+      const calendarIds = Array.isArray(selectedUserId) ? selectedUserId : [];
+      if (calendarIds.length === 1 && calendarIds[0] === user.id) {
+        // The calendar shows them already: back to that, nothing to send.
+        if (sendTimerRef.current !== null) clearTimeout(sendTimerRef.current);
+        sendTimerRef.current = null;
+        pendingSendRef.current = null;
+        selectionRef.current = calendarIds;
+        setCheckedIds(calendarIds);
+      } else {
+        commitSelection([user.id], { now: true });
+      }
+      closePanel();
+      return;
+    }
+
+    commitSelection([user.id], { now: true });
+    closingRef.current = true;
+    row
+      ?.querySelector("[data-flash]")
+      ?.animate?.([{ opacity: 0 }, { opacity: 1, offset: 0.4 }, { opacity: 0 }], {
+        duration: FLASH_MS,
+        easing: "ease-out",
+      });
+    setTimeout(() => {
+      closingRef.current = false;
+      offerViewOnlyUndo({
+        before: undoBefore,
+        everyoneCount: everyoneCountRef.current,
+        name: user.name || "1 employee",
+      });
+      closePanel();
+    }, FLASH_MS);
+  };
+
+  /* A TAP OR CLICK ON A ROW: tick or untick at once (sent SEND_DELAY_MS
+     later, as any tick). A second one on the SAME row within DOUBLE_TAP_MS,
+     with nothing else changed in between, is a double tap: only that
+     person, and Undo goes back to what was in view before the FIRST tap.
+     Timed here, not from the browser's click count, so mouse and touch
+     behave the same. */
+  const tapRow = (user, row) => {
+    if (closingRef.current) return;
+    const now = performance.now();
+    const last = lastTapRef.current;
+    if (
+      last &&
+      last.id === user.id &&
+      now - last.at <= DOUBLE_TAP_MS &&
+      selectionRef.current === last.after
+    ) {
+      lastTapRef.current = null;
+      viewOnly(user, { shownBefore: last.shownBefore, undoBefore: last.undoBefore, row });
+      return;
+    }
+    const current = selectionRef.current;
+    const shownBefore = isNobody(current) ? fromCalendarSelection(selectedUserId) : current;
+    // Read before the tick, which ends an Undo run.
+    const undoBefore = undoStartNow();
+    const after = toggleRow(user.id);
+    lastTapRef.current = { id: user.id, at: now, shownBefore, undoBefore, after };
+  };
+
+  // The keyboard: Space ticks or unticks, Enter shows only them.
+  const keyRow = (user, event) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.repeat || closingRef.current) return;
+    lastTapRef.current = null;
+    if (event.key === " ") {
+      toggleRow(user.id);
+      return;
+    }
+    const current = selectionRef.current;
+    viewOnly(user, {
+      shownBefore: isNobody(current) ? fromCalendarSelection(selectedUserId) : current,
+      undoBefore: undoStartNow(),
+      row: event.currentTarget,
+    });
+  };
+
+  // The rows get one function each for good (they are memoized on them),
+  // which call the latest tapRow / keyRow.
+  const rowHandlersRef = useRef({ tapRow, keyRow });
+  useEffect(() => {
+    rowHandlersRef.current = { tapRow, keyRow };
+  });
+  const onRowTap = useCallback((user, row) => rowHandlersRef.current.tapRow(user, row), []);
+  const onRowKey = useCallback((user, event) => rowHandlersRef.current.keyRow(user, event), []);
+
   const hasDesignations = designationOptions.length > 0;
   const hasDepartments = departmentOptions.length > 0;
 
-  // Both footer buttons: the same height, 44 px on the phone.
+  // Both footer buttons. Phone: two equal halves, 40 px tall to the eye,
+  // with an invisible 2 px strip above and below (::before) so the finger
+  // target is still 44 px. Laptop: compact 32 px buttons.
   const footerButtonClass = (touch) =>
     cn(
-      "text-sm motion-reduce:transition-none",
-      touch ? "h-11 min-w-24 px-5" : "h-9 min-w-20 px-4"
+      "text-sm font-semibold motion-reduce:transition-none",
+      touch
+        ? "relative h-10 w-full rounded-[10px] px-4 before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-['']"
+        : "h-8 min-w-20 rounded-lg px-3.5"
     );
 
   // Search, filters, the list and Just me / Done: the same panel in the
@@ -997,7 +1545,18 @@ export function UserSelect({ mode = "popover", onDone }) {
             touch && "text-[13px] leading-5"
           )}
         >
-          Tap names to add or remove
+          {/* "Click" with a mouse, "Tap" on a phone or a screen with no
+              mouse (the laptop panel can be on a touch screen too). */}
+          {touch ? (
+            TOUCH_HINT
+          ) : (
+            <>
+              <span className="[@media(hover:none)]:hidden">
+                Click to select · double-click a name to view only them
+              </span>
+              <span className="hidden [@media(hover:none)]:inline">{TOUCH_HINT}</span>
+            </>
+          )}
         </p>
 
         <div
@@ -1031,13 +1590,17 @@ export function UserSelect({ mode = "popover", onDone }) {
         className={listClassName}
         isAllChecked={isAllChecked}
         checkedIdSet={checkedIdSet}
-        onToggle={toggleRow}
+        touch={touch}
+        onTap={onRowTap}
+        onKey={onRowKey}
         emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
       />
 
       <div
         className={cn(
-          "shrink-0 border-t p-2",
+          // A very light shadow above it instead of a line. Above the list
+          // (relative z-10), so the names slide under it.
+          "relative z-10 shrink-0 p-2 shadow-[0_-6px_14px_-10px_rgb(15_23_42/0.25)]",
           // Clear of the phone's home bar.
           touch && "px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         )}
@@ -1056,22 +1619,35 @@ export function UserSelect({ mode = "popover", onDone }) {
             </p>
           ) : null}
         </div>
-        <div className="flex items-center justify-between gap-2">
+        {/* Phone: side by side, equal widths. Laptop: both on the right. */}
+        <div
+          className={
+            touch ? "grid grid-cols-2 gap-2.5" : "flex items-center justify-end gap-2"
+          }
+        >
+          {/* A soft secondary button: light grey fill, dark slate text, no
+              outline. Greyed out (already "just you") it keeps its shape,
+              only paler, instead of fading to an outline. */}
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
-            className={cn(footerButtonClass(touch), "active:bg-accent")}
+            className={cn(
+              footerButtonClass(touch),
+              "gap-1.5 bg-muted text-slate-700 shadow-none hover:bg-muted hover:brightness-95 active:brightness-90 [&_svg]:size-3.5",
+              "disabled:bg-muted/70 disabled:text-slate-400 disabled:opacity-100"
+            )}
             disabled={isJustMe}
             onClick={selectJustMe}
           >
+            <UserRound aria-hidden="true" />
             Just me
           </Button>
           {onPanelDone ? (
             <Button
               type="button"
               size="sm"
-              className={cn(footerButtonClass(touch), "active:bg-primary/80")}
+              className={cn(footerButtonClass(touch), "shadow-none active:bg-primary/80")}
               disabled={nobodySelected}
               onClick={onPanelDone}
             >
@@ -1130,15 +1706,31 @@ export function UserSelect({ mode = "popover", onDone }) {
     ? shownUsers[0]?.name ?? "1 employee"
     : `${shown.length} employees`;
 
+  /* While the panel is open the button keeps the width it had when it was
+     opened; a longer label ("Abhishek Kumar Singh" after a tick) is cut with
+     "…" until the panel closes. Its width follows its label otherwise, and
+     on a crowded header (1024 px) a wider button wraps the header: the
+     button itself moved ~20 px across and 14 px down, and the panel with
+     it. Held still, nothing in the header moves while the panel is open. */
   return (
     <Popover open={panelOpen} onOpenChange={handlePanelOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
           title="Choose whose calendars to view"
+          onClick={(event) => {
+            if (!panelOpen) setOpenTriggerWidth(event.currentTarget.getBoundingClientRect().width);
+          }}
+          style={openTriggerWidth ? { width: openTriggerWidth } : undefined}
           className="inline-flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-white px-2.5 text-sm shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          <span className="flex min-w-0 items-center gap-2">
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-2",
+              // Held at its width: what does not fit is cut, not drawn over the arrow.
+              openTriggerWidth && "overflow-hidden"
+            )}
+          >
             {triggerUsers.length ? (
               <span className="flex shrink-0 items-center">
                 {triggerUsers.map((user, index) => (
@@ -1163,10 +1755,16 @@ export function UserSelect({ mode = "popover", onDone }) {
       </PopoverTrigger>
 
       {/* overflow visible: a filter list may reach past the panel's edge
-          instead of being cut off; the list inside scrolls on its own. */}
+          instead of being cut off; the list inside scrolls on its own.
+          Lined up with the button's RIGHT edge (align end): in the header
+          that edge stays put while the button's width follows its label
+          ("IT Elbrit" → "Abhishek Kumar Singh" after a tick, All or Just
+          me), so the open panel never slides sideways under the pointer.
+          Lined up with the left edge, it moved ~100 px and a click landed
+          on the wrong row. */}
       <PopoverContent
         side="bottom"
-        align="start"
+        align="end"
         sideOffset={4}
         style={{ overflow: "visible" }}
         className="w-[min(22rem,calc(100vw_-_1.5rem))] p-0"
