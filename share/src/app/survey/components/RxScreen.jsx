@@ -5,7 +5,7 @@ import { Icon, Sheet, cx } from '@/design-system';
 import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDrops, rxDropsSave, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -1457,26 +1457,6 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   }, [items, patch]);
 
   /* ---- what the rep does ---- */
-  /* 15 Dec 2026 · a photo taken off this phone leaves the survey's "not sent" too (their managers see it there) */
-  const dropTimer = useRef(null);
-  const tellDrops = useCallback(
-    async (more = []) => {
-      const jobs = [...new Set([...rxDrops(user, campaign), ...more.filter(Boolean)])];
-      if (!jobs.length || typeof api.rxRemove !== 'function') return;
-      rxDropsSave(user, campaign, jobs);
-      const r = await Promise.resolve(api.rxRemove(jobs)).catch(() => null);
-      if (!r) return;
-      const later = Array.isArray(r.later) ? r.later : [];
-      rxDropsSave(user, campaign, [...later, ...rxDrops(user, campaign).filter((j) => !jobs.includes(j))]);
-      window.clearTimeout(dropTimer.current);
-      if (later.length && more.length) dropTimer.current = window.setTimeout(() => tellDrops(), 15000);
-    },
-    [api, campaign, user],
-  );
-  useEffect(() => {
-    tellDrops();
-    return () => window.clearTimeout(dropTimer.current);
-  }, [tellDrops]);
   const addShot = useCallback(
     async (file) => {
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -1500,22 +1480,19 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       };
       put((prev) => [...prev.filter((x) => !swap || x.id !== swap.id), it]);
       if (swap) dropFile(swap.key).catch(() => {});
-      if (swap?.job) tellDrops([swap.job]);
       setCamera((c) => (c ? { ...c, replace: null, session: [...(c.session || []), id] } : c));
       return id;
     },
-    [campaign, camera, put, ref, tellDrops],
+    [campaign, camera, put, ref],
   );
   const removeIds = useCallback(
-    (ids, wasSent = false) => {
+    (ids) => {
       const gone = new Set(ids);
-      const off = ref.current.filter((x) => gone.has(x.id));
-      off.forEach((x) => dropFile(x.key).catch(() => {}));
-      if (!wasSent && off.some((x) => x.job)) tellDrops(off.map((x) => x.job));
+      ref.current.filter((x) => gone.has(x.id)).forEach((x) => dropFile(x.key).catch(() => {}));
       put((prev) => prev.filter((x) => !gone.has(x.id)));
       setSel((s) => (gone.has(s) ? 'all' : s));
     },
-    [put, ref, tellDrops],
+    [put, ref],
   );
   const retake = (it) => {
     setNfId(null);
@@ -1738,7 +1715,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       await recheckDups(its, /already sent/i.test(String(e?.message || '')));
       throw e;
     }
-    removeIds(its.map((x) => x.id), true);
+    removeIds(its.map((x) => x.id));
     // 12 Dec 2026 (night) · the photos still here were read before these went: the ERP checked them against these
     // just now, and the same prescription is stopped at once (Remove / Report) instead of failing when it is sent
     await recheckDups(ref.current.filter((y) => !its.some((x) => x.id === y.id)), false);
