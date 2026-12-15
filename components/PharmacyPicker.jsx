@@ -18,7 +18,7 @@ import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPha
  *   picked    the ticked pharmacies (objects from doctorPharmacies)
  *   onChange  (nextPicked) => void
  *   linked    place ids already linked to the doctor (shown "Linked")
- *   mapH      the map's height in px (default 190)
+ *   mapH      the map's height in px (default 260)
  *
  * The map is Google's (googleMaps.js pickerGoogleMap: one map per page
  * visit, lent to every picker), so the BE checks each pharmacy on the real
@@ -62,7 +62,7 @@ function Tick() {
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export default function PharmacyPicker({ center, name, picked = [], onChange, linked = null, mapH = 190 }) {
+export default function PharmacyPicker({ center, name, picked = [], onChange, linked = null, mapH = 260 }) {
   const [found, setFound] = useState({ status: center ? "loading" : "nopin", list: [] });
   const [extra, setExtra] = useState([]); // added by name search, outside the nearby list
   const [q, setQ] = useState("");
@@ -111,15 +111,23 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const isOn = (ph) => picked.some((p) => p.placeId === ph.placeId);
   const toggle = (ph) => {
     const cur = pickedRef.current;
-    const next = cur.some((p) => p.placeId === ph.placeId) ? cur.filter((p) => p.placeId !== ph.placeId) : [...cur, ph];
+    const adding = !cur.some((p) => p.placeId === ph.placeId);
+    const next = adding ? [...cur, ph] : cur.filter((p) => p.placeId !== ph.placeId);
     changeRef.current?.(next);
+    // A newly ticked one moves to the front of the cards: show it.
+    if (adding) requestAnimationFrame(() => cardsRef.current?.scrollTo?.({ left: 0, behavior: "smooth" }));
   };
+  const cardsRef = useRef(null);
 
   // Every pharmacy shown: the nearby ones, then ticked ones from an earlier
   // visit or the name search that are not among them.
   const shown = [...found.list];
   for (const p of [...picked, ...extra]) if (!shown.some((s) => s.placeId === p.placeId)) shown.push(p);
   const numberOf = new Map(shown.map((p, i) => [p.placeId, i + 1]));
+  // The cards: ticked ones first (the latest tick at the front), then the rest
+  // by distance. The numbers stay those on the map pins.
+  const tickedIds = [...picked].reverse().map((p) => p.placeId);
+  const cardsOrder = [...tickedIds.map((id) => shown.find((s) => s.placeId === id)).filter(Boolean), ...shown.filter((s) => !tickedIds.includes(s.placeId))];
 
   // The map: Google's, borrowed once the clinic is known, redrawn with every change.
   const [mapState, setMapState] = useState(googlePickerOn() ? "loading" : "off");
@@ -296,8 +304,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 8px" }}>Google lists no pharmacy within {PHARMACY_RADIUS_M} m. Search one by name above.</div>
       ) : null}
 
-      <div role="group" aria-label="Pharmacies" className="pkp-cards">
-        {shown.map((ph) => {
+      <div ref={cardsRef} role="group" aria-label="Pharmacies" className="pkp-cards">
+        {cardsOrder.map((ph) => {
           const on = isOn(ph);
           const n = numberOf.get(ph.placeId);
           const m = Number.isFinite(ph.m) ? ph.m : metresBetween(center, ph.ll);

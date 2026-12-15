@@ -73,6 +73,7 @@ function draftOf(r) {
     addr: r.addr || r.name,
     kind: r.kind === "Hospital" ? "Hospital" : "Clinic",
     ll: r.ll || null,
+    pinned: !!r.pinned, // dropped by a tap on the map
     pl: { name: r.name, kind: r.kind === "Hospital" ? "Hospital" : "Clinic", line1: r.line1, line2: r.line2, street: r.street, city: r.city, state: r.state, pin: r.pin, ll: r.ll, placeId: r.placeId || "" },
     opd: "",
     att: false,
@@ -130,8 +131,16 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       const r = await searchPlaces(s, here.current, gSession.current);
       if (!live.current || mine !== seq.current) return;
       setSearch({ busy: false, failed: !!r.failed, results: r.failed ? null : r.results });
+      // Opened with a place to find (a visiting card): Google's best match is
+      // picked at once; not found -> search again or pin it on the map.
+      if (autoPick.current) {
+        autoPick.current = false;
+        if (!r.failed && r.results?.length) pick(r.results[0]);
+        else setErr("This clinic isn't on Google. Search another name, or tap the map where it is.");
+      }
     }, 350);
   };
+  const autoPick = useRef(false);
 
   // A fresh start every time the drawer opens.
   useEffect(() => {
@@ -145,7 +154,11 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     setWorking("");
     setErr("");
     setReplace(-1);
-    if (!start.length && String(query || "").trim().length >= 3) runSearch(String(query).trim());
+    autoPick.current = false;
+    if (!start.length && String(query || "").trim().length >= 3) {
+      autoPick.current = true;
+      runSearch(String(query).trim());
+    }
     if (!start.length) {
       asked.current = true;
       locateMe().then((ll) => {
@@ -233,6 +246,29 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     addDraft(place);
   };
 
+  // A tap on the map: that spot becomes the clinic, its address read from
+  // the map (lat, long and plus code go with it). A second tap moves it.
+  const pinAt = async (ll) => {
+    if (working) return;
+    setErr("");
+    setWorking("Reading the address here…");
+    const pr = await reverseTown(ll);
+    if (!live.current) return;
+    setWorking("");
+    const place = gpsPlace(doctorName, ll, pr);
+    if (!place) {
+      setErr("Couldn't read an address here. Tap closer to a road, or search the clinic by name.");
+      return;
+    }
+    const named = String(query || "").split(",")[0].trim();
+    const d = { ...place, ...(named ? { name: named } : null), pinned: true };
+    const last = drafts.length - 1;
+    if (replace < 0 && last >= 0 && drafts[last].pinned) {
+      // Moving the pin: the pinned place moves, its answers stay.
+      setDrafts((ds) => ds.map((x, i) => (i === last ? { ...x, ...draftOf(d), opd: x.opd, att: x.att, out: x.out, pinned: true } : x)));
+    } else addDraft(d);
+  };
+
   const upd = (i, patch) => {
     setDrafts((ds) => ds.map((d, k) => (k === i ? { ...d, ...patch } : d)));
   };
@@ -261,11 +297,11 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
         <LocateFixed size={16} aria-hidden="true" /> Use my current location
       </button>
-      <ClinicPickMap me={meLL} picks={drafts.filter((d, i) => d.ll && i !== replace)} />
+      <ClinicPickMap me={meLL} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
       {working ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>{working}</div> : null}
       {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
       {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}
-      {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name.</div> : null}
+      {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name, or tap the map where the clinic is.</div> : null}
       {(search.results ?? []).map((r, i) => {
         const taken = takenOf(r);
         return (
@@ -354,11 +390,12 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       {cur.kind === "Hospital" ? (
         <div style={{ fontSize: 12.5, color: "#475467" }}>Pharmacy is attached at the hospital</div>
       ) : (
-        <div role="group" aria-label="Pharmacy set-up" style={{ display: "flex", gap: 6 }}>
-          <button type="button" aria-pressed={cur.att} className={"cdr-chip" + (cur.att ? " on" : "")} onClick={() => upd(curIx, { att: !cur.att })}>
+        <div role="radiogroup" aria-label="Pharmacy set-up" style={{ display: "flex", gap: 6 }}>
+          {/* One or the other, not both. */}
+          <button type="button" role="radio" aria-checked={!!cur.att && !cur.out} className={"cdr-chip" + (cur.att && !cur.out ? " on" : "")} onClick={() => upd(curIx, { att: true, out: false })}>
             Attached
           </button>
-          <button type="button" aria-pressed={cur.out} className={"cdr-chip" + (cur.out ? " on" : "")} onClick={() => upd(curIx, { out: !cur.out })}>
+          <button type="button" role="radio" aria-checked={!!cur.out && !cur.att} className={"cdr-chip" + (cur.out && !cur.att ? " on" : "")} onClick={() => upd(curIx, { att: false, out: true })}>
             Outside
           </button>
         </div>

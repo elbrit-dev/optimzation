@@ -16,9 +16,13 @@ import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
  *   picks   [{ name, ll: [lat, lng] }]   picked places with a map point
  *   height  px (default 170)
  */
-export default function ClinicPickMap({ me, picks, height = 170 }) {
+export default function ClinicPickMap({ me, picks, height = 240, onPin = null }) {
   const boxRef = useRef(null);
+  // A tap on the map drops the clinic there (onPin([lat, lng])).
+  const pinRef = useRef(onPin);
+  pinRef.current = onPin;
   const drawnRef = useRef([]);
+  const tapRef = useRef(null);
   const [state, setState] = useState(googlePickerOn() ? "loading" : "off");
   const [tries, setTries] = useState(0);
 
@@ -50,6 +54,11 @@ export default function ClinicPickMap({ me, picks, height = 170 }) {
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 1000 + i }));
         });
         drawnRef.current = drawn;
+        tapRef.current?.remove?.();
+        tapRef.current = g.map.addListener("click", (e) => {
+          const ll = e?.latLng;
+          if (ll && pinRef.current) pinRef.current([+ll.lat().toFixed(6), +ll.lng().toFixed(6)]);
+        });
         // The newest pick in the middle; else the phone's spot; else India.
         const last = pts[pts.length - 1];
         if (last) {
@@ -69,6 +78,8 @@ export default function ClinicPickMap({ me, picks, height = 170 }) {
     );
     return () => {
       dead = true;
+      tapRef.current?.remove?.();
+      tapRef.current = null;
     };
     // Redrawn only when the spot or the picks change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,6 +111,11 @@ export default function ClinicPickMap({ me, picks, height = 170 }) {
       ) : null}
       {state === "loading" ? (
         <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 12, color: "#667085" }}>Loading Google map…</div>
+      ) : null}
+      {onPin && state === "ready" ? (
+        <div style={{ position: "absolute", left: "50%", top: 6, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 6, background: "rgba(255,255,255,.94)", border: "1px solid #e4e7ec", fontSize: 11, fontWeight: 600, color: "#475467", whiteSpace: "nowrap", pointerEvents: "none" }}>
+          Tap the map to pin the clinic
+        </div>
       ) : null}
       {!me && !(picks ?? []).length && state === "ready" ? (
         <div style={{ position: "absolute", left: 8, bottom: 8, padding: "3px 8px", borderRadius: 6, background: "rgba(255,255,255,.92)", fontSize: 11, color: "#475467" }}>
