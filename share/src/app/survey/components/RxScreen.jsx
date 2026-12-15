@@ -5,7 +5,7 @@ import { Icon, Sheet, cx } from '@/design-system';
 import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxTwinNext, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGoneList, rxGoneSave, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxTwinNext, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -1484,6 +1484,26 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   }, [api, items, patch]);
 
   /* ---- what the rep does ---- */
+  /* 16 Dec 2026 · a photo removed or retaken here stops counting as "not sent" for their managers */
+  const goneTimer = useRef(null);
+  const tellGone = useCallback(
+    async (more = []) => {
+      const jobs = [...new Set([...rxGoneList(user, campaign), ...more.filter(Boolean)])];
+      if (!jobs.length || typeof api.rxGone !== 'function') return;
+      rxGoneSave(user, campaign, jobs);
+      const r = await Promise.resolve(api.rxGone(jobs)).catch(() => null);
+      if (!r) return;
+      const later = Array.isArray(r.later) ? r.later : [];
+      rxGoneSave(user, campaign, [...later, ...rxGoneList(user, campaign).filter((j) => !jobs.includes(j))]);
+      window.clearTimeout(goneTimer.current);
+      if (later.length && more.length) goneTimer.current = window.setTimeout(() => tellGone(), 20000);
+    },
+    [api, campaign, user],
+  );
+  useEffect(() => {
+    tellGone();
+    return () => window.clearTimeout(goneTimer.current);
+  }, [tellGone]);
   const addShot = useCallback(
     async (file) => {
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -1507,19 +1527,22 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       };
       put((prev) => [...prev.filter((x) => !swap || x.id !== swap.id), it]);
       if (swap) dropFile(swap.key).catch(() => {});
+      if (swap?.job) tellGone([swap.job]);
       setCamera((c) => (c ? { ...c, replace: null, session: [...(c.session || []), id] } : c));
       return id;
     },
-    [campaign, camera, put, ref],
+    [campaign, camera, put, ref, tellGone],
   );
   const removeIds = useCallback(
-    (ids) => {
+    (ids, wasSent = false) => {
       const gone = new Set(ids);
-      ref.current.filter((x) => gone.has(x.id)).forEach((x) => dropFile(x.key).catch(() => {}));
+      const off = ref.current.filter((x) => gone.has(x.id));
+      off.forEach((x) => dropFile(x.key).catch(() => {}));
+      if (!wasSent && off.some((x) => x.job)) tellGone(off.map((x) => x.job));
       put((prev) => prev.filter((x) => !gone.has(x.id)));
       setSel((s) => (gone.has(s) ? 'all' : s));
     },
-    [put, ref],
+    [put, ref, tellGone],
   );
   const retake = (it) => {
     setNfId(null);
@@ -1753,7 +1776,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       await recheckDups(its, /already sent/i.test(String(e?.message || '')));
       throw e;
     }
-    removeIds(its.map((x) => x.id));
+    removeIds(its.map((x) => x.id), true);
     api.rxPrints?.(campaign);
     // 12 Dec 2026 (night) · the photos still here were read before these went: the ERP checked them against these
     // just now, and the same prescription is stopped at once (Remove / Report) instead of failing when it is sent

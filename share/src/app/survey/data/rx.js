@@ -33,6 +33,25 @@ export function rxSave(user, campaign, items) {
   }
 }
 export const rxFileKey = (campaign, id) => `rx|${campaign}|${id}`;
+/* 16 Dec 2026 (user: "the not sent one, fix it") · the photos taken off this phone, until the ERP knows (their managers
+   still saw them as "not sent"): no signal, or the AI still reading one → asked again when the survey is opened */
+const goneKey = (user, campaign) => `${store(user, campaign)}.gone`;
+export function rxGoneList(user, campaign) {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(goneKey(user, campaign)) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : [];
+  } catch {
+    return [];
+  }
+}
+export function rxGoneSave(user, campaign, jobs) {
+  try {
+    if (jobs.length) window.localStorage.setItem(goneKey(user, campaign), JSON.stringify([...new Set(jobs)].slice(-100)));
+    else window.localStorage.removeItem(goneKey(user, campaign));
+  } catch {
+    /* storage blocked: the photo is off this phone; only its number stays until it is tidied away */
+  }
+}
 
 /* what the AI found on the photo: true (the product is on it), false (it isn't), null (couldn't tell) */
 export function rxFound(it) {

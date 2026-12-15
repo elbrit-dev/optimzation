@@ -340,6 +340,12 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
     /* 9 Dec 2026 · THE TEAM VIEW (survey_team, read only): action=surveys → { me, surveys } · action=team, campaign →
        { me, survey, people, rows } — the people under the signed-in person and how the surveys sent to them are going */
     team: ({ action = 'surveys', campaign } = {}) => call('GET', 'survey_team', { query: { action, campaign } }),
+    /* 16 Dec 2026 · photos the rep removed or retook on this phone (jobs: their AI checks): no longer "not sent" for their
+       managers → { removed, later } (later: ask again — still being read, or with Survey Center) */
+    async rxGone(jobs) {
+      needWrites();
+      return call('POST', 'survey_team', { body: { action: 'removed', jobs: JSON.stringify(jobs || []) } });
+    },
     rxMatch: ({ campaign, name = '', q = '', response = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim(), ...(response ? { response } : {}) } }),
     async rxSend({ campaign, doctor, how = 'ai', read = '', files = [] }) {
       needWrites();
