@@ -6,6 +6,10 @@
  * a phone: the tree folds into a breadcrumb bar over their page. A rep's page lists their doctors (prescriptions:
  * every doctor mapped to them, sent or not) with what came in; tap a doctor for each photo's result. View only.
  *
+ * 15 Dec 2026 (user: "the tree is for who we are running, not my team"): the tree is the people THIS survey was sent to
+ * and their managers, one tree per survey. Whoever runs it (made it in Survey Center, and everyone above them) sees all
+ * of them; a manager, the ones under them. With a target, every % is prescriptions sent against what is needed.
+ *
  * DATA: survey_team (ERP server script "Survey - Team"), as the signed-in person: action=surveys, then action=team
  * per survey — the people between you and the reps it was sent to, and each rep's rows. setModel() turns that into
  * the shapes below (module-level, one team view on screen at a time); every number is worked out from it. */
@@ -96,9 +100,27 @@ let ROWS = {};
 let WAITING = {};
 /* the survey api (survey_team action=file: a photo of an answer, for its rep's managers) — set by TeamView */
 let API = null;
-const KIDS = (id) => TEAM.filter((m) => m.reportsTo === id);
-const LEAVES = (id) =>
-  BY_ID.get(id)?.rep ? [id] : KIDS(id).flatMap((k) => LEAVES(k.id));
+/* 15 Dec 2026 (user: "the tree is for who we are running, not my team") · ONE TREE PER SURVEY: the people it was sent to
+   and their managers. The surveys used to share one tree, so a survey counted reps it never went to. TREES[survey] =
+   { team, byId, reps }; TEAM / BY_ID / REPS are the open survey's (showTree) */
+let TREES = {};
+const showTree = (sid) => {
+  const t = TREES[sid];
+  if (!t) return;
+  TEAM = t.team;
+  BY_ID = t.byId;
+  REPS = t.reps;
+};
+const KIDS = (id, team = TEAM) => team.filter((m) => m.reportsTo === id);
+const LEAVES = (id, t = { team: TEAM, byId: BY_ID }) =>
+  t.byId.get(id)?.rep
+    ? [id]
+    : KIDS(id, t.team).flatMap((k) => LEAVES(k.id, t));
+/* the branches open at first: everyone on a small survey, else the first level (the rest one tap away) */
+const firstOpen = () =>
+  (TEAM.length <= 30 ? TEAM.filter((m) => !m.rep) : KIDS(ROOT)).map(
+    (m) => m.id,
+  );
 const CHAIN = (id) => (id ? [...CHAIN(BY_ID.get(id)?.reportsTo), id] : []);
 const shortTitle = (t) =>
   String(t || "")
@@ -110,28 +132,24 @@ const PARTY = { Lead: "doctor", Customer: "distributor", Employee: "person" };
 /* survey_team → the view's shapes. list: action=surveys; teams: action=team, one per survey (same order) */
 function setModel(list, teams) {
   const today = todayNum();
-  const people = new Map();
-  teams.forEach((t) =>
-    (t?.people || []).forEach((p) => {
-      const was = people.get(p.id);
-      people.set(p.id, {
-        id: p.id,
-        name: p.name,
-        tier: p.tier || "",
-        designation: p.designation || "",
-        hq: p.hq || "—",
-        reportsTo: p.reports_to || was?.reportsTo || null,
-        rep: Boolean(p.rep || was?.rep),
-      });
-    }),
-  );
-  TEAM = [...people.values()];
-  BY_ID = new Map(TEAM.map((m) => [m.id, m]));
-  ROOT =
-    teams.find((t) => t?.me?.id)?.me?.id ||
-    TEAM.find((m) => !m.reportsTo)?.id ||
-    "";
-  REPS = TEAM.filter((m) => m.rep);
+  ROOT = teams.find((t) => t?.me?.id)?.me?.id || "";
+  TREES = {};
+  list.forEach((sv, i) => {
+    const team = (teams[i]?.people || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      tier: p.tier || "",
+      designation: p.designation || "",
+      hq: p.hq || "—",
+      reportsTo: p.reports_to || null,
+      rep: Boolean(p.rep),
+    }));
+    TREES[sv.campaign] = {
+      team,
+      byId: new Map(team.map((m) => [m.id, m])),
+      reps: team.filter((m) => m.rep),
+    };
+  });
   ROWS = {};
   WAITING = {};
   SURVEYS = list.map((sv, i) => {
@@ -146,7 +164,7 @@ function setModel(list, teams) {
           : due - today;
     const rowsBy = {};
     let party = rx ? "doctor" : null;
-    REPS.forEach((rep) => {
+    TREES[sv.campaign].reps.forEach((rep) => {
       rowsBy[rep.id] = (t.rows?.[rep.id] || []).map((r) => {
         if (rx) {
           const [lead, name, code, response, on, photos] = r;
@@ -217,6 +235,7 @@ function setModel(list, teams) {
     };
   });
   STATS.clear();
+  showTree(SURVEYS[0]?.id);
 }
 const rxQty = (r) =>
   (r.rx || []).reduce((t, p) => t + (p.found ? p.qty || 0 : 0), 0);
@@ -235,8 +254,10 @@ function statsOf(sid, id) {
    a team's % is its reps who are done. */
 /* 10 Dec 2026 (user) · with a target (at least N prescriptions each): Done only at N sent and nothing waiting; some sent
    but fewer than N = Part-way */
+/* 15 Dec 2026 (user: "we need 70") · with a target, how far it is = the prescriptions sent against what is needed
+   (7 reps x 10 = 70), each rep's counted up to their own target; without one, the reps who are done */
 function rxStats(sid, id) {
-  const reps = LEAVES(id);
+  const reps = LEAVES(id, TREES[sid]);
   const target = SURVEYS.find((v) => v.id === sid)?.target || 0;
   const rows = reps.flatMap((r) => ROWS[sid][r] || []);
   const pres = rows.flatMap((r) => r.rx || []);
@@ -258,18 +279,20 @@ function rxStats(sid, id) {
           : "todo",
   );
   const done = states.filter((v) => v === "done").length;
+  const sent = target
+    ? reps.reduce((t, r) => t + Math.min(target, sentOf(r)), 0)
+    : done;
+  const total = target ? target * reps.length : reps.length;
   return {
     rx: true,
     rows,
-    sent: done,
-    total: reps.length,
-    p: pct(done, reps.length),
+    sent,
+    total,
+    p: pct(sent, total),
     docs: rows.length,
     waiting: reps.reduce((t, r) => t + wait(r), 0),
     target,
-    toGo: target
-      ? reps.reduce((t, r) => t + Math.max(0, target - sentOf(r)), 0)
-      : 0,
+    toGo: target ? total - sent : 0,
     pres: pres.length,
     found: found.length,
     qty: found.reduce((t, q) => t + (q.qty || 0), 0),
@@ -285,7 +308,7 @@ function rxStats(sid, id) {
 }
 function statsOfRaw(sid, id) {
   if (SURVEYS.find((v) => v.id === sid)?.kind === "rx") return rxStats(sid, id);
-  const reps = LEAVES(id);
+  const reps = LEAVES(id, TREES[sid]);
   const rows = reps.flatMap((r) => ROWS[sid][r]);
   const sent = rows.filter((r) => r.status === "sent");
   const pres = sent.flatMap((r) => r.rx || []);
@@ -317,6 +340,11 @@ const STATE = {
   progress: ["Part-way", "warning"],
   todo: ["Not started", "danger"],
 };
+/* finished: every rep in it is done (a prescriptions rep can be at the target with a photo still to send) */
+const allIn = (s) => (s.rx ? s.done >= s.reps : s.sent >= s.total);
+/* a manager's: Not started only when nobody under them has started */
+const teamStateOf = (s) =>
+  allIn(s) ? "done" : s.todo >= s.reps ? "todo" : "progress";
 const repStateOf = (s) =>
   s.state || (s.sent >= s.total ? "done" : s.sent ? "progress" : "todo");
 
@@ -335,8 +363,10 @@ const hqName = (m) => m.hq.replace(/^HQ-/, "");
 const WARN = "text-[#b45309]";
 function statsOfReps(sid, repIds) {
   if (SURVEYS.find((v) => v.id === sid)?.kind === "rx") {
-    const done = repIds.filter((r) => statsOf(sid, r).state === "done").length;
-    return { sent: done, total: repIds.length, p: pct(done, repIds.length) };
+    const each = repIds.map((r) => statsOf(sid, r));
+    const sent = each.reduce((t, v) => t + v.sent, 0);
+    const total = each.reduce((t, v) => t + v.total, 0);
+    return { sent, total, p: pct(sent, total) };
   }
   const rows = repIds.flatMap((r) => ROWS[sid][r]);
   const sent = rows.filter((r) => r.status === "sent").length;
@@ -790,18 +820,18 @@ function LeftPill({ rs }) {
       )}
     >
       {rs.rx
-        ? rs.waiting
-          ? `${rs.waiting} not sent`
-          : `${rs.toGo} to go`
+        ? rs.toGo
+          ? `${rs.toGo} to go`
+          : `${rs.waiting} not sent`
         : `${rs.total - rs.sent} left`}
     </span>
   );
 }
 function LeftBox({ head, people, onScope }) {
   const behind = people
-    .filter((r) => r.s.sent < r.s.total)
+    .filter((r) => !allIn(r.s))
     .sort((a, b) => a.s.p - b.s.p);
-  const done = people.filter((r) => r.s.sent >= r.s.total);
+  const done = people.filter((r) => allIn(r.s));
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line-subtle bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       {head}
@@ -1203,7 +1233,7 @@ function TeamRows({ x, id, why, onScope }) {
   const kids = KIDS(id)
     .map((k) => ({ ...k, s: statsOf(x.id, k.id) }))
     .sort((a, b) => a.s.p - b.s.p);
-  const left = kids.filter((k) => k.s.sent < k.s.total);
+  const left = kids.filter((k) => !allIn(k.s));
   const never = left.filter((k) =>
     k.s.rx
       ? k.s.state === "todo" || (!k.s.state && !k.s.docs && !k.s.waiting)
@@ -1248,19 +1278,13 @@ function TeamRows({ x, id, why, onScope }) {
       </div>
       <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 @xl/sv:grid-cols-2">
         {kids.map((k) => {
-          const st = k.rep
-            ? repStateOf(k.s)
-            : k.s.todo
-              ? "todo"
-              : k.s.progress
-                ? "progress"
-                : "done";
+          const st = k.rep ? repStateOf(k.s) : teamStateOf(k.s);
           const label =
             k.rep && st === "progress"
               ? k.s.rx
-                ? k.s.waiting
-                  ? `${k.s.waiting} not sent`
-                  : `${k.s.toGo} to go`
+                ? k.s.toGo
+                  ? `${k.s.toGo} to go`
+                  : `${k.s.waiting} not sent`
                 : `${k.s.total - k.s.sent} left`
               : STATE[st][0];
           return (
@@ -1312,7 +1336,9 @@ function TeamRows({ x, id, why, onScope }) {
                   </span>
                   <span className="text-11 tabular-nums text-ds-muted">
                     {k.s.rx
-                      ? `${k.s.docs} dr · ${k.s.pres} Rx`
+                      ? k.s.target
+                        ? `${k.s.sent}/${k.s.total} Rx`
+                        : `${k.s.docs} dr · ${k.s.pres} Rx`
                       : `${k.s.sent}/${k.s.total}`}
                   </span>
                   <b
@@ -1333,11 +1359,13 @@ function TeamRows({ x, id, why, onScope }) {
   );
 }
 function TeamList({ x, id, why, onScope }) {
-  const kids = KIDS(id);
+  /* one manager over everyone: start at the people under them (a box per area manager, not one box for all) */
+  let kids = KIDS(id);
+  while (kids.length === 1 && !kids[0].rep) kids = KIDS(kids[0].id);
   if (!kids.length) return null;
   const withS = (rid) => ({ ...BY_ID.get(rid), s: statsOf(x.id, rid) });
   const all = LEAVES(id).map(withS);
-  const left = all.filter((r) => r.s.sent < r.s.total);
+  const left = all.filter((r) => !allIn(r.s));
   const never = left.filter((r) =>
     r.s.rx ? r.s.state === "todo" : !r.s.sent,
   ).length;
@@ -1353,7 +1381,7 @@ function TeamList({ x, id, why, onScope }) {
     levels.push({
       tier: BY_ID.get(ids[0]).tier,
       n: ids.length,
-      left: st.filter((v) => v.sent < v.total).length,
+      left: st.filter((v) => !allIn(v)).length,
     });
   }
   /* a manager of managers: a box per manager, slowest first · a manager of BEs: one box */
@@ -1379,7 +1407,10 @@ function TeamList({ x, id, why, onScope }) {
                 : "All done"}
             </span>
             {levels.map((L, k) => (
-              <span key={L.tier} className="inline-flex items-center gap-1.5">
+              <span
+                key={`${k}|${L.tier}`}
+                className="inline-flex items-center gap-1.5"
+              >
                 {k ? (
                   <Icon
                     name="chevron-right"
@@ -1431,7 +1462,7 @@ function TeamList({ x, id, why, onScope }) {
         )}
       >
         {groups.map(({ k, people }) => {
-          const done = people.filter((r) => r.s.sent >= r.s.total).length;
+          const done = people.filter((r) => allIn(r.s)).length;
           return (
             <LeftBox
               key={k ? k.id : "all"}
@@ -1571,7 +1602,7 @@ function Insight({ x, id, onScope, flat }) {
   const everyone = reps
     .map((r) => ({ ...r, s: statsOf(x.id, r.id) }))
     .sort((a, b) => a.s.p - b.s.p);
-  const behind = everyone.filter((r) => r.s.sent < r.s.total);
+  const behind = everyone.filter((r) => !allIn(r.s));
   const pending = s.rows.filter((r) => r.status !== "sent");
   const checks = [];
   if (x.kind === "rx" && s.pres - s.found)
@@ -1601,7 +1632,13 @@ function Insight({ x, id, onScope, flat }) {
   const kpis =
     x.kind === "rx"
       ? [
-          { label: "Prescriptions", value: s.pres, sub: "photos sent" },
+          s.target && !isRep
+            ? {
+                label: "Reps done",
+                value: `${s.done} of ${s.reps}`,
+                sub: `target ${s.target} each`,
+              }
+            : { label: "Prescriptions", value: s.pres, sub: "photos sent" },
           { label: "Total", value: s.qty, sub: x.product },
           {
             label: "Found on",
@@ -1650,14 +1687,16 @@ function Insight({ x, id, onScope, flat }) {
           sub={
             x.kind === "rx"
               ? isRep
-                ? s.waiting
-                  ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
-                  : s.target
-                    ? `${s.pres} of ${s.target} prescriptions`
+                ? s.target
+                  ? `${s.pres} of ${s.target} prescriptions`
+                  : s.waiting
+                    ? `${s.waiting} ${s.waiting === 1 ? "photo" : "photos"} not sent`
                     : s.docs
                       ? "everything sent"
                       : "nothing taken yet"
-                : `${s.sent} of ${s.total} reps done${s.target ? ` · target ${s.target} each` : ""}`
+                : s.target
+                  ? `${s.sent} of ${s.total} prescriptions`
+                  : `${s.sent} of ${s.total} reps done`
               : `${s.sent} of ${s.total} ${party}`
           }
           tone={x.kind === "rx" && isRep ? undefined : s.p}
@@ -1861,13 +1900,19 @@ function Insight({ x, id, onScope, flat }) {
                         {hqName(hqs[hqs.length - 1])}
                       </b>{" "}
                       · {hqs[hqs.length - 1].total - hqs[hqs.length - 1].sent}{" "}
-                      {hqs[hqs.length - 1].total - hqs[hqs.length - 1].sent ===
-                      1
-                        ? x.party === "self"
-                          ? "check-in"
-                          : x.party
-                        : party}{" "}
-                      {x.kind === "rx" ? "reps not done" : "left"}
+                      {x.kind === "rx"
+                        ? x.target
+                          ? "prescriptions to go"
+                          : "reps not done"
+                        : `${
+                            hqs[hqs.length - 1].total -
+                              hqs[hqs.length - 1].sent ===
+                            1
+                              ? x.party === "self"
+                                ? "check-in"
+                                : x.party
+                              : party
+                          } left`}
                     </span>
                   </span>
                 ) : null}
@@ -1960,7 +2005,7 @@ const LI_D =
 
 /* how far someone is: the % (coloured) over sent / total — the same on every row */
 function Pct({ s }) {
-  if (s.rx)
+  if (s.rx && !s.target)
     return (
       <span
         className="flex w-12 shrink-0 flex-col items-end gap-0.5 leading-tight"
@@ -1971,7 +2016,10 @@ function Pct({ s }) {
       </span>
     );
   return (
-    <span className="flex w-12 shrink-0 flex-col items-end gap-0.5 leading-tight">
+    <span
+      className="flex w-12 shrink-0 flex-col items-end gap-0.5 leading-tight"
+      title={s.rx ? `${s.sent} of ${s.total} prescriptions` : undefined}
+    >
       <b className={cx("text-[14px] tabular-nums", pctText(s.p))}>{s.p}%</b>
       <span className="text-10 tabular-nums text-ds-muted">
         {s.sent}/{s.total}
@@ -1996,13 +2044,7 @@ function TeamTree({ x, focus, onPick, open, setOpen }) {
     const kids = KIDS(m.id);
     const isOpen = !isRep && open.has(m.id);
     const on = focus === m.id;
-    const st = isRep
-      ? repStateOf(s)
-      : s.todo
-        ? "todo"
-        : s.progress
-          ? "progress"
-          : "done";
+    const st = isRep ? repStateOf(s) : teamStateOf(s);
     return (
       <li key={m.id} className={depth ? LI_P : undefined}>
         <div
@@ -2095,7 +2137,7 @@ function TeamTree({ x, focus, onPick, open, setOpen }) {
   return (
     <ul
       role="tree"
-      aria-label={`Your team · ${x.title}`}
+      aria-label={`On this survey · ${x.title}`}
       className="m-0 flex list-none flex-col gap-1 p-2"
     >
       {KIDS(ROOT).map((k) => node(k, 0))}
@@ -2202,9 +2244,13 @@ function Legend({ x }) {
     </span>
   );
 }
+/* who is in the tree: the reps the survey was sent to, and their managers */
+const treeLine = () => {
+  const bosses = TEAM.filter((m) => !m.rep && m.id !== ROOT).length;
+  return `${REPS.length} ${REPS.length === 1 ? "rep" : "reps"}${bosses ? ` · ${bosses} ${bosses === 1 ? "manager" : "managers"}` : ""}`;
+};
 /* the tree's title: how many people (+ the key, when there is room on the line) */
 function TreeHead({ x, hint, side }) {
-  const abms = KIDS(ROOT).length;
   return (
     <div
       className={cx(
@@ -2213,10 +2259,9 @@ function TreeHead({ x, hint, side }) {
       )}
     >
       <span className="flex min-w-0 items-baseline gap-2">
-        <Eyebrow as="h2">Your team</Eyebrow>
+        <Eyebrow as="h2">On this survey</Eyebrow>
         <span className="truncate text-11 text-ds-muted">
-          {abms} reporting to you · {REPS.length}{" "}
-          {REPS.length === 1 ? "rep" : "reps"}
+          {treeLine()}
           {hint ? " · tap anyone to open" : ""}
         </span>
       </span>
@@ -2235,17 +2280,10 @@ function PersonHead({ x, id, you, status, compact }) {
       ? `${hqName(m)} · ${rxLine(s)}`
       : `${hqName(m)} · ${s.total} ${x.party === "self" ? "check-in" : `${x.party}s`}`
     : `${hqName(m)} · ${s.reps} ${s.reps === 1 ? "rep" : "reps"}`;
-  const st = isRep
-    ? repStateOf(s)
-    : s.todo
-      ? "todo"
-      : s.progress
-        ? "progress"
-        : "done";
-  const pill = isRep
-    ? STATE[st]
-    : s.todo
-      ? [`${s.todo} not started`, "danger"]
+  const st = isRep ? repStateOf(s) : teamStateOf(s);
+  const pill =
+    !isRep && s.todo && st === "progress"
+      ? [`${s.todo} not started`, "warning"]
       : STATE[st];
   if (compact)
     return (
@@ -2816,10 +2854,9 @@ function TreeSelect({
         >
           {expanded ? (
             <span className="flex min-w-0 flex-1 items-baseline gap-2 pl-2">
-              <Eyebrow as="h2">Your team</Eyebrow>
+              <Eyebrow as="h2">On this survey</Eyebrow>
               <span className="truncate text-11 text-ds-muted">
-                {KIDS(ROOT).length} reporting to you · {REPS.length}{" "}
-                {REPS.length === 1 ? "rep" : "reps"}
+                {treeLine()}
               </span>
             </span>
           ) : (
@@ -2837,7 +2874,7 @@ function TreeSelect({
           <button
             type="button"
             aria-expanded={expanded}
-            aria-label={expanded ? "Fold the team" : "Pick from your team"}
+            aria-label={expanded ? "Fold the people" : "Pick a person on this survey"}
             onClick={(e) => {
               e.stopPropagation();
               setExpanded((v) => !v);
@@ -2883,7 +2920,7 @@ function TeamScreen({ onBack }) {
   const [sid, setSid] = useState(() => SURVEYS[0]?.id);
   const [focus, setFocus] = useState(() => KIDS(ROOT)[0]?.id ?? ROOT);
   const [docId, setDocId] = useState(null);
-  const [open, setOpen] = useState(() => new Set(KIDS(ROOT).map((k) => k.id)));
+  const [open, setOpen] = useState(() => new Set(firstOpen()));
   const [picking, setPicking] = useState(true);
   const x = useMemo(() => SURVEYS.find((s) => s.id === sid), [sid]);
   const doc =
@@ -2893,9 +2930,17 @@ function TeamScreen({ onBack }) {
   const pane = useRef(null);
   const main = () => root.current?.closest("[data-sv-scroll]");
 
+  /* another survey: its own people. Someone on both stays open; else its first manager, with the tree to pick from */
   const change = (id) => {
+    if (id === sid) return;
+    showTree(id);
     setSid(id);
     setDocId(null);
+    setOpen((o) => new Set([...o, ...firstOpen()]));
+    if (!BY_ID.has(focus) || focus === ROOT) {
+      setFocus(KIDS(ROOT)[0]?.id ?? ROOT);
+      setPicking(true);
+    }
   };
   /* open anyone's page (from your dashboard, the tree, the chips or the sheet): their branch opens in the tree, their
      row comes into view in it, and — if their page is not on screen — the page brings it up */
@@ -3011,10 +3056,10 @@ function TeamScreen({ onBack }) {
         {/* 2 · YOUR TEAM — wide: the tree on the left, their page on the right. Narrow: the chips, then their page */}
         <section
           ref={split}
-          aria-label="Your team"
+          aria-label="On this survey"
           className="grid items-stretch gap-3 @4xl/scr:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] @4xl/scr:gap-4 @6xl/scr:grid-cols-[372px_minmax(0,1fr)]"
         >
-          <aside aria-label="Your team" className="hidden @4xl/scr:block">
+          <aside aria-label="On this survey" className="hidden @4xl/scr:block">
             {/* as tall as their page beside it; the tree itself stays in view while the page scrolls */}
             <Card className="@container/sv flex h-full flex-col !p-0">
               <div className="sticky top-3 flex flex-col">
@@ -3096,7 +3141,7 @@ function TeamScreen({ onBack }) {
           className="pointer-events-auto absolute bottom-[max(16px,env(safe-area-inset-bottom))] right-4 inline-flex h-11 items-center gap-1.5 rounded-full bg-heading pl-3.5 pr-4 text-12 font-semibold text-white shadow-[0_10px_24px_-8px_rgba(15,23,42,0.55)] transition-transform active:scale-[0.96]"
         >
           <Icon name={inTeam ? "arrow-up" : "arrow-down"} size="var(--fs-8)" />
-          {inTeam ? "Dashboard" : "Your team"}
+          {inTeam ? "Dashboard" : "People"}
         </button>
       </div>
     </div>
@@ -3154,7 +3199,10 @@ export function TeamView({ api, onBack, className }) {
     (async () => {
       try {
         const res = await api.team({ action: "surveys" });
-        const list = res?.surveys || [];
+        /* live ones first: the page opens on the survey that is running */
+        const list = [...(res?.surveys || [])].sort(
+          (a, b) => (a.status === "Closed") - (b.status === "Closed"),
+        );
         if (!list.length) {
           if (!gone) setSt({ phase: "empty", me: res?.me });
           return;
