@@ -489,10 +489,25 @@
 .billAmt { flex: none; font-size: 13px; white-space: nowrap; }
 .billBody { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
 .items { display: flex; flex-direction: column; gap: 6px; }
-.itemRow { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 12px; }
-.itemName { min-width: 0; display: flex; flex-direction: column; font-weight: 500; overflow-wrap: anywhere; }
-.itemName small { font-size: 11px; color: var(--muted); font-weight: 400; }
-.itemRow b { white-space: nowrap; }
+/* an opened bill: totals strip, numbered item lines, total */
+.billDetail { display: flex; flex-direction: column; gap: 8px; }
+.billStrip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; background: #f7f9fc; border-radius: 10px; padding: 7px 10px; }
+.billStrip span { min-width: 0; display: flex; flex-direction: column; }
+.billStrip small { font-size: 10px; line-height: 12px; color: var(--faint); }
+.billStrip b { font-size: 12.5px; line-height: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.lines { list-style: none; margin: 0; padding: 0; counter-reset: ln; }
+.line { counter-increment: ln; display: flex; flex-direction: column; gap: 3px; padding: 7px 0 7px 24px; position: relative; border-bottom: 1px dashed #eaedf1; }
+.line:last-child { border-bottom: 0; }
+.line::before { content: counter(ln); position: absolute; left: 0; top: 8px; width: 17px; height: 17px; border-radius: 6px; background: #f1f3f7; color: var(--muted); font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+.lineTop { display: flex; align-items: baseline; gap: 8px; }
+.lineName { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lineTop b { flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lineSub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.batch { font-size: 10.5px; color: var(--muted); background: #f4f5f7; border-radius: 6px; padding: 0 6px; line-height: 17px; }
+.tagRed { font-size: 10.5px; font-weight: 600; color: #b42318; background: #fef3f2; border-radius: 6px; padding: 0 6px; line-height: 17px; }
+.tagBlue { font-size: 10.5px; font-weight: 600; color: #1d4ed8; background: #eff4ff; border-radius: 6px; padding: 0 6px; line-height: 17px; }
+.billTotal { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 7px; font-size: 12px; color: var(--muted); }
+.billTotal b { font-size: 13.5px; color: var(--ink, #0b1220); font-variant-numeric: tabular-nums; }
 .retry { align-self: flex-start; border: 0; background: none; color: var(--blue) !important; font-size: 13px; min-height: 36px; padding: 0; }
 
 /* ---- states ---- */

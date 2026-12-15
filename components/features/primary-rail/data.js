@@ -254,16 +254,23 @@ export function cachePut(key, data) {
   }
 }
 
-/* The products on one bill, read when its card opens. */
+/* The products on one bill, read when its card opens: each item with its
+   batches (group_by ITEM, BATCH_NO) and every figure the engine has for it --
+   qty, gross, the credit-note split (expiry / breakage / return) and offers. */
 export async function fetchBillItems({ from, to, scope, bill }) {
   const r = await run({
     date_range: { from_date: from, to_date: to },
     dimension_filters: [...filters(scope), { dimension: 'INVOICE', operator: 'IN', values: [bill] }],
-    group_by: ['ITEM'], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
+    group_by: ['ITEM', 'BATCH_NO'], metrics: [...METRICS, 'QTY'],
     options: { include_today_totals: false },
   });
-  return r.rows.filter((n) => known(text(n.label))).map((n) => ({ name: text(n.label), f: figs(n) }))
-    .sort((a, b) => Math.abs(b.f.inc) - Math.abs(a.f.inc));
+  const items = [];
+  for (const n of r.rows) {
+    const name = text(n.label);
+    if (depth(n) === 0) { if (known(name)) items.push({ name, f: figs(n), batches: [] }); }
+    else if (items.length && known(name)) items[items.length - 1].batches.push({ name, qty: val(n.qty) });
+  }
+  return items.sort((a, b) => Math.abs(b.f.inc) - Math.abs(a.f.inc));
 }
 
 /* Where this person starts (the user, 14 Dec 2026): the report is already

@@ -387,7 +387,17 @@ function MiniFigs({ f, bills, inc = false, last = '' }) {
   );
 }
 
-function BillItems({ load }) {
+const inr = (v, dp = 0) => `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+const nos = (q) => Math.abs(Math.round(q)).toLocaleString('en-IN');
+/* What a credit-note line was for, from the engine's own split. */
+function retKind(f) {
+  const k = [['Expiry', f.expired], ['Breakage', f.breakage], ['Return', f.salesReturn]].filter(([, v]) => v);
+  return k.map(([t]) => t).join(' + ');
+}
+
+/* One bill, opened: a strip of its totals, then every item with qty × rate,
+   its batches, and what a credit note was for or an offer given. */
+function BillItems({ load, cn }) {
   const [st, setSt] = useState({ status: 'loading', items: [] });
   const go = useCallback(() => {
     let alive = true;
@@ -399,14 +409,48 @@ function BillItems({ load }) {
   if (st.status === 'loading') return <div className={sty.items}><span className={sty.skelLine} /><span className={sty.skelLine} /></div>;
   if (st.status === 'error') return <button type="button" className={sty.retry} onClick={go}>Could not load · Retry</button>;
   if (!st.items.length) return <p className={sty.muted}>No items</p>;
+  const t = st.items.reduce((a, it) => ({ qty: a.qty + it.f.qty, gross: a.gross + it.f.gross, ret: a.ret + it.f.ret, offers: a.offers + it.f.offers, inc: a.inc + it.f.inc }), { qty: 0, gross: 0, ret: 0, offers: 0, inc: 0 });
+  const strip = [
+    ['Items', String(st.items.length)],
+    ['Qty', nos(t.qty)],
+    cn ? ['Credit', inr(t.ret || t.inc), true] : ['Value', inr(t.gross)],
+    t.offers ? ['Offers', inr(t.offers)] : null,
+  ].filter(Boolean);
   return (
-    <div className={sty.items}>
-      {st.items.map((it) => (
-        <div key={it.name} className={sty.itemRow}>
-          <span className={sty.itemName}>{it.name}<small>{Math.round(it.f.qty).toLocaleString('en-IN')} nos</small></span>
-          <b style={it.f.inc < 0 ? { color: RED } : undefined}>{short(it.f.inc)}</b>
-        </div>
-      ))}
+    <div className={sty.billDetail}>
+      <div className={sty.billStrip}>
+        {strip.map(([k, v, neg]) => <span key={k}><small>{k}</small><b style={neg ? { color: RED } : undefined}>{v}</b></span>)}
+      </div>
+      <ol className={sty.lines}>
+        {st.items.map((it) => {
+          const q = Math.abs(it.f.qty);
+          const amt = cn ? it.f.inc : it.f.gross || it.f.inc;
+          const rate = q ? Math.abs(amt) / q : 0;
+          const kind = cn ? retKind(it.f) : '';
+          return (
+            <li key={it.name} className={sty.line}>
+              <span className={sty.lineTop}>
+                <span className={sty.lineName} title={it.name}>{it.name}</span>
+                <b style={amt < 0 ? { color: RED } : undefined}>{inr(amt, 2)}</b>
+              </span>
+              <span className={sty.lineSub}>
+                <span>{nos(it.f.qty)} × {inr(rate, 2)}</span>
+                {it.batches.length > 0 && (
+                  <span className={sty.batch} title={it.batches.map((x) => x.name).join(', ')}>
+                    {it.batches.length === 1 ? `Batch ${it.batches[0].name}` : `${it.batches.length} batches`}
+                  </span>
+                )}
+                {kind && <span className={sty.tagRed}>{kind}</span>}
+                {it.f.offers > 0 && <span className={sty.tagBlue}>Offer {inr(it.f.offers)}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className={sty.billTotal}>
+        <span>Total</span>
+        <b style={(cn ? t.inc : t.gross) < 0 ? { color: RED } : undefined}>{inr(cn ? t.inc : t.gross || t.inc, 2)}</b>
+      </div>
     </div>
   );
 }
@@ -431,7 +475,7 @@ function BillRow({ bill, date, range, scope, flat = false }) {
       </Tag>
       {open && !flat && (
         <div className={sty.billBody}>
-          <BillItems load={load} />
+          <BillItems load={load} cn={cn} />
         </div>
       )}
     </div>
