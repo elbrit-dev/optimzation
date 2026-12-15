@@ -7,7 +7,8 @@
  *      each other, at their middle
  *   3. else nothing: the drawer falls back to the phone's own location
  *
- * doctorHome(creds, code) -> Promise<{ ll: [lat, lng], from: "erp" | "visits", visits } | null>
+ * doctorHome(creds, code) -> Promise<{ ll: [lat, lng], from: "erp" | "visits", visits, recent } | null>
+ *   recent  the last 5 visits with a lat/long, newest first: [{ ll, date }]
  * Read once per doctor and login.
  */
 import { fetchLead, fetchVisits, makeConn } from "./DoctorDetail/lib/source";
@@ -53,10 +54,14 @@ export function doctorHome(creds, code) {
       fetchVisits(conn, code, since).catch(() => []),
     ]);
     const pts = (visits || []).map((v) => pointOf(v.custom_latitude, v.custom_longitude)).filter(Boolean);
+    const recent = (visits || [])
+      .map((v) => ({ ll: pointOf(v.custom_latitude, v.custom_longitude), date: String(v.starts_on || "").slice(0, 10) }))
+      .filter((v) => v.ll)
+      .slice(0, 5);
     const own = pointOf(lead?.custom_latitude, lead?.custom_longitude);
-    if (own) return { ll: own, from: "erp", visits: pts.filter((q) => metresBetween(own, q) <= NEAR_M).length };
+    if (own) return { ll: own, from: "erp", visits: pts.filter((q) => metresBetween(own, q) <= NEAR_M).length, recent };
     const c = bestCluster(pts);
-    return c ? { ll: c.ll, from: "visits", visits: c.n } : null;
+    return c ? { ll: c.ll, from: "visits", visits: c.n, recent } : null;
   })();
   cache.set(key, p);
   p.catch(() => cache.delete(key));

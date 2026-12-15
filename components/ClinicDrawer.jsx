@@ -9,11 +9,17 @@ import { gpsPlace, locateMe, nearbyClinics, pickPlace, reverseTown, searchPlaces
  * ClinicDrawer — "Add location" / "Edit <clinic>": a drawer from the bottom
  * in two steps.
  *
- *   1 · Clinic               search the clinic or hospital (Google, or the
- *                            free search when Google is off) or use the
- *                            phone's location; pick one or more places and
- *                            say Clinic or Hospital and patients a day (OPD,
- *                            required before Next) for each.
+ *   1 · Clinic               opens on a starting spot, named in the search
+ *                            box and centred on the map: the clinic being
+ *                            edited, else the card's (photo's) address, else
+ *                            the doctor's spot from ERP or the visits, else
+ *                            the phone's location. The doctor's last 5 visits
+ *                            are numbered pins. Clinics around the spot are
+ *                            suggested (the edited one / the card's first).
+ *                            One place is picked; only then are Clinic or
+ *                            Hospital and patients a day (OPD) asked.
+ *                            (16 Dec 2026, the user: one drawer for Add,
+ *                            Edit and uploads.)
  *   2 · Pharmacies nearby    for each picked place: the pharmacy set-up
  *                            (attached / outside) and the pharmacies within
  *                            500 m on Google's map (PharmacyPicker).
@@ -88,19 +94,25 @@ function draftOf(r) {
  *            as suggestions; the phone's location only when there is none.
  * homeBusy   that spot is still being read from ERP.
  */
-export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", home = null, homeBusy = false, onClose, onDone }) {
+export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", home = null, homeBusy = false, fromLabel = "From card", onClose, onDone }) {
   const [step, setStep] = useState(1);
   const [drafts, setDrafts] = useState([]);
   const [tab, setTab] = useState(0);
   const [q, setQ] = useState("");
+  // The search box opens holding the spot the map starts on (the clinic being
+  // edited, the card's address, the visits' address, your location); only
+  // what the person types searches.
+  const [typed, setTyped] = useState(false);
   const [search, setSearch] = useState({ busy: false, failed: false, results: null });
   const [working, setWorking] = useState("");
   const [err, setErr] = useState("");
-  const [replace, setReplace] = useState(-1); // step 1 opened by "Change" on this draft
-  // Google's clinics within 500 m of the doctor's known spot.
+  const [replace, setReplace] = useState(-1); // kept for the footer; one clinic at a time
+  // Google's clinics within 500 m of where the map starts.
   const [near, setNear] = useState({ busy: false, failed: false, list: null });
+  // The card's (or photo's) address found on Google: { place, ll }.
+  const [card, setCard] = useState({ busy: false, place: null });
   const here = useRef(null);
-  // The phone's location, for the step-1 map's blue dot (asked on open).
+  // The phone's location, for the blue dot (only when there is nothing else).
   const [meLL, setMeLL] = useState(null);
   const asked = useRef(false);
   const seq = useRef(0);
@@ -116,20 +128,15 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     };
   }, []);
 
+  const editing = Array.isArray(initial) && initial.length ? { pharmacies: [], opd: "", att: false, out: false, ...initial[0] } : null;
+  const editingNow = !!editing;
+
   const runSearch = (value) => {
     setQ(value);
+    setTyped(true);
     clearTimeout(timer.current);
     const s = value.trim();
     const mine = ++seq.current;
-    if (!asked.current && s.length >= 3 && !home?.ll) {
-      asked.current = true;
-      locateMe().then((ll) => {
-        if (ll && live.current) {
-          here.current = ll;
-          setMeLL(ll);
-        }
-      });
-    }
     if (s.length < 3) {
       setSearch({ busy: false, failed: false, results: null });
       return;
@@ -139,49 +146,52 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       const r = await searchPlaces(s, here.current, gSession.current);
       if (!live.current || mine !== seq.current) return;
       setSearch({ busy: false, failed: !!r.failed, results: r.failed ? null : r.results });
-      // Opened with a place to find (a visiting card): Google's best match is
-      // picked at once; not found -> search again or pin it on the map.
-      if (autoPick.current) {
-        autoPick.current = false;
-        if (!r.failed && r.results?.length) pick(r.results[0]);
-        else setErr("This clinic isn't on Google. Search another name, or tap the map where it is.");
-      }
     }, 350);
   };
-  const autoPick = useRef(false);
 
   // A fresh start every time the drawer opens.
   useEffect(() => {
     if (!open) return;
     asked.current = false;
-    const start = Array.isArray(initial) ? initial.map((d) => ({ pharmacies: [], opd: "", att: false, out: false, ...d })) : [];
-    setDrafts(start);
-    setStep(1); // patients a day is asked with the place (step 1)
+    setDrafts([]);
+    setStep(1); // the type and patients a day are asked once a place is picked
     setTab(0);
-    setQ("");
+    setQ(editing?.name || String(query || "").trim());
+    setTyped(false);
     setSearch({ busy: false, failed: false, results: null });
     setWorking("");
     setErr("");
     setReplace(-1);
-    autoPick.current = false;
-    if (!start.length && String(query || "").trim().length >= 3) {
-      autoPick.current = true;
-      runSearch(String(query).trim());
+    setMeLL(null);
+    setCard({ busy: false, place: null });
+    // A card or photo: its address is found on Google and pinned; it is
+    // listed first (not picked for the person).
+    const s = String(query || "").trim();
+    if (!editing && s.length >= 3) {
+      setCard({ busy: true, place: null });
+      (async () => {
+        const r = await searchPlaces(s, null, gSession.current);
+        const top = !r.failed && r.results?.length ? await pickPlace(r.results[0], gSession.current) : null;
+        if (!live.current) return;
+        setCard({ busy: false, place: top && Array.isArray(top.ll) ? top : null });
+        if (!top) setErr("The address on the card isn't on Google. Pick a clinic below, search by name, or tap the map.");
+      })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Where the map starts: the doctor's known spot (ERP, else the visits),
-  // with the clinics around it suggested; only with neither, the phone's spot.
-  // Edit: the clinic being changed is the centre when the doctor has no known spot.
-  const editingNow = Array.isArray(initial) && initial.length > 0;
-  const centre = home?.ll || (editingNow && Array.isArray(initial[0]?.ll) ? initial[0].ll : null);
-  const homeKey = centre ? centre.join(",") : homeBusy ? "busy" : "none";
+  // Where the map starts: the clinic being edited, else the card's address,
+  // else the doctor's spot (ERP, else the visits); only with none of them,
+  // the phone's spot.
+  const lead = editing ? { ...editing, tag: "Editing" } : card.place ? { ...card.place, tag: fromLabel } : null;
+  const known = lead?.ll || home?.ll || null;
+  const centre = known || meLL;
+  const waiting = homeBusy || card.busy;
+  const homeKey = centre ? centre.join(",") : waiting ? "busy" : "none";
   useEffect(() => {
     if (!open) return undefined;
     if (centre) {
       here.current = centre;
-      setMeLL(null);
       setNear({ busy: true, failed: false, list: null });
       let dead = false;
       nearbyClinics(centre, 500).then((r) => {
@@ -192,8 +202,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       };
     }
     setNear({ busy: false, failed: false, list: null });
-    const editing = Array.isArray(initial) && initial.length;
-    if (!homeBusy && !editing && !asked.current) {
+    if (!waiting && !asked.current) {
       asked.current = true;
       locateMe().then((ll) => {
         if (!ll || !live.current) return;
@@ -204,6 +213,27 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, homeKey]);
+
+  // The search box shows the address of where the map starts (Add without a
+  // card): the visits' address, or "Your location · …".
+  const spotKey = !editing && !card.place && !String(query || "").trim() && centre ? centre.join(",") + (known ? "" : "|me") : "";
+  useEffect(() => {
+    if (!open || !spotKey) return undefined;
+    let dead = false;
+    reverseTown(centre).then((pr) => {
+      if (dead || !live.current) return;
+      const p = pr ? gpsPlace(doctorName, centre, pr) : null;
+      const where = p ? String(p.addr || "").replace(new RegExp(`^${String(p.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")},?\\s*`), "") : "";
+      if (!where) return;
+      setQ((cur) => (typedRef.current ? cur : known ? where : `Your location · ${where}`));
+    });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, spotKey]);
+  const typedRef = useRef(false);
+  typedRef.current = typed;
 
   useEffect(() => {
     if (!open) return;
@@ -221,28 +251,26 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
 
   if (!open || typeof document === "undefined") return null;
 
-  const takenOf = (r) => (drafts.some((d, i) => i !== replace && lc(d.name) === lc(r.name)) ? "Picked" : "");
+  const takenOf = () => "";
 
+  // One clinic at a time: picking one shows it as one card, then its type and
+  // patients a day are asked. Edit keeps what was entered for the clinic.
   const addDraft = (full) => {
-    const d = draftOf(full);
-    if (replace >= 0) {
-      setDrafts((ds) => ds.map((x, i) => (i === replace ? { ...x, ...d, opd: x.opd, att: x.att, out: x.out, pharmacies: [] } : x)));
-      setTab(replace);
-      setReplace(-1);
-      setStep(2);
+    if (full?.tag === "Editing" && editing) {
+      setDrafts([{ ...editing }]);
     } else {
-      // One clinic at a time: a new pick replaces the one picked before, and
-      // its patients a day (OPD) is asked again (Edit keeps the OPD entered).
-      setDrafts((ds) => (editingNow && ds[0] ? [{ ...d, opd: ds[0].opd, att: ds[0].att, out: ds[0].out }] : [d]));
-      setTab(0);
+      const d = draftOf(full);
+      if (full?.tag) d.from = full.tag;
+      setDrafts([editing ? { ...d, opd: editing.opd, att: editing.att, out: editing.out } : d]);
     }
+    setTab(0);
+    setTyped(false);
+    setSearch({ busy: false, failed: false, results: null });
   };
 
   const pick = async (r) => {
     seq.current += 1;
     clearTimeout(timer.current);
-    setQ("");
-    setSearch({ busy: false, failed: false, results: null });
     setErr("");
     let full = r;
     if (r.google) {
@@ -283,7 +311,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   };
 
   // A tap on the map: that spot becomes the clinic, its address read from
-  // the map (lat, long and plus code go with it). A second tap moves it.
+  // the map (lat, long and plus code go with it).
   const pinAt = async (ll) => {
     if (working) return;
     setErr("");
@@ -297,20 +325,16 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       return;
     }
     const named = String(query || "").split(",")[0].trim();
-    const d = { ...place, ...(named ? { name: named } : null), pinned: true };
-    const last = drafts.length - 1;
-    if (replace < 0 && last >= 0 && drafts[last].pinned) {
-      // Moving the pin: the pinned place moves, its answers stay.
-      setDrafts((ds) => ds.map((x, i) => (i === last ? { ...x, ...draftOf(d), opd: x.opd, att: x.att, out: x.out, pinned: true } : x)));
-    } else addDraft(d);
+    addDraft({ ...place, ...(named ? { name: named } : null), pinned: true });
   };
 
   const upd = (i, patch) => {
     setDrafts((ds) => ds.map((d, k) => (k === i ? { ...d, ...patch } : d)));
   };
-  const drop = (i) => {
-    setDrafts((ds) => ds.filter((_, k) => k !== i));
-    setTab((t) => Math.max(0, Math.min(t, drafts.length - 2)));
+  const unpick = () => {
+    setDrafts([]);
+    setStep(1);
+    setErr("");
   };
 
   const cur = drafts[Math.min(tab, drafts.length - 1)];
@@ -319,7 +343,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const shownErr = err || error;
   // Patients a day (OPD) is required for every place.
   const noOpd = drafts.find((d) => !d.opd);
-  const homeLabel = home?.from === "erp" ? "Doctor's location" : "Visited here";
 
   const steps = (
     <div className="cdr-steps">
@@ -328,105 +351,131 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     </div>
   );
 
-  // Once a clinic is picked, only its type and OPD are asked; the
-  // suggestions go. Typing a new name still searches, to change the pick.
-  // In Edit the nearby clinics stay, so another one can be chosen instead.
-  const hasPick = drafts.length > 0 && replace < 0 && !editingNow;
-  const stepOne = (
+  const row = (r, i, tag = "", far = "") => (
+    <button key={(r.placeId || r.name) + i} type="button" className="cdr-res" disabled={!!working} onClick={() => pick(r)} style={tag ? { border: "1px solid #1e2a5a", borderRadius: 12, padding: "10px 10px", background: "#f5f7fb", marginBottom: 6 } : undefined}>
+      <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, background: tag ? "#e6eaf7" : "#f2f4f7", display: "grid", placeItems: "center", flex: "none", color: tag ? "#1e2a5a" : "#667085" }}><MapPin size={15} /></span>
+      <span style={{ minWidth: 0, flex: 1 }}>
+        <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>
+          {r.name}
+          {tag ? <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, background: "#e6eaf7", color: "#1e2a5a", borderRadius: 5, padding: "1px 6px", verticalAlign: 1 }}>{tag}</span> : null}
+        </span>
+        <span style={{ display: "block", fontSize: 11.5, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.kind || "Clinic", r.addr].filter(Boolean).join(" · ")}</span>
+      </span>
+      <span style={{ fontSize: 11, color: "#667085", flex: "none" }}>{far || r.dist || ""}</span>
+    </button>
+  );
+
+  const recent = Array.isArray(home?.recent) ? home.recent : [];
+  const picked = drafts[0] && step === 1 ? drafts[0] : null;
+  const nearList = (near.list ?? []).filter((r) => !lead || lc(r.name) !== lc(lead.name));
+  const nearTitle = editing ? "CLINICS NEAR THIS CLINIC" : card.place ? "CLINICS NEAR THIS ADDRESS" : home?.ll ? "CLINICS NEAR THE VISITS" : "CLINICS NEAR YOU";
+  const dShort = (d) => {
+    const t = new Date(`${d}T00:00:00`);
+    return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  };
+
+  const stepOne = picked ? (
+    // Picked: the place as one card with Change, then its type and OPD.
     <>
-      <input className="cdr-in" value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Search hospital or clinic" aria-label="Search hospital or clinic" autoComplete="off" />
-      {!hasPick ? (
-        <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
-          <LocateFixed size={16} aria-hidden="true" /> Use my current location
+      <ClinicPickMap me={null} visits={null} picks={[picked].filter((d) => d.ll)} onPin={pinAt} height={150} />
+      <div className="cdr-lbl">PICKED</div>
+      <div style={{ border: "1px solid #edf0f5", borderRadius: 12, padding: "10px 11px", display: "flex", gap: 9, alignItems: "center" }}>
+        <MapPin size={16} aria-hidden="true" style={{ color: "#d92d20", flex: "none" }} />
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span style={{ display: "block", fontSize: 13.5, fontWeight: 700 }}>
+            {picked.name}
+            {picked.from ? <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, background: "#f2f4f7", color: "#475467", borderRadius: 5, padding: "1px 6px", verticalAlign: 1 }}>{picked.from}</span> : null}
+          </span>
+          <span style={{ display: "block", fontSize: 11.5, color: "#667085" }}>
+            {picked.kind} · {picked.addr}
+          </span>
+        </span>
+        <button type="button" onClick={unpick} style={{ border: 0, background: "none", fontSize: 12, fontWeight: 600, color: "#475467", textDecoration: "underline", cursor: "pointer", flex: "none" }}>
+          Change
         </button>
-      ) : null}
-      <ClinicPickMap me={meLL} home={home?.ll ? { ll: home.ll, label: homeLabel } : null} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
-      {homeBusy && !home?.ll ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding the doctor&apos;s location…</div> : null}
-      {centre && !q.trim() && !hasPick ? (
-        <>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>
-            <MapPin size={13} aria-hidden="true" style={{ color: "#1e2a5a", flex: "none" }} />
-            {!home?.ll
-              ? "Around the clinic you're editing"
-              : home.from === "erp"
-              ? `Doctor's location from ERP${home.visits ? ` · ${home.visits} visit${home.visits === 1 ? "" : "s"} here` : ""}`
-              : `Where the doctor was visited · ${home.visits} visit${home.visits === 1 ? "" : "s"} within 500 m`}
-          </div>
-          <div className="cdr-lbl">CLINICS NEAR THE DOCTOR</div>
-          {near.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding clinics within 500 m…</div> : null}
-          {!near.busy && (near.failed || (near.list && !near.list.length)) ? (
-            <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>No clinic or hospital on Google within 500 m. Use the doctor&apos;s location below, search by name, or tap the map.</div>
-          ) : null}
-          {(near.list ?? []).map((r, i) => {
-            const taken = takenOf(r);
-            return (
-              <button key={(r.placeId || r.name) + i} type="button" className="cdr-res" disabled={!!taken || !!working} onClick={() => pick(r)}>
-                <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, background: "#f2f4f7", display: "grid", placeItems: "center", flex: "none", color: "#667085" }}><MapPin size={15} /></span>
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{r.name}</span>
-                  <span style={{ display: "block", fontSize: 11.5, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
-                </span>
-                <span style={{ fontSize: 10, fontWeight: 600, background: "#f2f4f7", borderRadius: 5, padding: "2px 6px", color: "#475467", flex: "none" }}>{taken || r.kind || "Clinic"}</span>
-              </button>
-            );
-          })}
-          <button type="button" className="cdr-res" style={{ fontWeight: 600, fontSize: 13 }} onClick={() => pinAt(centre)} disabled={!!working}>
-            <MapPin size={16} aria-hidden="true" style={{ color: "#1e2a5a" }} /> Use the doctor&apos;s location as the clinic
+      </div>
+      <div className="cdr-lbl">
+        CLINIC OR HOSPITAL <span style={{ color: "#b42318" }}>*</span>
+      </div>
+      <div role="radiogroup" aria-label={`${picked.name} is a`} style={{ display: "flex", gap: 6 }}>
+        {["Clinic", "Hospital"].map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={picked.kind === k} className={"cdr-chip" + (picked.kind === k ? " on" : "")} onClick={() => upd(0, { kind: k, pl: { ...picked.pl, kind: k } })}>
+            {k}
           </button>
+        ))}
+      </div>
+      <div className="cdr-lbl">
+        PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
+      </div>
+      <div role="radiogroup" aria-label={`Patients a day at ${picked.name}`} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {OPD_CHOICES.map(([v, l]) => (
+          <button key={v} type="button" role="radio" aria-checked={picked.opd === v} className={"cdr-chip" + (picked.opd === v ? " on" : "")} onClick={() => upd(0, { opd: v })}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </>
+  ) : (
+    <>
+      <div style={{ position: "relative" }}>
+        <input
+          className="cdr-in"
+          value={q}
+          onChange={(e) => runSearch(e.target.value)}
+          onFocus={(e) => !typed && e.target.select()}
+          placeholder="Search hospital or clinic"
+          aria-label="Search hospital or clinic"
+          autoComplete="off"
+          style={{ paddingRight: 36 }}
+        />
+        {q ? (
+          <button type="button" aria-label="Clear the search" onClick={() => (setQ(""), setTyped(true), setSearch({ busy: false, failed: false, results: null }))} style={{ position: "absolute", right: 4, top: 4, width: 34, height: 34, border: 0, background: "none", color: "#98a2b3", cursor: "pointer", display: "grid", placeItems: "center" }}>
+            <X size={16} />
+          </button>
+        ) : null}
+      </div>
+      <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
+        <LocateFixed size={16} aria-hidden="true" /> Use my current location
+      </button>
+      <ClinicPickMap
+        me={known ? null : meLL}
+        visits={recent}
+        focus={known}
+        picks={lead && Array.isArray(lead.ll) ? [{ name: lead.tag, ll: lead.ll }] : []}
+        onPin={pinAt}
+      />
+      {waiting && !centre ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding where the doctor is…</div> : null}
+      {recent.length ? (
+        <>
+          <div style={{ fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>Last {recent.length} visit{recent.length === 1 ? "" : "s"}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "6px 0 2px" }}>
+            {recent.map((v, i) => (
+              <span key={i} style={{ fontSize: 11.5, background: "#f2f4f7", borderRadius: 6, padding: "3px 7px", color: "#344054" }}>
+                <b style={{ color: "#1e2a5a" }}>{i + 1}</b> · {dShort(v.date)}
+              </span>
+            ))}
+          </div>
         </>
+      ) : !waiting && !known && meLL ? (
+        <div style={{ fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>No visits or location for this doctor yet · showing your location</div>
       ) : null}
       {working ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>{working}</div> : null}
-      {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
-      {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}
-      {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name, or tap the map where the clinic is.</div> : null}
-      {(search.results ?? []).map((r, i) => {
-        const taken = takenOf(r);
-        return (
-          <button key={(r.placeId || r.name) + i} type="button" className="cdr-res" disabled={!!taken || !!working} onClick={() => pick(r)}>
-            <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, background: "#f2f4f7", display: "grid", placeItems: "center", flex: "none", color: "#667085" }}><MapPin size={15} /></span>
-            <span style={{ minWidth: 0, flex: 1 }}>
-              <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{r.name}</span>
-              <span style={{ display: "block", fontSize: 11.5, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 600, background: "#f2f4f7", borderRadius: 5, padding: "2px 6px", color: "#475467", flex: "none" }}>{taken || r.kind || "Clinic"}</span>
-          </button>
-        );
-      })}
-      {drafts.length && replace < 0 ? (
+      {typed && q.trim() ? (
         <>
-          <div className="cdr-lbl">PICKED</div>
-          {drafts.map((d, i) => (
-            <div key={d.name + i} style={{ border: "1px solid #edf0f5", borderRadius: 12, padding: "9px 11px", marginBottom: 8 }}>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 700 }}>{d.name}</span>
-                  <span style={{ display: "block", fontSize: 11.5, color: "#667085" }}>{d.addr}</span>
-                </span>
-                {!single ? (
-                  <button type="button" onClick={() => drop(i)} aria-label={`Remove ${d.name}`} style={{ border: 0, background: "none", color: "#667085", cursor: "pointer", width: 32, height: 32, display: "grid", placeItems: "center", margin: "-6px -6px 0 0" }}>
-                    <X size={16} />
-                  </button>
-                ) : null}
-              </div>
-              <div role="radiogroup" aria-label={`${d.name} is a`} style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                {["Clinic", "Hospital"].map((k) => (
-                  <button key={k} type="button" role="radio" aria-checked={d.kind === k} className={"cdr-chip" + (d.kind === k ? " on" : "")} onClick={() => upd(i, { kind: k, pl: { ...d.pl, kind: k } })}>
-                    {k}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em", margin: "10px 0 6px" }}>
-                PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
-              </div>
-              <div role="radiogroup" aria-label={`Patients a day at ${d.name}`} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {OPD_CHOICES.map(([v, l]) => (
-                  <button key={v} type="button" role="radio" aria-checked={d.opd === v} className={"cdr-chip" + (d.opd === v ? " on" : "")} onClick={() => upd(i, { opd: v })}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
+          {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
+          {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}
+          {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name, or tap the map where the clinic is.</div> : null}
+          {(search.results ?? []).map((r, i) => row(r, i))}
+        </>
+      ) : centre ? (
+        <>
+          <div className="cdr-lbl">{nearTitle}</div>
+          {lead ? row(lead, "lead", lead.tag, editing ? "here" : "") : null}
+          {near.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding clinics within 500 m…</div> : null}
+          {!near.busy && !lead && (near.failed || (near.list && !nearList.length)) ? (
+            <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>No clinic or hospital on Google within 500 m. Search by name, or tap the map where the clinic is.</div>
+          ) : null}
+          {nearList.map((r, i) => row(r, i))}
         </>
       ) : null}
     </>
@@ -453,10 +502,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         </span>
         <button
           type="button"
-          onClick={() => {
-            setReplace(curIx);
-            setStep(1);
-          }}
+          onClick={unpick}
           style={{ border: 0, background: "none", fontSize: 12, fontWeight: 600, color: "#475467", textDecoration: "underline", cursor: "pointer" }}
         >
           Change
@@ -490,13 +536,13 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
           {replace >= 0 ? "Back" : "Cancel"}
         </button>
         <button type="button" className="cdr-btn p" disabled={!drafts.length || replace >= 0 || !!noOpd} onClick={() => setStep(2)}>
-          {drafts.length && noOpd ? "Pick patients a day" : "Next · Pharmacies"}
+          {!drafts.length ? "Pick a clinic" : noOpd ? "Pick patients a day" : "Next · Pharmacies"}
         </button>
       </>
     ) : (
       <>
-        <button type="button" className="cdr-btn g" onClick={() => (initial?.length ? onClose?.() : setStep(1))} disabled={busy}>
-          {initial?.length ? "Cancel" : "Back"}
+        <button type="button" className="cdr-btn g" onClick={() => setStep(1)} disabled={busy}>
+          Back
         </button>
         <button type="button" className="cdr-btn p" disabled={busy || !drafts.length || !!noOpd} onClick={() => onDone?.(drafts)}>
           {busy ? "Saving…" : noOpd ? (drafts.length > 1 ? `Pick patients a day · ${noOpd.name || "a place"}` : "Pick patients a day") : nPh ? `${saveLabel} · ${nPh} ${nPh === 1 ? "pharmacy" : "pharmacies"}` : saveLabel}
