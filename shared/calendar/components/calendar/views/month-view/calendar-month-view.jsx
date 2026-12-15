@@ -1,5 +1,5 @@
 "use client";
-import { addDays } from "date-fns";
+import { addDays, parseISO, startOfDay } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, startTransition, useEffect, useState } from "react";
 import {
@@ -22,12 +22,65 @@ import { CalendarVerticalSwipeLayer } from "../../mobile/CalendarVerticalSwipeLa
 const WEEK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SWIPE_THRESHOLD = 80;
 
+const dayKey = (date) =>
+  date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+
+/* Each day cell's own events, worked out once for the whole grid.
+
+   A cell shows an event when its day lies between the event's start day and
+   end day, both included (or is one of those two days, when the dates are
+   reversed or one of them is unreadable) -- the test getMonthCellEvents
+   makes. Each cell used to make that test against EVERY event: with everyone
+   picked in the Planner (~26,000 events) that was over two million date
+   reads per redraw of the grid, and the grid redraws more than once. Now each
+   event is read once and goes to the days it covers, in the same order, and
+   the cell runs its usual test on that short list -- so it shows exactly the
+   same events as before. */
+function groupEventsByCell(cells, events) {
+  const buckets = cells.map(() => []);
+  if (!cells.length) return buckets;
+
+  const cellIndexByDay = new Map();
+  cells.forEach((cell, index) => cellIndexByDay.set(dayKey(cell.date), index));
+  const firstDay = startOfDay(cells[0].date);
+  const lastDay = startOfDay(cells[cells.length - 1].date);
+
+  const addTo = (day, event) => {
+    const index = cellIndexByDay.get(dayKey(day));
+    if (index !== undefined) buckets[index].push(event);
+  };
+
+  for (const event of events) {
+    const start = parseISO(event.startDate);
+    const end = parseISO(event.endDate);
+    const startOk = !Number.isNaN(start.getTime());
+    const endOk = !Number.isNaN(end.getTime());
+
+    if (startOk && endOk && start <= end) {
+      const startDay = startOfDay(start);
+      const endDay = startOfDay(end);
+      let day = startDay < firstDay ? firstDay : startDay;
+      const stop = endDay > lastDay ? lastDay : endDay;
+      while (day <= stop) {
+        addTo(day, event);
+        day = addDays(day, 1);
+      }
+      continue;
+    }
+
+    // Reversed or partly unreadable dates: only the readable start / end day.
+    if (startOk) addTo(start, event);
+    if (endOk && !(startOk && dayKey(start) === dayKey(end))) addTo(end, event);
+  }
+
+  return buckets;
+}
+
 export function CalendarMonthView({
   singleDayEvents,
   multiDayEvents,
 }) {
   const { selectedDate, setSelectedDate, activeDate,setActiveDate,mobileLayer } = useCalendar();
-  const allEvents = [...multiDayEvents, ...singleDayEvents];
   const isMobile = useMediaQuery("(max-width: 768px)");
 
   // const [isCollapsed, setIsCollapsed] = useState(false);
@@ -56,6 +109,15 @@ export function CalendarMonthView({
         selectedDate
       ),
     [multiDayEvents, singleDayEvents, selectedDate]
+  );
+
+  // After eventPositions: working out the positions puts the two lists in
+  // date order (in place), and the cells have always listed them in that order.
+  const cellEvents = useMemo(
+    () => groupEventsByCell(cells, [...multiDayEvents, ...singleDayEvents]),
+    // eventPositions: rebuilt in the new order whenever the lists were re-sorted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cells, multiDayEvents, singleDayEvents, eventPositions]
   );
 
   /* ================================
@@ -141,7 +203,7 @@ export function CalendarMonthView({
               <DayCell
                 key={index}
                 cell={cell}
-                events={allEvents}
+                events={cellEvents[index]}
                 eventPositions={eventPositions}
               />
             ))}

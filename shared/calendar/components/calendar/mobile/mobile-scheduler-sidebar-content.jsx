@@ -24,7 +24,7 @@ const VIEW_OPTIONS = [
    mode), the same one the eye button opens: the same people (the desktop
    visibility rule, so a CRM Manager sees all 452, not 24), you first, then
    the selected, then A-Z, search and designation / department filters fixed
-   at the top, only the names scrolling, and Clear / Done at the bottom. It
+   at the top, only the names scrolling, and Just me / Done at the bottom. It
    used to be a second copy with its own rules: a shorter list, "+" buttons,
    an "Everyone" button that sent an empty selection, and a "Now viewing"
    bar over the last row. Done closes the menu. */

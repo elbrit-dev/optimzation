@@ -6,6 +6,7 @@ import { CalendarBody } from "@calendar/components/calendar/calendar-body";
 import { CalendarProvider, useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
 import { DndProvider } from "@calendar/components/calendar/contexts/dnd-context";
 import { CalendarHeader } from "@calendar/components/calendar/header/calendar-header";
+import { CalendarsLoadingNote } from "@calendar/components/calendar/header/user-select";
 import { MobileCalendarHeader } from "@calendar/components/calendar/mobile/mobile-calendar-header";
 import { useMediaQuery } from "@calendar/components/calendar/hooks";
 import { AgendaSidebar } from "@calendar/components/calendar/views/agenda-view/agenda-sidebar";
@@ -27,6 +28,8 @@ export function Calendar({
       eventTypesMode={eventTypesMode}
     >
       <NotificationToast />
+      {/* "Loading calendars…" while a big employee selection is drawn. */}
+      <CalendarsLoadingNote />
       <FieldExpensesProvider>
       <DndProvider showConfirmation={false}>
         <div className="h-full min-h-0 w-full overflow-hidden flex flex-col">
