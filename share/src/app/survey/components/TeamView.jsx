@@ -1509,7 +1509,7 @@ function TeamList({ x, id, why }) {
                               "font-semibold text-success",
                           )}
                         >
-                          {done} of {people.length} {word} done
+                          {done}/{people.length} done
                         </span>
                       </span>
                     </span>
