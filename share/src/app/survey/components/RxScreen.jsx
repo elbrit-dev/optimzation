@@ -1380,8 +1380,20 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     } else if (it.job && rxFound(it) !== true) {
       claim = { type: 'notfound', photos: [{ job: it.job, flag: 'Not found' }], ...base(it) };
     }
+    /* the photos on the report that are only on this phone, by their AI check -> their addresses once up */
+    const upload = async () => {
+      const out = {};
+      for (const p of claim?.photos || []) {
+        const y = p.job ? ref.current.find((x) => x.job === p.job) : null;
+        const file = y ? await keptFile(y.key) : null;
+        if (file) out[p.job] = (await api.uploadFile(file)).file_url;
+      }
+      return out;
+    };
+    shots = shots.map((x) => ({ ...x, local: thumbs[x.id] || '' }));
     setReport({
       key: it.job || it.temp || it.id,
+      upload,
       itemId: it.id,
       itemIds: shots.filter((x) => !x.ref).map((x) => x.id),
       job: it.job || '',
