@@ -284,7 +284,8 @@ const dupMedsOk = (a = [], b = []) => {
 export function rxDupRule(a, b) {
   if (a.file && a.file === b.file) return ['same file', 1];
   if (a.patient && b.patient && a.patient !== b.patient) return ['', 0];
-  if (dupHam(a.image, b.image) <= 3) return ['same picture', 1];
+  /* (15 Dec 2026 · photos read by the new check were laid on each other by the app server: rxTwin, below) */
+  if (!(a.v === 2 && b.v === 2) && dupHam(a.image, b.image) <= 3) return ['same picture', 1];
   if (!a.iso || a.iso !== b.iso) return ['', 0];
   const docOk = a.doc.some((w) => b.doc.includes(w));
   const lineOk = Boolean(a.line && a.line === b.line) || Boolean(a.dose && a.dur && a.dose === b.dose && a.dur === b.dur);
@@ -300,6 +301,7 @@ const dupKey = (it) => {
   return {
     file: fp.file || '',
     image: fp.image || '',
+    v: fp.v || 1,
     patient: fp.patient || '',
     iso: rxIso(rxDate(it)),
     doc: dupNames(f.doctor_name, f.doctor_name_printed, it.doctor?.label),
@@ -309,6 +311,17 @@ const dupKey = (it) => {
     meds: Array.isArray(fp.meds) ? fp.meds : [],
   };
 };
+/* 15 Dec 2026 · the photos here the app server has not laid on each other yet: for one photo, the ones before it
+   -> { it, jobs } or null */
+export function rxTwinNext(items) {
+  const done = (items || []).filter((x) => x.step === 'done' && x.job && x.read?.fp?.v === 2 && !x.claim && !(x.read.dup?.block && !x.read.dup.local));
+  for (let i = 1; i < done.length; i += 1) {
+    if (done[i].twin && done.some((y) => y.job === done[i].twin.job)) continue;
+    const jobs = done.slice(0, i).map((y) => y.job).filter((j) => !(done[i].laid || []).includes(j));
+    if (jobs.length) return { it: done[i], jobs: jobs.slice(-30) };
+  }
+  return null;
+}
 /* id -> the local finding ({ how, block, local: 1, of: the other photo's id, doctor }) for the photos marked */
 export function rxDupLocal(items) {
   const out = new Map();
@@ -319,7 +332,8 @@ export function rxDupLocal(items) {
     for (let j = 0; j < i; j += 1) {
       const y = done[j];
       if (out.get(y.id)?.block) continue;
-      const [how, block] = rxDupRule(a, dupKey(y));
+      /* 15 Dec 2026 · the app server found the one in the other (a screenshot, a resaved copy, another angle) */
+      const [how, block] = x.twin?.job && x.twin.job === y.job ? [x.twin.how || 'same picture', 1] : rxDupRule(a, dupKey(y));
       if (!how) continue;
       if (block || !out.has(x.id)) out.set(x.id, { how, block, local: 1, of: y.id, doctor: y.doctor?.label || '', at: '' });
       if (block) break;

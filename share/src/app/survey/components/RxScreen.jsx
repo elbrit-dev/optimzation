@@ -5,7 +5,7 @@ import { Icon, Sheet, cx } from '@/design-system';
 import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxTwinNext, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -1456,6 +1456,21 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     }
   }, [items, patch]);
 
+  /* 15 Dec 2026 · a photo just read is laid on the others waiting here (the app server has their fingerprints): the same
+     prescription twice is marked whatever it looks like — a screenshot, a copy, another angle */
+  const twinOn = useRef(false);
+  useEffect(() => {
+    const next = typeof api.rxDups === 'function' && !twinOn.current ? rxTwinNext(items) : null;
+    if (!next) return;
+    twinOn.current = true;
+    Promise.resolve(api.rxDups({ job: next.it.job, jobs: next.jobs }))
+      .catch(() => ({}))
+      .then((r) => {
+        twinOn.current = false;
+        patch(next.it.id, (cur) => ({ laid: [...new Set([...(cur.laid || []), ...next.jobs])], ...(r?.twin?.job ? { twin: r.twin } : {}) }));
+      });
+  }, [api, items, patch]);
+
   /* ---- what the rep does ---- */
   const addShot = useCallback(
     async (file) => {
@@ -1702,12 +1717,23 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   /* one doctor's photos, up to the ERP and into that doctor's answer (throws when it can't) */
   const sendGroup = async (doctor, label, its) => {
     const files = [];
+    let found = null;
     for (const it of its) {
       const file = await keptFile(it.key);
       if (!file) throw new Error(`A photo for ${label} is no longer on this phone. Take it again.`);
       const up = await api.uploadFile(file);
+      /* 15 Dec 2026 · looked at once more: someone may have sent the same one since it was read */
+      if (it.job && it.read?.fp?.v === 2 && !it.read.dup?.cleared && it.claim?.status !== 'allowed' && typeof api.rxDups === 'function') {
+        const r = await api.rxDups({ job: it.job, sent: 1, file_url: up.file_url });
+        if (r?.dup?.block) {
+          patch(it.id, (cur) => ({ read: { ...cur.read, dup: r.dup } }));
+          found = r.dup;
+          continue;
+        }
+      }
       files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep', ...(rxCount(it) != null ? { qty: rxCount(it) } : {}), ...(it.date ? { date: it.date } : {}) });
     }
+    if (found) throw new Error(`${rxDupText(found)}. Remove it, or report it if it’s a different one.`);
     try {
       await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
     } catch (e) {
@@ -1716,6 +1742,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       throw e;
     }
     removeIds(its.map((x) => x.id));
+    api.rxPrints?.(campaign);
     // 12 Dec 2026 (night) · the photos still here were read before these went: the ERP checked them against these
     // just now, and the same prescription is stopped at once (Remove / Report) instead of failing when it is sent
     await recheckDups(ref.current.filter((y) => !its.some((x) => x.id === y.id)), false);
