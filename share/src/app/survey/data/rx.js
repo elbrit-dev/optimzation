@@ -33,6 +33,25 @@ export function rxSave(user, campaign, items) {
   }
 }
 export const rxFileKey = (campaign, id) => `rx|${campaign}|${id}`;
+/* 15 Dec 2026 · photos the rep took off this phone, for the ERP to take off the survey too (their managers still saw
+   "1 photo not sent"). Kept here until the ERP has them: no signal, or the AI still reading it → asked again later */
+const drops = (user, campaign) => `${store(user, campaign)}.removed`;
+export function rxDrops(user, campaign) {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(drops(user, campaign)) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : [];
+  } catch {
+    return [];
+  }
+}
+export function rxDropsSave(user, campaign, jobs) {
+  try {
+    if (jobs.length) window.localStorage.setItem(drops(user, campaign), JSON.stringify([...new Set(jobs)].slice(-100)));
+    else window.localStorage.removeItem(drops(user, campaign));
+  } catch {
+    /* storage blocked: the photo is off this phone; the ERP is told next time one is removed */
+  }
+}
 
 /* what the AI found on the photo: true (the product is on it), false (it isn't), null (couldn't tell) */
 export function rxFound(it) {

@@ -79,6 +79,27 @@ describe('the team view', () => {
     fireEvent.click(divya);
     expect(within(board).queryByText('Rep 1')).toBeNull();
   });
+  it('photos not sent: what the AI read on each, Remove takes it off the numbers, Undo brings it back', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const it1 = { job: 'J1', at: '2026-12-15 12:59:01', doctor: 'Dr. Made Up', date: '19/12/2025', line: 'P 60K weekly x 4', qty: 4, found: 1, flag: '', can: 1 };
+    const it2 = { ...it1, job: 'J2', doctor: 'Dr. Other', flag: 'With Survey Center', can: 0 };
+    const rxRemove = vi.fn(async (jobs, undo) => ({ removed: undo ? [] : jobs, restored: undo ? jobs : [], sent: [], later: [] }));
+    render(<TeamView api={{ ...api, rxRemove, team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ campaign: 'S1', title: 'OPD', status: 'Active', due_date: '2099-12-19', rx }] } : { ...opd, waiting: { B2: { photos: 2, last: it1.at, items: [it1, it2] } } }) }} />);
+    const tree = (await screen.findAllByRole('tree'))[0];
+    const node = tree.querySelector('[data-node="B2"]');
+    fireEvent.click(node.querySelector('button') || node);
+    const box = await screen.findByRole('region', { name: 'Photos not sent' });
+    expect(within(box).getByText('2 photos not sent')).toBeTruthy();
+    expect(within(box).getAllByText('P 60K × 4', { exact: false })).toHaveLength(2);
+    const rm = within(box).getAllByRole('button', { name: /^Remove the photo/ });
+    expect(rm.map((b) => b.disabled)).toEqual([false, true]);
+    fireEvent.click(rm[0]);
+    expect(await within(box).findByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(rxRemove).toHaveBeenLastCalledWith(['J1'], false);
+    expect(within(box).getByText('1 photo not sent')).toBeTruthy();
+    fireEvent.click(within(box).getByRole('button', { name: 'Undo' }));
+    expect(await within(box).findByText('2 photos not sent')).toBeTruthy();
+  });
   it('another survey shows its own people', async () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<TeamView api={api} />);

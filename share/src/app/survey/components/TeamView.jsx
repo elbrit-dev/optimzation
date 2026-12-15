@@ -4,7 +4,8 @@
  * people under you, as one page: YOUR dashboard on top (your numbers, who is still to finish, every party, by HQ,
  * by day), then your team — wide: the tree (manager › rep) on the left and the picked person's page on the right;
  * a phone: the tree folds into a breadcrumb bar over their page. A rep's page lists their doctors (prescriptions:
- * every doctor mapped to them, sent or not) with what came in; tap a doctor for each photo's result. View only.
+ * every doctor mapped to them, sent or not) with what came in; tap a doctor for each photo's result. View only, but for
+ * a photo never sent: its row has Remove (NotSent).
  *
  * 15 Dec 2026 (user: "the tree is for who we are running, not my team"): the tree is the people THIS survey was sent to
  * and their managers, one tree per survey. Whoever runs it (made it in Survey Center, and everyone above them) sees all
@@ -102,8 +103,11 @@ let ROOT = "";
 let BY_ID = new Map();
 let REPS = [];
 let ROWS = {};
-/* prescriptions: photos a rep took (the AI checked them) but has not sent — WAITING[survey][rep] = { photos, last } */
+/* prescriptions: photos a rep took (the AI checked them) but has not sent — WAITING[survey][rep] = { photos, last,
+   items: [{ job, at, doctor, date, line, qty, found, flag, can, gone }] } */
 let WAITING = {};
+/* the numbers changed (a photo was removed): the page is drawn again — set by TeamScreen */
+let redraw = () => {};
 /* the survey api (survey_team action=file: a photo of an answer, for its rep's managers) — set by TeamView */
 let API = null;
 /* 15 Dec 2026 (user: "the tree is for who we are running, not my team") · ONE TREE PER SURVEY: the people it was sent to
@@ -912,6 +916,117 @@ const byLatest = (a, b) =>
     : a.status === "sent"
       ? -1
       : 1;
+/* 15 Dec 2026 (user: "I tested with their login: I need a way to delete it, or to see it") · THE PHOTOS NOT SENT, one row
+   each: what the AI read (the picture itself is on the rep's phone until it is sent) and Remove. Removing takes it off
+   the survey's numbers at once; Undo stays on the row until the page is left. */
+const takenAt = (at) => {
+  const d = dayOf(at);
+  const t = String(at || "").slice(11, 16);
+  return [d === todayNum() ? "today" : dayLabel(d), t].filter(Boolean).join(", ");
+};
+function NotSent({ x, id }) {
+  const w = WAITING[x.id]?.[id];
+  const items = w?.items || [];
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  if (!items.length) return null;
+  const left = items.filter((it) => !it.gone).length;
+  const act = async (it, undo) => {
+    if (busy) return;
+    setBusy(it.job);
+    setErr("");
+    try {
+      const r = await API.rxRemove([it.job], undo);
+      const ok = undo ? r?.restored : r?.removed;
+      if (ok?.includes(it.job)) {
+        it.gone = !undo;
+        w.photos = items.filter((o) => !o.gone).length;
+        STATS.clear();
+        redraw();
+      } else
+        setErr(
+          r?.sent?.includes(it.job)
+            ? "This one was just sent. Open the page again to see it."
+            : "It can’t be removed right now. Try again in a minute.",
+        );
+    } catch (e) {
+      setErr(e?.message || "That didn’t work. Check your connection.");
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <section aria-label="Photos not sent" className="flex flex-col gap-1.5">
+      <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <span className="text-12 font-semibold text-heading">
+          {left ? `${left} ${left === 1 ? "photo" : "photos"} not sent` : "Nothing left unsent"}
+        </span>
+        <span className="text-10 text-ds-muted">
+          What the AI read. The picture is on the phone until it’s sent.
+        </span>
+      </span>
+      <ul className="m-0 list-none divide-y divide-line-subtle overflow-hidden rounded-xl border border-line-subtle bg-surface p-0">
+        {items.map((it) => (
+          <li key={it.job} className="flex min-w-0 items-center gap-3 py-2 pl-3 pr-2">
+            <span className={cx("flex min-w-0 flex-1 flex-col gap-0.5 leading-tight", it.gone && "opacity-50")}>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className={cx("truncate text-12 font-semibold text-heading", it.gone && "line-through")}>
+                  {it.doctor || "No doctor’s name read"}
+                </span>
+                {it.flag ? (
+                  <span className={cx("shrink-0 rounded-full bg-warning-wash px-2 py-0.5 text-10 font-semibold", WARN)}>
+                    {it.flag}
+                  </span>
+                ) : null}
+              </span>
+              {it.line ? (
+                <span className="truncate font-mono text-[11px] text-ds-secondary" title={it.line}>
+                  {it.line}
+                </span>
+              ) : null}
+              <span className="text-10 tabular-nums text-ds-muted">
+                {[
+                  `Taken ${takenAt(it.at)}`,
+                  it.date ? `dated ${it.date}` : "",
+                  it.found ? (it.qty ? `${x.product} × ${it.qty}` : "") : it.flag === "Being read" ? "" : `no ${x.product}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+            {it.gone ? (
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => act(it, true)}
+                className="inline-flex h-11 shrink-0 items-center rounded-full px-3 text-12 font-semibold text-brand-text transition-colors hover:bg-brand-tint-weak disabled:opacity-50 @md/sv:h-8"
+              >
+                Undo
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!it.can || Boolean(busy)}
+                title={it.can ? undefined : `${it.flag}: it can be removed after that`}
+                aria-label={`Remove the photo taken ${takenAt(it.at)}${it.doctor ? `, ${it.doctor}` : ""}`}
+                onClick={() => act(it, false)}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-12 font-semibold text-danger-text transition-colors hover:bg-danger-wash disabled:cursor-default disabled:opacity-40 @md/sv:h-8"
+              >
+                <Icon name={busy === it.job ? "spinner" : "trash"} size="var(--fs-8)" className={busy === it.job ? "animate-spin" : undefined} />
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {err ? (
+        <span role="alert" className="text-11 text-danger-text">
+          {err}
+        </span>
+      ) : null}
+    </section>
+  );
+}
 /* a BE's doctors, on their page: how many are in, a filter (All · Submitted · To do), and one small tile a doctor —
    a submitted one opens their answer; one not in is quiet (greyed, nothing to open). 1 / 2 / 3 across. */
 function RepDoctors({ x, id, why, onScope }) {
@@ -955,7 +1070,7 @@ function RepDoctors({ x, id, why, onScope }) {
                     ? `Nothing sent yet · target ${x.target}`
                     : "Nothing sent yet"}
               </b>
-              {WAITING[x.id]?.[id]?.photos ? (
+              {WAITING[x.id]?.[id]?.photos && !WAITING[x.id][id].items ? (
                 <span className={cx("ml-2 font-semibold", WARN)}>
                   · {WAITING[x.id][id].photos}{" "}
                   {WAITING[x.id][id].photos === 1 ? "photo" : "photos"} taken,
@@ -1016,6 +1131,8 @@ function RepDoctors({ x, id, why, onScope }) {
           ) : null}
         </span>
       </div>
+
+      {x.kind === "rx" ? <NotSent x={x} id={id} /> : null}
 
       {/* one tag a doctor: a mark (✓ with the product · ⊘ without · a clock: not in yet), the name, the number found */}
       <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
@@ -2974,6 +3091,13 @@ function TreeSelect({
    to the left, their page opens on the right (a phone: their page in its place, ‹ Team takes you back).
    ==================================================================================================================== */
 function TeamScreen({ onBack }) {
+  const [, setDrawn] = useState(0);
+  useEffect(() => {
+    redraw = () => setDrawn((n) => n + 1);
+    return () => {
+      redraw = () => {};
+    };
+  }, []);
   const [sid, setSid] = useState(() => SURVEYS[0]?.id);
   const [focus, setFocus] = useState(() => KIDS(ROOT)[0]?.id ?? ROOT);
   const [docId, setDocId] = useState(null);
@@ -3092,9 +3216,6 @@ function TeamScreen({ onBack }) {
         <div className="flex items-center justify-between gap-3">
           <PageTitle onBack={onBack}>Survey</PageTitle>
           <span className="flex items-center gap-3">
-            <span className="hidden text-11 text-ds-muted @3xl/scr:inline">
-              View only
-            </span>
             <SurveySearch value={sid} onChange={change} />
           </span>
         </div>
