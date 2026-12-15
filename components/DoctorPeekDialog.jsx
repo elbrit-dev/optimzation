@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Drawer } from "@/design-system";
 
 import useDoctorDetail from "./DoctorDetail/lib/useDoctorDetail";
@@ -699,6 +700,11 @@ function InfoCell({ icon, label, value, divided = false }) {
 
 /* ------------------------------------------------------------ dialog */
 
+/** Drawer.Title's stand-in when the popup is a PeekCards card (no Drawer around it). */
+function CardTitle({ render, children }) {
+  return React.cloneElement(render, undefined, children);
+}
+
 export default function DoctorPeekDialog({
   open,
   onOpenChange,
@@ -723,6 +729,13 @@ export default function DoctorPeekDialog({
   // POB) from the card's own figures (`metrics`). Clinics stay listed below.
   planFace = false,
   metrics,
+  // Drawn as one card of PeekCards (DoctorPeekCards.jsx) instead of its own
+  // drawer: no drawer, no close button (the card has its own), the footer's
+  // buttons go into the card's bottom bar (barSlot), and onBusy(true) while a
+  // sheet opened from it (the clinic drawer, the card check) is up.
+  asCard = false,
+  barSlot = null,
+  onBusy,
 }) {
   const panelRef = useRef(null);
   // The popup element as state too: the Drawer can mount it a render after
@@ -784,7 +797,7 @@ export default function DoctorPeekDialog({
   const close = useCallback(() => onOpenChange?.(false), [onOpenChange]);
 
   // The design's toast for Save / Upload, drawn inside the popup.
-  const [toastNode, flash] = useToast(panelRef.current);
+  const [toastNode, flash] = useToast(asCard ? null : panelRef.current);
 
   // The "Clinic" section and its Add locations form (DoctorLocationsSheet).
   // A new address is titled with the doctor's own name, as ERP's are.
@@ -896,13 +909,21 @@ export default function DoctorPeekDialog({
   // The same ceilings as the popup's own max-height classes below.
   useSteadyHeight(
     panelEl,
-    Boolean(open),
+    Boolean(open) && !asCard,
     code,
     wide ? "min(720px, calc(100dvh - 48px))" : "94dvh",
     // A phone's sheet is always its full height: one steady size whether it
     // shows the history, the Add form or a long list of search results.
     !wide || Boolean(clinics.editing)
   );
+  // A sheet opened from the card: PeekCards holds still (no swipe, no close) under it.
+  const busyNow = Boolean(clinics.drawerOpen || vcCheck);
+  useEffect(() => {
+    onBusy?.(busyNow);
+  }, [busyNow, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
+  const TitleEl = asCard ? CardTitle : Drawer.Title;
+  const ContentEl = asCard ? "div" : Drawer.Content;
   const cityL = titleCase(city);
   // The coverage rows (department at HQ) deriveDoctor read from the row.
   const coverage = doctor?.roleRows ?? [];
@@ -910,43 +931,75 @@ export default function DoctorPeekDialog({
   const hqL = titleCase(stripHqPrefix(hq));
   const title = shownName || name || "Unnamed doctor";
 
-  /* The design system's Drawer, on the design's own rule: a bottom sheet that
-     swipes down to close on a phone, a centred dialog from 768px. Escape, the
-     scrim and back all close it, focus stays inside and returns where it came
-     from, and the list behind does not scroll. Its slide / fade is the design
-     system's; the sizes, corners, shadow and scrim below are the design's. */
-  return (
-    <Drawer.Root
-      open={Boolean(open)}
-      onOpenChange={(next) => { if (!next) close(); }}
-      side={wide ? "center" : "bottom"}
-      backName="doctor-peek"
-    >
-      <PeekStyles />
-      <Drawer.Portal>
-        <Drawer.Backdrop className="bg-[rgba(17,24,39,.45)]" />
-        <Drawer.Viewport>
-      <Drawer.Popup
-        ref={setPanel}
-        aria-labelledby={titleId}
-        initialFocus={panelRef}
-        style={{ ...DOCTOR_FONT, color: "#1d293d" }}
-        /* Clipped to its corners on desktop only. On a phone the Drawer paints a
-           strip of the same white just BELOW the sheet (so pulling it up never
-           shows the page through a gap); clipping would cut that off, so there
-           the top strip rounds its own corners instead. */
-        className="box-border flex max-h-[94dvh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(30,42,90,.45)] outline-none md:max-h-[min(720px,calc(100dvh-48px))] md:w-[min(460px,calc(100vw-32px))] md:overflow-hidden md:rounded-2xl"
-      >
+  const footerEl = (
+    clinics.editing ? (
+          <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+            {clinics.footer}
+          </div>
+        ) : onOpenDetail || code ? (
+          <div
+            className={asCard ? "" : "flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"}
+            // The design's footer: Visiting card beside Doctor detail while the
+            // doctor has no card; Doctor detail alone once there is one.
+            style={{ display: "grid", gridTemplateColumns: code && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
+          >
+            {code ? (
+              <VisitingCardButton
+                onPick={pickVcard}
+                disabled={!!(vcSent || vcard || vcRead || vcCheck)}
+                label={vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : vcRead || vcCheck ? "Reading card…" : "Visiting card"}
+              />
+            ) : null}
+            {onOpenDetail ? (
+            <button
+              type="button"
+              onClick={() => { setOpening(true); onOpenDetail(); }}
+              disabled={opening}
+              aria-busy={opening || undefined}
+              className="dpk-press dpk-primary box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] border-0 bg-[#1e2a5a] px-3.5 text-[15px] font-semibold text-white shadow-[0_10px_20px_-12px_rgba(30,42,90,.8)] disabled:cursor-wait disabled:opacity-70"
+            >
+              {opening ? (
+                <>
+                  <span aria-hidden="true" className="dpk-spin block h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" />
+                  Opening…
+                </>
+              ) : (
+                <>
+                  {detailLabel}
+                  <Icon name="arrow" size={16} />
+                </>
+              )}
+            </button>
+            ) : null}
+          </div>
+        ) : null
+  );
+  const copiedEl = (
+          <div
+            role="status"
+            className={`dpk-toast ${asCard ? "fixed z-[2147483000]" : "absolute z-50"} bottom-6 left-1/2 box-border flex max-w-[calc(100%-32px)] items-center gap-2.5 whitespace-nowrap rounded-[10px] bg-[#1e2a5a] px-4 py-[11px] text-[14px] font-medium text-white shadow-[0_16px_36px_-12px_rgba(30,42,90,.6)]`}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="flex-none">
+              <circle cx="12" cy="12" r="10" fill="#34d399" />
+              <path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="#1e2a5a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {code} copied
+          </div>
+  );
+  const inner = (
+    <>
         {/* The grab bar sits on the speciality's colour, so the header reads as
             one block from the very top edge. Phone only. */}
-        <div aria-hidden="true" className="flex flex-none justify-center rounded-t-[20px] bg-white pt-2 md:hidden">
-          <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[rgba(30,42,90,.22)]" />
-        </div>
+        {asCard ? null : (
+          <div aria-hidden="true" className="flex flex-none justify-center rounded-t-[20px] bg-white pt-2 md:hidden">
+            <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[rgba(30,42,90,.22)]" />
+          </div>
+        )}
 
         {/* HEADER — fades down from the speciality's colour. The design's own
             row: avatar, then the name over its pills, with the close button
             pinned to the top-right corner. */}
-        <div className="relative flex-none border-b border-[#eef0f4] bg-white pb-3.5 pl-5 pr-14 pt-3 md:pt-4">
+        <div className={`relative flex-none border-b border-[#eef0f4] bg-white pb-3.5 pl-5 ${asCard ? "pr-5 pt-[56px]" : "pr-14 pt-3 md:pt-4"}`}>
           <div className="flex items-start gap-3.5">
             <div
               aria-hidden="true"
@@ -959,11 +1012,11 @@ export default function DoctorPeekDialog({
             {planFace ? (
               <div className="flex min-w-0 flex-1 flex-col gap-[5px] pt-0.5">
                 {/* Design B: the name, then speciality · HQ · code on one line. */}
-                <Drawer.Title
+                <TitleEl
                   render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
                 >
                   {title}
-                </Drawer.Title>
+                </TitleEl>
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#5d6779]">
                   {speciality ? (
                     <span
@@ -996,11 +1049,11 @@ export default function DoctorPeekDialog({
             <div className="flex min-w-0 flex-1 flex-col items-start gap-[7px] pt-0.5">
               {/* Not truncated: room to read the whole name is half the point
                   of opening this. */}
-              <Drawer.Title
+              <TitleEl
                 render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
               >
                 {title}
-              </Drawer.Title>
+              </TitleEl>
               {speciality ? (
                 <span
                   className="inline-block whitespace-nowrap rounded-[6px] px-2 py-[3px] text-[10.5px] font-bold leading-[1.35] tracking-[.04em]"
@@ -1044,6 +1097,7 @@ export default function DoctorPeekDialog({
               too, and keyboard focus tints the square instead. Corners are
               written in px: this app's design system makes rounded-xl 16px,
               the design's square is 12px. */}
+          {asCard ? null : (
           <button
             type="button"
             onClick={close}
@@ -1052,6 +1106,7 @@ export default function DoctorPeekDialog({
           >
             <Icon name="close" size={17} />
           </button>
+          )}
         </div>
 
         {/* THE SCROLL REGION. The panel is touch-action:none on a phone so the
@@ -1059,7 +1114,7 @@ export default function DoctorPeekDialog({
             itself therefore never worked on a phone. This is Sheet.Body's
             pattern: Content scrolls and hands the finger back to the browser;
             a drag starting with it at the top still moves the drawer. */}
-        <Drawer.Content
+        <ContentEl
           className="dpk-body min-h-0 flex-auto overflow-y-auto overscroll-contain [touch-action:auto]"
         >
           {/* HQ and City, then the doctor's coverage (division at HQ), as the
@@ -1097,7 +1152,7 @@ export default function DoctorPeekDialog({
                 </div>
               </>
             ) : null}
-            {vcard ? <VisitingCardRow card={vcard} container={panelRef.current} /> : null}
+            {vcard ? <VisitingCardRow card={vcard} container={asCard ? null : panelRef.current} /> : null}
           </div>
 
           {code ? clinics.section : null}
@@ -1124,52 +1179,12 @@ export default function DoctorPeekDialog({
             aria-hidden="true"
             className="pointer-events-none sticky bottom-0 z-[2] -mt-4 h-4 bg-[linear-gradient(180deg,rgba(255,255,255,0),#fff)]"
           />
-        </Drawer.Content>
+        </ContentEl>
 
         {/* One action, full width. Opening the full record costs the reader
             their place in the list, so it is named and deliberate. With no
             handler wired the bar is dropped rather than left as an empty strip. */}
-        {clinics.editing ? (
-          <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
-            {clinics.footer}
-          </div>
-        ) : onOpenDetail || code ? (
-          <div
-            className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"
-            // The design's footer: Visiting card beside Doctor detail while the
-            // doctor has no card; Doctor detail alone once there is one.
-            style={{ display: "grid", gridTemplateColumns: code && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
-          >
-            {code ? (
-              <VisitingCardButton
-                onPick={pickVcard}
-                disabled={!!(vcSent || vcard || vcRead || vcCheck)}
-                label={vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : vcRead || vcCheck ? "Reading card…" : "Visiting card"}
-              />
-            ) : null}
-            {onOpenDetail ? (
-            <button
-              type="button"
-              onClick={() => { setOpening(true); onOpenDetail(); }}
-              disabled={opening}
-              aria-busy={opening || undefined}
-              className="dpk-press dpk-primary box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] border-0 bg-[#1e2a5a] px-3.5 text-[15px] font-semibold text-white shadow-[0_10px_20px_-12px_rgba(30,42,90,.8)] disabled:cursor-wait disabled:opacity-70"
-            >
-              {opening ? (
-                <>
-                  <span aria-hidden="true" className="dpk-spin block h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" />
-                  Opening…
-                </>
-              ) : (
-                <>
-                  {detailLabel}
-                  <Icon name="arrow" size={16} />
-                </>
-              )}
-            </button>
-            ) : null}
-          </div>
-        ) : null}
+        {asCard && barSlot ? createPortal(footerEl, barSlot) : footerEl}
         {toastNode}
         {vcCheck ? (
           <VisitingCardConfirm
@@ -1182,23 +1197,53 @@ export default function DoctorPeekDialog({
               setVcCheck(null);
               setVcRead(null);
             }}
-            container={panelRef.current}
+            container={asCard ? null : panelRef.current}
           />
         ) : null}
 
         {/* The design's toast, for the code copied from the strip above. */}
-        {copied ? (
-          <div
-            role="status"
-            className="dpk-toast absolute bottom-6 left-1/2 z-50 box-border flex max-w-[calc(100%-32px)] items-center gap-2.5 whitespace-nowrap rounded-[10px] bg-[#1e2a5a] px-4 py-[11px] text-[14px] font-medium text-white shadow-[0_16px_36px_-12px_rgba(30,42,90,.6)]"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="flex-none">
-              <circle cx="12" cy="12" r="10" fill="#34d399" />
-              <path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="#1e2a5a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {code} copied
-          </div>
-        ) : null}
+        {copied ? (asCard ? createPortal(copiedEl, document.body) : copiedEl) : null}
+    </>
+  );
+
+  if (asCard) {
+    return (
+      // White down to the bar: PeekCards keeps 106px of its own (empty) body under it.
+      <div ref={setPanel} role="group" aria-labelledby={titleId} style={{ ...DOCTOR_FONT, color: "#1d293d", marginBottom: -106, paddingBottom: 106 }} className="relative flex grow flex-col bg-white">
+        <PeekStyles />
+        {inner}
+      </div>
+    );
+  }
+
+  /* The design system's Drawer, on the design's own rule: a bottom sheet that
+     swipes down to close on a phone, a centred dialog from 768px. Escape, the
+     scrim and back all close it, focus stays inside and returns where it came
+     from, and the list behind does not scroll. Its slide / fade is the design
+     system's; the sizes, corners, shadow and scrim below are the design's. */
+  return (
+    <Drawer.Root
+      open={Boolean(open)}
+      onOpenChange={(next) => { if (!next) close(); }}
+      side={wide ? "center" : "bottom"}
+      backName="doctor-peek"
+    >
+      <PeekStyles />
+      <Drawer.Portal>
+        <Drawer.Backdrop className="bg-[rgba(17,24,39,.45)]" />
+        <Drawer.Viewport>
+      <Drawer.Popup
+        ref={setPanel}
+        aria-labelledby={titleId}
+        initialFocus={panelRef}
+        style={{ ...DOCTOR_FONT, color: "#1d293d" }}
+        /* Clipped to its corners on desktop only. On a phone the Drawer paints a
+           strip of the same white just BELOW the sheet (so pulling it up never
+           shows the page through a gap); clipping would cut that off, so there
+           the top strip rounds its own corners instead. */
+        className="box-border flex max-h-[94dvh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(30,42,90,.45)] outline-none md:max-h-[min(720px,calc(100dvh-48px))] md:w-[min(460px,calc(100vw-32px))] md:overflow-hidden md:rounded-2xl"
+      >
+        {inner}
       </Drawer.Popup>
         </Drawer.Viewport>
       </Drawer.Portal>

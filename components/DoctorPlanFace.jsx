@@ -129,13 +129,13 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
           )}
         </div>
         {!loading && (issueChips.length || tagChips.length) ? (
-          <div className="dpf-x dpf-tags" aria-label="Issues and tags">
+          <div data-peek-noswipe className="dpf-x dpf-tags" aria-label="Issues and tags">
             {issueChips}
             {tagChips}
           </div>
         ) : null}
         {loading ? null : visits.length ? (
-          <div className="dpf-x" aria-label="Last visits and POB">
+          <div data-peek-noswipe className="dpf-x" aria-label="Last visits and POB">
             {visits.map((v, i) => (
               <span key={i} style={{ ...P.visit, height: 24, padding: "0 8px", fontSize: 11.5 }}>
                 {shortDate(v.t)} <b style={P.vWho}>{v.who}{v.joint ? "+" : ""}</b>
@@ -216,7 +216,7 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
         <>
           {/* 3  locations (sideways) */}
           {!noPlaces && clinics.length ? (
-            <div className="dpf-x" style={{ marginTop: 6 }} aria-label="Clinics and hospitals">
+            <div data-peek-noswipe className="dpf-x" style={{ marginTop: 6 }} aria-label="Clinics and hospitals">
               {clinics.map((c) => (
                 <span key={c.name} style={{ ...P.chip, ...P.place }} title={`${c.name} · ${c.kind}`}>
                   <Pin />
@@ -228,7 +228,7 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
 
           {/* 4  issues + tags (sideways) */}
           {issueChips.length || tagChips.length ? (
-            <div className="dpf-x dpf-tags" style={{ marginTop: 4 }} aria-label="Issues and tags">
+            <div data-peek-noswipe className="dpf-x dpf-tags" style={{ marginTop: 4 }} aria-label="Issues and tags">
               {issueChips}
               {tagChips}
             </div>
@@ -236,7 +236,7 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
 
           {/* 5  visits with POB (sideways) */}
           {visits.length ? (
-            <div className="dpf-x" style={{ marginTop: 4 }} aria-label="Last visits and POB">
+            <div data-peek-noswipe className="dpf-x" style={{ marginTop: 4 }} aria-label="Last visits and POB">
               {visits.map((v, i) => (
                 <span key={i} style={P.visit}>
                   {shortDate(v.t)} <b style={P.vWho}>{v.who}{v.joint ? "+" : ""}</b>

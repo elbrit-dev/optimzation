@@ -241,9 +241,10 @@ export default function DoctorMapView({
   });
 
   // The side list's rows: open a doctor, lift a pin under the mouse.
+  // The doctor, and the doctors in the map's order (its card swipes through them).
   const openRow = useCallback((row) => {
-    if (onOpenDoctor) onOpenDoctor(row);
-  }, [onOpenDoctor]);
+    if (onOpenDoctor) onOpenDoctor(row, rows.map((x) => x.row));
+  }, [onOpenDoctor, rows]);
   const hoverPin = useCallback((key, on) => ctlRef.current?.hover(key, on), []);
   const toggleOrder = () => {
     if (!nearOk) return;

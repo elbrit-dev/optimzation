@@ -699,6 +699,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       {listOn && load.status === "ready" && list.length ? (
         <div
           role="list"
+          data-peek-noswipe
           className="dcl-list"
           style={{
             display: "flex",
@@ -784,7 +785,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     </section>
   );
 
-  return { section, footer: inline ? null : footer, editing: !!edit && !inline, openFromCard };
+  return { section, footer: inline ? null : footer, editing: !!edit && !inline, openFromCard, drawerOpen: !!drawer };
 }
 
 function ClinicCard({ c, i, wide, onEdit }) {

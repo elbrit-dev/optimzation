@@ -44,7 +44,8 @@ const PULL_CLOSE = 96; /* px pulled down (finger / mouse) to close on letting go
 const PULL_CARD = 56; /* the photo open: pulled this far, it goes back to the card… */
 const PULL_LIST = 190; /* …and this far, all the way back to the list */
 const WHEEL_CLOSE = 220; /* a wheel / trackpad pull at the top past this closes it */
-const SKIP = 'button,a,input,textarea,select,label,[role="button"],[role="radio"],[role="option"],[contenteditable="true"]';
+/* [data-peek-noswipe]: a row in the card that scrolls sideways itself (15 Dec 2026, the doctor card's visits / clinics) */
+const SKIP = 'button,a,input,textarea,select,label,[role="button"],[role="radio"],[role="option"],[contenteditable="true"],[data-peek-noswipe]';
 
 /* the buttons on the card's top, the same for every screen using it — look: 'glass' (over the photo, at rest),
    'solid' (the slim bar once scrolled), 'dark' (the slim bar over a photo opened big) */

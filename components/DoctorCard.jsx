@@ -289,6 +289,9 @@ export default function DoctorCard({
   // Add POB (DoctorPobDialog.jsx), as on the live card. Off: no button.
   showAddPob = false,
   onPobSaved,
+  // The list's PeekCards (DoctorPeekCards.jsx): set, a tap opens the doctor
+  // there (onOpenPeek(doctor)) instead of this card's own popup.
+  onOpenPeek,
   // The popup's extras (DoctorList passes them through).
   saveClinicsToErp = false,
   employee,
@@ -370,9 +373,11 @@ export default function DoctorCard({
       return;
     }
     if (!clickable) return;
-    if (cardClick === "preview") setPeekOpen(true);
-    else if (cardClick === "detail") onDoctorClick?.(payloadOf(self));
-  }, [selecting, pickable, onPick, clickable, cardClick, onDoctorClick, self]);
+    if (cardClick === "preview") {
+      if (onOpenPeek) onOpenPeek(self);
+      else setPeekOpen(true);
+    } else if (cardClick === "detail") onDoctorClick?.(payloadOf(self));
+  }, [selecting, pickable, onPick, clickable, cardClick, onDoctorClick, self, onOpenPeek]);
 
   const copyTimer = useRef(null);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
@@ -406,6 +411,7 @@ export default function DoctorCard({
     <>
     <CardStyles />
     <div
+      data-peek-row={self.code || undefined}
       role={actsOnClick ? "button" : undefined}
       tabIndex={actsOnClick ? 0 : undefined}
       aria-label={label}

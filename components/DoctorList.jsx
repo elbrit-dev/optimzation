@@ -18,7 +18,8 @@ import { FILTER_INPUT_TYPE, readQueryShape, toFilterFieldname } from "@/app/data
 import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
 import SyncPill from "@/app/datatable/components/views/SyncPill";
 
-import DoctorCard, { DoctorPopup } from "./DoctorCard";
+import DoctorCard from "./DoctorCard";
+import DoctorPeekCards from "./DoctorPeekCards";
 // The planner's own Doctor Visit plan form, loaded only when the + menu opens it.
 const DoctorPlannerVisit = dynamic(() => import("./DoctorPlannerVisit"), { ssr: false });
 import DoctorListDownload from "./DoctorListDownload";
@@ -1810,6 +1811,10 @@ export default function DoctorList({
   const rankWaiting = (rankOn || tagsOn) && !rankList && !rankFailed;
   // The doctor whose popup the map's "View details" opened.
   const [mapPeek, setMapPeek] = useState(null);
+  // The doctor open as a PeekCards card (DoctorPeekCards): { id, from: "list" | "map", rows? }.
+  const [peek, setPeek] = useState(null);
+  const openListPeek = useCallback((own) => own?.code && setPeek({ id: String(own.code), from: "list" }), []);
+  const peekTo = useCallback((code) => setPeek((p) => (code && p ? { ...p, id: code } : null)), []);
 
   // The design's letter headers and A–Z bar: once there are 20 doctors or
   // more (ERP's count for the search and filters, when it has come).
@@ -1833,6 +1838,22 @@ export default function DoctorList({
 
   // --- Select & Inactivate (the design's Select mode; DoctorInactivate.jsx) ---
   const shownEntries = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
+  // The doctor card's swipe goes through the list's loaded doctors, in order.
+  const listRows = useMemo(() => shownEntries.map((e) => e.row), [shownEntries]);
+  // The card's field names, as DoctorCard reads them (its defaults when unset).
+  const peekFields = useMemo(() => {
+    const f = { nameField: "lead_name", codeField: "name", specialityField: "custom_specialty__name", hqField: "territory", cityField: "city", tagsField: "custom_role_profile", tagLabelField: "department__name" };
+    const given = { nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField };
+    Object.keys(given).forEach((k) => given[k] !== undefined && given[k] !== null && (f[k] = given[k]));
+    return f;
+  }, [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField]);
+  const openMapPeek = useCallback(
+    (row, rows) => {
+      const code = String(deriveDoctor(row, peekFields).code || "");
+      if (code) setPeek({ id: code, from: "map", rows: rows && rows.length ? rows : [row] });
+    },
+    [peekFields],
+  );
   const selFields = useMemo(
     () => ({ nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
     [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
@@ -1904,6 +1925,7 @@ export default function DoctorList({
   const selectOn = selectAllowed;
   const pickView = (v) => {
     if (v !== "map") setMapPeek(null);
+    setPeek(null);
     setView(v);
   };
 
@@ -2351,6 +2373,7 @@ export default function DoctorList({
     onDoctorClick,
     onCopyCode,
     saveClinicsToErp: saveClinicsToErp ? true : undefined,
+    onOpenPeek: openListPeek,
   };
   // An unset field prop must stay unset, so the card's own default applies.
   Object.keys(cardProps).forEach((k) => { if (cardProps[k] === undefined) delete cardProps[k]; });
@@ -2485,12 +2508,24 @@ export default function DoctorList({
           }}
         />
       ) : null}
-      {mapOn && mapPeek ? (
-        <DoctorPopup
-          data={mapPeek}
-          {...cardProps}
-          {...(teamOn ? { planFace: true, metrics: mapMetricsOf(String(mapPeek?.[codeField] ?? mapPeek?.name ?? "")) } : null)}
-          onClose={() => setMapPeek(null)}
+      {peek ? (
+        <DoctorPeekCards
+          frameRef={listRef}
+          rows={peek.from === "map" ? peek.rows : listRows}
+          id={peek.id}
+          onId={peekTo}
+          fields={peekFields}
+          fromRows={peek.from === "list"}
+          planFace={Boolean(teamOn)}
+          metricsOf={teamOn ? (peek.from === "map" ? mapMetricsOf : metricsOfKey) : null}
+          erpUrl={erpUrl}
+          authToken={authToken}
+          employee={employee}
+          saveClinicsToErp={Boolean(saveClinicsToErp)}
+          detailLabel={detailLabel}
+          onDoctorClick={onDoctorClick}
+          onCopyCode={onCopyCode}
+          showCopyCode={showCopyCode}
         />
       ) : null}
 
@@ -2515,7 +2550,7 @@ export default function DoctorList({
           ) : (
             <DoctorMapView
               doctors={mapRows}
-              onOpenDoctor={setMapPeek}
+              onOpenDoctor={openMapPeek}
               onPlanVisit={planOn ? planRow : undefined}
               planned={planOn ? planned : undefined}
               wide={mapWide}

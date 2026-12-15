@@ -227,10 +227,11 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       setTab(replace);
       setReplace(-1);
       setStep(2);
-    } else if (single) {
-      setDrafts([d]);
     } else {
-      setDrafts((ds) => [...ds, d]);
+      // One clinic at a time: a new pick replaces the one picked before, and
+      // its patients a day (OPD) is asked again.
+      setDrafts([d]);
+      setTab(0);
     }
   };
 
@@ -382,7 +383,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       })}
       {drafts.length && replace < 0 ? (
         <>
-          <div className="cdr-lbl">PICKED · {drafts.length}</div>
+          <div className="cdr-lbl">PICKED</div>
           {drafts.map((d, i) => (
             <div key={d.name + i} style={{ border: "1px solid #edf0f5", borderRadius: 12, padding: "9px 11px", marginBottom: 8 }}>
               <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
