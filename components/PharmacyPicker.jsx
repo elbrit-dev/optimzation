@@ -251,14 +251,23 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         </div>
       )}
 
-      {found.status !== "off" ? (
+      {/* Always shown; greyed out when Google search is off on this page. */}
+      {(
         <div style={{ paddingTop: 8 }}>
           <div style={{ position: "relative" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667085" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ position: "absolute", left: 11, top: 12 }}>
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.5-3.5" />
             </svg>
-            <input className="pkp-in" style={{ paddingLeft: 34 }} value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Search a pharmacy by name" aria-label="Search a pharmacy by name" />
+            <input
+              className="pkp-in"
+              style={{ paddingLeft: 34, ...(found.status === "off" ? { background: "#f2f4f7", color: "#98a2b3" } : null) }}
+              value={q}
+              disabled={found.status === "off"}
+              onChange={(e) => runSearch(e.target.value)}
+              placeholder={found.status === "off" ? "Pharmacy search is off (Google Maps unavailable)" : "Search a pharmacy by name"}
+              aria-label="Search a pharmacy by name"
+            />
           </div>
           {sr.busy ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>Searching…</div> : null}
           {sr.failed ? <div style={{ fontSize: 12, color: "#b42318", padding: "8px 2px" }}>Couldn&apos;t search. Try again.</div> : null}
@@ -275,7 +284,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
               ))
             : null}
         </div>
-      ) : null}
+      )}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 6px", fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em" }}>
         <span>{found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>

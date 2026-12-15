@@ -103,7 +103,7 @@ function PendingTag({ c }) {
  */
 // inline: the Add / Edit form opens in a box under the clinic cards, with its
 // own Cancel / Save; the cards and the rest of the page stay (the doctor popup).
-export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false, inline = false }) {
+export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false, inline = false, cardRead = null }) {
   const formBox = useRef(null);
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
@@ -612,7 +612,37 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         </div>
       ) : null}
 
-      {listOn && !edit && load.status === "ready" && !list.length ? (
+      {listOn && !edit && cardRead ? (
+        <div className="dpk-fade" aria-live="polite" aria-busy={cardRead.status === "reading" ? "true" : undefined} style={{ margin: dense ? "0 14px 8px" : "0 20px 10px", display: "flex", flexDirection: "column", gap: 6, padding: "12px 14px", border: "1px dashed #c9cfe0", borderRadius: 12, background: "#fafbff" }}>
+          {cardRead.status === "reading" ? (
+            <>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 600, color: "#1e2a5a" }}>
+                <Spinner /> Reading the visiting card…
+              </span>
+              <span style={{ height: 10, width: "62%", borderRadius: 5, background: "#eceef5" }} />
+              <span style={{ height: 10, width: "84%", borderRadius: 5, background: "#eceef5" }} />
+            </>
+          ) : (
+            <>
+              <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: "#667085" }}>
+                FROM THE VISITING CARD
+                <span style={{ marginLeft: "auto", padding: "1px 7px", borderRadius: 999, background: cardRead.status === "sent" ? "#fef6e7" : "#eef2ff", color: cardRead.status === "sent" ? "#93370d" : "#1e2a5a", fontSize: 10.5 }}>
+                  {cardRead.status === "sent" ? "Pending approval" : "Check and send"}
+                </span>
+              </span>
+              <span style={{ fontSize: 14, fontWeight: 700, color: "#1e2a5a" }}>
+                {cardRead.place || "No clinic name on the card"} <span style={{ fontSize: 11.5, fontWeight: 600, color: "#667085" }}>· {cardRead.type || "Clinic"}</span>
+              </span>
+              <span style={{ fontSize: 12.5, lineHeight: 1.45, color: "#4a5565" }}>{cardRead.address || "No address on the card"}</span>
+              {[cardRead.degree, cardRead.speciality, cardRead.mobile].filter(Boolean).length ? (
+                <span style={{ fontSize: 11.5, color: "#667085" }}>{[cardRead.degree, cardRead.speciality, cardRead.mobile].filter(Boolean).join(" · ")}</span>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {listOn && !edit && !cardRead && load.status === "ready" && !list.length ? (
         <div className="dpk-fade" style={{ margin: dense ? "0 14px 8px" : "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "16px 14px", border: "1px dashed #d9dee8", borderRadius: 12, background: "#fff", textAlign: "center" }}>
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", color: "#432dd7" }}>
             <Svg size={18}>{PIN_ICON}</Svg>

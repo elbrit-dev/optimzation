@@ -14,7 +14,7 @@ import {
 import { useToast } from "./doctorToast";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
-import { VisitingCardButton, VisitingCardConfirm, VisitingCardRow, checkCard, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
+import { VisitingCardButton, VisitingCardConfirm, VisitingCardRow, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -788,7 +788,11 @@ export default function DoctorPeekDialog({
 
   // The "Clinic" section and its Add locations form (DoctorLocationsSheet).
   // A new address is titled with the doctor's own name, as ERP's are.
-  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true });
+  // What the AI read off a visiting card, shown in the Clinic section:
+  // null | { status: "reading" } | { status: "read" | "sent", place, address, type, ... }
+  const [vcRead, setVcRead] = useState(null);
+  useEffect(() => setVcRead(null), [code]);
+  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true, cardRead: vcRead });
 
   // The visiting card (DoctorVisitingCard): shown here at once; with the
   // switch on it is also sent for approval (ERP "Visiting Cards"), never
@@ -801,14 +805,24 @@ export default function DoctorPeekDialog({
   const vcName = doctor?.rawName || name;
   const pickVcard = (file) => {
     if (!file || !String(file.type || "").startsWith("image/")) return;
-    flash("Reading the card…");
+    setVcRead({ status: "reading" });
     checkCard({ creds: { erpUrl, authToken }, doctorName: vcName, file }).then(
       (r) => {
-        if (r.same) flash(`This card was already sent (${r.same})`);
-        else if (!r.ok) flash(r.why, "error");
-        else setVcCheck({ file, checked: r });
+        if (r.same) {
+          setVcRead(null);
+          flash(`This card was already sent (${r.same})`);
+        } else if (!r.ok) {
+          setVcRead(null);
+          flash(r.why, "error");
+        } else {
+          setVcRead({ status: "read", ...detailsOf(r.card) });
+          setVcCheck({ file, checked: r });
+        }
       },
-      (e) => flash(e?.message || "Couldn't read the card. Try again.", "error"),
+      (e) => {
+        setVcRead(null);
+        flash(e?.message || "Couldn't read the card. Try again.", "error");
+      },
     );
   };
   const sendVcard = (details) => {
@@ -816,6 +830,7 @@ export default function DoctorPeekDialog({
     if (!job) return;
     if (!saveClinicsToErp) {
       keepVcard(job.file);
+      setVcRead({ status: "read", ...details });
       setVcCheck(null);
       flash("Card checked", true);
       return;
@@ -824,6 +839,7 @@ export default function DoctorPeekDialog({
     sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details }).then(
       () => {
         keepVcard(job.file);
+        setVcRead({ status: "sent", ...details });
         setVcSending(false);
         setVcCheck(null);
         flash("Card sent for approval");
@@ -1114,7 +1130,10 @@ export default function DoctorPeekDialog({
             checked={vcCheck.checked}
             sending={vcSending}
             onSend={sendVcard}
-            onCancel={() => setVcCheck(null)}
+            onCancel={() => {
+              setVcCheck(null);
+              setVcRead(null);
+            }}
             container={panelRef.current}
           />
         ) : null}
