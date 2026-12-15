@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { createClinicAddress, saveLocationBody } from "./doctorSave";
+import { REQUEST_DOCTYPE, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
+import { locationKey, pharmacyRow } from "./doctorPharmacies";
+import ClinicDrawer from "./ClinicDrawer";
 import { gpsPlace, locateMe, mapsLink, pickPlace, readClinics, rememberClinics, reverseTown, searchPlaces } from "./doctorLocations";
 import { preloadGoogle } from "./googleMaps";
 
@@ -24,14 +26,15 @@ import { preloadGoogle } from "./googleMaps";
  *   - "Use my current location" above the search: the phone's GPS point,
  *     named "Dr <doctor> Clinic", with the town from Photon.
  *
- * Saving: each new place goes to ERP's save_doctor_location helper
- * (doctorSave.js createClinicAddress), which makes the Address (or links the
- * doctor to the same place already in ERP). With "Save to ERP" OFF nothing is
- * written: what it would send is printed in the browser console ("[DoctorPeek]
- * Demo – would call save_doctor_location"), the places show on the popup until
- * the page reloads and the toast says "Demo – not saved". Editing a place that
- * is already there never writes: the design's Edit form is shown, and its Save
- * says "Demo – not saved".
+ * Saving never touches ERP's Address. Add (one or more places) and Edit (a
+ * place already there) each send ONE request to ERP's "Visiting Cards"
+ * (doctorSave.js sendDoctorRequest): the doctor, "Existing doctor", source
+ * "Map / GPS", status Pending, one address row per place ("Add", or "Edit"
+ * with the ERP Address it changes). The Address is made or changed only when
+ * the request is approved. Until the page reloads the place shows here with
+ * "Pending approval". With the switch (saveClinicsToErp) OFF nothing is sent:
+ * the request is printed in the browser console ("[DoctorPeek] Demo – would
+ * send") and the toast says "Demo – not saved".
  *
  * Left out of the design here: its map pin and the card's "more" pop-up.
  */
@@ -46,6 +49,7 @@ const PIN_ICON = (
 );
 
 const SHEET_CSS = `
+.dcl-inline>form{padding:0 14px!important;gap:14px!important}
 .dcl-list{scrollbar-width:none}
 .dcl-list::-webkit-scrollbar{display:none}
 .dcl-act{position:relative;transition:background .16s,border-color .16s,transform .12s}
@@ -78,11 +82,15 @@ const tone = (kind) =>
 const lc = (v) => String(v ?? "").trim().toLowerCase();
 const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 3e-4 && Math.abs(a[1] - b[1]) < 3e-4;
 
-/** The toast for one place the helper saved. */
-function savedText(status, name) {
-  if (status === "linked") return `Linked to existing ${name}`;
-  if (status === "already_linked") return "Already in this doctor's list";
-  return "Location added";
+/* A place sent for approval and not yet in ERP: the tag on its card. */
+const PENDING_TAG = { flex: "none", display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", boxSizing: "border-box", borderRadius: 999, background: "#fff7e6", border: "1px solid #f5d9a6", color: "#9a5b00", fontSize: 11.5, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" };
+function PendingTag({ c }) {
+  if (!c.pending) return null;
+  return (
+    <span title={typeof c.pending === "string" ? `Request ${c.pending}` : "Waiting for approval"} style={PENDING_TAG}>
+      Pending approval
+    </span>
+  );
 }
 
 /**
@@ -93,7 +101,10 @@ function savedText(status, name) {
  * the popup, so each location is one slim row (icon, name, address, actions)
  * instead of the popup's tall card, and the heading and gaps shrink with it.
  */
-export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false }) {
+// inline: the Add / Edit form opens in a box under the clinic cards, with its
+// own Cancel / Save; the cards and the rest of the page stay (the doctor popup).
+export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false, inline = false }) {
+  const formBox = useRef(null);
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
   const [load, setLoad] = useState({ status: "loading", list: [] });
@@ -206,10 +217,24 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       /* nothing focused */
     }
     if (!isNew) {
-      // Edit never writes, so a Google result's details are not read (not
-      // paid for); its session ends here all the same.
-      gSession.current.token = null;
-      setEdit((e) => ({ ...e, place: r.name, addr: r.addr || r.name, kind: r.kind === "Hospital" ? "Hospital" : "Clinic" }));
+      // Edit sends the new place for approval, so a Google result's address
+      // and map point are read now, as for Add (this ends the search session).
+      let full = r;
+      if (r.google) {
+        setWorking("Reading the place…");
+        full = await pickPlace(r, gSession.current);
+        if (!live.current) return;
+        setWorking("");
+        if (!full) {
+          setError("Couldn't read this place. Pick it again or try another.");
+          return;
+        }
+      } else {
+        gSession.current.token = null;
+      }
+      const kind = full.kind === "Hospital" ? "Hospital" : "Clinic";
+      const pl = { name: full.name, kind, line1: full.line1, line2: full.line2, street: full.street, city: full.city, state: full.state, pin: full.pin, ll: full.ll, placeId: full.placeId || "" };
+      setEdit((e) => ({ ...e, place: full.name, addr: full.addr || full.name, kind, pl }));
       return;
     }
     if (!r.google) {
@@ -258,17 +283,125 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     addPick(place);
   };
 
+  // An inline form scrolls into view as it opens.
+  const editKey = edit ? (edit.i ?? -1) : null;
+  useEffect(() => {
+    if (!inline || editKey == null) return;
+    const t = setTimeout(() => formBox.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 60);
+    return () => clearTimeout(t);
+  }, [inline, editKey]);
+
+  // "+ Add" and ✎ open the clinic drawer (ClinicDrawer): 1 · the place,
+  // 2 · patients a day, pharmacy set-up and the pharmacies within 500 m on
+  // Google's map; the BE confirms they checked it before Save.
+  const [drawer, setDrawer] = useState(null); // null | { mode: "add" } | { mode: "edit", i, initial }
+  const [linkedPh, setLinkedPh] = useState(null);
+  const readLinked = () => {
+    readLinkedPharmacies(creds.current, code).then((set) => live.current && setLinkedPh(set));
+  };
   const openAdd = () => {
     clearQ();
     setError("");
-    setEdit({ i: -1, picks: [] });
+    readLinked();
+    setDrawer({ mode: "add" });
   };
-  const openEdit = (i) => {
+  const openEdit = async (i) => {
     const c = list[i];
     clearQ();
     setError("");
-    setEdit({ i, place: c.name, addr: c.addr, kind: c.kind });
+    readLinked();
+    const known = !(c.pending || String(c.id ?? "").startsWith("new-"));
+    // ERP's GraphQL has no map point for an address: read it once (REST).
+    const ll = c.ll || (known ? await readAddressPoint(creds.current, c.id) : null);
+    if (!live.current) return;
+    // The clinic as ERP holds it (lines, city, state, PIN, map point), so a
+    // Save without changes sends the same full address back, not a weaker one.
+    const pl = c.parts ? { name: c.name, kind: c.kind, ...c.parts, ll } : null;
+    setDrawer({ mode: "edit", i, initial: [{ name: c.name, addr: c.addr, kind: c.kind, ll, pl }] });
   };
+
+  const saveDrafts = async (drafts) => {
+    if (saving || !drawer || !drafts.length) return;
+    const editing = drawer.mode === "edit";
+    const i = drawer.i;
+    const c = editing ? list[i] : null;
+    const erpAddress = editing && !(c.pending || String(c.id ?? "").startsWith("new-")) ? String(c.id ?? "") : "";
+    const action = editing ? "Edit" : "Add";
+    const rows = [];
+    const phRows = [];
+    try {
+      drafts.forEach((d, k) => {
+        const key = locationKey(k);
+        // Same row as the Add doctor wizard: the map pick's full row (point,
+        // plus code, city, state, PIN), else as typed; never fails on no city.
+        rows.push(locationRow(d, key, { code, action, erpAddress }));
+        d.pharmacies.forEach((ph) => phRows.push(pharmacyRow(ph, key)));
+      });
+    } catch (e) {
+      setError(e?.message || "It can't be sent.");
+      return;
+    }
+    const req = {
+      doctor_name: String(doctorName || "").trim() || code,
+      doctor: code,
+      card_for: "Existing doctor",
+      source_type: "Map / GPS",
+      addresses: rows,
+      pharmacies: phRows,
+    };
+    let id = "";
+    setError("");
+    if (!saveClinicsToErp) {
+      console.info(`[DoctorPeek] Demo – would send to ${REQUEST_DOCTYPE}:`, req);
+    } else {
+      setSaving(true);
+      try {
+        const saved = await sendDoctorRequest(creds.current, req);
+        id = String(saved?.name || "");
+      } catch (e) {
+        if (live.current) {
+          setSaving(false);
+          setError(e?.message || "ERP couldn't take it.");
+        }
+        return;
+      }
+      if (!live.current) return;
+      setSaving(false);
+    }
+    const card = (d, k) => ({ id: editing ? c.id : `new-${Date.now()}-${k}-${d.name}`, name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: id || true, pharmacies: d.pharmacies.length });
+    if (editing) {
+      setLoad((l) => ({ ...l, list: l.list.map((x, k) => (k === i ? { ...x, ...card(drafts[0], 0) } : x)) }));
+      flash(saveClinicsToErp ? "Change sent for approval" : "Location updated", !saveClinicsToErp);
+    } else {
+      const added = drafts.map(card);
+      rememberClinics(creds.current, code, added);
+      setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
+      const n = added.length;
+      if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
+      else flash(n === 1 ? "Location added" : `${n} locations added`, true);
+    }
+    setDrawer(null);
+  };
+
+  const drawerEl = (
+    <ClinicDrawer
+      open={!!drawer}
+      title={drawer?.mode === "edit" ? `Edit ${list[drawer.i]?.name || "location"}` : "Add clinic / hospital"}
+      doctorName={doctorName}
+      initial={drawer?.initial ?? null}
+      single={drawer?.mode === "edit"}
+      linked={linkedPh}
+      saveLabel={drawer?.mode === "edit" ? "Save changes" : "Save"}
+      busy={saving}
+      error={error}
+      onClose={() => {
+        if (saving) return;
+        setError("");
+        setDrawer(null);
+      }}
+      onDone={saveDrafts}
+    />
+  );
   const cancel = () => {
     clearQ();
     setError("");
@@ -285,62 +418,96 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       return;
     }
     setError("");
-    if (!isNew) {
-      // Never written: ERP keeps the place as it was.
-      const i = edit.i;
-      setLoad((l) => ({
-        ...l,
-        list: l.list.map((c, k) => (k === i ? { ...c, name: edit.place || c.name, addr: edit.addr, kind: edit.kind || c.kind, map: mapsLink(edit.place || c.name, edit.addr) } : c)),
-      }));
-      setEdit(null);
-      flash("Location updated", true);
-      return;
-    }
-    const asCard = (p, id) => ({ id: id || `new-${Date.now()}-${p.place}`, name: p.place, kind: p.kind, addr: p.addr, map: mapsLink(p.place, p.addr) });
-    let added = [];
-    let left = [];
-    let failMsg = "";
-    const said = []; // the helper's answer per place saved: [status, name]
     const placeOf = (p) => ({ name: p.place, kind: p.kind, line1: p.line1, line2: p.line2, street: p.street, city: p.city, state: p.state, pin: p.pin, ll: p.ll, placeId: p.placeId });
-    if (!saveClinicsToErp) {
-      // Demo: exactly what the real save would send, checked the same way,
-      // shown in the console instead of sent.
-      for (const p of picks) {
-        try {
-          const body = saveLocationBody(code, placeOf(p));
-          console.info("[DoctorPeek] Demo – would call save_doctor_location:", body);
-          added.push(asCard(p));
-          said.push(["created", p.place]);
-        } catch (e) {
-          left.push(p);
-          if (!failMsg) failMsg = e?.message || "It can't be saved.";
-        }
+    // One request for the doctor: who, from where, and the address row(s).
+    const request = (rows) => ({
+      doctor_name: String(doctorName || "").trim() || code,
+      doctor: code,
+      card_for: "Existing doctor",
+      source_type: "Map / GPS",
+      addresses: rows,
+    });
+    // Send it, or in demo print it. -> ERP's record name, "" in demo; throws when ERP refuses.
+    const send = async (req) => {
+      if (!saveClinicsToErp) {
+        console.info(`[DoctorPeek] Demo – would send to ${REQUEST_DOCTYPE}:`, req);
+        return "";
       }
-    } else {
       setSaving(true);
-      for (const p of picks) {
-        try {
-          const r = await createClinicAddress(creds.current, code, placeOf(p));
-          said.push([r.status, p.place]);
-          // Already on the doctor's list: no second card. Otherwise the card's
-          // id is the Address ERP saved or linked.
-          if (r.status !== "already_linked" || !list.some((c) => c.id === r.address)) added.push(asCard(p, r.address));
-        } catch (e) {
-          left.push(p);
-          if (!failMsg) failMsg = e?.message || "ERP couldn't save it.";
-        }
+      try {
+        const saved = await sendDoctorRequest(creds.current, req);
+        return String(saved?.name || "");
+      } finally {
+        if (live.current) setSaving(false);
+      }
+    };
+
+    if (!isNew) {
+      // An Edit: ERP's Address stays as it is until the change is approved.
+      const i = edit.i;
+      const c = list[i];
+      const name = edit.place || c.name;
+      const kind = edit.kind || c.kind;
+      // Only a place that is already an ERP Address can be changed in ERP.
+      const erpAddress = c.pending || String(c.id ?? "").startsWith("new-") ? "" : String(c.id ?? "");
+      let row;
+      try {
+        row = edit.pl ? clinicRequestRow(code, edit.pl, "Edit", erpAddress) : typedRequestRow({ action: "Edit", erpAddress, kind, name, address: edit.addr });
+      } catch (e) {
+        setError(e?.message || "It can't be sent.");
+        return;
+      }
+      let id = "";
+      try {
+        id = await send(request([row]));
+      } catch (e) {
+        if (live.current) setError(e?.message || "ERP couldn't take it.");
+        return;
       }
       if (!live.current) return;
-      setSaving(false);
+      setLoad((l) => ({
+        ...l,
+        list: l.list.map((x, k) => (k === i ? { ...x, name, addr: edit.addr, kind, map: mapsLink(name, edit.addr), pending: id || true } : x)),
+      }));
+      setEdit(null);
+      flash(saveClinicsToErp ? "Change sent for approval" : "Location updated", !saveClinicsToErp);
+      return;
     }
+
+    // Add: every picked place that passes the checks goes in one request.
+    const rows = [];
+    const good = [];
+    const left = [];
+    let failMsg = "";
+    for (const p of picks) {
+      try {
+        rows.push(clinicRequestRow(code, placeOf(p), "Add"));
+        good.push(p);
+      } catch (e) {
+        left.push(p);
+        if (!failMsg) failMsg = e?.message || "It can't be sent.";
+      }
+    }
+    let added = [];
+    if (rows.length) {
+      try {
+        const id = await send(request(rows));
+        added = good.map((p, k) => ({ id: `new-${Date.now()}-${k}-${p.place}`, name: p.place, kind: p.kind, addr: p.addr, map: mapsLink(p.place, p.addr), pending: id || true }));
+      } catch (e) {
+        left.unshift(...good);
+        failMsg = e?.message || "ERP couldn't take it.";
+      }
+    }
+    if (!live.current) return;
     if (added.length) {
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
+      const n = added.length;
+      if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
+      else flash(n === 1 ? "Location added" : `${n} locations added`, true);
     }
-    if (said.length === 1) flash(savedText(said[0][0], said[0][1]), !saveClinicsToErp);
-    else if (said.length) flash(said.every((x) => x[0] === "created") ? `${said.length} locations added` : `${said.length} locations saved`, !saveClinicsToErp);
     if (left.length) {
-      // What ERP did not take stays picked, with ERP's reason.
+      // What was not sent stays picked, with the reason.
       setEdit((e) => ({ ...e, picks: left }));
       setError(failMsg);
       return;
@@ -352,7 +519,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
 
   const hosp = list.filter((c) => c.kind === "Hospital").length;
   const clin = list.length - hosp;
-  const heading = edit
+  const heading = edit && !inline
     ? isNew
       ? "Add locations"
       : "Edit location"
@@ -367,22 +534,51 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
             ? "Hospital"
             : "Hospitals"
           : "Clinics & hospitals";
-  const countOn = load.status === "ready" && (!edit || (isNew && picks.length > 0));
-  const count = edit ? picks.length : list.length;
+  const countOn = load.status === "ready" && (!edit || inline || (isNew && picks.length > 0));
+  const count = edit && !inline ? picks.length : list.length;
   const countLbl = edit ? (picks.length ? `${picks.length} picked` : "") : list.length ? `${list.length} ${list.length === 1 ? "location" : "locations"}` : "";
 
+  const footer = edit ? (
+    <div className="dpk-fade" style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 8 }}>
+      <button type="button" onClick={cancel} className="dpk-press dpk-ghost" style={{ height: 48, border: "1px solid #e0e3ec", borderRadius: 12, background: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={save}
+        aria-disabled={!ok || saving}
+        aria-busy={saving || undefined}
+        className="dpk-press"
+        style={{ height: 48, border: 0, borderRadius: 12, background: ok ? "#432dd7" : "#b9bfd0", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: saving ? "wait" : "pointer", transition: "background .2s", fontVariantNumeric: "tabular-nums", opacity: saving ? 0.75 : 1 }}
+      >
+        {saving ? "Saving…" : isNew ? (picks.length > 1 ? `Save ${picks.length} locations` : picks.length ? "Save location" : "Save locations") : "Save location"}
+      </button>
+    </div>
+  ) : null;
+
+  // The popup's plain (live app) look: a grey label, small cards side by side.
+  const plain = !dense && (!edit || inline);
+  // The list stays up under an inline form.
+  const listOn = !edit || inline;
   const section = (
     <section
       aria-labelledby="dcl-t"
-      style={{ padding: dense ? "4px 0 2px" : "10px 0 4px", borderTop: "1px solid #f1f2f6", display: "flex", flexDirection: "column", gap: dense ? 2 : 6 }}
+      style={{ padding: dense ? "4px 0 2px" : plain ? "2px 0 4px" : "10px 0 4px", borderTop: plain ? 0 : "1px solid #f1f2f6", display: "flex", flexDirection: "column", gap: dense ? 2 : plain ? 4 : 6 }}
     >
       <style href="elbrit-doctor-clinics" precedence="default">{SHEET_CSS}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: dense ? 36 : 44, padding: dense ? "0 14px" : "0 20px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: dense ? 36 : plain ? 40 : 44, padding: dense ? "0 14px" : "0 20px" }}>
+        {plain ? (
+          <h3 id="dcl-t" style={{ margin: 0, fontSize: 10.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "#99a1af" }}>
+            {heading}
+            {countOn && count ? ` · ${count}` : ""}
+          </h3>
+        ) : (
         <h3 id="dcl-t" style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8, fontSize: dense ? 14 : 16, fontWeight: 800, lineHeight: "22px", letterSpacing: "-.01em", color: "#1e2a5a" }}>
           <span aria-hidden="true" style={{ width: 4, height: 16, borderRadius: 2, background: "#432dd7", flex: "none" }} />
           {heading}
         </h3>
-        {countOn ? (
+        )}
+        {countOn && !plain ? (
           <span
             aria-label={countLbl || undefined}
             style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 22, height: 22, padding: "0 7px", boxSizing: "border-box", borderRadius: 999, background: "#eef2ff", color: "#432dd7", fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
@@ -391,9 +587,9 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
           </span>
         ) : null}
         <span style={{ flex: 1 }} />
-        {!edit && load.status === "ready" && (!list.length || dense) ? (
+        {!edit && load.status === "ready" && (!list.length || dense || plain) ? (
           <button type="button" onClick={openAdd} aria-label="Add clinic or hospital" className="dpk-press" style={{ display: "inline-flex", alignItems: "center", height: 44, padding: 0, marginRight: -2, border: 0, background: "transparent", font: "inherit", cursor: "pointer" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 30, padding: "0 11px 0 9px", boxSizing: "border-box", borderRadius: 999, background: "#eef2ff", border: "1px solid #e0e7ff", color: "#432dd7", fontSize: 13, fontWeight: 600, lineHeight: 1 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, height: plain ? 28 : 30, padding: "0 11px 0 9px", boxSizing: "border-box", borderRadius: plain ? 9 : 999, background: "#eef2ff", border: plain ? "1px solid #c7d2fe" : "1px solid #e0e7ff", color: plain ? "#4338ca" : "#432dd7", fontSize: plain ? 12.5 : 13, fontWeight: 600, lineHeight: 1 }}>
               <Svg d="M12 5v14M5 12h14" size={13} stroke={2.6} />
               Add
             </span>
@@ -401,13 +597,13 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         ) : null}
       </div>
 
-      {!edit && load.status === "loading" ? (
+      {listOn && load.status === "loading" ? (
         <div aria-busy="true" style={{ margin: dense ? "2px 14px 8px" : "2px 20px 10px", height: dense ? 56 : 118, borderRadius: dense ? 14 : 18, background: "#f4f5f9" }}>
           <span className="sr-only">Loading clinics and hospitals…</span>
         </div>
       ) : null}
 
-      {!edit && load.status === "error" ? (
+      {listOn && load.status === "error" ? (
         <div role="alert" style={{ margin: "0 20px 6px", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "#f7f8fb", border: "1px solid #eef0f5", fontSize: 13.5, lineHeight: 1.4, color: "#4a5565" }}>
           <span style={{ flex: 1 }}>Couldn&apos;t load clinics and hospitals.</span>
           <button type="button" onClick={() => setAttempt((n) => n + 1)} className="dpk-press" style={{ flex: "none", height: 32, padding: "0 12px", border: "1px solid #e0e3ec", borderRadius: 999, background: "#fff", font: "inherit", fontSize: 13, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
@@ -416,8 +612,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         </div>
       ) : null}
 
-      {!edit && load.status === "ready" && !list.length ? (
-        <div className="dpk-fade" style={{ margin: dense ? "0 14px 8px" : "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "22px 16px", border: "1.5px dashed #c6cbe0", borderRadius: 16, background: "#fafbff", textAlign: "center" }}>
+      {listOn && !edit && load.status === "ready" && !list.length ? (
+        <div className="dpk-fade" style={{ margin: dense ? "0 14px 8px" : "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "16px 14px", border: "1px dashed #d9dee8", borderRadius: 12, background: "#fff", textAlign: "center" }}>
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", color: "#432dd7" }}>
             <Svg size={18}>{PIN_ICON}</Svg>
           </span>
@@ -426,7 +622,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         </div>
       ) : null}
 
-      {!edit && load.status === "ready" && list.length ? (
+      {listOn && load.status === "ready" && list.length ? (
         <div
           role="list"
           className="dcl-list"
@@ -449,7 +645,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
               ? <ClinicRow key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
               : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
           ))}
-          {dense ? null : (
+          {dense || plain ? null : (
           <div role="listitem" className="dpk-rise" style={{ animationDelay: "200ms", flex: "0 0 96px", display: "flex", scrollSnapAlign: "end" }}>
             <button
               type="button"
@@ -468,7 +664,33 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         </div>
       ) : null}
 
-      {edit ? (
+      {edit && inline ? (
+        <div ref={formBox} className="dpk-fade" style={{ margin: "2px 20px 8px", padding: "12px 0 14px", border: "1px solid #e0e3ec", borderRadius: 14, background: "#fbfbfe", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px" }}>
+            <b style={{ flex: 1, fontSize: 14, fontWeight: 700, color: "#1e2a5a" }}>{isNew ? "Add location" : "Edit location"}</b>
+            <button type="button" onClick={cancel} aria-label="Close" className="dpk-press" style={{ width: 28, height: 28, display: "grid", placeItems: "center", padding: 0, border: "1px solid #e0e3ec", borderRadius: 8, background: "#fff", color: "#6a7282", cursor: "pointer" }}>
+              <Svg d="M6 6l12 12M18 6 6 18" size={12} stroke={2.4} />
+            </button>
+          </div>
+          <div className="dcl-inline">
+            <LocationForm
+              isNew={isNew}
+              edit={edit}
+              search={search}
+              onQ={onQ}
+              clearQ={clearQ}
+              takenOf={takenOf}
+              onPick={pick}
+              onDrop={dropPick}
+              onSubmit={save}
+              error={error}
+              working={working}
+              onHere={pickHere}
+            />
+          </div>
+          <div style={{ padding: "0 14px" }}>{footer}</div>
+        </div>
+      ) : edit ? (
         <LocationForm
           isNew={isNew}
           edit={edit}
@@ -484,111 +706,63 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
           onHere={pickHere}
         />
       ) : null}
+      {drawerEl}
     </section>
   );
 
-  const footer = edit ? (
-    <div className="dpk-fade" style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 8 }}>
-      <button type="button" onClick={cancel} className="dpk-press dpk-ghost" style={{ height: 48, border: "1px solid #e0e3ec", borderRadius: 12, background: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
-        Cancel
-      </button>
-      <button
-        type="button"
-        onClick={save}
-        aria-disabled={!ok || saving}
-        aria-busy={saving || undefined}
-        className="dpk-press"
-        style={{ height: 48, border: 0, borderRadius: 12, background: ok ? "#432dd7" : "#b9bfd0", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: saving ? "wait" : "pointer", transition: "background .2s", fontVariantNumeric: "tabular-nums", opacity: saving ? 0.75 : 1 }}
-      >
-        {saving ? "Saving…" : isNew ? (picks.length > 1 ? `Save ${picks.length} locations` : picks.length ? "Save location" : "Save locations") : "Save location"}
-      </button>
-    </div>
-  ) : null;
-
-  return { section, footer, editing: !!edit };
+  return { section, footer: inline ? null : footer, editing: !!edit && !inline };
 }
 
 function ClinicCard({ c, i, wide, onEdit }) {
-  const t = tone(c.kind);
-  const hosp = c.kind === "Hospital";
+  // The live app's plain card: name, a grey Clinic / Hospital tag, the address.
+  const btn = { flex: "none", width: 28, height: 28, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #eef0f4", borderRadius: 8, background: "#fff", cursor: "pointer", textDecoration: "none" };
   return (
     <article
       role="listitem"
       className="dpk-rise"
       style={{
         animationDelay: `${60 + i * 70}ms`,
-        flex: `0 0 ${wide ? "86%" : "calc(100% - 106px)"}`,
+        flex: wide ? "0 0 200px" : "1 1 auto",
         boxSizing: "border-box",
         minWidth: 0,
         scrollSnapAlign: "start",
         display: "flex",
         flexDirection: "column",
-        gap: 14,
-        padding: 16,
-        borderRadius: 18,
-        background: `linear-gradient(180deg,${t.tint} 0,#fff 60px) #fff`,
-        border: "1px solid #e3e6f0",
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 1px 2px rgba(16,24,40,.05),0 4px 10px -4px rgba(30,42,90,.08),0 18px 28px -22px rgba(30,42,90,.5)",
+        gap: 6,
+        padding: "11px 12px",
+        borderRadius: 12,
+        background: "#fff",
+        border: "1px solid #eef0f4",
       }}
     >
-      <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 32 }}>
-          <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 7, height: 30, padding: "0 12px 0 4px", boxSizing: "border-box", borderRadius: 999, background: "#fff", color: t.ink, border: "1px solid color-mix(in srgb,currentColor 24%,transparent)", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", fontSize: 12.5, fontWeight: 700, lineHeight: 1, letterSpacing: ".01em" }}>
-            <span aria-hidden="true" style={{ flex: "none", width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", background: t.grad, color: "#fff", boxShadow: `inset 0 1px 0 rgba(255,255,255,.35),0 2px 5px -2px ${t.ink}` }}>
-              {hosp ? (
-                <Svg size={13} stroke={2.2}>
-                  <path d="M12 6v4" />
-                  <path d="M14 8h-4" />
-                  <path d="M14 14h-4" />
-                  <path d="M14 18h-4" />
-                  <path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2" />
-                  <path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18" />
-                </Svg>
-              ) : (
-                <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style={{ display: "block", flex: "none" }}>
-                  <path fill="currentColor" d="M9.75 3h4.5a1.25 1.25 0 0 1 1.25 1.25V8.5h4.25A1.25 1.25 0 0 1 21 9.75v4.5a1.25 1.25 0 0 1-1.25 1.25H15.5v4.25A1.25 1.25 0 0 1 14.25 21h-4.5a1.25 1.25 0 0 1-1.25-1.25V15.5H4.25A1.25 1.25 0 0 1 3 14.25v-4.5A1.25 1.25 0 0 1 4.25 8.5H8.5V4.25A1.25 1.25 0 0 1 9.75 3Z" />
-                </svg>
-              )}
-            </span>
-            {c.kind}
-          </span>
-          <span style={{ flex: 1 }} />
-          <a
-            href={c.map}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Directions"
-            title="Directions"
-            className="dcl-act dcl-go"
-            style={{ flex: "none", width: 32, height: 32, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 10, background: "#fff", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", cursor: "pointer", textDecoration: "none", color: "#432dd7" }}
-          >
-            <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={14} style={{ transform: "translate(-.5px,.5px)" }} />
-          </a>
-          <button
-            type="button"
-            onClick={onEdit}
-            aria-label={`Edit ${c.name || c.kind} location`}
-            title="Edit"
-            className="dcl-act dcl-ed"
-            style={{ flex: "none", width: 32, height: 32, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 10, background: "#fff", boxShadow: "0 1px 1.5px rgba(16,24,40,.04)", cursor: "pointer", color: "#4a5565" }}
-          >
-            <Svg size={13} stroke={2.1}>
-              <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
-              <path d="m13.5 6.5 4 4" />
-            </Svg>
-          </button>
-        </div>
-        <div style={{ minWidth: 0, maxHeight: 70, overflow: "hidden" }}>
-          <h4 title={c.name} style={{ margin: 0, fontSize: 17, fontWeight: 700, lineHeight: "23px", letterSpacing: "-.015em", color: "#1e2a5a", overflowWrap: "anywhere", textWrap: "pretty", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>
-            {c.name}
-          </h4>
-          {c.addr ? (
-            <p title={c.addr} style={{ margin: "4px 0 0", fontSize: 14, lineHeight: "20px", color: "#5b6577", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>
-              {c.addr}
-            </p>
-          ) : null}
-        </div>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0 }}>
+        <h4 title={c.name} style={{ flex: 1, minWidth: 0, margin: "4px 0 0", fontSize: 13.5, fontWeight: 600, lineHeight: "18px", color: "#1e2a5a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {c.name || c.kind}
+        </h4>
+        <a href={c.map} target="_blank" rel="noopener noreferrer" aria-label="Directions" title="Directions" className="dcl-act dcl-go" style={{ ...btn, color: "#4338ca" }}>
+          <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={13} style={{ transform: "translate(-.5px,.5px)" }} />
+        </a>
+        <button type="button" onClick={onEdit} aria-label={`Edit ${c.name || c.kind} location`} title="Edit" className="dcl-act dcl-ed" style={{ ...btn, color: "#6a7282" }}>
+          <Svg size={12} stroke={2.1}>
+            <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+            <path d="m13.5 6.5 4 4" />
+          </Svg>
+        </button>
       </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: "#f1f3f7", color: "#4a5565", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>{c.kind}</span>
+        <PendingTag c={c} />
+        {Number.isFinite(c.pharmacies) ? (
+          <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: c.pharmacies ? "#ecf7f1" : "#f1f3f7", color: c.pharmacies ? "#0b6b4b" : "#6a7282", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>
+            {c.pharmacies ? `${c.pharmacies} ${c.pharmacies === 1 ? "pharmacy" : "pharmacies"}` : "No pharmacy"}
+          </span>
+        ) : null}
+      </div>
+      {c.addr ? (
+        <p title={c.addr} style={{ margin: 0, fontSize: 11.5, lineHeight: "16px", color: "#6a7282", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>
+          {c.addr}
+        </p>
+      ) : null}
     </article>
   );
 }
@@ -630,6 +804,7 @@ function ClinicRow({ c, i, wide, onEdit }) {
           </span>
         ) : null}
       </span>
+      <PendingTag c={c} />
       <a href={c.map} target="_blank" rel="noopener noreferrer" aria-label="Directions" title="Directions" className="dcl-act dcl-go" style={{ ...act, textDecoration: "none", color: "#432dd7" }}>
         <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={13} style={{ transform: "translate(-.5px,.5px)" }} />
       </a>

@@ -363,6 +363,22 @@ export function readRoleRows(row, tagsField) {
   return out;
 }
 
+/**
+ * The seats (Role Profiles) holding this doctor, from the same child table:
+ * the Team plan card finds the doctor's BE among them.
+ */
+export function readSeats(row, tagsField) {
+  const raw = readField(row, tagsField);
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach((entry) => {
+    if (!entry || typeof entry !== "object") return;
+    const seat = pick(entry, "role_profile_list__name", ["role_profile_list"]);
+    if (seat && !out.includes(seat)) out.push(seat);
+  });
+  return out;
+}
+
 /* ------------------------------------------------------------- one doctor */
 
 const CODE_ALIASES = ["name", "custom_doctor_code", "value", "code"];
@@ -440,6 +456,7 @@ export function deriveDoctor(data, fields = DEFAULT_FIELDS) {
     city,
     tags,
     roleRows,
+    seats: readSeats(doctor, f.tagsField),
     category,
     qualification,
     tone: toneOf(speciality),

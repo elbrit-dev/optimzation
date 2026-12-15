@@ -56,6 +56,7 @@ import { Dropdown } from 'primereact/dropdown';
 import { MultiSelect } from 'primereact/multiselect';
 import { Sidebar } from 'primereact/sidebar';
 import { SplitButton } from 'primereact/splitbutton';
+import { SHOW_SYNC_BUTTON } from '../config/syncButton';
 import { TabPanel, TabView } from 'primereact/tabview';
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useContext } from 'react';
 import * as XLSX from 'xlsx';
@@ -5399,7 +5400,8 @@ export default function DataProviderNew({
   const showMonthRangePicker = headerEnabled && dataSource && hasMonthSupport;
   const showBreakdownToggle = headerEnabled && enableReport;
   const showBreakdownControls = headerEnabled && enableBreakdown && dateColumn;
-  const showSyncButton = headerEnabled && dataSource; // Show sync button for all query data sources (not offline)
+  // Hidden app-wide (config/syncButton.js); the code stays.
+  const showSyncButton = SHOW_SYNC_BUTTON && headerEnabled && dataSource; // Show sync button for all query data sources (not offline)
   const isSyncDisabled = executingQuery || (hasMonthSupport && !isValidMonthRange);
   const syncIconClass = executingQuery ? 'pi pi-spin pi-spinner' : 'pi pi-refresh';
   const lastUpdatedText = lastUpdatedAt ? formatLastUpdatedDate(lastUpdatedAt) : 'N/A';

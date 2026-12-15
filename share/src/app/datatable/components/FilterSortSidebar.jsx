@@ -231,23 +231,33 @@ export default function FilterSortSidebar({
   // Initialize filter values state - only when sidebar opens or searchFields change
   useEffect(() => {
     if (visible) {
-      const initialFilters = {};
+      const fieldKeys = [];
       Object.keys(searchFields).forEach(topLevelKey => {
         const nestedPaths = searchFields[topLevelKey];
         if (Array.isArray(nestedPaths)) {
           nestedPaths.forEach(nestedPath => {
-            const fieldKey = nestedPath || topLevelKey;
-            // Only initialize if not already set
-            if (!selectedFilterValues.hasOwnProperty(fieldKey)) {
-              initialFilters[fieldKey] = [];
-            }
+            fieldKeys.push(nestedPath || topLevelKey);
           });
         }
       });
 
-      // Only update if there are new fields to initialize
-      if (Object.keys(initialFilters).length > 0) {
-        setSelectedFilterValues(prev => ({ ...prev, ...initialFilters }));
+      // Give every field an empty list, but never touch one that already has a
+      // value. Checked against the latest values (prev), not this render's:
+      // the sync above has just copied in the filters that are on (for
+      // example a speciality chip picked outside the panel), and reading the
+      // older values here used to blank them, so Apply then dropped them.
+      if (fieldKeys.length > 0) {
+        setSelectedFilterValues(prev => {
+          const base = prev || {};
+          let next = null;
+          fieldKeys.forEach(fieldKey => {
+            if (!Object.prototype.hasOwnProperty.call(base, fieldKey)) {
+              if (!next) next = { ...base };
+              next[fieldKey] = [];
+            }
+          });
+          return next || base;
+        });
       }
     }
   }, [visible, searchFields]); // Removed selectedFilterValues from dependencies

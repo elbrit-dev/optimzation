@@ -16,19 +16,35 @@ import { EndOfListDetector } from "@/app/datatable/components/views/InfiniteScro
 import { useDataViews } from "@/app/datatable/contexts/ViewContext";
 import { FILTER_INPUT_TYPE, readQueryShape, toFilterFieldname } from "@/app/datatable/utils/serverQueryOps";
 import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
+import SyncPill from "@/app/datatable/components/views/SyncPill";
 
 import DoctorCard, { DoctorPopup } from "./DoctorCard";
+// The planner's own Doctor Visit plan form, loaded only when the + menu opens it.
+const DoctorPlannerVisit = dynamic(() => import("./DoctorPlannerVisit"), { ssr: false });
 import DoctorListDownload from "./DoctorListDownload";
-import { MapCapNote, MapStatus, ProgressTiles, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
+import { ActionBar, planGroups, MapCapNote, MapStatus, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
 import { ALPHABET, CLINIC_MISSING, useAzList, useMapDoctors } from "./doctorAzList";
 import { useToast } from "./doctorToast";
 import { useSelection } from "./DoctorInactivate";
-import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, normalizeRow, specialityLabel } from "./doctorRow";
+import DoctorTeamRail from "./DoctorTeamRail";
+import { SEAT_FIELD, useDoctorScope } from "./doctorScope";
+import { loadTeam } from "./doctorTeam";
+import { useCardMetrics } from "./doctorCardMetrics";
+import { statusClause, useDoctorStatus } from "./doctorStatus";
+import { FilterPanel, FilterStyles, FilterToolbar, ViewToggle, sameList } from "./DoctorFilterBar";
+import { DEFAULT_SORT, ISSUES, SORTS, needsNumbers, passesIssues, sorter, useRankedMetrics } from "./doctorRanked";
+import { TagInfoHost, TagReview, allTags, countTag, hasAnyTag, startTags, toConfirmCount, useTagStore } from "./DoctorTagAsk";
+import { HQ_FIELD, hqClause, setDoctorHq, useDoctorHq } from "./doctorFilters";
+import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, deriveDoctor, normalizeRow, specialityLabel } from "./doctorRow";
 import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
+import { chipsWithPlan, planForSeat, readSpecialtyPlan } from "./doctorSpecialtyPlan";
 
 // Loaded only when first needed: the wizard when "Add doctor" is pressed, the
 // map (with Leaflet) when Map is picked.
 const AddDoctorWizard = dynamic(() => import("./AddDoctorWizard"), { ssr: false });
+// Plan visit (DoctorPlanVisit.jsx): loaded only when somebody opens it, as it
+// brings the planner's own code with it.
+const DoctorPlanVisit = dynamic(() => import("./DoctorPlanVisit"), { ssr: false });
 const DoctorMapView = dynamic(() => import("./DoctorMapView"), { ssr: false, loading: () => <MapStatus kind="loading" /> });
 
 /**
@@ -136,6 +152,20 @@ const LIST_CSS = `
 .dl-chip-n{font-size:12.5px;font-weight:800;color:#1e2a5a;font-variant-numeric:tabular-nums;transition:color .2s}
 .dl-chip[aria-pressed="true"] .dl-chip-l,.dl-chip[aria-pressed="true"] .dl-chip-n{color:#fff}
 .dl-chip-sk{flex:none;height:26px;border-radius:999px}
+.dl-chip-a{font-weight:600;opacity:.7}
+.dl-chip[data-plan="ok"]{background:#effaf3;border-color:#bfe6cc}
+.dl-chip[data-plan="ok"] .dl-chip-l,.dl-chip[data-plan="ok"] .dl-chip-n{color:#166534}
+.dl-chip[data-plan="low"]{background:#f4f2ff;border-color:#dcd7fe}
+.dl-chip[data-plan="low"] .dl-chip-l,.dl-chip[data-plan="low"] .dl-chip-n{color:#432dd7}
+.dl-chip[data-plan="over"]{background:#fff7e8;border-color:#f5d9a6}
+.dl-chip[data-plan="over"] .dl-chip-l,.dl-chip[data-plan="over"] .dl-chip-n{color:#a15c07}
+.dl-chip[data-plan="zero"]{background:#fafbfd;border-style:dashed;border-color:#c5cad6}
+.dl-chip[data-plan="zero"] .dl-chip-l,.dl-chip[data-plan="zero"] .dl-chip-n{color:#8a93a6}
+.dl-chip[data-plan="flag"]{background:#fff1f1;border-color:#fecaca}
+.dl-chip[data-plan="flag"] .dl-chip-l,.dl-chip[data-plan="flag"] .dl-chip-n{color:#b91c1c}
+.dl-chip-flag{display:inline-grid;place-items:center;align-self:center;width:13px;height:13px;border-radius:50%;background:#dc2626;color:#fff;font-size:9px;font-weight:900;line-height:1}
+.dl-chip[aria-pressed="true"][data-plan]{background:#1e2a5a;border-color:#1e2a5a;border-style:solid}
+.dl-chip[aria-pressed="true"][data-plan] .dl-chip-l,.dl-chip[aria-pressed="true"][data-plan] .dl-chip-n{color:#fff}
 @media (max-width:767px){
 .dl-chips{margin:0 5px 8px}
 }
@@ -230,6 +260,23 @@ function useMedia(query) {
 // width the design's side list stands beside the map, and below the other
 // the map's count is written short.
 const MAP_SIDE_LIST_MIN = 1024;
+// DoctorTeamRail.jsx's rail widths (phone, wider screens), plus its gap.
+const RAIL_W_PHONE = 58 + 8;
+const RAIL_W_WIDE = 168 + 12;
+
+/** The team side panel around the list or map, when it is on. */
+// The A–Z bar down the right edge: off (the user, 14 Dec 2026). The letter
+// headers in the list stay.
+const LETTER_BAR = false;
+// The letter headings in the list ("A ——— 57 doctors"): off too (the user,
+// 14 Dec 2026). The list is still in A to Z order.
+const LETTER_HEADERS = false;
+// The new doctor cards in the Map view read their numbers for this many doctors.
+const MAP_METRICS_MAX = 120;
+
+function MaybeRail({ on, children, ...rest }) {
+  return on ? <DoctorTeamRail {...rest}>{children}</DoctorTeamRail> : children;
+}
 const MAP_NOTE_FULL_MIN = 640;
 
 /** An element's width in px, kept up to date (0 until it is on screen). */
@@ -375,8 +422,10 @@ const SPECIALITIES_QUERY = `query DoctorSpecialities { Specialtys(first: 500) { 
  * counts the same doctors the list would show with nothing searched or
  * filtered: the base filter written into the Doctors query itself.
  */
-async function readSpecialityCounts(conn, queryId, fieldname) {
-  const { root, base } = await readListBase(queryId);
+async function readSpecialityCounts(conn, queryId, fieldname, scopeClauses = null) {
+  const { root, base: listBase } = await readListBase(queryId);
+  // The team side panel's pick (doctorScope.js) narrows every count.
+  const base = [...listBase, ...(Array.isArray(scopeClauses) ? scopeClauses : [])];
   return cached(conn, `doctor-speciality-counts|${root}|${fieldname}|${JSON.stringify(base)}`, async () => {
     const data = await gql(conn, SPECIALITIES_QUERY);
     const names = [
@@ -405,11 +454,61 @@ async function readSpecialityCounts(conn, queryId, fieldname) {
   });
 }
 
+/**
+ * ERP's count of doctors for each of these values of one field (the Filters
+ * panel's HQ tab: the HQs of the team in view), 60 to a request.
+ */
+async function readValueCounts(conn, queryId, fieldname, names, scopeClauses = null) {
+  const { root, base: listBase } = await readListBase(queryId);
+  const base = [...listBase, ...(Array.isArray(scopeClauses) ? scopeClauses : [])];
+  return cached(conn, `doctor-value-counts|${root}|${fieldname}|${names.join(",")}|${JSON.stringify(base)}`, async () => {
+    const out = new Map();
+    for (let at = 0; at < names.length; at += 60) {
+      const part = names.slice(at, at + 60);
+      const head = part.map((_, i) => `$f${i}: [${FILTER_INPUT_TYPE}]`).join(", ");
+      const body = part.map((_, i) => `  v${i}: ${root}(first: 1, filter: $f${i}) { totalCount }`).join("\n");
+      const variables = Object.fromEntries(part.map((name, i) => [`f${i}`, [...base, { fieldname, value: name, operator: "EQ" }]]));
+      const got = await gql(conn, `query DoctorValueCounts(${head}) {\n${body}\n}`, variables);
+      part.forEach((name, i) => out.set(name, Number(got?.[`v${i}`]?.totalCount) || 0));
+    }
+    return out;
+  });
+}
+
+function useValueCounts({ enabled, erpUrl, authToken, queryId, fieldname, names, scopeClauses = null }) {
+  const scopeKey = scopeClauses ? JSON.stringify(scopeClauses) : "";
+  const namesKey = (names ?? []).join("\u0001");
+  const reqKey = enabled && namesKey && hasValue(erpUrl) && hasValue(authToken) ? [erpUrl, authToken, queryId ?? "", fieldname, namesKey, scopeKey].join("|") : "";
+  const [result, setResult] = useState({ key: "", map: null });
+  useEffect(() => {
+    if (!reqKey) return undefined;
+    let cancelled = false;
+    let conn;
+    try {
+      conn = makeConn({ url: erpUrl, token: authToken });
+    } catch {
+      return undefined;
+    }
+    readValueCounts(conn, queryId, fieldname, namesKey.split("\u0001"), scopeKey ? JSON.parse(scopeKey) : null)
+      .then((map) => {
+        if (!cancelled) setResult({ key: reqKey, map });
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ key: reqKey, map: new Map() });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reqKey, erpUrl, authToken, queryId, fieldname, namesKey, scopeKey]);
+  return result.key === reqKey && reqKey ? result.map : null;
+}
+
 /** The chips' numbers: "off" (nothing to read with), "loading", "ready" or "error". */
-function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname }) {
+function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname, scopeClauses = null }) {
+  const scopeKey = scopeClauses ? JSON.stringify(scopeClauses) : "";
   const reqKey =
     enabled && fieldname && hasValue(erpUrl) && hasValue(authToken)
-      ? [erpUrl, authToken, queryId ?? "", fieldname].join("|")
+      ? [erpUrl, authToken, queryId ?? "", fieldname, scopeKey].join("|")
       : "";
   const [result, setResult] = useState({ key: "", total: 0, items: [], failed: false });
 
@@ -423,7 +522,7 @@ function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname })
       return undefined;
     }
     let cancelled = false;
-    readSpecialityCounts(conn, queryId, fieldname)
+    readSpecialityCounts(conn, queryId, fieldname, scopeKey ? JSON.parse(scopeKey) : null)
       .then((r) => {
         if (!cancelled) setResult({ key: reqKey, total: r.total, items: r.items, failed: false });
       })
@@ -433,12 +532,49 @@ function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname })
     return () => {
       cancelled = true;
     };
-  }, [reqKey, erpUrl, authToken, queryId, fieldname]);
+  }, [reqKey, erpUrl, authToken, queryId, fieldname, scopeKey]);
 
   if (!reqKey) return { status: "off", total: 0, items: [] };
   if (result.key !== reqKey) return { status: "loading", total: 0, items: [] };
   if (result.failed) return { status: "error", total: 0, items: [] };
   return { status: "ready", total: result.total, items: result.items };
+}
+
+/**
+ * The reader's seat allotment per speciality (doctorSpecialtyPlan.js), or
+ * null while loading, for a login with no seat, or when ERP won't say. The
+ * chips then show plain counts.
+ */
+function useSpecialityPlan({ enabled, erpUrl, authToken, seat = null }) {
+  // `seat`: the person picked in the team side panel; none, the reader's own.
+  const reqKey = enabled && hasValue(erpUrl) && hasValue(authToken) ? `${erpUrl}|${authToken}|${seat ?? ""}` : "";
+  const [result, setResult] = useState({ key: "", allotment: null });
+
+  useEffect(() => {
+    if (!reqKey) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const conn = makeConn({ url: erpUrl, token: authToken });
+        const [{ resolveRequester }, plan] = await Promise.all([
+          import("./doctorSave"),
+          readSpecialtyPlan(conn),
+        ]);
+        if (seat) return planForSeat(plan, seat);
+        const me = await resolveRequester({ erpUrl, authToken });
+        return planForSeat(plan, me?.seat);
+      } catch {
+        return null;
+      }
+    })().then((allotment) => {
+      if (!cancelled) setResult({ key: reqKey, allotment });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reqKey, erpUrl, authToken, seat]);
+
+  return result.key === reqKey ? result.allotment : null;
 }
 
 /* ---------------------------------------------------------------- chips */
@@ -456,9 +592,12 @@ const formatCount = (n) => Number(n).toLocaleString("en-IN");
  * Every chip is the design's plain white one with
  * navy text, and the selected chip is dark, "All" included -- the speciality
  * colours belong to the card and the popup only. Selecting a chip scrolls it
- * into view. The design's "/plan" numbers are left out: there is no plan.
+ * into view. With a seat plan (doctorSpecialtyPlan.js) each chip reads
+ * "have/allotted", coloured by how it stands against the plan, and
+ * specialities outside the plan are flagged red.
  */
-function SpecialityChips({ status, total, items, selected, onPick }) {
+function SpecialityChips({ status, total, items: counted, allotment, selected, onPick }) {
+  const items = useMemo(() => chipsWithPlan(counted ?? EMPTY, allotment), [counted, allotment]);
   const rowRef = useRef(null);
   const revealed = useRef(undefined);
   const reduced = useMedia(REDUCED_MOTION);
@@ -534,11 +673,30 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
 
   const current = selected ? items.find((x) => x.value === selected) : null;
   const doctors = (n) => `${formatCount(n)} ${n === 1 ? "doctor" : "doctors"}`;
+  const allot = allotment?.total ?? null;
+  const ofPlan = (n, a) => (a == null ? "" : `, ${formatCount(a)} allotted`);
+  const STATE_WORDS = { over: ", over plan", low: ", below plan", zero: ", none yet", flag: ", not in the plan", ok: ", on plan" };
   const chips = [
-    { value: "", label: "All", count: total, on: !selected, aria: `All doctors: ${formatCount(total)}` },
+    {
+      value: "",
+      label: "All",
+      count: total,
+      allot,
+      state: "all",
+      on: !selected,
+      aria: `All doctors: ${formatCount(total)}${ofPlan(total, allot)}`,
+    },
     ...items.map((x) => {
       const label = specialityLabel(x.value);
-      return { value: x.value, label, count: x.count, on: selected === x.value, aria: `${label}: ${doctors(x.count)}` };
+      return {
+        value: x.value,
+        label,
+        count: x.count,
+        allot: x.allot,
+        state: x.state,
+        on: selected === x.value,
+        aria: `${label}: ${doctors(x.count)}${ofPlan(x.count, x.allot)}${STATE_WORDS[x.state] ?? ""}`,
+      };
     }),
   ];
 
@@ -553,10 +711,15 @@ function SpecialityChips({ status, total, items, selected, onPick }) {
             aria-label={c.aria}
             onClick={() => onPick(c.on || !c.value ? null : c.value)}
             className="dl-chip"
+            data-plan={c.state === "plain" || c.state === "all" ? undefined : c.state}
           >
             <span className="dl-chip-in">
+              {c.state === "flag" && <span className="dl-chip-flag" aria-hidden="true">!</span>}
               <span className="dl-chip-l">{c.label}</span>
-              <span className="dl-chip-n">{formatCount(c.count)}</span>
+              <span className="dl-chip-n">
+                {formatCount(c.count)}
+                {c.allot != null && <span className="dl-chip-a">/{formatCount(c.allot)}</span>}
+              </span>
             </span>
           </button>
         ))}
@@ -1278,6 +1441,12 @@ export default function DoctorList({
   cardClick = "preview",
   detailLabel = "Doctor detail",
   employee,
+  // Plan visit on the cards, the map and the Select bar (DoctorPlanVisit.jsx).
+  // Needs `me`, the page's layout data, for who is planning.
+  showPlanVisit = false,
+  me,
+  // Off: Plan visit runs every planner check, then "Demo – not saved".
+  savePlanToErp = false,
   erpUrl,
   authToken,
   onDoctorClick,
@@ -1293,19 +1462,29 @@ export default function DoctorList({
   showSelect = true,
   // The design's List | Map switch.
   showMapView = true,
-  // Off (the default): the Add doctor wizard and Inactivate show their success
-  // state with "Demo – not saved" and write nothing. On: the wizard sends its
-  // request and Inactivate writes an MSL Delete Request.
+  // The list engine's refresh pill ("⟳ 5 Aug, 11:25 ⌄") in the top bar, beside
+  // Download. Off by default.
+  showSync = false,
+  // On: the "Clinics & hospitals" / "Visiting card" tiles on a wider screen
+  // too. They count and filter through the A to Z list read from ERP, so that
+  // list (true A to Z) is used there as well -- without the phone's A–Z bar
+  // and letter headers. Off (the default): tiles and A to Z on a phone only.
+  tilesOnDesktop = false,
+  // Off (the default): Inactivate shows its success state with "Demo – not
+  // saved" and writes nothing. On: Inactivate writes a Doctor Delete Request
+  // (and the Add doctor wizard sends its request, as with saveClinicsToErp).
   saveToErp = false,
-  // The doctor popup's "Clinics & hospitals" only, apart from saveToErp so
-  // clinic saves can be on (app-uat) while the wizard and Inactivate stay
-  // off. On: a new clinic or hospital is saved through ERP's
-  // save_doctor_location helper. Off: "Demo – not saved".
+  // Requests for approval (ERP "Visiting Cards"), apart from saveToErp so they
+  // can be on while Inactivate stays off: the doctor popup's clinic Add / Edit
+  // and the Add doctor wizard. Nothing is written to the doctor or its Address
+  // directly. Off: "Demo – not saved".
   saveClinicsToErp = false,
   className,
 }) {
   const list = useListSlot();
   const views = useDataViews();
+  // Set below, once the panel's own choices exist: clears Issue, Tags and the sort.
+  const clearPageFilters = useRef(null);
   const inCanvas = false; // was Plasmic Studio's canvas check
   const isPhone = useMedia(PHONE);
 
@@ -1374,6 +1553,35 @@ export default function DoctorList({
 
   // --- speciality chips ---
   const filterValues = list?.preFilterValues;
+  // The team side panel's pick (DoctorTeamRail.jsx): its seats narrow the
+  // list, the map and the counts as one more filter on the doctor's seat.
+  const scope = useDoctorScope();
+  const scopedValues = useMemo(() => {
+    if (!scope?.seats?.length) return filterValues;
+    return { ...(filterValues ?? {}), [SEAT_FIELD]: scope.seats };
+  }, [filterValues, scope]);
+  // The side panel's To plan / Planned / Visited (doctorStatus.js): one more
+  // clause on the list, the map and the counts, once the month has loaded.
+  const monthStatus = useDoctorStatus();
+  const stClause = useMemo(() => statusClause(monthStatus.status, monthStatus.sets), [monthStatus.status, monthStatus.sets]);
+  // The Filters and sort panel's HQ tab (doctorFilters.js): one more clause,
+  // like the status, on the list, the map and the speciality counts.
+  const hqs = useDoctorHq();
+  const hqC = useMemo(() => hqClause(hqs), [hqs]);
+  useEffect(() => () => setDoctorHq([]), []);
+  const statusMore = useMemo(() => {
+    const c = [...(stClause ? [stClause] : []), ...(hqC ? [hqC] : [])];
+    return c.length ? c : undefined;
+  }, [stClause, hqC]);
+  const countClauses = useMemo(() => {
+    const c = [...(scope?.clauses ?? []), ...(stClause ? [stClause] : []), ...(hqC ? [hqC] : [])];
+    return c.length ? c : null;
+  }, [scope, stClause, hqC]);
+  // The HQ tab's own counts: the team and status, not the HQ picked.
+  const hqCountClauses = useMemo(() => {
+    const c = [...(scope?.clauses ?? []), ...(stClause ? [stClause] : [])];
+    return c.length ? c : null;
+  }, [scope, stClause]);
   const applyFilterValues = list?.applyFilterValues;
   const queryId = typeof list?.dataSource === "string" ? list.dataSource : "";
   const chipsOn = showChips && fromList && typeof applyFilterValues === "function";
@@ -1383,7 +1591,9 @@ export default function DoctorList({
     authToken,
     queryId,
     fieldname: toFilterFieldname(specKey),
+    scopeClauses: countClauses,
   });
+  const allotment = useSpecialityPlan({ enabled: chipsOn, erpUrl, authToken, seat: scope?.seat ?? null });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
   // One speciality picked: its chip is on. Several (picked in the panel): none is.
   const chipSelected = specPicked.length === 1 ? String(specPicked[0]) : specPicked.length === 0 ? null : "\u0000";
@@ -1399,13 +1609,15 @@ export default function DoctorList({
   const term = String(views?.serverOps?.inputTerm || list?.searchTerm || "");
   const tableFiltersOn = Object.values(list?.filters ?? {}).some((f) => hasValue(f?.value));
   const panelFiltersOn = Object.values(filterValues ?? {}).some(hasValue);
-  const canClear = term.trim() !== "" || tableFiltersOn || panelFiltersOn;
+  const canClear = term.trim() !== "" || tableFiltersOn || panelFiltersOn || hqs.length > 0;
 
   const clear = () => {
     // The search box: in server-search mode the term lives in the provider,
     // otherwise in the engine. Clearing one that is already empty is a no-op.
     views?.serverOps?.setTerm?.("");
     list?.setSearchTerm?.("");
+    setDoctorHq([]);
+    clearPageFilters.current?.();
     if (tableFiltersOn) list?.clearAllFilters?.();
     // The Filter / Sort panel's choices (and the chips): cleared the way the
     // panel's own Clear does, leaving the order as it is. A list engine
@@ -1483,7 +1695,7 @@ export default function DoctorList({
   const azMode =
     fromList &&
     !inCanvas &&
-    isPhone &&
+    (isPhone || Boolean(tilesOnDesktop)) &&
     Boolean(sortByName) &&
     nameAscending &&
     hasValue(erpUrl) &&
@@ -1496,6 +1708,7 @@ export default function DoctorList({
   // "address created" flag is 0. Visiting card: ERP has no field for it yet,
   // so every doctor is missing one and the list stays as it is.
   const [gap, setGap] = useState("");
+  const dropPlanCard = useRef(null); // clears a plan card's filter (set below, once it is known)
   const tilesOn = topOn && azMode && Boolean(showTiles);
   const gapNow = tilesOn ? gap : "";
   const [toastNode, flash] = useToast();
@@ -1505,10 +1718,11 @@ export default function DoctorList({
     erpUrl,
     authToken,
     queryId,
-    filterValues,
+    filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
     extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    more: statusMore,
   });
   const azSession = az.session ?? 0;
 
@@ -1526,6 +1740,9 @@ export default function DoctorList({
       return;
     }
     setGap(on ? "" : r.k);
+    // The action bar filters one card at a time: picking this one drops a
+    // To remove / To add / Fine card's filter.
+    if (!on) dropPlanCard.current?.();
   };
 
   // --- List | Map (DoctorMapView.jsx) ---
@@ -1534,15 +1751,73 @@ export default function DoctorList({
   const mapOn = mapAllowed && view === "map";
   const listRef = useRef(null);
   const listWidth = useWidthOf(listRef);
-  const mapWide = listWidth >= MAP_SIDE_LIST_MIN;
+  // The team side panel and the new card need ERP; Studio's canvas and rows
+  // handed in keep the plain list.
+  const teamOn = !inCanvas && !ownRows && hasValue(erpUrl) && hasValue(authToken) && queryId !== "";
+  const railWide = !isPhone;
+  const railW = teamOn ? (railWide ? RAIL_W_WIDE : RAIL_W_PHONE) : 0;
+  const mapWide = listWidth - railW >= MAP_SIDE_LIST_MIN;
+
+  // --- the Filters and sort panel (DoctorFilterBar.jsx) ---
+  // Issue and Tags and the sort are the page's own; HQ is doctorFilters.js;
+  // Speciality is the list's own filter (the chips' old one).
+  const [issues, setIssues] = useState([]);
+  const [tagsPicked, setTagsPicked] = useState([]);
+  const [sortKey, setSortKey] = useState(DEFAULT_SORT);
+  const [panelTab, setPanelTab] = useState(null); // the tab it opened on, or null
+  const [warm, setWarm] = useState(false); // the Issue tab is open: read its counts
+  const filtersOn = teamOn;
+  // Tags (DoctorTagAsk.jsx, on this device for now): the doctors are read
+  // whole, then kept if they carry a picked tag.
+  const tagsOn = filtersOn && !mapOn && tagsPicked.length > 0;
+  // An Issue or an ROI sort needs every doctor's numbers (doctorRanked.js):
+  // the doctors (up to 1,000) are read in name order, then their numbers.
+  const rankOn = filtersOn && !mapOn && needsNumbers(sortKey, issues);
+  const rankFields = useMemo(
+    () => ({ nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
+    [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
+  );
+  const rankRead = useMapDoctors({
+    enabled: rankOn || tagsOn || (warm && filtersOn),
+    erpUrl,
+    authToken,
+    queryId,
+    filterValues: scopedValues,
+    term: boxTerm,
+    searchFields: ops?.searchableFields,
+    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    fields: rankFields,
+    more: statusMore,
+    located: false,
+  });
+  const rankCodes = useMemo(() => rankRead.rows.map((r) => String(r?.name ?? "")).filter(Boolean), [rankRead.rows]);
+  const ranked = useRankedMetrics({ enabled: (rankOn || warm) && rankRead.status === "ready", erpUrl, authToken, codes: rankCodes });
+  const tagStoreNow = useTagStore();
+  const rankList = useMemo(() => {
+    const tagged = (row) => !tagsOn || hasAnyTag(tagStoreNow, String(row?.name ?? ""), tagsPicked);
+    if (tagsOn && !rankOn) {
+      if (rankRead.status !== "ready") return null;
+      return rankRead.rows.filter(tagged).map((row) => ({ row, key: String(row?.name ?? ""), letter: "" }));
+    }
+    if (!rankOn || rankRead.status !== "ready" || ranked.status !== "ready") return null;
+    const items = rankRead.rows
+      .map((row, i) => ({ row, key: String(row?.name ?? ""), i, m: ranked.map.get(String(row?.name ?? "")) }))
+      .filter((x) => x.key && passesIssues(x.m, issues) && tagged(x.row));
+    items.sort(sorter(sortKey));
+    return items.map((x) => ({ row: x.row, key: x.key, letter: "" }));
+  }, [tagsOn, tagsPicked, tagStoreNow, rankOn, rankRead.status, rankRead.rows, ranked.status, ranked.map, issues, sortKey]);
+  const rankFailed = (rankOn && (rankRead.status === "error" || ranked.status === "error")) || (tagsOn && rankRead.status === "error");
+  const rankWaiting = (rankOn || tagsOn) && !rankList && !rankFailed;
   // The doctor whose popup the map's "View details" opened.
   const [mapPeek, setMapPeek] = useState(null);
 
   // The design's letter headers and A–Z bar: once there are 20 doctors or
   // more (ERP's count for the search and filters, when it has come).
-  const lettersOn = showLetterBar && azMode && !mapOn && (az.counts?.total ?? az.entries.length) >= AZ_MIN_ROWS;
+  const lettersOn = LETTER_HEADERS && showLetterBar && azMode && isPhone && !mapOn && !rankOn && !tagsOn && (az.counts?.total ?? az.entries.length) >= AZ_MIN_ROWS;
 
   const groups = useMemo(() => {
+    if (rankList) return [{ letter: "", entries: rankList }];
+    if (rankOn) return [{ letter: "", entries: [] }];
     if (!azMode) return [{ letter: "", entries: rows.map((row, i) => ({ row, key: keys[i] })) }];
     const entries = az.entries.map((e) => ({ row: e.row, key: e.code, letter: e.letter }));
     if (!lettersOn) return [{ letter: "", entries }];
@@ -1553,7 +1828,7 @@ export default function DoctorList({
       else out.push({ letter: e.letter, entries: [e] });
     });
     return out;
-  }, [azMode, lettersOn, az.entries, rows, keys]);
+  }, [rankList, rankOn, azMode, lettersOn, az.entries, rows, keys]);
   const shownCount = groups.reduce((n, g) => n + g.entries.length, 0);
 
   // --- Select & Inactivate (the design's Select mode; DoctorInactivate.jsx) ---
@@ -1562,12 +1837,73 @@ export default function DoctorList({
     () => ({ nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
     [nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField],
   );
-  const sel = useSelection({ shown: shownEntries, fields: selFields, erpUrl, authToken, saveToErp, flash });
+  // --- Plan visit (DoctorPlanVisit.jsx) ---
+  const planOn = Boolean(showPlanVisit && me?.employee);
+  const [planFor, setPlanFor] = useState(null); // [{ code, name, speciality }] while open
+  const [planned, setPlanned] = useState(() => new Map()); // code -> "Fri 12"
+  const planRow = useCallback(
+    (row) => {
+      const d = deriveDoctor(row, selFields);
+      if (d.code) setPlanFor([{ code: d.code, name: d.rawName || d.name || d.code, speciality: d.speciality || "" }]);
+    },
+    [selFields],
+  );
+  const planPicked = useCallback((list) => {
+    const docs = list.filter((d) => d?.code).map((d) => ({ code: d.code, name: d.name || d.code, speciality: d.speciality || "" }));
+    if (docs.length) setPlanFor(docs);
+  }, []);
+  const planDone = useCallback((codes, day) => {
+    const label = day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric" });
+    setPlanned((m) => {
+      const next = new Map(m);
+      codes.forEach((c) => next.set(String(c), label));
+      return next;
+    });
+  }, []);
+
+  // The doctors the map shows (DoctorMapView reports them), so "Select all"
+  // in map view ticks the map's doctors.
+  const [mapShown, setMapShown] = useState([]);
+  // Who each doctor's BE is: the team's names (doctorTeam.js, read once).
+  const [team, setTeam] = useState(null);
+  useEffect(() => {
+    if (!teamOn) return undefined;
+    let alive = true;
+    loadTeam({ erpUrl, authToken })
+      .then((t) => { if (alive) setTeam(t); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [teamOn, erpUrl, authToken]);
+  // A manager (someone with a team under them, or the top of the tree) gets
+  // Tag and Ask to plan in the Select bar.
+  const manager = Boolean(team && (!team.root || (team.children.get(team.root) ?? []).length > 0));
+  const tagStore = useTagStore();
+  // Read the doctors' tags from ERP ("Doctor Tag"), as the reader: who tags,
+  // who marks done, and the tags that closed by themselves (DoctorTagAsk.jsx).
+  useEffect(() => {
+    if (!erpUrl || !authToken) return undefined;
+    let alive = true;
+    import("./doctorSave")
+      .then(({ resolveRequester }) => resolveRequester({ erpUrl, authToken }))
+      .catch(() => null)
+      .then((r) => {
+        if (!alive) return;
+        startTags({
+          erpUrl,
+          authToken,
+          me: { email: r?.email || "", name: r?.name || "", seat: r?.seat || "", employee: me?.employee || team?.employeeOf?.(r?.seat) || "" },
+        });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [erpUrl, authToken, me?.employee, team]);
+  const sel = useSelection({ shown: mapOn ? mapShown : shownEntries, fields: selFields, erpUrl, authToken, saveToErp, flash, onPlan: planOn ? planPicked : undefined, light: mapOn, team, manager: teamOn && manager });
   const selectAllowed = topOn && Boolean(showSelect);
-  const selectOn = selectAllowed && !mapOn;
+  // Select works in both views; the ticks stay when the view changes.
+  const selectOn = selectAllowed;
   const pickView = (v) => {
-    if (v === "map") sel.stop();
-    else setMapPeek(null);
+    if (v !== "map") setMapPeek(null);
     setView(v);
   };
 
@@ -1581,11 +1917,12 @@ export default function DoctorList({
     erpUrl,
     authToken,
     queryId,
-    filterValues,
+    filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
     extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
     fields: selFields,
+    more: statusMore,
   });
   const mapRows = mapFromErp ? mapData.rows : rows;
   // "1,000 of 30,293 shown" beside List | Map, once the map's doctors are in.
@@ -1600,6 +1937,9 @@ export default function DoctorList({
   // only after the ABM approves, so it says the request was sent instead.
   const addOn = topOn && Boolean(showAddDoctor);
   const [wizardOpen, setWizardOpen] = useState(false);
+  // The + menu's Plan visit: the planner's own form (DoctorPlannerVisit).
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const closePlanner = useCallback(() => setPlannerOpen(false), []);
   const addedRef = useRef([]);
   const openWizard = () => {
     addedRef.current = [];
@@ -1679,7 +2019,7 @@ export default function DoctorList({
   // Mode "Button") -- with "Scroll" the engine's own loader does it.
   const paging = views?.paging;
   const engineLoads =
-    fromList && !azMode && paging?.enabled === true && paging?.mode === "button" && typeof paging?.loadMore === "function";
+    fromList && !azMode && !rankOn && !tagsOn && paging?.enabled === true && paging?.mode === "button" && typeof paging?.loadMore === "function";
   const inHand = rawRows.length;
   const serverTotal = ops?.available ? (ops.term ? ops.matchCount : ops.totalCount) : null;
   const narrowed = clientTerm.trim() !== "" || Object.keys(list?.filters ?? {}).length > 0;
@@ -1707,7 +2047,7 @@ export default function DoctorList({
   // A to Z: the next page whenever the end of the list is on screen (or near).
   const azShown = azMode ? az.entries.length : 0;
   useLoadWhileEndShows(
-    azMode && !mapOn && az.status === "ready" && azShown > 0 && !az.done && !az.failed,
+    azMode && !mapOn && !rankOn && !tagsOn && az.status === "ready" && azShown > 0 && !az.done && !az.failed,
     endRef,
     az.loadMore,
     `${azSession}|${azShown}|${az.busy ? 1 : 0}`,
@@ -1719,6 +2059,63 @@ export default function DoctorList({
 
   // Dropped in Studio outside a list, with no rows bound: say where it goes.
   // On a live page it draws nothing rather than a misleading empty list.
+  const beOf = useCallback(
+    (seatList) => {
+      if (!team || !Array.isArray(seatList)) return null;
+      const seats = seatList.filter(Boolean);
+      const inScope = scope?.seats?.length ? seats.filter((x) => scope.seats.includes(x)) : seats;
+      const pool = inScope.length ? inScope : seats;
+      const be = pool.find((x) => team.isBe(x)) ?? pool[0];
+      const name = be ? team.nameOf(be) : null;
+      return name ? { name } : null;
+    },
+    [team, scope],
+  );
+  const readBase = useCallback(() => readListBase(queryId), [queryId]);
+  // ROI, support, first support and the last 3 visits, for the cards shown.
+  // In the Map view: the map's doctors, nearest first, the first 120 of them.
+  const cardCodes = useMemo(
+    () => (mapOn ? mapShown.slice(0, MAP_METRICS_MAX).map((e) => String(e.key)) : shownEntries.map((e) => String(e.key))),
+    [mapOn, mapShown, shownEntries],
+  );
+  const cardMetrics = useCardMetrics({ enabled: teamOn && (mapOn || !rankOn), erpUrl, authToken, codes: cardCodes });
+  const metricsOfKey = (k) => (rankOn && !mapOn ? ranked.map.get(k) : cardMetrics.get(k));
+  const mapMetricsOf = useCallback((k) => cardMetrics.get(String(k)), [cardMetrics]);
+  clearPageFilters.current = () => {
+    setIssues([]);
+    setTagsPicked([]);
+    setSortKey(DEFAULT_SORT);
+  };
+  // The Issue tab's counts: the doctors in view with each issue, once every
+  // doctor's numbers are in.
+  const issueCounts = useMemo(() => {
+    if (ranked.status !== "ready") return null;
+    const by = Object.fromEntries(ISSUES.map((x) => [x.key, 0]));
+    rankRead.rows.forEach((row) => {
+      const m = ranked.map.get(String(row?.name ?? ""));
+      new Set((m?.issues ?? []).map((x) => x.kind)).forEach((k) => {
+        if (k in by) by[k] += 1;
+      });
+    });
+    return by;
+  }, [ranked.status, ranked.map, rankRead.rows]);
+
+  // The HQ tab: the HQs of the seats in view, with ERP's count of each.
+  const hqNames = useMemo(() => {
+    if (!team) return EMPTY;
+    const seats = scope?.seats?.length ? scope.seats : team.allSeats?.() ?? [];
+    return [...new Set([...seats.map((x) => team.hqOf?.(x)).filter(Boolean), ...hqs])].sort();
+  }, [team, scope, hqs]);
+  const hqCounts = useValueCounts({
+    enabled: filtersOn && panelTab != null,
+    erpUrl,
+    authToken,
+    queryId,
+    fieldname: HQ_FIELD,
+    names: hqNames,
+    scopeClauses: hqCountClauses,
+  });
+
   if (!ownRows && !list) {
     if (!inCanvas) return null;
     return (
@@ -1735,24 +2132,204 @@ export default function DoctorList({
   // The grey cards until the first doctors are in; "No doctor found" only
   // once a read has finished with none.
   const azLoading = az.status === "loading" || az.busy;
-  const busy = azMode ? azLoading : engineBusy || waiting;
+  const busy = rankWaiting ? true : rankOn || tagsOn ? false : azMode ? azLoading : engineBusy || waiting;
   const showSkeleton = shownCount === 0 && busy;
-  const showError = azMode && !showSkeleton && (az.status === "error" || (az.failed && shownCount === 0));
+  const showError = rankOn ? rankFailed : !tagsOn && azMode && !showSkeleton && (az.status === "error" || (az.failed && shownCount === 0));
   const showEmpty = shownCount === 0 && !showSkeleton && !showError;
   // Grey cards under the list while its next page is on its way.
   const loadingMore =
     shownCount > 0 &&
-    (azMode ? az.busy : engineLoads && engineBusy && Number(paging?.fetchSize) > inHand);
+    !rankOn && !tagsOn && (azMode ? az.busy : engineLoads && engineBusy && Number(paging?.fetchSize) > inHand);
 
   const chips = chipsOn ? (
     <SpecialityChips
       status={counts.status}
       total={counts.total}
       items={counts.items}
+      allotment={allotment}
       selected={chipSelected}
       onPick={pickChip}
     />
   ) : null;
+
+  // --- the action bar (DoctorListTop ActionBar): the ring, the doctors
+  // outside the template, and what is filtering the list now ---
+  // (no hook here: an early return sits above; the sum is cheap)
+  const planChips = chipsOn ? chipsWithPlan(counts.items ?? EMPTY, allotment) : EMPTY;
+  const flagCount = planChips.reduce((a, x) => a + (x.state === "flag" ? Number(x.count) || 0 : 0), 0);
+  const ring = chipsOn && counts.status === "ready" && allotment?.total ? { have: counts.total, n: allotment.total } : null;
+  const chipNow = chipSelected && chipSelected !== "\u0000" ? planChips.find((x) => x.value === chipSelected) : null;
+  const activeNow = chipNow
+    ? {
+        label: `${specialityLabel(chipNow.value)} ${formatCount(chipNow.count)}${chipNow.allot != null ? `/${formatCount(chipNow.allot)}` : ""}`,
+        onClear: () => pickChip(null),
+      }
+    : gapNow
+      ? { label: gapNow === "pl" ? "No clinic" : "No visiting card", onClear: () => setGap("") }
+      : null;
+  const actionOn = tilesOn || chipsOn;
+  // The To remove / To add / Fine cards (DoctorListTop planGroups): tapping
+  // one filters the list to its specialities that have doctors.
+  const planNow = chipsOn && allotment && counts.status === "ready" ? planGroups(planChips) : null;
+  const planValues = (k) => (planNow?.[k]?.specs ?? []).filter((x) => (Number(x.count) || 0) > 0).map((x) => x.value);
+  const planOnKey = planNow
+    ? ["remove", "add", "fine"].find((k) => {
+        const v = planValues(k);
+        return v.length > 0 && v.length === specPicked.length && v.every((x) => specPicked.includes(x));
+      }) ?? ""
+    : "";
+
+  // --- the filter row and the Filters and sort panel ---
+  const specOf = (v) => specialityLabel(v);
+  const issueLabel = (k) => ISSUES.find((x) => x.key === k)?.label ?? k;
+  const tagLabel = (k) => allTags(tagStore).find((x) => x.key === k)?.label ?? k;
+  const sortLabel = (k) => SORTS.find((x) => x.key === k)?.label ?? k;
+  const setSpecs = (list) => {
+    if (typeof applyFilterValues !== "function") return;
+    const next = { ...(filterValues ?? {}) };
+    if (list.length) next[specKey] = list;
+    else delete next[specKey];
+    applyFilterValues(next);
+  };
+  const tapPlan = (k) => {
+    setSpecs(planOnKey === k ? [] : planValues(k));
+    if (planOnKey !== k) setGap(""); // one action bar card at a time
+  };
+  dropPlanCard.current = planOnKey ? () => setSpecs([]) : null;
+  const active = filtersOn
+    ? [
+        ...hqs.map((v) => ({ key: `hq:${v}`, label: v, onDrop: () => setDoctorHq(hqs.filter((x) => x !== v)) })),
+        ...issues.map((v) => ({ key: `is:${v}`, label: issueLabel(v), onDrop: () => setIssues((l) => l.filter((x) => x !== v)) })),
+        ...tagsPicked.map((v) => ({ key: `tg:${v}`, label: tagLabel(v), onDrop: () => setTagsPicked((l) => l.filter((x) => x !== v)) })),
+        ...specPicked.map((v) => ({ key: `sp:${v}`, label: specOf(v), onDrop: () => setSpecs(specPicked.filter((x) => x !== v)) })),
+        ...(sortKey !== DEFAULT_SORT ? [{ key: "sort", label: sortLabel(sortKey), onDrop: () => setSortKey(DEFAULT_SORT) }] : []),
+        // A Clinics / Visiting card tile tapped in the action bar.
+        ...(gapNow ? [{ key: `gap:${gapNow}`, label: gapNow === "pl" ? "No clinic" : "No visiting card", onDrop: () => setGap("") }] : []),
+      ]
+    : EMPTY;
+  const clearFilters = () => {
+    setDoctorHq([]);
+    setIssues([]);
+    setTagsPicked([]);
+    setSortKey(DEFAULT_SORT);
+    setGap("");
+    if (specPicked.length) setSpecs([]);
+  };
+  const readingNote =
+    ranked.status === "loading"
+      ? `Reading ROI and visits: ${ranked.done.toLocaleString("en-IN")} of ${ranked.total.toLocaleString("en-IN")} doctors…`
+      : rankRead.status === "loading"
+        ? "Reading the doctors…"
+        : null;
+  const panelGroups = [
+    { key: "sort", label: "Sort by", kind: "radio", options: SORTS.map((x) => ({ value: x.key, label: x.label })) },
+    {
+      key: "hq",
+      label: "HQ",
+      kind: "check",
+      empty: team ? "No HQ in this team." : "Loading the team's HQs…",
+      options: hqNames.map((v) => ({ value: v, label: v, n: hqCounts ? (hqCounts.get(v) ?? 0).toLocaleString("en-IN") : "…" })),
+    },
+    {
+      key: "issue",
+      label: "Issue",
+      kind: "check",
+      note: issueCounts ? null : readingNote ?? "Counts load with every doctor's ROI and visits.",
+      options: ISSUES.map((x) => ({ value: x.key, label: x.label, n: issueCounts ? issueCounts[x.key].toLocaleString("en-IN") : "…" })),
+    },
+    {
+      key: "tags",
+      label: "Tags",
+      kind: "check",
+      note: tagStore.mode === "erp" ? null : tagStore.mode === "offline" ? tagStore.error : "Tags are saved on this device: this ERP has no “Doctor Tag” yet.",
+      top: <TagReview flash={flash} />,
+      options: allTags(tagStore).map((x) => ({ value: x.key, label: x.label, n: String(countTag(tagStore, x.key)) })),
+    },
+    {
+      key: "spec",
+      label: "Speciality",
+      kind: "check",
+      empty: counts.status === "loading" ? "Loading specialities…" : "No speciality in this list.",
+      options: planChips.map((x) => ({
+        value: x.value,
+        label: specOf(x.value),
+        n: x.allot != null ? `${formatCount(x.count)} / ${formatCount(x.allot)}` : formatCount(x.count),
+        sub: x.state === "flag" ? "Not in plan" : x.state === "over" ? "Over plan" : x.state === "low" || x.state === "zero" ? "Below plan" : null,
+        subTone: x.state === "flag" ? "#b42318" : x.state === "over" ? "#b45309" : "#6b7280",
+      })),
+    },
+  ];
+  const panelApplied = { sort: sortKey, hq: hqs, issue: issues, tags: tagsPicked, spec: specPicked };
+  const countFor = (d) => {
+    if (d.tags.length) {
+      if (rankRead.status !== "ready" || !sameList(d.hq, hqs) || !sameList(d.spec, specPicked) || d.issue.length) return null;
+      return rankRead.rows.filter((row) => hasAnyTag(tagStore, String(row?.name ?? ""), d.tags)).length;
+    }
+    const sameHq = sameList(d.hq, hqs);
+    const sameSpec = sameList(d.spec, specPicked);
+    if (d.issue.length) {
+      if (!sameHq || !sameSpec || !issueCounts) return null;
+      return rankRead.rows.filter((row) => passesIssues(ranked.map.get(String(row?.name ?? "")), d.issue)).length;
+    }
+    if (sameHq) {
+      if (counts.status !== "ready") return null;
+      if (!d.spec.length) return counts.total;
+      return (counts.items ?? []).filter((x) => d.spec.includes(x.value)).reduce((n, x) => n + x.count, 0);
+    }
+    if (!d.spec.length && specPicked.length === 0 && hqCounts) {
+      if (!d.hq.length) return counts.status === "ready" && !hqs.length ? counts.total : null;
+      return d.hq.reduce((n, v) => n + (hqCounts.get(v) ?? 0), 0);
+    }
+    return null;
+  };
+  const applyPanel = (d) => {
+    setSortKey(d.sort || DEFAULT_SORT);
+    setIssues(d.issue ?? []);
+    setTagsPicked(d.tags ?? []);
+    setDoctorHq(d.hq ?? []);
+    if (!sameList(d.spec, specPicked)) setSpecs(d.spec ?? []);
+    setPanelTab(null);
+    setWarm(false);
+    if (typeof document !== "undefined") document.getElementById("dfb-chip-filters")?.focus();
+  };
+  const closePanel = () => {
+    setPanelTab(null);
+    setWarm(false);
+  };
+  const filterRow = filtersOn ? (
+    <FilterToolbar
+      confirm={toConfirmCount(tagStore)}
+      count={hqs.length + issues.length + tagsPicked.length + specPicked.length + (sortKey !== DEFAULT_SORT ? 1 : 0) + (gapNow ? 1 : 0)}
+      active={active}
+      onOpen={setPanelTab}
+      onClearAll={clearFilters}
+      tabs={[
+        { key: "hq", label: "HQ" },
+        { key: "issue", label: "Issue" },
+        { key: "tags", label: "Tags" },
+        { key: "spec", label: "Speciality" },
+        { key: "sort", label: "Sort" },
+      ]}
+    />
+  ) : null;
+  // Sorted or narrowed by the numbers: say so, and how far the read got.
+  // "N doctors" above the cards: ERP's count when it has one, else what is
+  // loaded (with a "+" while more pages may follow).
+  const listTotal = rankList
+    ? rankList.length
+    : azMode
+      ? Number.isFinite(az.counts?.total) ? az.counts.total : az.done ? az.entries.length : null
+      : Number.isFinite(serverTotal) ? serverTotal : engineMore ? null : inHand;
+  const countLine =
+    listTotal != null
+      ? `${listTotal.toLocaleString("en-IN")} ${listTotal === 1 ? "doctor" : "doctors"}`
+      : shownCount > 0
+        ? `${shownCount.toLocaleString("en-IN")}+ doctors`
+        : "";
+  const rankNote =
+    rankOn && rankList && rankRead.total > rankRead.rows.length
+      ? `Sorted the first ${rankRead.rows.length.toLocaleString("en-IN")} of ${rankRead.total.toLocaleString("en-IN")} doctors. Pick a person on the left to narrow the list.`
+      : null;
 
   const cardProps = {
     nameField,
@@ -1789,6 +2366,8 @@ export default function DoctorList({
       data={e.row}
       {...cardProps}
       selected={selectedCode != null && selectedCode !== "" && e.key === String(selectedCode)}
+      {...(teamOn ? { planCard: true, metrics: metricsOfKey(String(e.key)), beOf } : null)}
+      {...(planOn ? { onPlanVisit: planRow, plannedLabel: planned.get(String(e.key)) || "" } : null)}
       {...(selectOn
         ? {
             selecting: sel.selecting,
@@ -1807,6 +2386,7 @@ export default function DoctorList({
   // hidden, so the top bar carries it, right of the filter button. Same ERP
   // endpoint and token as the list; empty ones fall back to the button's own
   // defaults.
+  const sync = topOn && showSync ? <SyncPill /> : null;
   const download = topOn ? <DoctorListDownload erpUrl={erpUrl || undefined} authToken={authToken || undefined} /> : null;
 
   return (
@@ -1821,48 +2401,154 @@ export default function DoctorList({
       {topOn ? <TopStyles /> : null}
 
       {topOn ? (
-        // The design puts the chips in the white top area, under the search.
+        // The white top area: the search row, then the action bar (the
+        // progress card and the speciality chips, opened from one row).
         <TopBar
           term={boxTerm}
           onTerm={setBoxTerm}
           applied={appliedCount}
-          onOpenFilter={panelOn ? openPanel : null}
+          onOpenFilter={panelOn && !filtersOn ? openPanel : null}
+          // Add doctor sits where Download was (the user, 2026-12-14); Download removed.
           onAddDoctor={addOn ? openWizard : null}
-          download={download}
-          tiles={tilesOn ? <ProgressTiles rows={tileRows} gap={gapNow} onTap={tapTile} /> : null}
-        >
-          {chips}
-        </TopBar>
-      ) : (
+          sync={sync}
+          download={null}
+          above={
+            actionOn ? (
+            <ActionBar
+              rows={tilesOn ? tileRows : null}
+              gap={gapNow}
+              onTapTile={tapTile}
+              ring={ring}
+              flag={flagCount}
+              plan={planNow}
+              planOn={planOnKey}
+              onTapPlan={tapPlan}
+              active={filtersOn ? null : activeNow}
+            >
+              {filtersOn ? null : chips}
+            </ActionBar>
+            ) : null
+          }
+        />
+      ) : filtersOn ? null : (
         chips
       )}
-      {mapAllowed || selectAllowed ? (
+      {!filtersOn && (mapAllowed || selectAllowed) ? (
         <ViewRow
           view={mapOn ? "map" : "list"}
           onView={mapAllowed ? pickView : null}
           selecting={sel.selecting}
           onToggleSelect={selectAllowed ? sel.toggleSelecting : null}
+          allOn={sel.allOn}
+          onSelectAll={sel.selectAll}
           note={mapNote}
         />
       ) : null}
       {toastNode}
-      {wizardOpen ? (
-        <AddDoctorWizard open onClose={closeWizard} saveToErp={Boolean(saveToErp)} erpUrl={erpUrl} authToken={authToken} onSaved={doctorSaved} />
+      {filtersOn ? (
+        <FilterPanel
+          open={panelTab != null}
+          tab={panelTab ?? "sort"}
+          groups={panelGroups}
+          applied={panelApplied}
+          defaults={{ sort: DEFAULT_SORT }}
+          countFor={countFor}
+          onTab={(k) => {
+            if (k === "issue") setWarm(true);
+          }}
+          onApply={applyPanel}
+          onClose={closePanel}
+          wide={!isPhone}
+        />
       ) : null}
-      {mapOn && mapPeek ? <DoctorPopup data={mapPeek} {...cardProps} onClose={() => setMapPeek(null)} /> : null}
+      {/* The + button (DoctorFab) is gone (the user, 14 Dec 2026): Add doctor
+          is beside the search box. */}
+      {plannerOpen ? (
+        <DoctorPlannerVisit erpUrl={erpUrl} authToken={authToken} me={me} onClose={closePlanner} />
+      ) : null}
+      {wizardOpen ? (
+        <AddDoctorWizard open onClose={closeWizard} saveToErp={Boolean(saveToErp || saveClinicsToErp)}erpUrl={erpUrl} authToken={authToken} onSaved={doctorSaved} />
+      ) : null}
+      {planOn && planFor ? (
+        <DoctorPlanVisit
+          doctors={planFor}
+          erpUrl={erpUrl}
+          authToken={authToken}
+          me={me}
+          saveOn={savePlanToErp}
+          light={mapOn}
+          flash={flash}
+          onClose={() => setPlanFor(null)}
+          onDone={(codes, day) => {
+            planDone(codes, day);
+            if (sel.selecting) sel.stop();
+          }}
+        />
+      ) : null}
+      {mapOn && mapPeek ? (
+        <DoctorPopup
+          data={mapPeek}
+          {...cardProps}
+          {...(teamOn ? { planFace: true, metrics: mapMetricsOf(String(mapPeek?.[codeField] ?? mapPeek?.name ?? "")) } : null)}
+          onClose={() => setMapPeek(null)}
+        />
+      ) : null}
 
+      {filtersOn ? <FilterStyles /> : null}
+      <TagInfoHost flash={flash} />
+      <MaybeRail
+        on={teamOn}
+        erpUrl={erpUrl}
+        authToken={authToken}
+        readBase={readBase}
+        wide={railWide}
+        head={mapAllowed ? <ViewToggle view={mapOn ? "map" : "list"} onView={pickView} /> : null}
+        toolbar={filterRow}
+      >
       {mapOn ? (
         <div style={{ margin: "0 5px" }}>
+          {filtersOn && mapNote ? <div style={{ padding: "6px 4px 2px" }}>{mapNote}</div> : null}
           {mapFromErp && mapData.status !== "ready" ? (
             <MapStatus kind={mapData.status === "error" ? "error" : "loading"} onRetry={mapData.retry} wide={mapWide} />
           ) : mapRows.length === 0 ? (
             <MapStatus kind="empty" wide={mapWide} />
           ) : (
-            <DoctorMapView doctors={mapRows} onOpenDoctor={setMapPeek} wide={mapWide} />
+            <DoctorMapView
+              doctors={mapRows}
+              onOpenDoctor={setMapPeek}
+              onPlanVisit={planOn ? planRow : undefined}
+              planned={planOn ? planned : undefined}
+              wide={mapWide}
+              selecting={selectOn && sel.selecting}
+              picked={sel.picked}
+              onTick={selectOn ? sel.toggle : undefined}
+              onLongPress={selectOn ? sel.longPress : undefined}
+              onShown={setMapShown}
+              metricsOf={teamOn ? mapMetricsOf : null}
+            />
           )}
         </div>
       ) : (
       <div ref={bodyRef}>
+      {rankWaiting && readingNote ? (
+        <p role="status" style={{ margin: "10px 10px 2px", fontSize: 12.5, lineHeight: "17px", color: "#475467" }}>{readingNote}</p>
+      ) : null}
+      {rankNote ? <p style={{ margin: "10px 10px 2px", fontSize: 12, lineHeight: "16px", color: "#6b7280" }}>{rankNote}</p> : null}
+      {!showSkeleton && !showError && countLine ? (
+        <div style={{ margin: "6px 12px 2px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32 }}>
+          <p aria-live="polite" style={{ margin: 0, fontSize: 12, lineHeight: "16px", fontWeight: 600, color: "#475467" }}>{countLine}</p>
+          {/* Select all ticks every doctor shown (and starts Select mode); once all are ticked it reads Clear all. */}
+          {selectOn ? (
+            <button
+              type="button"
+              onClick={sel.selectAll}
+              style={{ flex: "none", height: 32, padding: "0 4px", border: 0, background: "none", color: "#1a4fd6", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
+            >
+              {sel.allOn ? "Clear all" : "Select all"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {showSkeleton ? (
         <div role="status">
           <span className="sr-only">Loading doctors…</span>
@@ -1879,7 +2565,7 @@ export default function DoctorList({
           <div className="flex w-full flex-col gap-2">
             <button
               type="button"
-              onClick={az.retry}
+              onClick={rankOn ? rankRead.retry : az.retry}
               className="dl-ghost min-h-11 cursor-pointer rounded-[10px] border border-solid border-[#e5e7eb] bg-white px-3.5 text-[14px] font-semibold text-[#1d293d]"
             >
               Try again
@@ -1891,8 +2577,18 @@ export default function DoctorList({
         // list that is simply empty) only the heading is shown: a button that
         // could do nothing would be worse than none.
         <div role="status" className="mx-auto my-10 flex max-w-[360px] flex-col items-center gap-3.5 text-center">
-          <p className="m-0 text-[15px] font-semibold text-[#1e2a5a]">No doctor found</p>
-          {canClear ? (
+          <p className="m-0 text-[15px] font-semibold text-[#1e2a5a]">{rankOn || tagsOn ? "No doctors match these filters." : "No doctor found"}</p>
+          {rankOn || tagsOn ? (
+            <div className="flex w-full flex-col gap-2">
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="dl-ghost min-h-11 cursor-pointer rounded-[10px] border border-solid border-[#e5e7eb] bg-white px-3.5 text-[14px] font-semibold text-[#1d293d]"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : canClear ? (
             <>
               <p className="m-0 -mt-2 text-[13.5px] leading-[1.5] text-[#6a7282] [text-wrap:pretty]">
                 Try a different name, DR code or city, or clear the filters.
@@ -1916,7 +2612,7 @@ export default function DoctorList({
           <div
             ref={bar.wrapRef}
             className="dl-groups"
-            style={{ paddingRight: 26, minHeight: az.start ? "100dvh" : undefined }}
+            style={{ paddingRight: LETTER_BAR ? 26 : 0, minHeight: az.start ? "100dvh" : undefined }}
           >
             {groups.map((g, gi) => {
               const flashing = bar.flash.ch === g.letter;
@@ -1957,7 +2653,7 @@ export default function DoctorList({
       )}
 
       {loadingMore ? (
-        <div role="status" style={{ marginTop: 12, paddingRight: lettersOn ? 26 : 0 }}>
+        <div role="status" style={{ marginTop: 12, paddingRight: LETTER_BAR && lettersOn ? 26 : 0 }}>
           <span className="sr-only">Loading more doctors…</span>
           <div {...gridProps}>
             {[0, 1].map((i) => <CardSkeleton key={i} index={shownCount + i} />)}
@@ -1965,7 +2661,7 @@ export default function DoctorList({
         </div>
       ) : null}
       {azMode && az.failed && shownCount > 0 && !az.busy ? (
-        <div className="flex justify-center py-3" style={{ paddingRight: lettersOn ? 26 : 0 }}>
+        <div className="flex justify-center py-3" style={{ paddingRight: LETTER_BAR && lettersOn ? 26 : 0 }}>
           <button
             type="button"
             onClick={az.retry}
@@ -1995,15 +2691,20 @@ export default function DoctorList({
       <span ref={endRef} aria-hidden="true" />
       </div>
       )}
+      {/* With the side panel the cards scroll in their own area: the room
+          for the Select bar goes inside it. */}
+      {teamOn && selectOn && sel.selecting && !mapOn ? <div aria-hidden="true" style={{ height: 84 }} /> : null}
+      </MaybeRail>
       {selectOn && sel.selecting ? (
         <>
-          {/* Room under the last cards, so the bar never covers them. */}
-          <div aria-hidden="true" style={{ height: 150 }} />
+          {/* Room under the last cards, so the bar never covers them (the
+              map stops above the bar by itself). */}
+          {mapOn || teamOn ? null : <div aria-hidden="true" style={{ height: 128 }} />}
           {sel.bar}
         </>
       ) : null}
 
-      {lettersOn && typeof document !== "undefined"
+      {LETTER_BAR && lettersOn && typeof document !== "undefined"
         ? createPortal(
             <LetterRail
               railRef={bar.railRef}

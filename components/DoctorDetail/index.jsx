@@ -28,6 +28,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 
 import DoctorHeroCard from "./sections/Hero";
 import DoctorTotalsCard from "./sections/Totals";
@@ -121,7 +122,7 @@ function DoctorDetailPage(props) {
         >
           Doctor lists
         </Link>
-        <span className="dx-sep">▸</span>
+        <ChevronRight size={13} className="dx-sep" aria-hidden="true" />
         <span className="dx-here">{c.doctor?.name ?? c.doctorId}</span>
       </div>
 

@@ -757,13 +757,15 @@ const MAP_OFF = Object.freeze({ key: "", status: "off", rows: Object.freeze([]),
  * `fields` are the page's field props (name, code, speciality ...), so the
  * rows carry the fields the popup reads.
  */
-export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, fields }) {
+export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, fields, more, located = true }) {
   const settledTerm = useSettled(String(term ?? "").trim(), SEARCH_DEBOUNCE_MS);
-  const panel = useMemo(() => panelClauses(filterValues), [filterValues]);
+  // `more`: clauses that narrow everything (the side panel's To plan /
+  // Planned / Visited), on top of the panel's own filters.
+  const panel = useMemo(() => [...panelClauses(filterValues), ...(Array.isArray(more) ? more : [])], [filterValues, more]);
   const extraList = Array.isArray(extra) ? extra : EMPTY_CLAUSES;
   const keepKey = mapKeepOf(fields).join(",");
   const key = enabled
-    ? [erpUrl, authToken, queryId, JSON.stringify(panel), settledTerm, JSON.stringify(Array.isArray(searchFields) ? searchFields : null), JSON.stringify(extraList), keepKey].join("|")
+    ? [erpUrl, authToken, queryId, JSON.stringify(panel), settledTerm, JSON.stringify(Array.isArray(searchFields) ? searchFields : null), JSON.stringify(extraList), keepKey, located ? "L" : "A"].join("|")
     : "";
   const [state, setState] = useState(MAP_OFF);
   const [attempt, setAttempt] = useState(0);
@@ -784,7 +786,9 @@ export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValue
         const draft = { conn, query, filters: [...base, ...panel], alive: () => !dead };
         const search = await searchOnce(draft, settledTerm, flds);
         if (dead) return;
-        const filter = [...draft.filters, ...search.clauses, ...extraList, HAS_LOCATION];
+        // `located` off: every doctor, with a location or not (the Doctor
+        // page's ranked list, doctorRanked.js), still up to MAP_LIMIT.
+        const filter = [...draft.filters, ...search.clauses, ...extraList, ...(located ? [HAS_LOCATION] : [])];
         const got = await readMapDoctors(draft, filter, keepKey.split(","));
         if (dead) return;
         setState({ key, status: "ready", rows: got.rows, total: got.total });
@@ -891,10 +895,12 @@ let sessionNo = 0;
  *   loadMore(), restartAt(letter), retry()
  * `extra` is more ERP clauses for the rows only (a tile tapped on).
  */
-export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra }) {
+export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, more }) {
   const settledTerm = useSettled(String(term ?? "").trim(), SEARCH_DEBOUNCE_MS);
-  const panel = useMemo(() => panelClauses(filterValues), [filterValues]);
-  const panelKey = JSON.stringify(panel);
+  // `more`: clauses that narrow the rows AND the counts (the side panel's
+  // To plan / Planned / Visited).
+  const panel = useMemo(() => [...panelClauses(filterValues), ...(Array.isArray(more) ? more : [])], [filterValues, more]);
+  const panelKey = useMemo(() => JSON.stringify(panel), [panel]);
   const fieldsKey = JSON.stringify(Array.isArray(searchFields) ? searchFields : null);
   const extraList = Array.isArray(extra) ? extra : EMPTY_CLAUSES;
   const extraKey = JSON.stringify(extraList);

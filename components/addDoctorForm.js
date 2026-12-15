@@ -10,6 +10,8 @@
  */
 
 import { toneOf } from "./doctorRow";
+import { locationRow } from "./doctorSave";
+import { locationKey, pharmacyRow } from "./doctorPharmacies";
 
 /* ------------------------------------------------------------ the lists */
 
@@ -79,9 +81,9 @@ export const SPEC_ICON = {
 /** [value, words for a screen reader] — patients a day. */
 export const OPDS = [["10", "10"], ["20", "20"], ["30", "30"], ["40", "40"], ["50", "50"], ["50+", "More than 50"]];
 
-export const REQ = ["name", "mobile", "degrees", "spec", "place", "address", "opd", "pharmacy"];
-export const STEP_OF = { name: 2, mobile: 2, degrees: 2, spec: 2, place: 3, address: 3, opd: 3, pharmacy: 3 };
-export const LABELS = { name: "Doctor name", mobile: "Mobile", degrees: "Degrees", spec: "Speciality", place: "Place name", address: "Address", opd: "Patients a day", pharmacy: "Pharmacy" };
+export const REQ = ["name", "mobile", "degrees", "spec", "locs"];
+export const STEP_OF = { name: 2, mobile: 2, degrees: 2, spec: 2, locs: 3 };
+export const LABELS = { name: "Doctor name", mobile: "Mobile", degrees: "Degrees", spec: "Speciality", locs: "Locations" };
 
 /**
  * The design's sample visiting card. Used ONLY in demo mode (saveToErp off):
@@ -131,8 +133,12 @@ export function freshForm() {
   return { name: "", mobile: "", degrees: "", spec: "", type: "Clinic", place: "", address: "", opd: "", att: false, out: false, tags: [], newTag: "", remark: "" };
 }
 
-/** What is still wrong with the form, in the design's words. */
-export function errorsOf(f) {
+/**
+ * What is still wrong with the form, in the design's words. `locs` are the
+ * Locations step's places (ClinicDrawer drafts): at least one, each with
+ * patients a day and, for a clinic, its pharmacy set-up.
+ */
+export function errorsOf(f, locs = []) {
   const e = {};
   if (!f.name.trim()) e.name = "Enter the doctor's name";
   else if (f.name.trim().length < 3) e.name = "This name looks too short";
@@ -140,11 +146,12 @@ export function errorsOf(f) {
   else if (!/^[6-9]\d{9}$/.test(f.mobile)) e.mobile = "Must be 10 digits, starting with 6 to 9";
   if (!f.degrees.trim()) e.degrees = "Enter at least one degree, like MBBS";
   if (!f.spec) e.spec = "Choose a speciality";
-  if (!f.place.trim()) e.place = "Enter the " + f.type.toLowerCase() + " name";
-  if (!f.address.trim()) e.address = "Enter the address";
-  else if (f.address.trim().length < 4) e.address = "Type a little more so it can be pinned";
-  if (!f.opd) e.opd = "Choose how many patients a day";
-  if (f.type === "Clinic" && !f.att && !f.out) e.pharmacy = "Choose attached, outside, or both";
+  const L = Array.isArray(locs) ? locs : [];
+  const noOpd = L.find((d) => !d.opd);
+  const noSetup = L.find((d) => d.kind !== "Hospital" && !d.att && !d.out);
+  if (!L.length) e.locs = "Add at least one clinic or hospital";
+  else if (noOpd) e.locs = `Open "${noOpd.name}" and choose patients a day`;
+  else if (noSetup) e.locs = `Open "${noSetup.name}" and choose its pharmacy set-up`;
   return e;
 }
 
@@ -264,6 +271,66 @@ export function buildRequest({ form: f, scanned = {}, geoPlace = "", requester =
   }
   // Leave empty values out: ERP fills its own defaults, and "" says nothing.
   for (const k of Object.keys(doc)) if (doc[k] === "") delete doc[k];
+  return { doc, answers };
+}
+
+/**
+ * The finished form as an ERP "Visiting Cards" request (live ERP, 12 Dec
+ * 2026; doctorSave.js REQUEST_DOCTYPE): a new doctor, no code yet, with the
+ * details read or typed, one "Add" address row, and the fingerprints.
+ *   prints     { file_sha256, image_hash, text_hash } (doctorSave photoPrints / textPrint)
+ *   hasPhoto   a photo goes with it (source = photoKind, else "Visiting card";
+ *              no photo -> "Other")
+ *   photoKind  the photo reader's guess (lib/cardReader SOURCE_KINDS) | null
+ * The rest of the form (OPD, pharmacy, tags, remark, the seats) rides along
+ * under its own names; ERP keeps those once the doctype has the fields.
+ */
+export function buildDoctorRequest({ form: f, scanned = {}, geoPlace = "", requester = null, prints = {}, hasPhoto = false, photoKind = null, locs = null }) {
+  const { answers } = buildRequest({ form: f, scanned, geoPlace });
+  const area = String(geoPlace || placeOf(f.address));
+  const city = area.split(",").map((s) => s.trim()).filter(Boolean).pop() || "";
+  const addr = answers.address.replace(/\s+/g, " ");
+  const doc = {
+    doctor_name: answers.doctor_name,
+    card_for: "New doctor",
+    // What the photo shows, as the photo reader saw it (Address board,
+    // Letterhead, Prescription pad); "Visiting card" when it couldn't tell.
+    source_type: hasPhoto ? photoKind || "Visiting card" : "Other",
+    status: "Pending",
+    degree: answers.degrees,
+    speciality: answers.speciality_name || answers.speciality,
+    mobile: f.mobile,
+    addresses: Array.isArray(locs) && locs.length
+      ? locs.map((d, i) => locationRow(d, locationKey(i)))
+      : [
+      {
+        action: "Add",
+        clinic_type: f.type === "Hospital" ? "Hospital" : "Clinic",
+        clinic_name: answers.place_name.slice(0, 140),
+        address_line1: addr.slice(0, 240),
+        address_line2: addr.slice(240, 480),
+        city,
+      },
+    ],
+    pharmacies: Array.isArray(locs) ? locs.flatMap((d, i) => (d.pharmacies ?? []).map((ph) => pharmacyRow(ph, locationKey(i)))) : [],
+    locations_summary: Array.isArray(locs) ? JSON.stringify(locs.map((d) => ({ name: d.name, kind: d.kind, addr: d.addr, opd: d.opd, att: !!d.att, out: !!d.out, pharmacies: (d.pharmacies ?? []).map((p) => p.name) }))) : "",
+    image_hash: prints.image_hash || "",
+    file_sha256: prints.file_sha256 || "",
+    text_hash: prints.text_hash || "",
+    // The tags picked on the Review step, as one comma-separated line.
+    patient_tags: (f.tags ?? []).join(", "),
+    remarks: answers.remark,
+    extra_answers: JSON.stringify(answers),
+    be_seat: requester?.seat || "",
+    be_name: requester?.name || "",
+    abm_seat: requester?.abm?.seat || "",
+    abm_name: requester?.abm?.name || "",
+    rbm_seat: requester?.rbm?.seat || "",
+    rbm_name: requester?.rbm?.name || "",
+    department: requester?.department || "",
+  };
+  for (const k of Object.keys(doc)) if (doc[k] === "") delete doc[k];
+  for (const row of doc.addresses) for (const k of Object.keys(row)) if (row[k] === "") delete row[k];
   return { doc, answers };
 }
 

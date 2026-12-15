@@ -7,6 +7,7 @@
  */
 
 import React from "react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { Icon, Sheet, SheetHead } from "./parts";
 
 /* ------------------------------------------------------- role  coverage */
@@ -30,7 +31,7 @@ export function RoleDetailModal({ detail, onClose, compact }) {
             {detail.scope} · {detail.heads} {detail.headUnit} · last {detail.last}
           </div>
         </div>
-        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
+        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}><X size={15} aria-hidden="true" /></button>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", borderBottom: "1px solid #f3f4f6" }}>
@@ -88,7 +89,7 @@ export function FilterModal({
       <div className="dx-sheet-head" style={{ padding: "12px 14px", borderBottom: "1px solid #f3f4f6" }}>
         <span style={{ color: "#432dd7", display: "flex" }}>{Icon.filter({ size: 15, w: 2.2 })}</span>
         <h3>Filter</h3>
-        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
+        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}><X size={15} aria-hidden="true" /></button>
       </div>
 
       <div style={{ padding: "13px 14px 14px", display: "flex", flexDirection: "column", gap: 13 }}>
@@ -112,7 +113,7 @@ export function FilterModal({
               >
                 {/* A tick only on the named departments. "All" is the absence of
                     a choice, not a sixth thing that can be ticked alongside. */}
-                {v.on && v.key !== "all" ? <span aria-hidden="true">✓</span> : null}
+                {v.on && v.key !== "all" ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : null}
                 {v.label}
               </button>
             ))}
@@ -160,7 +161,7 @@ export function FilterModal({
               {picker.label}
             </span>
             <span style={{ fontSize: 10.5, fontWeight: 600, color: "#6b7280", whiteSpace: "nowrap" }}>{picker.count}</span>
-            <span style={{ fontSize: 9, color: "#6b7280" }}>▾</span>
+            <ChevronDown size={12} aria-hidden="true" style={{ color: "#6b7280" }} />
           </button>
 
           {picker.open ? (
@@ -397,7 +398,7 @@ export function SupportItemsModal({ entry, money, onClose }) {
           </div>
         </div>
         <b className="dx-num" style={{ fontSize: 15, fontWeight: 800, color: "#1e3a8a" }}>{money(entry.amt)}</b>
-        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
+        <button type="button" className="dx-x" aria-label="Close" onClick={onClose}><X size={15} aria-hidden="true" /></button>
       </div>
 
       <div className="dx-sheet-list" style={{ maxHeight: 360 }}>

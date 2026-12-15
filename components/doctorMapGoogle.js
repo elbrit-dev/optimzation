@@ -117,7 +117,11 @@ export async function loadGoogleDoctorMap(host, opts) {
     ...ctl,
     destroy() {
       stopWatch();
-      ctl.destroy();
+      try {
+        ctl.destroy();
+      } catch {
+        // See createGoogleDoctorMap.destroy: never let Google stop the cleanup.
+      }
       if (holder === mine && div.parentNode === host) host.removeChild(div);
     },
   };
@@ -288,6 +292,7 @@ export function createGoogleDoctorMap(g, { onPick }) {
     const lifted = key === hovKey;
     dot.classList.toggle("on", on);
     dot.classList.toggle("hov", lifted);
+    dot.classList.toggle("pk", Boolean(data.tick?.has(key)));
     m.zIndex = on ? 1000 : lifted ? 950 : 0;
   }
 
@@ -302,6 +307,7 @@ export function createGoogleDoctorMap(g, { onPick }) {
       m.position = { lat: d.lat, lng: d.lng };
     }
     m.__d = d;
+    m.content?.firstElementChild?.classList.toggle("pk", Boolean(data.tick?.has(d.key)));
     return m;
   }
 
@@ -416,7 +422,10 @@ export function createGoogleDoctorMap(g, { onPick }) {
       version++;
     }
     const before = data.sel;
+    const tickWas = data.tick;
     data = { ...next, card: next.card !== false };
+    // Select mode's ticks changed: repaint the pins already made.
+    if (tickWas !== next.tick) for (const k of pins.keys()) paint(k);
     const keys = new Set(next.docs.map((d) => d.key));
     const sig = [...keys].sort().join("|");
     const setChanged = sig !== setSig;
@@ -517,10 +526,16 @@ export function createGoogleDoctorMap(g, { onPick }) {
       el.removeEventListener("touchstart", touch);
       el.removeEventListener("wheel", touch);
       el.removeEventListener("keydown", touch);
-      clusterer.setMap(null);
-      pins.forEach((m) => { m.map = null; });
+      // Google can throw while taking markers off a map whose key it has
+      // just refused (gm_authFailure): each step on its own, so one failure
+      // never stops the rest or the switch to the free map.
+      const safe = (fn) => {
+        try { fn(); } catch { /* the map is going away anyway */ }
+      };
+      safe(() => clusterer.setMap(null));
+      pins.forEach((m) => safe(() => { m.map = null; }));
       pins.clear();
-      if (meMarker) meMarker.map = null;
+      if (meMarker) safe(() => { meMarker.map = null; });
       // The map stays: the page's one Google map, lent again next time.
     },
   };

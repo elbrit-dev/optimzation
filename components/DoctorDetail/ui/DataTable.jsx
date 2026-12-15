@@ -15,6 +15,7 @@
  */
 
 import React from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from "lucide-react";
 import { Icon } from "./parts";
 
 export default function DataTable({
@@ -86,7 +87,7 @@ export default function DataTable({
                 aria-label={"Sort by " + h.label}
               >
                 {h.label}
-                <span>{i === sortIdx ? (sortDir === "asc" ? "↑" : "↓") : "↑↓"}</span>
+                <span style={{ display: "inline-grid" }}>{i === sortIdx ? (sortDir === "asc" ? <ArrowUp size={11} aria-hidden="true" /> : <ArrowDown size={11} aria-hidden="true" />) : <ArrowUpDown size={11} aria-hidden="true" />}</span>
               </button>
             ))}
           </div>
@@ -104,7 +105,7 @@ export default function DataTable({
                   aria-label={(open ? "Collapse " : "Expand ") + r.label + " product lines"}
                 >
                   <span className="dx-row-first">
-                    <i className={open ? "dx-open" : undefined}>{open ? "▾" : "▸"}</i>
+                    <i className={open ? "dx-open" : undefined}>{open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}</i>
                     <span className="dx-clip" title={r.label}>{r.label}</span>
                   </span>
                   {r.cells.map((c, i) => (

@@ -9,10 +9,13 @@ import {
   stripHqPrefix,
   titleCase,
 } from "./doctorRow";
+import DoctorCardFace, { FaceButton, ICONS } from "./DoctorCardFace";
+import DoctorPlanFace from "./DoctorPlanFace";
 
 // The preview popup is only ever needed once somebody opens a card, so a list
 // of 200 does not pay for it up front.
 const DoctorPeekDialog = dynamic(() => import("./DoctorPeekDialog"), { ssr: false });
+const DoctorPobDialog = dynamic(() => import("./DoctorPobDialog"), { ssr: false });
 
 /**
  * DoctorCard — ONE doctor row card for the doctor page list view.
@@ -20,21 +23,11 @@ const DoctorPeekDialog = dynamic(() => import("./DoctorPeekDialog"), { ssr: fals
  * Deliberately a single card, not a list: place it and repeat it in Plasmic
  * Studio over the doctor rows, binding each instance its own row (currentItem).
  *
- * THE LOOK IS THE DESIGN'S (main.dc.html, `.dr-mcard`), value for value:
- *   top     a 44px rounded-square initials avatar shaded in the speciality's
- *           colour, the name (up to two lines), then a row of pills: the
- *           speciality with a dot and -- when Show Categories is on (the
- *           default) and the doctor has one -- the main category (GY, SC,
- *           P30 ...) as an outlined pill.
- *   bottom  a dashed rule, then  pin City | HQ name  and the copy-code pill on
- *           the right edge.
- * The design's card has no division chips and no Add POB button, so the card
- * shows neither.
- *
- * ADD POB IS NOT SHOWN. The `showAddPob`, `addPobLabel`, `linkPobToDoctor`,
- * `erpTarget` and `onPobSaved` props are still registered in Plasmic Studio,
- * and a page that binds them keeps working, but the card ignores them. The POB
- * dialog itself (DoctorPobDialog.jsx) is untouched.
+ * THE LOOK IS THE LIVE APP CARD, drawn by DoctorCardFace.jsx (shared with the
+ * map view): initials circle, name, speciality tag and division tags; on the
+ * right the copy-code button, the HQ and the city; Plan visit and Add POB at
+ * the bottom right. Add POB (`showAddPob`, off by default) opens
+ * DoctorPobDialog.jsx; `onPobSaved` is told after a save).
  *
  * Clicking the card opens a PREVIEW POPUP by default (`cardClick`), not the
  * detail page: a mis-tap then costs one dismiss, not the reader's place in the
@@ -166,6 +159,8 @@ function PeekHost({
   authToken,
   employee,
   saveClinicsToErp,
+  planFace = false,
+  metrics,
 }) {
   // The popup's own "DR-12345 copied" toast, shown for a moment.
   const [copied, setCopied] = useState(false);
@@ -193,6 +188,8 @@ function PeekHost({
       onCopyCode={showCopyCode ? copy : undefined}
       detailLabel={detailLabel}
       saveClinicsToErp={saveClinicsToErp}
+      planFace={planFace}
+      metrics={metrics}
       /*
        * The popup is deliberately LEFT OPEN on this press. It used to close and
        * then nothing happened for as long as the route took to change and the
@@ -231,6 +228,8 @@ export function DoctorPopup({
   onDoctorClick,
   onCopyCode,
   onClose,
+  planFace = false,
+  metrics,
 }) {
   const own = useMemo(
     () => deriveDoctor(data, { nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
@@ -251,6 +250,8 @@ export function DoctorPopup({
       authToken={authToken}
       employee={employee}
       saveClinicsToErp={saveClinicsToErp}
+      planFace={planFace}
+      metrics={metrics}
     />
   );
 }
@@ -281,6 +282,13 @@ export default function DoctorCard({
   onPick,
   // A 500ms press while Select mode is off: DoctorList turns it on with this card ticked.
   onLongPress,
+  // Plan visit (DoctorPlanVisit.jsx): DoctorList passes the opener, and the
+  // day this doctor was planned for in this visit ("Fri 12"), if any.
+  onPlanVisit,
+  plannedLabel = "",
+  // Add POB (DoctorPobDialog.jsx), as on the live card. Off: no button.
+  showAddPob = false,
+  onPobSaved,
   // The popup's extras (DoctorList passes them through).
   saveClinicsToErp = false,
   employee,
@@ -289,9 +297,17 @@ export default function DoctorCard({
   onDoctorClick,
   onCopyCode,
   className,
+  // The Team plan card (DoctorPlanFace.jsx): on, the card shows ROI, the
+  // issue, the BE, support and the last 3 visits instead of the live card.
+  planCard = false,
+  // doctorCardMetrics.js numbers for this doctor: undefined while loading.
+  metrics,
+  // (doctor's seats) -> { name } | null: who the doctor's BE is.
+  beOf,
 }) {
   const [copied, setCopied] = useState(false);
   const [peekOpen, setPeekOpen] = useState(false);
+  const [pobOpen, setPobOpen] = useState(false);
 
   const fields = useMemo(
     () => ({ nameField, codeField, specialityField, hqField, cityField, tagsField, tagLabelField }),
@@ -415,169 +431,79 @@ export default function DoctorCard({
       }
       style={{
         ...DOCTOR_FONT,
-        outline: showPicked ? "2px solid #155dfc" : selected ? "2px solid #432dd7" : "2px solid transparent",
+        outline: showPicked ? (planCard ? "2px solid #1e2a5a" : "2px solid #155dfc") : selected ? "2px solid #432dd7" : "2px solid transparent",
         outlineOffset: -1,
         opacity: selecting && !pickable ? 0.62 : undefined,
         ...(rise >= 0 ? { "--dr-delay": `${80 + rise * 55}ms` } : null),
       }}
-      className={`dr-mcard relative box-border flex h-full select-none flex-col gap-3 rounded-2xl border border-[#edf0f5] bg-white px-3.5 pb-3 pt-3.5 shadow-[0_1px_2px_rgba(16,24,40,.04),0_8px_18px_-12px_rgba(30,42,90,.24)] ${
+      className={`dr-mcard relative box-border flex h-full select-none flex-col ${planCard ? "rounded-xl px-3 py-2.5" : "rounded-2xl px-4 py-3.5"} border border-[#edf0f5] bg-white shadow-[0_1px_3px_rgba(16,24,40,.08)] ${
         actsOnClick ? "cursor-pointer" : ""
       } ${rise >= 0 ? "dr-rise" : ""} ${className ?? ""}`}
     >
-      {/* TOP — avatar, name, pills */}
-      <div className="flex min-w-0 items-start gap-3">
-        {showAvatar ? (
-          <div
-            aria-hidden="true"
-            className="relative grid h-11 w-11 flex-none place-items-center rounded-[14px] text-[14.5px] font-bold tracking-[.02em] shadow-[inset_0_0_0_1px_rgba(30,42,90,.05)]"
-            style={{
-              position: "relative",
-              background: `linear-gradient(145deg, ${tone.hex.avatar}, ${tone.hex.chip})`,
-              color: tone.hex.text,
-            }}
-          >
-            {self.initials}
-            {/* Select mode (the design's): ticked, the avatar turns into a blue
-                tick; every card that can be ticked has a circle at its corner. */}
-            {showPicked ? (
-              <span
-                className="dr-pop"
-                style={{ position: "absolute", inset: 0, borderRadius: 14, background: "#155dfc", display: "grid", placeItems: "center", boxShadow: "0 8px 16px -8px rgba(21,93,252,.75)" }}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block" }}>
-                  <path className="dr-draw" d="m5 12.5 4.5 4.5L19 7.5" />
-                </svg>
-              </span>
-            ) : null}
-            {selecting && pickable ? (
-              <span
-                className="dr-pop"
-                style={{
-                  position: "absolute",
-                  right: -5,
-                  bottom: -5,
-                  width: 20,
-                  height: 20,
-                  boxSizing: "border-box",
-                  borderRadius: "50%",
-                  border: `2px solid ${picked ? "#155dfc" : "#c5cadb"}`,
-                  background: picked ? "#155dfc" : "#fff",
-                  boxShadow: "0 0 0 2px #fff,0 2px 4px rgba(16,24,40,.18)",
-                  display: "grid",
-                  placeItems: "center",
-                  transition: "background .15s,border-color .15s",
-                }}
-              >
-                <svg width="10" height="10" viewBox="0 0 24 24" style={{ display: "block", opacity: picked ? 1 : 0, transition: "opacity .15s" }}>
-                  <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="flex min-w-0 flex-1 flex-col gap-[7px] pt-px">
-          {/* Two lines, then "…": a long name is still readable, and the full
-              one is a tap away in the popup. */}
-          <h3 className="m-0 line-clamp-2 text-[15.5px] font-bold leading-[1.3] tracking-[-.005em] text-[#1e2a5a] [overflow-wrap:anywhere]">
-            {shownName}
-          </h3>
-
-          {speciality || qualification || category ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {speciality ? (
-                <span
-                  title="Speciality"
-                  className="box-border inline-flex h-[22px] items-center gap-[5px] whitespace-nowrap rounded-full pl-[7px] pr-[9px] text-[11px] font-bold leading-none tracking-[.04em]"
-                  style={{ background: tone.hex.chip, color: tone.hex.text }}
-                >
-                  <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-                  {specialityLabel(speciality)}
-                </span>
+      {planCard ? (
+      <DoctorPlanFace
+        info={self}
+        metrics={metrics}
+        be={typeof beOf === "function" ? beOf(self.seats) : null}
+        ticked={selecting && pickable ? picked : undefined}
+        foot={
+          selecting && statusTag ? (
+            <span style={{ display: "inline-flex", padding: "3px 9px", borderRadius: 999, background: "#f3f4f6", color: "#4a5565", fontSize: 11, fontWeight: 600 }}>{statusTag}</span>
+          ) : plannedLabel ? (
+            <span style={{ display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", borderRadius: 999, border: "1px solid #d7dbe3", background: "#fff", color: "#1e2a5a", fontSize: 11, fontWeight: 700 }}>Planned {plannedLabel}</span>
+          ) : null
+        }
+      />
+      ) : (
+      <DoctorCardFace
+        info={self}
+        rows
+        ticked={selecting && pickable ? picked : undefined}
+        showCode={showCopyCode}
+        onCopyCode={onCopyCode}
+        foot={
+          selecting && statusTag ? (
+            <span style={{ display: "inline-flex", padding: "3px 9px", borderRadius: 999, background: "#eef2ff", color: "#432dd7", fontSize: 11, fontWeight: 600 }}>{statusTag}</span>
+          ) : plannedLabel ? (
+            <span style={{ display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", borderRadius: 999, border: "1px solid #bfe6cc", background: "#effaf3", color: "#166534", fontSize: 11, fontWeight: 700 }}>Planned {plannedLabel}</span>
+          ) : null
+        }
+        buttons={
+          !selecting && (onPlanVisit || showAddPob) ? (
+            <>
+              {onPlanVisit ? (
+                <FaceButton icon={ICONS.plan} label={`Plan a visit to ${name || "this doctor"}`} onClick={() => onPlanVisit(data)}>
+                  Plan visit
+                </FaceButton>
               ) : null}
-              {/* The degree, as ERP stores it: a quiet grey pill, cut with "…"
-                  past 120px and whole in the tooltip. */}
-              {qualification ? (
-                <span
-                  title={qualification}
-                  className="box-border inline-block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-full px-2 text-[11px] font-bold tracking-[.03em]"
-                  style={{ height: 22, lineHeight: "22px", maxWidth: 120, background: "#f1f3f7", color: "#4a5565" }}
-                >
-                  {qualification}
-                </span>
+              {showAddPob ? (
+                <FaceButton icon={ICONS.pob} label={`Add POB for ${name || "this doctor"}`} onClick={() => setPobOpen(true)}>
+                  Add POB
+                </FaceButton>
               ) : null}
-              {category ? (
-                <span
-                  title="Category"
-                  className="box-border inline-flex h-[22px] items-center whitespace-nowrap rounded-full border border-[#d9dee8] bg-white px-2 text-[11px] font-bold leading-none tracking-[.03em] text-[#364153]"
-                >
-                  {category}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      {selecting && statusTag ? (
-        <span
-          className="dr-fade"
-          style={{ alignSelf: "flex-start", display: "inline-flex", marginTop: -2, padding: "3px 9px", borderRadius: 999, background: "#eef2ff", color: "#432dd7", fontSize: 11, fontWeight: 600 }}
-        >
-          {statusTag}
-        </span>
-      ) : null}
-
-      {/* BOTTOM — the rule takes mt-auto: in a grid row the cards are stretched
-          to one height, and a footer that simply followed the content would
-          land at a different height on a card whose name wraps. Pushed down
-          instead, every card's City / HQ / code line sits on the same line.
-          This needs the card to be a full-height column (h-full flex-col). */}
-      {hasFooter ? (
-        <>
-          <span aria-hidden="true" className="dr-rule mt-auto block h-0 border-t border-dashed border-[#e0e4ec]" />
-
-          <div className="-mt-0.5 flex min-w-0 items-center gap-2 text-[12px] font-medium leading-[1.3] text-[#364153]">
-            {shownCity ? (
-              <span title="City" className="flex min-w-0 flex-[0_1_auto] items-center gap-1">
-                <PinIcon />
-                <span className="min-w-0 truncate">{shownCity}</span>
-              </span>
-            ) : null}
-            {shownCity && shownHq ? <i aria-hidden="true" className="h-3 w-px flex-none bg-[#d9dee8]" /> : null}
-            {shownHq ? (
-              // The design keeps the HQ whole; it is allowed to shorten here
-              // only so a very long ERP name cannot push the code off the card.
-              <span title="HQ" className="min-w-0 truncate whitespace-nowrap">
-                <span className="text-[#6a7282]">HQ</span> {shownHq}
-              </span>
-            ) : null}
-
-            {showCode ? (
-              showCopyCode ? (
-                // The visible pill is small; its ::after box (see CARD_CSS)
-                // widens what a thumb can hit without widening what the eye sees.
-                <button
-                  type="button"
-                  onClick={copyCode}
-                  aria-label={copied ? "Code copied" : `Copy code ${code}`}
-                  className={`dr-copy relative -mr-1.5 ml-auto box-border inline-flex h-6 flex-none cursor-pointer items-center gap-1 rounded-full border pl-1.5 pr-[7px] text-[11.5px] font-semibold tabular-nums ${
-                    copied
-                      ? "border-[#a7f3d0] bg-[#ecfdf5] text-[#007a55]"
-                      : "border-transparent bg-transparent text-[#6a7282]"
-                  }`}
-                >
-                  <CopyIcon done={copied} />
-                  {copied ? "Copied" : code}
-                </button>
-              ) : (
-                <span className="ml-auto flex-none text-[11.5px] font-semibold tabular-nums text-[#6a7282]">{code}</span>
-              )
-            ) : null}
-          </div>
-        </>
-      ) : null}
+            </>
+          ) : null
+        }
+      />
+      )}
     </div>
+
+    {pobOpen ? (
+      <DoctorPobDialog
+        open
+        onOpenChange={setPobOpen}
+        doctorId={code}
+        doctorName={name}
+        doctorHq={hq}
+        employee={employee ?? null}
+        erpUrl={erpUrl}
+        authToken={authToken}
+        onSaved={(payload) => {
+          setPobOpen(false);
+          onPobSaved?.(payload);
+        }}
+      />
+    ) : null}
 
     {peekOpen ? (
       <PeekHost
@@ -591,6 +517,8 @@ export default function DoctorCard({
         authToken={authToken}
         employee={employee}
         saveClinicsToErp={saveClinicsToErp}
+        planFace={Boolean(planCard)}
+        metrics={metrics}
       />
     ) : null}
     </>

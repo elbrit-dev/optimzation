@@ -11,10 +11,57 @@ import { createPortal } from "react-dom";
  *   - VisitingCardRow: once there is a card, its photo in the popup's details;
  *     a tap shows it full screen.
  *
- * ERP has no field for a visiting card yet, so NOTHING is written, whatever
- * "Save to ERP" says: the photo is kept in this browser tab until the page
- * reloads, and the toast says "Demo – not saved".
+ * The photo is shown from this browser tab until the page reloads. With the
+ * popup's switch on (saveClinicsToErp) it is also sent for approval as one ERP
+ * "Visiting Cards" request (sendCardRequest): the doctor's code and name,
+ * "Existing doctor", the photo as a private ERP file, its fingerprints and,
+ * when the AI can read the card, the details on it. Nothing is written to the
+ * doctor itself. Off: nothing is sent and the toast says "Demo – not saved".
  */
+
+/**
+ * Send an existing doctor's card for approval. -> { name } (ERP's record) or
+ * { same } when this very photo was already sent. Throws a SaveError
+ * (plain words) when ERP refuses.
+ */
+export async function sendCardRequest({ creds, code, doctorName, file }) {
+  const [{ findSameRequest, photoPrints, sendDoctorRequest, shrinkPhoto, textPrint, typedRequestRow }, { specName }] = await Promise.all([
+    import("./doctorSave"),
+    import("./addDoctorForm"),
+  ]);
+  const [photo, prints] = await Promise.all([shrinkPhoto(file), photoPrints(file)]);
+  if (prints.file_sha256) {
+    const hit = await findSameRequest(creds, { file_sha256: prints.file_sha256 });
+    if (hit) return { same: hit.name };
+  }
+  // What the card says, when the AI is on here (a failed read only leaves it out).
+  let card = {};
+  try {
+    const res = await fetch("/api/doctors/read-card", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: String(creds?.authToken || "") },
+      body: JSON.stringify({ image: photo.dataUrl }),
+    });
+    if (res.ok) card = (await res.json())?.fields || {};
+  } catch {
+    /* no AI or no network: the photo still goes */
+  }
+  const text_hash = await textPrint(doctorName, card.mobile);
+  const doc = {
+    doctor_name: String(doctorName || "").trim() || code,
+    doctor: code,
+    card_for: "Existing doctor",
+    source_type: "Visiting card",
+    degree: card.degrees,
+    speciality: card.spec ? specName(card.spec) || card.spec : "",
+    mobile: card.mobile,
+    addresses: card.address ? [typedRequestRow({ action: "Add", kind: card.type, name: card.place, address: card.address })] : undefined,
+    ...prints,
+    text_hash,
+  };
+  const saved = await sendDoctorRequest(creds, doc, { blob: photo.blob, name: "visiting-card.jpg" });
+  return { name: String(saved?.name || "") };
+}
 
 const cards = new Map();
 const keyOf = (creds, code) => `${creds?.erpUrl ?? ""}|${creds?.authToken ?? ""}|${code}`;

@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import { googleMapOn, pickerGoogleMap } from "./googleMaps";
+
+/**
+ * ClinicPickMap — the Google map on the clinic drawer's first step.
+ *
+ *   blue dot   where the phone is (when location is on)
+ *   red pins   the places picked so far, named; the newest one is centred
+ *
+ * Borrows the page's one picker map (googleMaps.js pickerGoogleMap), the same
+ * map the pharmacy step uses, so only one Google map is made per visit.
+ * Draws nothing when Google maps are off.
+ *
+ * Props
+ *   me      [lat, lng] | null    the phone's location
+ *   picks   [{ name, ll: [lat, lng] }]   picked places with a map point
+ *   height  px (default 170)
+ */
+export default function ClinicPickMap({ me, picks, height = 170 }) {
+  const boxRef = useRef(null);
+  const drawnRef = useRef([]);
+  const [state, setState] = useState(googleMapOn() ? "loading" : "off");
+
+  const meKey = me ? `${me[0]},${me[1]}` : "";
+  const pickKey = (picks ?? []).map((p) => `${p.name}@${p.ll?.[0]},${p.ll?.[1]}`).join("|");
+
+  useEffect(() => {
+    if (!boxRef.current || !googleMapOn()) return undefined;
+    let dead = false;
+    pickerGoogleMap(boxRef.current).then(
+      (g) => {
+        if (dead || !boxRef.current) return;
+        if (g.div.parentNode !== boxRef.current) boxRef.current.appendChild(g.div);
+        setState("ready");
+        clear(drawnRef.current);
+        const drawn = [];
+        const { AdvancedMarkerElement } = g.lib;
+        if (me) {
+          const dot = document.createElement("div");
+          dot.className = "cpm-me";
+          dot.title = "You are here";
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: me[0], lng: me[1] }, content: dot, zIndex: 900 }));
+        }
+        const pts = (picks ?? []).filter((p) => Array.isArray(p.ll));
+        pts.forEach((p, i) => {
+          const el = document.createElement("div");
+          el.className = "cpm-pin" + (i === pts.length - 1 ? " last" : "");
+          el.innerHTML = `<span>${esc(p.name)}</span>${PIN_SVG}`;
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 1000 + i }));
+        });
+        drawnRef.current = drawn;
+        // The newest pick in the middle; else the phone's spot; else India.
+        const last = pts[pts.length - 1];
+        if (last) {
+          g.map.setCenter({ lat: last.ll[0], lng: last.ll[1] });
+          g.map.setZoom(16);
+        } else if (me) {
+          g.map.setCenter({ lat: me[0], lng: me[1] });
+          g.map.setZoom(15);
+        } else {
+          g.map.setCenter({ lat: 20.6, lng: 78.9 });
+          g.map.setZoom(5);
+        }
+      },
+      () => !dead && setState("off"),
+    );
+    return () => {
+      dead = true;
+    };
+    // Redrawn only when the spot or the picks change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meKey, pickKey]);
+
+  useEffect(() => () => clear(drawnRef.current), []);
+
+  if (state === "off") return null;
+  return (
+    <div style={{ position: "relative", height, borderRadius: 12, overflow: "hidden", background: "#e8ecf2", margin: "8px 0 4px" }}>
+      <style href="elbrit-clinic-pick-map" precedence="default">{CSS}</style>
+      <div ref={boxRef} style={{ position: "absolute", inset: 0 }} />
+      {state === "loading" ? (
+        <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 12, color: "#667085" }}>Loading Google map…</div>
+      ) : null}
+      {!me && !(picks ?? []).length && state === "ready" ? (
+        <div style={{ position: "absolute", left: 8, bottom: 8, padding: "3px 8px", borderRadius: 6, background: "rgba(255,255,255,.92)", fontSize: 11, color: "#475467" }}>
+          Turn on location to see where you are
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function clear(list) {
+  (list ?? []).forEach((o) => {
+    try {
+      o.map = null;
+    } catch {
+      /* gone */
+    }
+  });
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const PIN_SVG =
+  '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#d92d20"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
+
+const CSS = `
+.cpm-me{width:14px;height:14px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.22),0 1px 3px rgba(0,0,0,.3)}
+.cpm-pin{display:flex;flex-direction:column;align-items:center;transform:translateY(4px)}
+.cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cpm-pin:not(.last){opacity:.75}
+`;

@@ -17,14 +17,19 @@ import {
   withDistance,
 } from "./doctorMap";
 import { googleMapOn, onGoogleDown } from "./googleMaps";
+import { createPortal } from "react-dom";
+import { useSheetHeight } from "./doctorSheetSignal";
+import DoctorCardFace, { DirectionsCorner, FaceButton, ICONS } from "./DoctorCardFace";
+import DoctorPlanFace from "./DoctorPlanFace";
 
 /**
  * DoctorMapView — the Doctor page's Map view, as the design draws it
  * (D:\app\doctor-design\main.dc.html, "mapShow"): the doctors as pins with
  * their initials, nearby pins merged into numbered clusters, a my-location
- * button, and a card at the bottom for the selected doctor — name,
- * speciality, how far away, "1/124" with ‹ › arrows, View details and
- * Directions. Built for the phone first.
+ * button, and at the bottom a row of cards, one per doctor, swiped
+ * sideways (MapStrip): name, speciality, how far away, "1/124" and
+ * Directions; tapping the photo or name opens the doctor. The card in
+ * front is the selected doctor. Built for the phone first.
  *
  * Props
  *   doctors       the list rows (ERP Lead rows, as the Doctor List has them).
@@ -32,14 +37,18 @@ import { googleMapOn, onGoogleDown } from "./googleMaps";
  *                 0 or blank there means no location, and that doctor is
  *                 left off the map.
  *   onOpenDoctor  called with the doctor's row (the same object passed in
- *                 `doctors`) when View details, or the name, is tapped.
+ *                 `doctors`) when the doctor's photo or name is tapped.
  *   wide          the Doctor List is 1024px wide or more (DoctorList measures
  *                 itself, so it is the list's width, not the screen's). Then
  *                 the design's side list stands left of the map in place of
  *                 the bottom card: a count, Nearest first / A–Z, a search
  *                 box (it narrows the pins too) and one row per doctor; the
- *                 selected row opens to View details and Directions. A pin
+ *                 selected row opens to Plan visit and Directions. A pin
  *                 tapped selects its row, a row tapped selects its pin.
+ *   onPlanVisit   called with the doctor's row when Plan visit is tapped
+ *                 (DoctorPlanVisit.jsx); no button without it.
+ *   planned       Map of doctor key -> "Fri 12" for visits planned this
+ *                 visit, shown as a "Planned" pill.
  *
  * The map is Google's when the Google key and map id are set
  * (doctorMapGoogle.js: the page's one Google map, the same pins and
@@ -52,7 +61,23 @@ import { googleMapOn, onGoogleDown } from "./googleMaps";
  * without it they keep the list's order (A to Z in the side list) and no
  * distance is shown.
  */
-export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
+export default function DoctorMapView({
+  doctors,
+  onOpenDoctor,
+  onPlanVisit,
+  planned,
+  wide = false,
+  // Select mode (DoctorList's useSelection): a long press turns it on with
+  // that doctor ticked; while on, tapping a card, a row or a pin ticks it.
+  selecting = false,
+  picked,
+  onTick,
+  onLongPress,
+  onShown,
+  // The list's new doctor card (DoctorPlanFace.jsx): metricsOf(key) gives a
+  // doctor's ROI, clinics, issues and visits; given, the map's cards use it.
+  metricsOf = null,
+}) {
   const located = useMemo(() => locateDoctors(doctors), [doctors]);
   const show = located.length > 0;
   const { me, ask } = useMyLocation(show);
@@ -78,6 +103,35 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
   const cur = rows[i0] ?? null;
   const curKey = cur ? cur.key : "";
 
+  // A pin tapped: its card comes to the front and, in Select mode, it is ticked.
+  const pinPick = useRef(null);
+  pinPick.current = (key) => {
+    setSelKey(key);
+    if (selecting && onTick) {
+      const x = rows.find((r) => r.key === key);
+      if (x) onTick(x.key, x.row);
+    }
+  };
+  const tick = useCallback((x) => onTick?.(x.key, x.row), [onTick]);
+  const press = useCallback((x) => onLongPress?.(x.key, x.row), [onLongPress]);
+  // The doctors on the map, for the Select bar's "Select all".
+  // Only when the doctors themselves change: the list may hand the map a new
+  // array on every render, and answering each one would render forever.
+  const shownSig = useRef("");
+  useEffect(() => {
+    if (!onShown) return;
+    const sig = rows.map((x) => x.key).join("|");
+    if (sig === shownSig.current) return;
+    shownSig.current = sig;
+    onShown(rows.map((x) => ({ key: x.key, row: x.row })));
+  }, [rows, onShown]);
+  // The ticked doctors' keys, for the pins.
+  const tickKeys = useMemo(() => (selecting && picked ? new Set(picked.keys()) : null), [selecting, picked]);
+  // A bottom sheet (Plan visit, the Inactivate confirm) is open on a phone:
+  // the doctor card rises above it (LiftedCard) and the row under it hides.
+  const sheetH = useSheetHeight();
+  const lifted = sheetH > 0 && !wide;
+
   const boxRef = useRef(null);
   const mapElRef = useRef(null);
   const ctlRef = useRef(null);
@@ -97,7 +151,7 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
     let ctl = null;
     let off = null;
     const host = mapElRef.current;
-    const onPick = (key) => setSelKey(key);
+    const onPick = (key) => pinPick.current?.(key);
     const toLeaflet = () => {
       if (!dead) setEngine("leaflet");
     };
@@ -133,7 +187,13 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
     return () => {
       dead = true;
       if (off) off();
-      if (ctl) ctl.destroy();
+      // A map that fails to close (Google refusing its key) must not take the
+      // page down with it; the next map is made either way.
+      try {
+        if (ctl) ctl.destroy();
+      } catch (e) {
+        console.warn("[DoctorMap] closing the map failed:", e?.message ?? e);
+      }
       ctlRef.current = null;
       setReady(false);
     };
@@ -155,8 +215,8 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
 
   // Hand every change to the map.
   useEffect(() => {
-    if (ready && ctlRef.current) ctlRef.current.update({ docs, me, sel: curKey, reduced, card: !wide });
-  }, [ready, docs, me, curKey, reduced, wide]);
+    if (ready && ctlRef.current) ctlRef.current.update({ docs, me, sel: curKey, reduced, card: !wide, tick: tickKeys });
+  }, [ready, docs, me, curKey, reduced, wide, tickKeys]);
 
   // The box reaches down to just above the tab bar (the design's fitMap).
   // Checked after every render too, since what sits above it can grow.
@@ -179,16 +239,6 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
   useEffect(() => {
     if (show) fitHeight();
   });
-
-  const go = (n) => {
-    if (!rows.length) return;
-    const x = rows[(i0 + n + rows.length) % rows.length];
-    if (x) setSelKey(x.key);
-  };
-
-  const open = () => {
-    if (cur && onOpenDoctor) onOpenDoctor(cur.row);
-  };
 
   // The side list's rows: open a doctor, lift a pin under the mouse.
   const openRow = useCallback((row) => {
@@ -233,10 +283,6 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
     );
   }
 
-  const tone = cur ? cur.info.tone.hex : null;
-  const spec = cur ? specialityLabel(cur.info.speciality) : "";
-  const away = cur ? awayText(cur.dist) : "";
-
   return (
     <div className="dmv-root" style={ROOT}>
       {style}
@@ -257,7 +303,14 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
           onPick={setSelKey}
           onHover={hoverPin}
           onOpen={openRow}
+          onPlan={onPlanVisit}
+          planned={planned}
           reduced={reduced}
+          selecting={selecting}
+          picked={tickKeys}
+          onTick={tick}
+          onPress={onLongPress ? press : null}
+          metricsOf={metricsOf}
         />
       ) : null}
       <div className="ad-fade mp-map" style={{ ...S.box, ...(wide ? S.boxWide : height ? { height } : null) }}>
@@ -286,63 +339,251 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
         </button>
         <span aria-live="polite" style={S.srOnly}>{note}</span>
 
+        {cur && lifted ? (
+          <LiftedCard
+            x={cur}
+            pos={`${i0 + 1}/${rows.length}`}
+            bottom={sheetH}
+            plannedOn={planned?.get(cur.key) || ""}
+            selecting={selecting}
+            ticked={Boolean(tickKeys?.has(cur.key))}
+            metricsOf={metricsOf}
+          />
+        ) : null}
         {cur && !wide ? (
-          <div ref={cardRef} role="region" aria-label="Selected doctor" className="mp-card" style={S.card}>
-            <div style={S.cardTop}>
-              <button type="button" onClick={open} aria-label="Open doctor details" style={S.who}>
-                <span aria-hidden="true" style={{ ...S.avatar, background: tone.avatar, color: tone.text }}>
-                  {cur.initials}
-                </span>
-                <span style={S.whoText}>
-                  <span style={S.name}>{cur.name}</span>
-                  <span style={S.meta}>
-                    {spec ? <span style={{ ...S.spec, background: tone.chip, color: tone.text }}>{spec}</span> : null}
-                    {away ? (
-                      <span style={S.away}>
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
-                          <circle cx="12" cy="10" r="2.5" />
-                        </svg>
-                        {away}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-              </button>
-              <div style={S.nav}>
-                <button type="button" onClick={() => go(-1)} aria-label="Previous doctor" className="ad-ghost sp-chip mp-nv" style={S.navBtn}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M15 5l-7 7 7 7" />
-                  </svg>
-                </button>
-                <span aria-live="polite" style={S.pos}>{`${i0 + 1}/${docs.length}`}</span>
-                <button type="button" onClick={() => go(1)} aria-label="Next doctor" className="ad-ghost sp-chip mp-nv" style={S.navBtn}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M9 5l7 7-7 7" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div style={S.actions}>
-              <button type="button" onClick={open} className="ad-press" style={S.details}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="8" r="3.5" />
-                  <path d="M5 20c0-3.6 3.1-6.5 7-6.5s7 2.9 7 6.5" />
-                </svg>
-                View details
-              </button>
-              <a href={directionsUrl(cur.lat, cur.lng)} target="_blank" rel="noopener noreferrer" className="ad-press ad-primary" style={S.directions}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 11l18-8-8 18-2-8-8-2Z" />
-                </svg>
-                Directions
-              </a>
-            </div>
-          </div>
+          <MapStrip
+            hidden={lifted}
+            ref={cardRef}
+            rows={rows}
+            curKey={curKey}
+            onPick={setSelKey}
+            onOpen={openRow}
+            onPlan={onPlanVisit}
+            planned={planned}
+            reduced={reduced}
+            selecting={selecting}
+            picked={tickKeys}
+            onTick={tick}
+            onPress={onLongPress ? press : null}
+          metricsOf={metricsOf}
+          />
         ) : null}
       </div>
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------- phone card row */
+
+const STRIP_PAD = 10; // the row's inset from the map's edges
+const STRIP_GAP = 8; // between two cards
+const STRIP_PEEK = 28; // how much of the next card shows
+const STRIP_MAX = 360; // a card is never wider than this
+const STRIP_OVERSCAN = 3;
+
+/**
+ * The phone's bottom of the map: one card per doctor in a single row that
+ * swipes sideways and snaps card by card. The card that settles in front is
+ * the selected doctor (its pin lifts); a pin tapped brings its card to the
+ * front. Only the cards near the front are drawn, so 1,000 doctors stay
+ * smooth.
+ */
+const MapStrip = React.forwardRef(function MapStrip({ rows, curKey, onPick, onOpen, onPlan, planned, reduced, selecting, picked, onTick, onPress, hidden, metricsOf = null }, ref) {
+  const rowRef = useRef(null);
+  const [width, setWidth] = useState(0);
+  const [left, setLeft] = useState(0);
+  // The key the row itself last settled on, so its own swipe is not
+  // answered with a scroll back.
+  const settled = useRef("");
+  const n = rows.length;
+  // The new doctor card is a full-width rectangle, as in the list (no peek).
+  const cardW = width ? (metricsOf ? Math.max(200, width - 2 * STRIP_PAD) : Math.max(200, Math.min(STRIP_MAX, width - 2 * STRIP_PAD - STRIP_PEEK))) : 0;
+  const pitch = cardW + STRIP_GAP;
+  const sel = Math.max(0, rows.findIndex((x) => x.key === curKey));
+
+  useLayoutEffect(() => {
+    const el = rowRef.current;
+    if (!el) return undefined;
+    const read = () => setWidth(el.clientWidth);
+    read();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(read) : null;
+    if (ro) ro.observe(el);
+    return () => {
+      if (ro) ro.disconnect();
+    };
+  }, []);
+
+  // The selected doctor changed from outside (a pin, the list order): bring
+  // its card to the front.
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el || !pitch) return;
+    if (settled.current === curKey) return;
+    settled.current = curKey;
+    const to = sel * pitch;
+    if (Math.abs(el.scrollLeft - to) > 2) el.scrollTo({ left: to, behavior: reduced ? "auto" : "smooth" });
+  }, [curKey, sel, pitch, reduced]);
+
+  // While it scrolls: which cards to draw. Once it rests: which is in front.
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el || !pitch) return undefined;
+    let frame = 0;
+    let rest = 0;
+    const settle = () => {
+      const i = Math.min(n - 1, Math.max(0, Math.round(el.scrollLeft / pitch)));
+      const key = rows[i]?.key;
+      if (key && key !== settled.current) {
+        settled.current = key;
+        onPick(key);
+      }
+    };
+    const onScroll = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          setLeft(el.scrollLeft);
+        });
+      }
+      clearTimeout(rest);
+      rest = setTimeout(settle, 120);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+      clearTimeout(rest);
+    };
+  }, [pitch, n, rows, onPick]);
+
+  const first = pitch ? Math.max(0, Math.floor(left / pitch) - STRIP_OVERSCAN) : 0;
+  const last = pitch ? Math.min(n - 1, Math.ceil((left + width) / pitch) + STRIP_OVERSCAN) : -1;
+  const shown = [];
+  for (let i = first; i <= last; i += 1) shown.push(i);
+
+  return (
+    <div ref={ref} role="region" aria-label="Doctors on the map" aria-hidden={hidden || undefined} className="mp-strip" style={{ ...S.strip, ...(hidden ? S.stripHidden : null) }}>
+      <div ref={rowRef} className="mp-strip-row" style={S.stripRow}>
+        <div
+          style={{
+            ...S.stripTrack,
+            gap: STRIP_GAP,
+            paddingLeft: STRIP_PAD + first * pitch,
+            paddingRight: Math.max(0, width - STRIP_PAD - cardW + (n - 1 - last) * pitch),
+          }}
+        >
+          {shown.map((i) => (
+            <MapStripCard
+              key={rows[i].key}
+              x={rows[i]}
+              width={cardW}
+              on={i === sel}
+              pos={`${i + 1}/${n}`}
+              onOpen={onOpen}
+              onPlan={onPlan}
+              plannedOn={planned?.get(rows[i].key) || ""}
+              selecting={selecting}
+              ticked={Boolean(picked?.has(rows[i].key))}
+              onTick={onTick}
+              onPress={onPress}
+              plan={Boolean(metricsOf)}
+              metrics={metricsOf ? metricsOf(rows[i].key) : undefined}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const MapStripCard = memo(function MapStripCard({ x, width, on, pos, onOpen, onPlan, plannedOn, selecting, ticked, onTick, onPress, plan = false, metrics }) {
+  const away = awayText(x.dist);
+  const lp = useLongPress(onPress && !selecting ? () => onPress(x) : null);
+  // In Select mode the card ticks the doctor; otherwise the photo or name opens it.
+  const open = () => {
+    if (lp.used()) return;
+    if (selecting) onTick(x);
+    else onOpen(x.row);
+  };
+  return (
+    <div
+      role="group"
+      aria-label={`${x.name}, ${pos}`}
+      aria-current={on ? "true" : undefined}
+      className="mp-scard"
+      {...lp.handlers}
+      onClick={selecting ? open : plan ? (e) => { if (e.target.closest?.("[data-open]")) open(); } : undefined}
+      style={{ ...S.card, ...S.stripCard, ...S.noCallout, ...S.faceCard, ...(plan ? S.planCard : null), width, ...(on ? S.stripCardOn : null), ...(selecting && ticked ? S.cardTicked : null), cursor: selecting ? "pointer" : undefined }}
+    >
+      {plan ? (
+        <DoctorPlanFace
+          info={x.info}
+          metrics={metrics}
+          ticked={selecting ? ticked : undefined}
+          foot={
+            <span style={S.planFoot}>
+              {away ? <span>{away}</span> : null}
+              <span style={{ color: "#99a1af" }}>{pos}</span>
+              {plannedOn ? <span style={S.planned}>Planned {plannedOn}</span> : null}
+            </span>
+          }
+        />
+      ) : (
+      <DoctorCardFace
+        info={x.info}
+        onOpen={selecting ? undefined : open}
+        stacked
+        corner={<DirectionsCorner href={directionsUrl(x.lat, x.lng)} label={`Directions to ${x.name}`} />}
+        ticked={selecting ? ticked : undefined}
+        tickColor="#16a34a"
+        foot={
+          <>
+            {away ? <span>{away}</span> : null}
+            <span style={{ color: "#99a1af" }}>{pos}</span>
+            {plannedOn ? <span style={S.planned}>Planned {plannedOn}</span> : null}
+          </>
+        }
+        buttons={
+          onPlan && !selecting ? (
+              <FaceButton icon={ICONS.plan} label={`Plan a visit to ${x.name}`} onClick={() => onPlan(x.row)}>
+                Plan visit
+              </FaceButton>
+          ) : null
+        }
+      />
+      )}
+    </div>
+  );
+});
+
+/**
+ * The doctor card shown just above an open bottom sheet (phone only), so the
+ * doctor stays in view while the visit is planned or the doctors inactivated.
+ * Only to read: taps go to the sheet behind (they close it, as outside taps do).
+ */
+function LiftedCard({ x, pos, bottom, plannedOn, selecting, ticked, metricsOf = null }) {
+  if (typeof document === "undefined") return null;
+  const noop = () => {};
+  return createPortal(
+    <div className="dmv-root mp-lift" aria-hidden="true" style={{ ...ROOT, ...S.lift, bottom: `min(${bottom + 10}px, calc(100dvh - 150px))` }}>
+      <MapStripCard
+        x={x}
+        width="100%"
+        on
+        pos={pos}
+        onOpen={noop}
+        onPlan={null}
+        plannedOn={plannedOn}
+        selecting={selecting}
+        ticked={ticked}
+        onTick={noop}
+        onPress={null}
+        plan={Boolean(metricsOf)}
+        metrics={metricsOf ? metricsOf(x.key) : undefined}
+      />
+    </div>,
+    document.body,
   );
 }
 
@@ -351,10 +592,10 @@ export default function DoctorMapView({ doctors, onOpenDoctor, wide = false }) {
 // Every row is the same height, and only the selected one is taller (its
 // buttons), so where any row sits is simple sums. Only the rows on screen,
 // and a few either side, are drawn: smooth with 1,000 doctors.
-const ROW_H = 64; // a row: 62px button + its 1px border, top and bottom
-const ACTS_H = 50; // the selected row's View details / Directions strip
-const ROW_GAP = 2;
-const PITCH = ROW_H + ROW_GAP;
+const ROW_H = 156; // a row: one full doctor card (DoctorCardFace) and its border
+const ACTS_H = 0; // the buttons sit on every card, so the selected row is no taller
+const ROW_GAP = 10;
+const PLAN_ROW_H = 164; // a row with the new doctor card (DoctorPlanFace)
 const LIST_PAD_TOP = 8;
 const OVERSCAN = 6;
 const INTRO_ROWS = 8; // the first rows slide in when the list opens (the design's mp-in)
@@ -368,7 +609,10 @@ function formatCount(n) {
  * The design's side list (main.dc.html, aside.mp-side), for a wide Doctor
  * List: the count and the order chip, the search box, then the doctors.
  */
-function MapSide({ rows, all, searching, query, onQuery, sortNow, nearOk, onToggleOrder, curKey, onPick, onHover, onOpen, reduced }) {
+function MapSide({ rows, all, searching, query, onQuery, sortNow, nearOk, onToggleOrder, curKey, onPick, onHover, onOpen, onPlan, planned, reduced, selecting, picked, onTick, onPress, metricsOf = null }) {
+  // The new doctor card is taller than the old one.
+  const rowH = metricsOf ? PLAN_ROW_H : ROW_H;
+  const pitch = rowH + ROW_GAP;
   const listRef = useRef(null);
   const tipId = useId();
   const [win, setWin] = useState({ top: 0, h: 720 });
@@ -377,12 +621,12 @@ function MapSide({ rows, all, searching, query, onQuery, sortNow, nearOk, onTogg
 
   const n = rows.length;
   const sel = rows.findIndex((x) => x.key === curKey);
-  const offset = (i) => i * PITCH + (sel >= 0 && i > sel ? ACTS_H : 0);
-  const heightOf = (i) => ROW_H + (i === sel ? ACTS_H : 0);
+  const offset = (i) => i * pitch + (sel >= 0 && i > sel ? ACTS_H : 0);
+  const heightOf = (i) => rowH + (i === sel ? ACTS_H : 0);
   const total = n ? offset(n - 1) + heightOf(n - 1) : 0;
   const indexAt = (y) => {
-    let i = Math.floor(y / PITCH);
-    if (sel >= 0 && i > sel) i = Math.max(sel, Math.floor((y - ACTS_H) / PITCH));
+    let i = Math.floor(y / pitch);
+    if (sel >= 0 && i > sel) i = Math.max(sel, Math.floor((y - ACTS_H) / pitch));
     return Math.min(Math.max(i, 0), Math.max(n - 1, 0));
   };
   const first = Math.max(0, indexAt(win.top - LIST_PAD_TOP) - OVERSCAN);
@@ -466,6 +710,15 @@ function MapSide({ rows, all, searching, query, onQuery, sortNow, nearOk, onTogg
         onPick={onPick}
         onHover={onHover}
         onOpen={onOpen}
+        onPlan={onPlan}
+        plannedOn={planned?.get(x.key) || ""}
+        selecting={selecting}
+        ticked={Boolean(picked?.has(x.key))}
+        onTick={onTick}
+        onPress={onPress}
+        plan={Boolean(metricsOf)}
+        metrics={metricsOf ? metricsOf(x.key) : undefined}
+        rowH={rowH}
       />,
     );
   }
@@ -554,11 +807,15 @@ function MapSide({ rows, all, searching, query, onQuery, sortNow, nearOk, onTogg
 }
 
 /** One doctor in the side list; the selected one opens to its two buttons. */
-const SideRow = memo(function SideRow({ x, i, n, top, on, intro, onPick, onHover, onOpen }) {
-  const tone = x.info.tone.hex;
-  const spec = specialityLabel(x.info.speciality);
-  const city = titleCase(x.info.city);
+const SideRow = memo(function SideRow({ x, i, n, top, on, intro, onPick, onHover, onOpen, onPlan, plannedOn, selecting, ticked, onTick, onPress, plan = false, metrics, rowH = ROW_H }) {
+  const lp = useLongPress(onPress && !selecting ? () => onPress(x) : null);
   const dist = distText(x.dist);
+  // The row picks the doctor on the map (and ticks it in Select mode); the
+  // photo or the name opens it, as on the phone card.
+  const pick = () => {
+    onPick(x.key);
+    if (selecting) onTick(x);
+  };
   return (
     <div
       role="listitem"
@@ -569,73 +826,146 @@ const SideRow = memo(function SideRow({ x, i, n, top, on, intro, onPick, onHover
       style={{
         ...S.item,
         top,
-        height: on ? ROW_H + ACTS_H : ROW_H,
-        borderColor: on ? "#c7c2fb" : "transparent",
-        background: on ? "#f4f3ff" : "#fff",
-        boxShadow: on ? "0 0 0 3px rgba(67,45,215,.10)" : "none",
+        height: rowH,
+        borderColor: on ? "#1e2a5a" : selecting && ticked ? "#16a34a" : "#edf0f5",
+        background: "#fff",
+        boxShadow: on ? "0 0 0 1px #1e2a5a" : "0 1px 3px rgba(16,24,40,.08)",
         animationDelay: intro ? `${i * 40}ms` : undefined,
       }}
     >
-      <button
-        type="button"
-        onClick={() => onPick(x.key)}
+      <div
+        role="button"
+        tabIndex={0}
+        {...lp.handlers}
+        onClick={(e) => {
+          if (lp.used()) return;
+          pick();
+          // The new card: its name opens the doctor, as the list's does.
+          if (plan && !selecting && e.target.closest?.("[data-open]")) onOpen(x.row);
+        }}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            pick();
+          }
+        }}
         onMouseEnter={() => onHover(x.key, true)}
         onMouseLeave={() => onHover(x.key, false)}
-        aria-pressed={on}
+        aria-pressed={selecting ? ticked : on}
+        aria-label={`${x.name}${dist ? `, ${dist}` : ""}`}
         className="mp-row"
-        style={S.row}
+        style={{ ...S.noCallout, ...S.sideFace, ...(plan ? { padding: "12px 14px", overflow: "hidden" } : null) }}
       >
-        <span
-          aria-hidden="true"
-          style={{
-            ...S.rowAv,
-            background: on ? "#432dd7" : tone.avatar,
-            color: on ? "#fff" : tone.text,
-            boxShadow: on ? "0 0 0 3px rgba(67,45,215,.18)" : "none",
-          }}
-        >
-          {x.initials}
-        </span>
-        <span style={S.rowText}>
-          <span style={S.rowName}>{x.name}</span>
-          <span style={S.rowMeta}>
-            {spec ? <span style={{ ...S.rowSpec, background: tone.chip, color: tone.text }}>{spec}</span> : null}
-            {city ? <span style={S.rowCity}>{city}</span> : null}
-          </span>
-        </span>
-        {dist ? (
-          <span
-            style={{
-              ...S.rowDist,
-              background: on ? "#fff" : "#f1f3f8",
-              color: on ? "#432dd7" : "#364153",
-              boxShadow: on ? "inset 0 0 0 1px #c7c2fb" : "none",
-            }}
-          >
-            {dist}
-          </span>
-        ) : null}
-      </button>
-      {on ? (
-        <div className="mp-acts" style={S.acts}>
-          <button type="button" onClick={() => onOpen(x.row)} className="ad-press mp-open" style={S.open}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={S.svg}>
-              <circle cx="12" cy="8" r="3.5" />
-              <path d="M5 20c0-3.6 3.1-6.5 7-6.5s7 2.9 7 6.5" />
-            </svg>
-            View details
-          </button>
-          <a href={directionsUrl(x.lat, x.lng)} target="_blank" rel="noopener noreferrer" className="ad-press ad-primary mp-dir" style={S.dir}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={S.svg}>
-              <path d="M3 11l18-8-8 18-2-8-8-2z" />
-            </svg>
-            Directions
-          </a>
-        </div>
-      ) : null}
+        {plan ? (
+          <DoctorPlanFace
+            info={x.info}
+            metrics={metrics}
+            ticked={selecting ? ticked : undefined}
+            foot={
+              dist || plannedOn ? (
+                <span style={S.planFoot}>
+                  {dist ? <span>{dist}</span> : null}
+                  {plannedOn ? <span style={S.planned}>Planned {plannedOn}</span> : null}
+                </span>
+              ) : null
+            }
+          />
+        ) : (
+        <DoctorCardFace
+          info={x.info}
+          onOpen={
+            selecting
+              ? undefined
+              : () => {
+                  if (lp.used()) return;
+                  onPick(x.key);
+                  onOpen(x.row);
+                }
+          }
+          ticked={selecting ? ticked : undefined}
+          tickColor="#16a34a"
+          corner={<DirectionsCorner href={directionsUrl(x.lat, x.lng)} label={`Directions to ${x.name}`} />}
+          foot={
+            <>
+              {dist ? <span>{dist}</span> : null}
+              {plannedOn ? <span style={S.planned}>Planned {plannedOn}</span> : null}
+            </>
+          }
+          buttons={
+            onPlan && !selecting ? (
+                <FaceButton icon={ICONS.plan} label={`Plan a visit to ${x.name}`} onClick={() => onPlan(x.row)}>
+                  Plan visit
+                </FaceButton>
+            ) : null
+          }
+        />
+        )}
+      </div>
     </div>
   );
 });
+
+/* ------------------------------------------------------------ Select mode */
+
+/**
+ * A 500ms press (as on the list's cards) calls fire(). Moving the finger
+ * (a swipe, a scroll) cancels it. used() is true once, for the click that
+ * ends a press that already fired, so that click does nothing more.
+ */
+function useLongPress(fire) {
+  const timer = useRef(0);
+  const fired = useRef(false);
+  const start = useRef(null);
+  const fireRef = useRef(fire);
+  fireRef.current = fire;
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const stop = () => clearTimeout(timer.current);
+  const handlers = {
+    onPointerDown: (e) => {
+      fired.current = false;
+      if (!fireRef.current || (e.pointerType === "mouse" && e.button !== 0)) return;
+      start.current = { x: e.clientX, y: e.clientY };
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        fireRef.current?.();
+      }, 500);
+    },
+    onPointerMove: (e) => {
+      const s = start.current;
+      if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) stop();
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onPointerLeave: stop,
+    onContextMenu: (e) => {
+      if (fired.current) e.preventDefault();
+    },
+  };
+  const used = () => {
+    if (!fired.current) return false;
+    fired.current = false;
+    return true;
+  };
+  return { handlers, used };
+}
+
+function TickMark() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+/** The phone card's tick, where its "3/74" sits outside Select mode. */
+function TickBox({ on }) {
+  return (
+    <span aria-hidden="true" style={{ ...S.tickBox, ...(on ? S.tickBoxOn : null) }}>
+      {on ? <TickMark /> : null}
+    </span>
+  );
+}
 
 /* ----------------------------------------------------------------- hooks */
 
@@ -988,6 +1318,37 @@ const S = {
     whiteSpace: "nowrap",
     border: 0,
   },
+  // The phone card row (MapStrip): pinned to the bottom of the map, scrolling
+  // sideways under its own cards, one snap per card.
+  strip: { position: "absolute", left: 0, right: 0, bottom: 10, zIndex: 500 },
+  stripHidden: { visibility: "hidden" },
+  lift: { position: "fixed", left: 10, right: 10, zIndex: 3500, maxWidth: 380, margin: "0 auto", pointerEvents: "none", animation: "mpLift .26s cubic-bezier(.22,1,.36,1) both" },
+  stripRow: {
+    overflowX: "auto",
+    overflowY: "hidden",
+    scrollSnapType: "x mandatory",
+    scrollPaddingLeft: STRIP_PAD,
+    WebkitOverflowScrolling: "touch",
+    overscrollBehaviorX: "contain",
+    scrollbarWidth: "none",
+    paddingBottom: 14,
+    marginBottom: -14,
+  },
+  stripTrack: { display: "flex", alignItems: "stretch", boxSizing: "border-box", width: "max-content" },
+  stripCard: { position: "relative", left: "auto", right: "auto", bottom: "auto", flex: "none", scrollSnapAlign: "start", opacity: 0.92, transition: "opacity .2s" },
+  stripCardOn: { opacity: 1 },
+  // The shared card body brings its own layout; the strip card is just the white box.
+  // Same box as the list's card: 16px corners, a thin border, 14px / 16px inside.
+  planCard: { padding: "10px 12px", borderRadius: 12, border: "1px solid #edf0f5", boxShadow: "0 1px 3px rgba(16,24,40,.08), 0 10px 22px -14px rgba(30,42,90,.35)" },
+  planFoot: { display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#6a7282", whiteSpace: "nowrap", overflow: "hidden" },
+  faceCard: { padding: "14px 16px", gap: 0, boxShadow: "0 1px 3px rgba(16,24,40,.08), 0 12px 24px -14px rgba(30,42,90,.35)" },
+  sideFace: { boxSizing: "border-box", height: "100%", padding: "14px 16px", borderRadius: 13, cursor: "pointer", outline: "none" },
+  // "Planned Fri 12" after Plan visit (DoctorPlanVisit.jsx).
+  noCallout: { WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" },
+  cardTicked: { borderColor: "#16a34a", boxShadow: "0 0 0 3px rgba(22,163,74,.18), 0 10px 24px -12px rgba(30,42,90,.45)" },
+  tickBox: { flex: "none", alignSelf: "flex-start", display: "grid", placeItems: "center", width: 24, height: 24, boxSizing: "border-box", borderRadius: 7, border: "2px solid #c7cbd6", background: "#fff", color: "#fff" },
+  tickBoxOn: { borderColor: "#16a34a", background: "#16a34a" },
+  planned: { display: "inline-flex", alignItems: "center", height: 20, padding: "0 7px", borderRadius: 7, border: "1px solid #bfe6cc", background: "#effaf3", color: "#166534", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" },
   card: {
     position: "absolute",
     left: 10,

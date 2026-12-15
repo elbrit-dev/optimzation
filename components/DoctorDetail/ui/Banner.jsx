@@ -11,6 +11,7 @@
  */
 
 import React, { useRef } from "react";
+import { ArrowRight } from "lucide-react";
 import { Icon, TONE } from "./parts";
 
 export default function Banner({ order, cards, index, onIndex, compact }) {
@@ -118,7 +119,7 @@ export default function Banner({ order, cards, index, onIndex, compact }) {
               <div className="dx-banner-foot">
                 <span>Newest first · {card.shownOf}</span>
                 <button type="button" className="dx-view-all" onClick={card.open} style={{ background: tone.hue }}>
-                  View all<span style={{ fontSize: 13 }}>→</span>
+                  View all<ArrowRight size={13} aria-hidden="true" />
                 </button>
               </div>
             </div>

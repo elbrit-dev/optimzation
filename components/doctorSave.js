@@ -8,15 +8,19 @@
  *   readSupportCounts     READ   How many Doctor Support rows each doctor has in
  *                                the last 6 months (a "supporting" doctor is
  *                                force-inactivated, as the design shows).
- *   sendInactivation      WRITE  One "MSL Delete Request" per doctor.
- *   createClinicAddress   WRITE  A clinic or hospital for the doctor, through
- *                                ERP's save_doctor_location helper
- *                                (saveLocationBody builds what is sent).
+ *   sendInactivation      WRITE  One "Doctor Delete Request" per doctor.
+ *   sendDoctorRequest     WRITE  One "Visiting Cards" record: a new doctor, or a
+ *                                change to an existing one (its clinics), with
+ *                                the photo it came from, waiting for approval.
+ *                                Nothing is written to the doctor (Lead) or to
+ *                                ERP's Address here: the approval does that.
+ *   findSameRequest       READ   A "Visiting Cards" record with the same
+ *                                fingerprint (the same photo or doctor).
  *
- * The two writes are called ONLY when the page's "Save to ERP" setting is on;
- * with it off the callers show their success state with "Demo – not saved".
+ * The writes are called ONLY when the page's switch is on; with it off the
+ * callers show their success state with "Demo – not saved".
  *
- * Nothing in the app sent an "MSL Delete Request" before this file (checked
+ * Nothing in the app sent a "Doctor Delete Request" before this file (checked
  * 9 Dec 2026), so there was no older code to reuse. The pattern (REST POST,
  * plain-words errors, the requester from the org read) copies the Add doctor
  * wizard's addDoctorErp.js, which another piece of work owns; this file keeps
@@ -30,7 +34,7 @@ import { makeConn } from "./features/support-report/data/erpClient";
 import { askChecked } from "./erpChecked";
 import { plusCode } from "./doctorLocations";
 
-export const DELETE_DOCTYPE = "MSL Delete Request";
+export const DELETE_DOCTYPE = "Doctor Delete Request";
 
 export function isBound({ erpUrl, authToken } = {}) {
   return !!(String(erpUrl ?? "").trim() && String(authToken ?? "").trim());
@@ -220,7 +224,7 @@ export async function readSupportCounts(creds, codes) {
 /* ------------------------------------------------------------ inactivate */
 
 /**
- * One "MSL Delete Request" per doctor, one after another.
+ * One "Doctor Delete Request" per doctor, one after another.
  * `doctors`: [{ code, name, speciality, category, forced }].
  * -> { sent: [code], failed: [{ code, message }] }. A refusal that would
  * refuse every one (no rights, no doctype, no seat) stops at the first.
@@ -281,9 +285,9 @@ export const CLINIC_KINDS = Object.freeze(["Clinic", "Hospital"]);
 const coord = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(6) : "");
 
 /**
- * The ERP Address a new clinic or hospital becomes. It is no longer sent as
- * it is: saveLocationBody checks the place with it and takes its values
- * (ERP's save_doctor_location helper makes the Address). Its fields:
+ * The ERP Address a new clinic or hospital becomes once it is approved. It is
+ * not sent as it is: clinicRequestRow checks the place with it and takes its
+ * values into the request's address row. Its fields:
  *   address_type   the rep's choice, "Clinic" or "Hospital" (never "Doctor")
  *   address_title  the place's name
  *   address_line1/2, city, state, pincode, country  from the map search
@@ -330,76 +334,283 @@ export function clinicAddressDoc(code, place) {
   return doc;
 }
 
-/* ------------------------------------------------- save_doctor_location */
+/* ------------------------------------------------ doctor requests (approval) */
 
 /**
- * ERP's helper that saves a doctor's clinic or hospital. It exists on UAT ERP
- * now; live ERP gets it later, and the app talks to LIVE ERP, so until then
- * a real save there answers "not found" (Save to ERP is off, so nothing is
- * sent yet). The helper itself:
- *   - finds the same place already in ERP (same Google place id, or the same
- *     name and type within about 50 m) and links the doctor to it instead of
- *     making a second Address;
- *   - links the doctor (Lead), writes the Plus Code, and ticks the Lead's
- *     custom_address_created.
- * It answers { message: { status: "created" | "linked" | "already_linked",
- * address, doctor } }.
+ * ERP's "Visiting Cards" doctype (live ERP, made 11-12 Dec 2026): one record
+ * per thing a rep sends about a doctor, waiting for approval. Nothing reaches
+ * the doctor (Lead) or ERP's Address until it is approved and applied there.
+ *   doctor_name (required), doctor (the Lead code; empty for a new doctor),
+ *   card_for "New doctor" | "Existing doctor",
+ *   source_type "Visiting card" | "Address board" | "Letterhead" |
+ *               "Prescription pad" | "Map / GPS" | "Other",
+ *   status "Pending" (then Approved / Rejected / Applied, set in ERP),
+ *   degree, speciality, mobile,
+ *   addresses: rows of "Visiting Card Address" (clinicRequestRow),
+ *   card_image (the photo, a private ERP file), captured_by (ERP sets it),
+ *   image_hash, file_sha256, text_hash (the fingerprints, photoPrints / textPrint).
+ * Any other key sent (the wizard's OPD, pharmacy, seats…) is kept by ERP only
+ * once the doctype has a field of that name; until then ERP leaves it out.
  */
-export const SAVE_LOCATION_METHOD = "save_doctor_location";
+export const REQUEST_DOCTYPE = "Visiting Cards";
 
-/** The helper's answers, and the words the rep sees for each. */
-export const SAVE_LOCATION_STATUS = Object.freeze(["created", "linked", "already_linked"]);
+const num = (v) => (Number.isFinite(Number(v)) ? Number(Number(v).toFixed(7)) : null);
+
+/** Leave out "", null and undefined: ERP fills its own defaults. */
+function compact(o) {
+  const out = {};
+  for (const [k, v] of Object.entries(o)) if (v !== "" && v != null) out[k] = v;
+  return out;
+}
 
 /**
- * What the helper is sent for one place -- exactly what createClinicAddress
- * posts and what demo mode prints:
- *   doctor, address_type ("Clinic" | "Hospital"), address_title,
- *   address_line1, address_line2, city, state, pincode, country,
- *   latitude, longitude (text, 6 decimals), google_place_id (Google places only)
- * The place is checked as before (clinicAddressDoc: a name, Clinic or
- * Hospital, a town), so what can be saved has not changed.
- * Throws a SaveError (in plain words) when the place can't be saved.
+ * One address row of a request, from a place picked on the map (the clinic
+ * sheet's place: { name, kind, line1, line2, street, city, state, pin, ll,
+ * placeId }). Checked the same way an Address is (clinicAddressDoc: a name,
+ * Clinic or Hospital, a town). `action`: "Add" | "Edit" | "Remove";
+ * `erpAddress`: the ERP Address an Edit / Remove is about.
+ * Throws a SaveError (in plain words) when the place can't be sent.
  */
-export function saveLocationBody(code, place) {
+export function clinicRequestRow(code, place, action = "Add", erpAddress = "") {
   const doc = clinicAddressDoc(code, place);
-  const body = {
-    doctor: code,
-    address_type: doc.address_type,
-    address_title: doc.address_title,
+  return compact({
+    action,
+    erp_address: erpAddress,
+    clinic_type: doc.address_type,
+    clinic_name: doc.address_title,
     address_line1: doc.address_line1,
     address_line2: doc.address_line2,
     city: doc.city,
     state: doc.state,
     pincode: doc.pincode,
-    country: doc.country,
-    latitude: doc.custom_latitude || "",
-    longitude: doc.custom_longitude || "",
-  };
-  const placeId = String(place?.placeId ?? "").trim();
-  if (placeId) body.google_place_id = placeId;
-  return body;
+    latitude: doc.custom_latitude ? num(doc.custom_latitude) : null,
+    longitude: doc.custom_longitude ? num(doc.custom_longitude) : null,
+    plus_code: doc.custom_google_plus_code,
+    google_place_id: String(place?.placeId ?? "").trim(),
+  });
+}
+
+/** A typed address (no map pick): one row as it was written; the approver completes it. */
+export function typedRequestRow({ action = "Add", erpAddress = "", kind = "", name = "", address = "", city = "" } = {}) {
+  const a = String(address ?? "").replace(/\s+/g, " ").trim();
+  return compact({
+    action,
+    erp_address: erpAddress,
+    clinic_type: CLINIC_KINDS.includes(kind) ? kind : "",
+    clinic_name: String(name ?? "").trim().slice(0, 140),
+    address_line1: a.slice(0, 240),
+    address_line2: a.slice(240, 480),
+    city: String(city ?? "").trim(),
+  });
 }
 
 /**
- * A clinic or hospital for the doctor, saved by ERP's save_doctor_location
- * helper as the signed-in user (the same login and headers as every save
- * here). -> { status: "created" | "linked" | "already_linked", address, doctor },
- * `address` being the ERP Address it saved or linked.
+ * One location's extra answers on its "Visiting Card Address" row: the key
+ * its pharmacy rows carry, patients a day, and the pharmacy set-up
+ * ("Attached" / "Outside" / "Both"; a hospital: "Attached").
  */
-export async function createClinicAddress(creds, code, place) {
-  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
-  const body = saveLocationBody(code, place);
+export function locationExtras(row, { key = "", opd = "", kind = "", att = false, out = false } = {}) {
+  const setup = kind === "Hospital" ? "Attached" : att && out ? "Both" : att ? "Attached" : out ? "Outside" : "";
+  return compact({ ...row, location_key: key, patients_per_day: opd, pharmacy_setup: setup });
+}
+
+/**
+ * One location from the clinic drawer (ClinicDrawer draft) as its request
+ * row: the map pick's full row when it has one (clinicRequestRow), else the
+ * place as typed (typedRequestRow), then its extras (locationExtras).
+ * `code` may be empty (a new doctor): the row never carries the link.
+ */
+export function locationRow(d, key, { code = "", action = "Add", erpAddress = "" } = {}) {
+  let row = null;
+  if (d?.pl) {
+    try {
+      row = clinicRequestRow(code || "NEW", { ...d.pl, kind: d.kind }, action, erpAddress);
+    } catch {
+      row = null; // no town on the map: sent as typed, the approver completes it
+    }
+  }
+  if (!row) row = typedRequestRow({ action, erpAddress, kind: d?.kind, name: d?.name, address: d?.addr, city: d?.pl?.city || "" });
+  if (!row.latitude && Array.isArray(d?.ll)) {
+    row.latitude = +Number(d.ll[0]).toFixed(6);
+    row.longitude = +Number(d.ll[1]).toFixed(6);
+    row.plus_code = plusCode(row.latitude, row.longitude);
+  }
+  return locationExtras(row, { key, opd: d?.opd, kind: d?.kind, att: d?.att, out: d?.out });
+}
+
+/**
+ * READ: an ERP Address's saved map point (its custom latitude / longitude,
+ * which ERP's GraphQL does not give) -> [lat, lng] or null. Never throws.
+ */
+export async function readAddressPoint(creds, id) {
+  if (!isBound(creds) || !id) return null;
+  try {
+    const fields = encodeURIComponent(JSON.stringify(["custom_latitude", "custom_longitude"]));
+    const json = await rest(connOf(creds), `/api/resource/Address?filters=${encodeURIComponent(JSON.stringify([["name", "=", id]]))}&fields=${fields}&limit_page_length=1`, { method: "GET" }, "addresses");
+    const a = json?.data?.[0];
+    const lat = Number(a?.custom_latitude);
+    const lng = Number(a?.custom_longitude);
+    return Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * READ: the Google place ids of the pharmacies already linked to a doctor
+ * (ERP Addresses of type "Pharma" linked to the Lead) -> Set. Never throws.
+ */
+export async function readLinkedPharmacies(creds, code) {
+  const out = new Set();
+  if (!isBound(creds) || !code) return out;
+  try {
+    const filters = encodeURIComponent(JSON.stringify([["Dynamic Link", "link_name", "=", code], ["address_type", "=", "Pharma"]]));
+    const fields = encodeURIComponent(JSON.stringify(["name", "custom_google_place_id"]));
+    const json = await rest(connOf(creds), `/api/resource/Address?filters=${filters}&fields=${fields}&limit_page_length=100`, { method: "GET" }, "addresses");
+    for (const a of json?.data ?? []) if (a?.custom_google_place_id) out.add(String(a.custom_google_place_id));
+  } catch {
+    /* none known */
+  }
+  return out;
+}
+
+/* --- fingerprints (in the browser) */
+
+async function sha256Hex(data) {
+  const h = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* The photo's look as 64 bits (a "difference hash"): 9x8 grey pixels, each
+   bit says whether a pixel is brighter than the one to its right. A new photo
+   of the same card gives the same or a very close value. */
+async function differenceHash(blob) {
+  const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" });
+  const c = document.createElement("canvas");
+  c.width = 9;
+  c.height = 8;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0, 9, 8);
+  bmp.close?.();
+  const d = g.getImageData(0, 0, 9, 8).data;
+  const lum = (x, y) => {
+    const i = (y * 9 + x) * 4;
+    return d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114;
+  };
+  let hex = "";
+  for (let y = 0; y < 8; y += 1) {
+    let byte = 0;
+    for (let x = 0; x < 8; x += 1) byte = (byte << 1) | (lum(x, y) > lum(x + 1, y) ? 1 : 0);
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+/** A photo's fingerprints: { file_sha256 (the exact file), image_hash (its look) }. Never throws. */
+export async function photoPrints(blob) {
+  const out = {};
+  if (!blob) return out;
+  try {
+    out.file_sha256 = await sha256Hex(await blob.arrayBuffer());
+  } catch {
+    /* no crypto here (not https) */
+  }
+  try {
+    out.image_hash = await differenceHash(blob);
+  } catch {
+    /* not an image the browser can draw */
+  }
+  return out;
+}
+
+/** The doctor's fingerprint: SHA-256 of the bare name and the 10-digit mobile; "" without both. */
+export async function textPrint(name, mobile) {
+  const n = String(name ?? "").toLowerCase().replace(/^(?:\s*dr\b\.?)+/, "").replace(/[^a-z]/g, "");
+  const m = String(mobile ?? "").replace(/\D/g, "").slice(-10);
+  if (!n || m.length !== 10) return "";
+  try {
+    return await sha256Hex(new TextEncoder().encode(n + "|" + m));
+  } catch {
+    return "";
+  }
+}
+
+/** A photo made small enough to send (1600px, JPEG): { blob, dataUrl }. The file as it is if it can't be drawn. */
+export async function shrinkPhoto(file, max = 1600) {
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const dataUrl = c.toDataURL("image/jpeg", 0.88);
+    const blob = await (await fetch(dataUrl)).blob();
+    return { blob, dataUrl };
+  } catch {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(fr.error);
+      fr.readAsDataURL(file);
+    });
+    return { blob: file, dataUrl };
+  }
+}
+
+/* --- ERP */
+
+/** The photo as a private ERP file, as the signed-in user. -> its file_url. */
+async function uploadPhoto(creds, blob, fileName) {
+  const fd = new FormData();
+  fd.append("file", blob, fileName);
+  fd.append("is_private", "1");
+  fd.append("folder", "Home");
+  const json = await rest(connOf(creds), "/api/method/upload_file", { method: "POST", body: fd }, "photos", { says: true });
+  const url = String(json?.message?.file_url ?? "");
+  if (!url) throw new SaveError("ERP didn't keep the photo. Try again.");
+  return url;
+}
+
+/**
+ * Send one request (see REQUEST_DOCTYPE) as the signed-in user, with its
+ * photo when there is one (`photo`: { blob, name }). -> ERP's record ({ name, … }).
+ */
+export async function sendDoctorRequest(creds, doc, photo = null) {
+  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be sent.");
+  const body = compact({ status: "Pending", ...doc });
+  if (!String(body.doctor_name ?? "").trim()) throw new SaveError("The doctor's name is missing, so it can't be sent.");
+  if (photo?.blob) body.card_image = await uploadPhoto(creds, photo.blob, photo.name || "photo.jpg");
   const json = await rest(
     connOf(creds),
-    "/api/method/" + SAVE_LOCATION_METHOD,
+    "/api/resource/" + encodeURIComponent(REQUEST_DOCTYPE),
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
-    "clinic addresses",
-    { says: true, missing: "This ERP can't save clinic locations yet." },
+    "doctor requests",
+    { says: true },
   );
-  const m = json?.message ?? {};
-  return {
-    status: SAVE_LOCATION_STATUS.includes(m.status) ? m.status : "created",
-    address: String(m.address ?? ""),
-    doctor: String(m.doctor ?? code),
-  };
+  return json?.data ?? body;
+}
+
+/**
+ * A request already in ERP with the same photo or the same doctor (any of
+ * `prints`: file_sha256, image_hash, text_hash). -> { name, doctor_name,
+ * status, owner } | null. A failed read says nothing (null).
+ */
+export async function findSameRequest(creds, prints = {}) {
+  if (!isBound(creds)) return null;
+  const or = ["file_sha256", "image_hash", "text_hash"].filter((k) => prints[k]).map((k) => [k, "=", prints[k]]);
+  if (!or.length) return null;
+  const q = new URLSearchParams({
+    fields: JSON.stringify(["name", "doctor_name", "status", "owner"]),
+    or_filters: JSON.stringify(or),
+    order_by: "creation desc",
+    limit_page_length: "1",
+  });
+  try {
+    const json = await rest(connOf(creds), `/api/resource/${encodeURIComponent(REQUEST_DOCTYPE)}?${q}`, { method: "GET" }, "doctor requests");
+    return json?.data?.[0] ?? null;
+  } catch {
+    return null;
+  }
 }

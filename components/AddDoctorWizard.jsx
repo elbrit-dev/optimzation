@@ -2,6 +2,7 @@
 
 import React, { createRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Pencil, Trash2, X } from "lucide-react";
 
 import { DOCTOR_FONT, specialityLabel } from "./doctorRow";
 import {
@@ -15,6 +16,7 @@ import {
   SPECS,
   STEP_OF,
   TYPES,
+  buildDoctorRequest,
   buildRequest,
   drName,
   errorsOf,
@@ -27,7 +29,10 @@ import {
   sx,
   tone,
 } from "./addDoctorForm";
-import { checkSameName, isBound, prefetchRequester, sendAddRequest } from "./addDoctorErp";
+import { checkSameName, isBound } from "./addDoctorErp";
+import { findSameRequest, photoPrints, resolveRequester, sendDoctorRequest, shrinkPhoto, textPrint } from "./doctorSave";
+import ClinicDrawer from "./ClinicDrawer";
+import { metresText } from "./doctorPharmacies";
 
 /**
  * AddDoctorWizard — "Add new doctor", the design's four-step form
@@ -50,7 +55,11 @@ import { checkSameName, isBound, prefetchRequester, sendAddRequest } from "./add
  *   onClose()   asked to close: X / Discard / "Back to doctor list"
  *   saveToErp   false (default) = demo. Nothing is written anywhere and the
  *               done screen says "Demo – not saved". true = "Add doctor"
- *               creates one ERP "MSL Add Request" as the signed-in user.
+ *               sends one ERP "Visiting Cards" request as the signed-in user
+ *               (doctorSave.js sendDoctorRequest): the doctor's details, the
+ *               clinic as an "Add" address row, the card photo as a private
+ *               ERP file and its fingerprints, status Pending. It goes to the
+ *               approval; the doctor is made from it once approved.
  *   erpUrl, authToken   the signed-in user's ERP pair, as the other doctor
  *               components take it. Used for the "already in your list" check
  *               (a read) and, with saveToErp, the request.
@@ -64,11 +73,13 @@ import { checkSameName, isBound, prefetchRequester, sendAddRequest } from "./add
  * (`class Component`: errors, wzNext, startScan, submit, placeOf…).
  *
  * Where it differs from the design, and why:
- *   - "Take photo" / "Upload" open the camera / photo picker. The app has no
- *     visiting-card reader yet, so in demo mode the design's sample card fills
- *     in (as in the design); with saveToErp on nothing is made up: it says the
- *     card couldn't be read, then opens step 2 by itself so the details are
- *     typed. As in the design, step 1 has no bottom bar until a card is read
+ *   - "Take photo" / "Upload" open the camera / photo picker, and the card
+ *     is read by AI (/api/doctors/read-card: Gemma 4 on Cloudflare,
+ *     lib/cardReader.js); each detail found fills its field, tagged as from
+ *     the card. A card that can't be read says why, then opens step 2 so the
+ *     details are typed. With no AI on the server (no CLOUDFLARE_AI_TOKEN),
+ *     demo mode fills the design's sample card; with saveToErp on nothing is
+ *     made up: it says the card couldn't be read and opens step 2. As in the design, step 1 has no bottom bar until a card is read
  *     (or, with saveToErp on, the read failed: then "Next: Doctor").
  *   - "Already in your list" asks ERP (the reader's own Leads by name) instead
  *     of the design's four sample names, which are used only with no ERP bound.
@@ -177,6 +188,14 @@ const ADW_CSS = `
 .adw-scan-card button{transition:transform .12s cubic-bezier(.2,0,0,1),background .18s,box-shadow .18s}
 .adw-scan-card button:hover{transform:translateY(-1px)}
 .adw-scan-card button:active{transform:scale(.98)}
+}
+/* Desktop: a popup over the page, not the whole screen. The page dims behind
+   (.adw-backdrop); a phone keeps the full screen. */
+.adw-backdrop{display:none}
+@media (min-width:768px){
+.adw-backdrop{display:block;position:fixed;inset:0;z-index:1299;background:rgba(30,42,90,.45);animation:adwFade .2s ease both}
+.adw-root{top:max(24px,calc(50dvh - 380px))!important;bottom:max(24px,calc(50dvh - 380px))!important;left:max(24px,calc(50vw - 460px))!important;right:max(24px,calc(50vw - 460px))!important;border-radius:20px;overflow-y:auto;box-shadow:0 30px 80px -24px rgba(15,23,42,.55),0 0 0 1px rgba(30,42,90,.06)}
+.adw-root>.adw-hd{border-top-left-radius:20px;border-top-right-radius:20px}
 }
 @media (min-width:1024px){
 .adw-scan-card>[aria-hidden="true"]:first-child>div{transform:scale(1.28)!important}
@@ -329,7 +348,7 @@ const S = {
   rvIc: sx("flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#f3f4fb;color:#432dd7"),
   rvTx: sx("min-width:0;flex:1;display:flex;flex-direction:column;gap:1px"),
   rvK: sx("font-size:12px;font-weight:500;line-height:16px;color:#6a7282"),
-  rvV: sx("font-size:14.5px;font-weight:600;line-height:20px;color:#1e2a5a;overflow-wrap:anywhere"),
+  rvV: sx("font-size:14.5px;font-weight:600;line-height:20px;color:#1e2a5a;overflow-wrap:anywhere;white-space:pre-line"),
   // tags and remark
   notesBtn: sx("width:100%;display:flex;align-items:center;gap:12px;padding:18px clamp(16px,2.4vw,26px);border:0;border-radius:0 0 16px 16px;background:transparent;font:inherit;color:#1e2a5a;text-align:left;cursor:pointer"),
   notesTx: sx("flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px"),
@@ -418,7 +437,7 @@ function ErrLine({ text }) {
 
 function CardTag() {
   return (
-    <span className="adw-pop" title="Filled from the visiting card. Retake the photo to change it." style={S.cardTag}>
+    <span className="adw-pop" title="Filled from the photo. Retake the photo to change it." style={S.cardTag}>
       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={S.lockSvg}>
         <rect x="5" y="11" width="14" height="9" rx="2.5" />
         <path d="M8 11V8a4 4 0 0 1 8 0v3" />
@@ -475,6 +494,8 @@ function fresh() {
     form: freshForm(),
     touched: {},
     scanned: {},
+    scanWhy: "",
+    scanCount: 0,
     tried: false,
     scan: "idle",
     saving: false,
@@ -493,6 +514,12 @@ function fresh() {
     doneDemo: true,
     doneId: "",
     toast: null,
+    // Step 3 "Locations": every place the doctor sees patients (ClinicDrawer
+    // drafts), the drawer that adds or edits one, and whether the photo's
+    // place was put in as location 1 yet.
+    locs: [],
+    locDrawer: null,
+    locSeeded: false,
   };
 }
 
@@ -506,6 +533,7 @@ class Wizard extends React.Component {
     spec: createRef(),
     opd: createRef(),
     pharmacy: createRef(),
+    locs: createRef(),
   };
   rootRef = createRef();
   keepRef = createRef();
@@ -546,7 +574,8 @@ class Wizard extends React.Component {
     };
     document.addEventListener("keydown", this.onKey);
 
-    if (this.props.saveToErp) prefetchRequester(this.creds());
+    // Who is asking (their seats go with the request): read early, kept per login.
+    if (this.props.saveToErp && isBound(this.creds())) resolveRequester(this.creds()).catch(() => {});
   }
 
   componentWillUnmount() {
@@ -590,7 +619,7 @@ class Wizard extends React.Component {
       this.lastName = nm;
       clearTimeout(this.dupT);
       const seq = ++this.dupSeq;
-      if (errorsOf(s.form).name) {
+      if (errorsOf(s.form, s.locs).name) {
         if (s.dup) this.setState({ dup: null });
       } else {
         const creds = this.creds();
@@ -647,7 +676,18 @@ class Wizard extends React.Component {
     if (t) t.focus({ preventScroll: true });
   }
   goStep(n, dir) {
-    this.setState((st) => ({ step: n, dir, specOpen: false, ret: n === 4 ? 0 : st.step === 4 ? 4 : st.ret }));
+    this.setState((st) => {
+      const next = { step: n, dir, specOpen: false, ret: n === 4 ? 0 : st.step === 4 ? 4 : st.ret };
+      // The place read from the photo becomes location 1 (to pin on the map).
+      const f = st.form;
+      if (n === 3 && !st.locSeeded) {
+        next.locSeeded = true;
+        if (!st.locs.length && (f.place.trim() || f.address.trim())) {
+          next.locs = [{ name: f.place.trim() || f.address.trim().split(",")[0], addr: f.address.trim(), kind: f.type === "Hospital" ? "Hospital" : "Clinic", ll: null, pl: null, opd: f.opd, att: f.att, out: f.out, pharmacies: [], fromPhoto: true }];
+        }
+      }
+      return next;
+    });
     this.top();
   }
   cancelForm() {
@@ -675,7 +715,7 @@ class Wizard extends React.Component {
       this.submit();
       return;
     }
-    const e = errorsOf(s.form);
+    const e = errorsOf(s.form, s.locs);
     const miss = REQ.filter((k) => e[k] && STEP_OF[k] === st);
     if (miss.length) {
       this.setState((p) => ({ triedStep: { ...p.triedStep, [st]: true } }), () => this.jump(miss[0]));
@@ -698,38 +738,101 @@ class Wizard extends React.Component {
     if (file) this.startScan(file);
   };
 
-  startScan(/* file */) {
+  /* The card -> /api/doctors/read-card (Gemma 4 on Cloudflare, lib/cardReader.js).
+     -> { readable, reason, fields } | "off" when this server has no AI set up. */
+  async readCard(photo) {
+    const { dataUrl: image } = await photo;
+    const res = await fetch("/api/doctors/read-card", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: String(this.props.authToken || "") },
+      body: JSON.stringify({ image }),
+    });
+    if (res.status === 503) return "off";
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return { readable: false, reason: j.error || "The photo couldn’t be read just now." };
+    return { readable: !!j.readable, reason: j.reason || null, fields: j.fields || {}, kind: j.kind || null };
+  }
+
+  /* Fill the form from a card, one detail at a time, then on to step 2. */
+  fillFromCard(card) {
+    const keys = Object.keys(card);
+    this.setState({ scan: "done", scanWhy: "", scanCount: keys.length });
+    keys.forEach((k, i) =>
+      this.later(
+        () => this.setState((s) => ({ form: { ...s.form, [k]: card[k] }, scanned: { ...s.scanned, [k]: true } })),
+        reduced() ? 0 : 80 + i * 140,
+      ),
+    );
+    this.later(() => {
+      const s = this.state;
+      if ((s.step || 1) === 1 && s.view === "form" && s.scan === "done") this.goStep(2, 1);
+    }, reduced() ? 400 : 80 + keys.length * 140 + 850);
+  }
+
+  /* Not read: say why, then open step 2 so the rep types the details. */
+  scanFailed(why) {
+    this.setState({ scan: "fail", scanWhy: why || "" });
+    this.later(() => {
+      const s = this.state;
+      if ((s.step || 1) === 1 && s.view === "form" && s.scan === "fail") this.goStep(2, 1);
+    }, reduced() ? 400 : 2200);
+  }
+
+  /* The card's photo goes with the request (made small: 1600px JPEG), and its
+     fingerprints; a card already sent is pointed out (the rep may go on). */
+  keepPhoto(file) {
+    const photo = shrinkPhoto(file);
+    this.photo = photo;
+    this.photoFile = file;
+    this.prints = null;
+    photoPrints(file).then((p) => {
+      if (this.dead || this.photo !== photo) return;
+      this.prints = p;
+      if (!this.props.saveToErp) return;
+      findSameRequest(this.creds(), p).then((hit) => {
+        if (!hit || this.dead || this.photo !== photo) return;
+        this.flash(`This card was already sent: ${hit.name}${hit.doctor_name ? " (" + hit.doctor_name + ")" : ""}, ${String(hit.status || "Pending").toLowerCase()}.`, true);
+      });
+    });
+    return photo;
+  }
+
+  /* The photo to send with the request: { blob, name } | null. */
+  async photoToSend() {
+    if (!this.photo) return null;
+    try {
+      const { blob } = await this.photo;
+      return blob ? { blob, name: "doctor-photo.jpg" } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  startScan(file) {
     if (this.state.scan === "busy") return;
     this.clear();
-    this.setState({ scan: "busy", scanned: {} });
-    if (this.props.saveToErp) {
-      // There is no visiting-card reader in the app yet, and a live request
-      // must never carry the design's sample card. Say so, then open step 2
-      // so the rep types the details (step 1 has no bar to move on with).
-      this.later(() => {
-        this.setState({ scan: "fail" });
+    this.setState({ scan: "busy", scanned: {}, scanWhy: "", photoKind: null });
+    const t0 = Date.now();
+    this.readCard(this.keepPhoto(file))
+      .catch(() => ({ readable: false, reason: "The photo couldn’t be read just now. Check your connection." }))
+      .then((r) => {
+        if (this.dead) return;
+        // Keep "Reading the details…" up long enough to be seen.
+        const wait = reduced() ? 0 : Math.max(0, 900 - (Date.now() - t0));
         this.later(() => {
-          const s = this.state;
-          if ((s.step || 1) === 1 && s.view === "form" && s.scan === "fail") this.goStep(2, 1);
-        }, reduced() ? 400 : 2200);
-      }, reduced() ? 300 : 1200);
-      return;
-    }
-    // Demo: the design's own sample card, one detail at a time, then on to step 2.
-    this.later(() => {
-      const keys = Object.keys(DEMO_CARD);
-      this.setState({ scan: "done" });
-      keys.forEach((k, i) =>
-        this.later(
-          () => this.setState((s) => ({ form: { ...s.form, [k]: DEMO_CARD[k] }, scanned: { ...s.scanned, [k]: true } })),
-          reduced() ? 0 : 80 + i * 140,
-        ),
-      );
-      this.later(() => {
-        const s = this.state;
-        if ((s.step || 1) === 1 && s.view === "form" && s.scan === "done") this.goStep(2, 1);
-      }, reduced() ? 400 : 80 + keys.length * 140 + 850);
-    }, reduced() ? 300 : 1900);
+          if (r === "off") {
+            // No AI on this server: demo keeps the design's sample card; a live
+            // request must never carry it, so the rep types the details.
+            if (this.props.saveToErp) this.scanFailed("");
+            else this.fillFromCard(DEMO_CARD);
+          } else if (r.readable && Object.keys(r.fields).length) {
+            this.setState({ photoKind: r.kind || null });
+            this.fillFromCard(r.fields);
+          } else {
+            this.scanFailed(r.reason);
+          }
+        }, wait);
+      });
   }
 
   /* -------------------------------------------------------- submit */
@@ -737,7 +840,7 @@ class Wizard extends React.Component {
   submit = () => {
     const s = this.state;
     if (s.saving) return;
-    const e = errorsOf(s.form);
+    const e = errorsOf(s.form, s.locs);
     const miss = REQ.filter((k) => e[k]);
     if (miss.length) {
       const tgt = STEP_OF[miss[0]];
@@ -757,7 +860,7 @@ class Wizard extends React.Component {
       return;
     }
     const { form, scanned, geoPlace } = this.state;
-    sendAddRequest(this.creds(), (requester) => buildRequest({ form, scanned, geoPlace, requester }).doc).then(
+    this.sendRequest(form, scanned, geoPlace).then(
       (saved) => this.finish(saved),
       (err) => {
         if (this.dead) return;
@@ -766,6 +869,22 @@ class Wizard extends React.Component {
       },
     );
   };
+
+  /* One "Visiting Cards" request: the form, the photo and its fingerprints, and
+     who is asking. -> ERP's record. */
+  async sendRequest(form, scanned, geoPlace) {
+    const creds = this.creds();
+    const [requester, text_hash, photo] = await Promise.all([
+      resolveRequester(creds).catch(() => null),
+      textPrint(form.name, form.mobile),
+      this.photoToSend(),
+    ]);
+    // The photo's fingerprints are of the file as picked (read when it was picked).
+    const fromPhoto = photo ? this.prints || (await photoPrints(this.photoFile)) : {};
+    const prints = { ...fromPhoto, text_hash };
+    const { doc } = buildDoctorRequest({ form, scanned, geoPlace, requester, prints, hasPhoto: !!photo, photoKind: this.state.photoKind, locs: this.state.locs });
+    return sendDoctorRequest(creds, doc, photo);
+  }
 
   /** After "Add doctor": the done screen, and onSaved. `saved` is ERP's document, or null in demo. */
   finish(saved) {
@@ -791,6 +910,9 @@ class Wizard extends React.Component {
     this.dupSeq++;
     this.lastAddr = "";
     this.lastName = "";
+    this.photo = null;
+    this.photoFile = null;
+    this.prints = null;
     this.setState({ ...fresh() });
     this.top();
   };
@@ -828,7 +950,7 @@ class Wizard extends React.Component {
 
   steps() {
     const stp = this.state.step || 1;
-    return ["Card", "Doctor", "Practice", "Review"].map((l, i) => {
+    return ["Photo", "Doctor", "Locations", "Review"].map((l, i) => {
       const n = i + 1;
       const dn = n < stp;
       const cu = n === stp;
@@ -905,7 +1027,7 @@ class Wizard extends React.Component {
             <div className="adw-formcard" style={S.formcard}>
               {stp === 2 && this.renderDoctor(anim)}
               <div className="adw-div" />
-              {stp === 3 && this.renderPractice(anim)}
+              {stp === 3 && this.renderLocations(anim)}
               <div className="adw-div" />
               {stp === 4 && this.renderReview(anim)}
             </div>
@@ -916,7 +1038,7 @@ class Wizard extends React.Component {
     );
   }
 
-  /* ---- step 1: the visiting card */
+  /* ---- step 1: a photo with the doctor's details (card, board, prescription, anything) */
 
   renderScan(lit) {
     const sc = this.state.scan;
@@ -927,14 +1049,14 @@ class Wizard extends React.Component {
     const v = {
       badgeShort: done ? "Filled" : busy ? "Scanning" : fail ? "Not read" : "Optional",
       dot: done ? "#34d399" : busy ? "#a5b4fc" : fail ? "#fcd34d" : "#c9ceea",
-      titleShort: busy ? "Reading the details…" : done ? Object.keys(DEMO_CARD).length + " details filled from the card" : fail ? "Couldn’t read the card" : "Scan a visiting card",
+      titleShort: busy ? "Reading the details…" : done ? (this.state.scanCount || Object.keys(DEMO_CARD).length) + " details filled from the photo" : fail ? "Couldn’t read the photo" : "Add a photo",
       textShort: done
         ? "Opening the details so you can check them."
         : busy
           ? "Keep this screen open for a moment."
           : fail
-            ? "Reading visiting cards isn’t switched on yet. Opening the details so you can type them."
-            : "Take a photo of the doctor’s visiting card and we’ll fill in the details for you.",
+            ? (this.state.scanWhy ? this.state.scanWhy + " " : "Reading photos isn’t switched on yet. ") + "Opening the details so you can type them."
+            : "Take or upload a photo with the doctor’s details (visiting card, name board, prescription, anything) and we’ll fill them in for you.",
       rot: busy ? "0deg" : done ? "-2deg" : "-6deg",
       br: busy ? 0.9 : done ? 1.08 : 1,
       brOp: done ? 0 : 1,
@@ -1026,7 +1148,7 @@ class Wizard extends React.Component {
 
   fieldVals(k) {
     const s = this.state;
-    const errs = errorsOf(s.form);
+    const errs = errorsOf(s.form, s.locs);
     const tr = s.tried || !!s.triedStep[STEP_OF[k]];
     const er = errs[k];
     const show = !!er && (tr || (s.touched[k] && s.form[k] !== ""));
@@ -1084,7 +1206,7 @@ class Wizard extends React.Component {
 
   renderDoctor(anim) {
     const s = this.state;
-    const errs = errorsOf(s.form);
+    const errs = errorsOf(s.form, s.locs);
     const lit = Object.values(s.scanned).filter(Boolean).length;
     const showDup = !errs.name && !!s.dup && s.dup.name === s.form.name;
     const spErr = (s.tried || !!s.triedStep[2]) && !!errs.spec;
@@ -1274,6 +1396,112 @@ class Wizard extends React.Component {
     );
   }
 
+  /* ---- step 3: locations (the clinic drawer, ClinicDrawer) */
+
+  openLoc(i) {
+    const s = this.state;
+    if (i < 0) {
+      this.setState({ locDrawer: { i: -1, initial: null, query: "" } });
+      return;
+    }
+    const d = s.locs[i];
+    // A place from the photo is not on the map yet: step 1, its name searched.
+    if (!d.ll && !d.pl) this.setState({ locDrawer: { i, initial: null, query: [d.name, d.addr.split(",").slice(-2).join(",")].filter(Boolean).join(" ").trim(), keep: d } });
+    else this.setState({ locDrawer: { i, initial: [d], query: "" } });
+  }
+
+  locDone = (drafts) => {
+    const ld = this.state.locDrawer;
+    if (!ld) return;
+    this.setState((st) => {
+      const add = drafts.map((d) => ({ ...d, fromPhoto: false }));
+      if (ld.i < 0) return { locs: [...st.locs, ...add], locDrawer: null };
+      const keep = ld.keep || {};
+      const one = { ...add[0], opd: add[0].opd || keep.opd || "", att: add[0].att || !!keep.att, out: add[0].out || !!keep.out };
+      return { locs: st.locs.map((x, k) => (k === ld.i ? one : x)), locDrawer: null };
+    });
+  };
+
+  dropLoc(i) {
+    this.setState((st) => ({ locs: st.locs.filter((_, k) => k !== i) }));
+  }
+
+  renderLocations(anim) {
+    const s = this.state;
+    const errs = errorsOf(s.form, s.locs);
+    const tr = s.tried || !!s.triedStep[3];
+    const ld = s.locDrawer;
+    const chip = (bg, fg, text, k) => (
+      <span key={k} style={{ display: "inline-block", padding: "2px 8px", borderRadius: 6, background: bg, color: fg, fontSize: 11.5, fontWeight: 600, lineHeight: 1.5 }}>
+        {text}
+      </span>
+    );
+    return (
+      <section key="prac" aria-label="Locations" className={"adw-sec " + anim} style={S.secPrac}>
+        <div style={S.secHead}>
+          <div style={S.secHeadTx}>
+            <h2 style={S.secH2}>Locations</h2>
+            <span style={S.secSub}>Every place the doctor sees patients. Add as many as needed.</span>
+          </div>
+        </div>
+        <div ref={this.fieldRefs.locs} style={S.group}>
+          {s.locs.map((d, i) => {
+            const pinned = !!(d.ll || d.pl);
+            const setup = d.kind === "Hospital" ? "Pharmacy attached" : d.att && d.out ? "Attached + outside pharmacy" : d.att ? "Attached pharmacy" : d.out ? "Outside pharmacy" : "";
+            return (
+              <div key={d.name + i} style={{ border: `1px solid ${pinned ? "#eef0f3" : "#c7d7fe"}`, background: pinned ? "#fff" : "#f8faff", borderRadius: 12, padding: "11px 12px" }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 9 }}>
+                  <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: 7, background: "#eef1f8", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, color: "#1e2a5a", flex: "none" }}>{i + 1}</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <b style={{ fontSize: 14, color: "#1e2a5a" }}>{d.name}</b>
+                      {chip("#f2f4f7", "#475467", d.kind, "k")}
+                      {d.fromPhoto && !pinned ? chip("#eef4ff", "#3538cd", "From photo", "p") : null}
+                    </div>
+                    {d.addr ? <div style={{ fontSize: 12, color: "#4a5565", marginTop: 2 }}>{d.addr}</div> : null}
+                    <div style={{ fontSize: 11.5, color: "#6a7282", marginTop: 3 }}>{[d.opd ? `${d.opd} patients a day` : "", setup].filter(Boolean).join(" · ")}</div>
+                  </div>
+                  <button type="button" onClick={() => this.openLoc(i)} aria-label={`Edit ${d.name}`} className="adw-ghost adw-tap" style={{ border: 0, background: "none", color: "#6a7282", cursor: "pointer", fontSize: 15, padding: 4, display: "grid", placeItems: "center" }}>
+                    <Pencil size={16} aria-hidden="true" />
+                  </button>
+                  <button type="button" onClick={() => this.dropLoc(i)} aria-label={`Remove ${d.name}`} className="adw-ghost adw-tap" style={{ border: 0, background: "none", color: "#6a7282", cursor: "pointer", fontSize: 14, padding: 4, display: "grid", placeItems: "center" }}>
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap", margin: "8px 0 0 31px" }}>
+                  {!pinned ? (
+                    <button type="button" onClick={() => this.openLoc(i)} style={{ border: "1px dashed #98a2b3", background: "#fff", borderRadius: 6, padding: "2px 8px", fontSize: 11.5, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
+                      Pin on map · pick pharmacies
+                    </button>
+                  ) : d.pharmacies.length ? (
+                    d.pharmacies.map((p) => chip("#ecf7f1", "#0b6b4b", [p.name, metresText(p.m)].filter(Boolean).join(" · "), p.placeId))
+                  ) : (
+                    chip("#f2f4f7", "#6a7282", "No pharmacy", "n")
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => this.openLoc(-1)} className="adw-tap" style={{ height: 46, border: "1.5px dashed #98a2b3", borderRadius: 12, background: "#fff", fontSize: 14, fontWeight: 600, color: "#1e2a5a", cursor: "pointer" }}>
+            + Add location
+          </button>
+          {tr && errs.locs && <ErrLine text={errs.locs} />}
+        </div>
+        <ClinicDrawer
+          open={!!ld}
+          title={ld && ld.i >= 0 ? `Edit ${s.locs[ld.i]?.name || "location"}` : "Add location"}
+          doctorName={drName(s.form.name)}
+          initial={ld?.initial ?? null}
+          query={ld?.query ?? ""}
+          single={!!ld && ld.i >= 0}
+          saveLabel={ld && ld.i >= 0 ? "Save location" : "Add location"}
+          onClose={() => this.setState({ locDrawer: null })}
+          onDone={this.locDone}
+        />
+      </section>
+    );
+  }
+
   renderPractice(anim) {
     const s = this.state;
     const f0 = s.form;
@@ -1417,12 +1645,20 @@ class Wizard extends React.Component {
       row("Degrees", f0.degrees.trim(), RV_ICON.degrees),
       row("Speciality", cs ? cs[1] : "", SPEC_ICON[f0.spec] || SPEC_ICON.CP),
     ];
-    const prac = [
-      row(f0.type, f0.place.trim(), TYPES.find((t) => t[0] === f0.type)[2]),
-      row("Address", f0.address.trim(), RV_ICON.address),
-      row("Patients a day", f0.opd === "50+" ? "More than 50" : f0.opd, RV_ICON.opd),
-      row("Pharmacy", pharmacyText(f0), RV_ICON.pharmacy),
-    ];
+    const prac = s.locs.map((d, i) =>
+      row(
+        `${i + 1} · ${d.kind}`,
+        [
+          d.name,
+          d.addr,
+          [d.opd ? `${d.opd === "50+" ? "More than 50" : d.opd} patients a day` : "", d.kind === "Hospital" ? "pharmacy attached" : d.att && d.out ? "attached + outside pharmacy" : d.att ? "attached pharmacy" : d.out ? "outside pharmacy" : ""].filter(Boolean).join(" · "),
+          d.pharmacies.length ? "Pharmacies: " + d.pharmacies.map((p) => [p.name, metresText(p.m)].filter(Boolean).join(" ")).join(", ") : "No pharmacy picked",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        TYPES.find((t) => t[0] === d.kind)?.[2] || RV_ICON.address,
+      ),
+    );
     const rows = (list) =>
       list.map((r) => (
         <div key={r.k} style={S.rvRow}>
@@ -1458,8 +1694,8 @@ class Wizard extends React.Component {
           </section>
           <section aria-labelledby="adw-rv-prac" style={S.rvSec}>
             <div style={S.rvSecHead}>
-              <h2 id="adw-rv-prac" style={S.rvH2}>Practice</h2>
-              <button type="button" onClick={() => this.goStep(3, -1)} aria-label="Edit practice details" className="adw-ghost adw-tap" style={S.rvEdit}>
+              <h2 id="adw-rv-prac" style={S.rvH2}>Locations · {s.locs.length}</h2>
+              <button type="button" onClick={() => this.goStep(3, -1)} aria-label="Edit locations" className="adw-ghost adw-tap" style={S.rvEdit}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
                 </svg>
@@ -1523,7 +1759,7 @@ class Wizard extends React.Component {
                     className="adw-pop"
                     style={S.tagChip}
                   >
-                    <span>{t}</span> ✕
+                    <span>{t}</span> <X size={12} aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -1755,7 +1991,11 @@ export default function AddDoctorWizard({ open = false, onClose, saveToErp = fal
   useEffect(() => setMounted(true), []);
   if (!open || !mounted || typeof document === "undefined") return null;
   return createPortal(
-    <Wizard onClose={onClose} saveToErp={!!saveToErp} erpUrl={erpUrl} authToken={authToken} onSaved={onSaved} />,
+    <>
+      {/* Desktop only (ADW_CSS): dims the page behind the popup. */}
+      <div className="adw-backdrop" aria-hidden="true" />
+      <Wizard onClose={onClose} saveToErp={!!saveToErp} erpUrl={erpUrl} authToken={authToken} onSaved={onSaved} />
+    </>,
     document.body,
   );
 }

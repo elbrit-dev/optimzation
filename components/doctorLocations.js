@@ -89,7 +89,9 @@ export function clinicFromAddress(a) {
   const name = titled(String(raw || kind).trim());
   const pinCity = [a?.city, a?.pincode].filter(Boolean).join(" ");
   const addr = titled(joinOnce([a?.address_line1, a?.address_line2, pinCity || a?.city, a?.state], name));
-  return { id: a?.name || name, name, kind, addr, map: mapsLink(name, addr) };
+  // The parts too, so an Edit sends the full address back (city, state, PIN).
+  const parts = { line1: a?.address_line1 || "", line2: a?.address_line2 || "", city: a?.city || "", state: a?.state || "", pin: a?.pincode || "" };
+  return { id: a?.name || name, name, kind, addr, map: mapsLink(name, addr), parts };
 }
 
 /** Added on this visit, per login and doctor: shown until the page reloads. */

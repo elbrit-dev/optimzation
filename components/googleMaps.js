@@ -209,6 +209,53 @@ export function sharedGoogleMap(host) {
   return shared;
 }
 
+let picker = null;
+
+/**
+ * The pharmacy picker's own Google map (clinic drawer, Add doctor wizard):
+ * { map, div, lib }. Like sharedGoogleMap it is made once per page visit (one
+ * billed "map load") and lent to every picker after that, its `div` moved
+ * into the picker's box. It is a second map because the Map view may be open
+ * under the drawer with the shared one. `lib` holds the marker library
+ * (AdvancedMarkerElement) and Circle.
+ */
+export function pickerGoogleMap(host) {
+  if (!googleMapOn()) return Promise.reject(new Error("Google map is off"));
+  if (!picker) {
+    picker = Promise.all([googleLib("maps"), googleLib("marker")]).then(([maps, marker]) => {
+      const div = document.createElement("div");
+      div.style.cssText = "position:absolute;inset:0";
+      if (host) host.appendChild(div);
+      const map = new maps.Map(div, {
+        mapId: MAP_ID,
+        center: { lat: 20.6, lng: 78.9 },
+        zoom: 16,
+        minZoom: 12,
+        maxZoom: 20,
+        disableDefaultUI: true,
+        zoomControl: true,
+        clickableIcons: false,
+        gestureHandling: "greedy",
+        backgroundColor: "#e8ecf2",
+      });
+      if (typeof MutationObserver === "function") {
+        const watch = new MutationObserver(() => {
+          if (div.querySelector(".gm-err-container")) {
+            watch.disconnect();
+            googleMapDown("Google map showed its error box (key or quota)");
+          }
+        });
+        watch.observe(div, { childList: true, subtree: true });
+      }
+      return { map, div, lib: { Circle: maps.Circle, AdvancedMarkerElement: marker.AdvancedMarkerElement } };
+    });
+    picker.catch(() => {
+      picker = null;
+    });
+  }
+  return picker;
+}
+
 /* ----------------------------------------------------------------- search */
 
 /**

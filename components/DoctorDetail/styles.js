@@ -593,7 +593,7 @@ const styles = String.raw`
   position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: 7px;
   padding: 11px 10px; min-width: 0; background: #fff; border-right: 1px solid var(--dx-line);
 }
-.dx-row-first i { font-style: normal; font-size: 9px; color: var(--dx-faint); }
+.dx-row-first i { font-style: normal; font-size: 9px; color: var(--dx-faint); display: inline-grid; }
 .dx-row-first i.dx-open { color: var(--dx-blue); }
 .dx-row-first span { font-size: 12px; font-weight: 700; color: var(--dx-ink); }
 .dx-cell {
@@ -731,6 +731,7 @@ const styles = String.raw`
 .dx-x {
   width: 28px; height: 28px; border: 1px solid var(--dx-line); border-radius: 8px;
   background: #fff; font-size: 13px; color: var(--dx-ink-3);
+  display: grid; place-items: center; padding: 0; cursor: pointer;
 }
 .dx-sheet-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 11px; }
 .dx-sheet-foot {

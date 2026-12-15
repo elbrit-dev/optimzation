@@ -6,8 +6,8 @@
 //   (a) a Google place -> the shape the Add form saves (doctorLocations.js
 //       placeFromGoogle, suggestionResult), with a Chennai hospital and a
 //       Madurai clinic;
-//   (b) what ERP's save_doctor_location helper is sent (doctorSave.js
-//       saveLocationBody, createClinicAddress);
+//   (b) the Visiting Cards request a clinic Add / Edit sends (doctorSave.js
+//       clinicRequestRow, typedRequestRow, sendDoctorRequest);
 //   (c) no key -> nothing from Google: Photon search, Leaflet map; with a
 //       key, a failed Google search falls back to Photon.
 // Also the GPS clinic's name and place, and the Google map's pixel maths.
@@ -251,80 +251,103 @@ async function main() {
       assert.equal(r.name, 'Apollo Hospitals Greams Lane');
     });
 
-    await test('the picked place and the save body (address_title) use the cut name', async () => {
+    await test('the picked place and the request row (clinic_name) use the cut name', async () => {
       const pl = { AutocompleteSessionToken: class {}, AutocompleteSuggestion: { fetchAutocompleteSuggestions: async () => ({ suggestions: [] }) } };
       const b = boot({ env: KEY_ENV, google: { places: pl } });
       const r = b.loc.suggestionResult(prediction(BAR, 'Greams Road, Chennai, India', ['hospital']));
       r.pred.toPlace = () => ({ ...CHENNAI_HOSPITAL, fetchFields: async () => {} });
       const full = await b.loc.pickPlace(r, {});
       assert.equal(full.name, 'Apollo Hospitals Greams Lane');
-      assert.equal(b.save.saveLocationBody('LEAD-0001', full).address_title, 'Apollo Hospitals Greams Lane');
+      assert.equal(b.save.clinicRequestRow('LEAD-0001', full).clinic_name, 'Apollo Hospitals Greams Lane');
       // Even when the long name reaches placeFromGoogle straight.
-      assert.equal(save.saveLocationBody('LEAD-0001', loc.placeFromGoogle(CHENNAI_HOSPITAL, BAR)).address_title, 'Apollo Hospitals Greams Lane');
+      assert.equal(save.clinicRequestRow('LEAD-0001', loc.placeFromGoogle(CHENNAI_HOSPITAL, BAR)).clinic_name, 'Apollo Hospitals Greams Lane');
     });
   }
 
-  // --------------------------------------------------- (b) the helper's body
-  console.log('(b) save_doctor_location body');
+  // ------------------------------------- (b) the request's address row
+  console.log('(b) Visiting Cards request: address row and send');
   {
     const { loc, save } = boot();
     const chennai = loc.placeFromGoogle(CHENNAI_HOSPITAL, 'Apollo Hospitals');
 
-    await test('Google place: the full body, google_place_id included', () => {
-      assert.deepEqual(JSON.parse(JSON.stringify(save.saveLocationBody('LEAD-0001', chennai))), {
-        doctor: 'LEAD-0001',
-        address_type: 'Hospital',
-        address_title: 'Apollo Hospitals',
+    await test('Google place: the full address row, google_place_id and plus code included', () => {
+      assert.deepEqual(JSON.parse(JSON.stringify(save.clinicRequestRow('LEAD-0001', chennai))), {
+        action: 'Add',
+        clinic_type: 'Hospital',
+        clinic_name: 'Apollo Hospitals',
         address_line1: '21 Greams Lane',
         address_line2: 'Thousand Lights West',
         city: 'Chennai',
         state: 'Tamil Nadu',
         pincode: '600006',
-        country: 'India',
-        latitude: '13.063374',
-        longitude: '80.251361',
+        latitude: 13.063374,
+        longitude: 80.251361,
+        plus_code: loc.plusCode(13.063374, 80.251361),
         google_place_id: 'ChIJ-test-apollo-greams',
       });
     });
 
     await test('Photon or GPS place (no place id): no google_place_id', () => {
-      const body = save.saveLocationBody('LEAD-0001', { ...chennai, placeId: '' });
-      assert.equal('google_place_id' in body, false);
+      const row = save.clinicRequestRow('LEAD-0001', { ...chennai, placeId: '' });
+      assert.equal('google_place_id' in row, false);
+    });
+
+    await test('an Edit row names the ERP Address it changes', () => {
+      const row = save.clinicRequestRow('LEAD-0001', chennai, 'Edit', 'Apollo Hospitals-Hospital');
+      assert.equal(row.action, 'Edit');
+      assert.equal(row.erp_address, 'Apollo Hospitals-Hospital');
     });
 
     await test('same checks as before: no town, no name, not Clinic/Hospital', () => {
-      assert.throws(() => save.saveLocationBody('LEAD-0001', { ...chennai, city: '' }), /has no town or city/);
-      assert.throws(() => save.saveLocationBody('LEAD-0001', { ...chennai, name: '' }), /has no name/);
-      assert.throws(() => save.saveLocationBody('LEAD-0001', { ...chennai, kind: 'Doctor' }), /Pick Clinic or Hospital/);
+      assert.throws(() => save.clinicRequestRow('LEAD-0001', { ...chennai, city: '' }), /has no town or city/);
+      assert.throws(() => save.clinicRequestRow('LEAD-0001', { ...chennai, name: '' }), /has no name/);
+      assert.throws(() => save.clinicRequestRow('LEAD-0001', { ...chennai, kind: 'Doctor' }), /Pick Clinic or Hospital/);
+    });
+
+    await test('a typed address row keeps the text as written (long text runs into line 2)', () => {
+      const long = 'x'.repeat(250);
+      const row = save.typedRequestRow({ action: 'Edit', erpAddress: 'A-1', kind: 'Clinic', name: 'Sai Clinic', address: long });
+      assert.equal(row.clinic_type, 'Clinic');
+      assert.equal(row.erp_address, 'A-1');
+      assert.equal(row.address_line1.length, 240);
+      assert.equal(row.address_line2.length, 10);
+      assert.equal(save.typedRequestRow({ kind: 'Doctor', address: 'a' }).clinic_type, undefined);
     });
 
     const creds = { erpUrl: 'https://erp.example.test/', authToken: 'token abc:def' };
     const answer = (status, json) => async () => ({ ok: status < 400, status, json: async () => json });
 
-    await test('createClinicAddress posts the body to the helper as the user', async () => {
-      const b = boot({ fetch: answer(200, { message: { status: 'linked', address: 'Apollo Hospitals-Hospital', doctor: 'LEAD-0001' } }) });
+    await test('sendDoctorRequest posts one Visiting Cards record as the user, status Pending', async () => {
+      const b = boot({ fetch: answer(200, { data: { name: 'VCD-2026-00001' } }) });
       const place = b.loc.placeFromGoogle(CHENNAI_HOSPITAL, 'Apollo Hospitals');
-      const r = await b.save.createClinicAddress(creds, 'LEAD-0001', place);
-      assert.deepEqual({ ...r }, { status: 'linked', address: 'Apollo Hospitals-Hospital', doctor: 'LEAD-0001' });
+      const doc = { doctor_name: 'Dr Ravi', doctor: 'LEAD-0001', card_for: 'Existing doctor', source_type: 'Map / GPS', addresses: [b.save.clinicRequestRow('LEAD-0001', place)] };
+      const r = await b.save.sendDoctorRequest(creds, doc);
+      assert.equal(r.name, 'VCD-2026-00001');
       const call = b.calls.fetch[0];
-      assert.equal(call.url, 'https://erp.example.test/api/method/save_doctor_location');
+      assert.equal(call.url, 'https://erp.example.test/api/resource/Visiting%20Cards');
       assert.equal(call.init.method, 'POST');
       assert.equal(call.init.headers.Authorization, 'token abc:def');
       assert.equal(call.init.headers['Content-Type'], 'application/json');
-      assert.deepEqual(JSON.parse(call.init.body), JSON.parse(JSON.stringify(b.save.saveLocationBody('LEAD-0001', place))));
+      const sent = JSON.parse(call.init.body);
+      assert.equal(sent.status, 'Pending');
+      assert.equal(sent.doctor, 'LEAD-0001');
+      assert.equal(sent.addresses[0].clinic_name, 'Apollo Hospitals');
+      assert.equal(b.calls.fetch.length, 1, 'no photo: no upload, and nothing else is written');
     });
 
     await test("403 / 417 with ERP's message: ERP's own words", async () => {
-      const msg = JSON.stringify([JSON.stringify({ message: 'Not permitted to link <b>LEAD-0001</b>' })]);
+      const msg = JSON.stringify([JSON.stringify({ message: 'No permission for <b>Visiting Cards</b>' })]);
       for (const status of [403, 417]) {
         const b = boot({ fetch: answer(status, { _server_messages: msg }) });
-        await assert.rejects(b.save.createClinicAddress(creds, 'LEAD-0001', chennai), (e) => e.message === 'ERP said: Not permitted to link LEAD-0001' && e.status === status);
+        await assert.rejects(b.save.sendDoctorRequest(creds, { doctor_name: 'Dr Ravi' }), (e) => e.message === 'ERP said: No permission for Visiting Cards' && e.status === status);
       }
     });
 
-    await test('404 (the helper is not on this ERP yet): plain words', async () => {
-      const b = boot({ fetch: answer(404, { exc_type: 'DoesNotExistError' }) });
-      await assert.rejects(b.save.createClinicAddress(creds, 'LEAD-0001', chennai), /can't save clinic locations yet/);
+    await test('no doctor name or no ERP login: nothing is sent', async () => {
+      const b = boot({ fetch: answer(200, {}) });
+      await assert.rejects(b.save.sendDoctorRequest(creds, { doctor: 'LEAD-0001' }), /doctor's name is missing/);
+      await assert.rejects(b.save.sendDoctorRequest({}, { doctor_name: 'Dr Ravi' }), /no ERP login/);
+      assert.equal(b.calls.fetch.length, 0);
     });
   }
 
@@ -633,16 +656,16 @@ async function main() {
       const a = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', street: 'Mount Road', housenumber: '12', city: 'Chennai', county: 'Chennai District', state: 'Tamil Nadu', postcode: '600032' });
       assert.equal(a.city, 'Chennai');
       assert.equal(a.line2, 'Guindy');
-      const body = save.saveLocationBody('LEAD-0001', a);
+      const body = save.clinicRequestRow('LEAD-0001', a);
       assert.equal(body.city, 'Chennai');
       assert.equal(body.address_line1, '12 Mount Road');
       assert.equal(body.address_line2, 'Guindy');
       // No street: ERP needs line 1, so the area moves up to it (never lost, never the city).
       const a2 = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', city: 'Chennai' });
-      const body2 = save.saveLocationBody('LEAD-0001', a2);
+      const body2 = save.clinicRequestRow('LEAD-0001', a2);
       assert.equal(body2.city, 'Chennai');
       assert.equal(body2.address_line1, 'Guindy');
-      assert.equal(body2.address_line2, '');
+      assert.equal(body2.address_line2, undefined, 'an empty line 2 is left out');
       // No city from Photon: the county without "District", the suburb still the area.
       const b = loc.gpsPlace('Dr Ravi', ll, { osm_value: 'suburb', name: 'Guindy', county: 'Chennai District', state: 'Tamil Nadu' });
       assert.equal(b.city, 'Chennai');
@@ -707,12 +730,12 @@ async function main() {
       assert.match(read('components/DoctorDetail/sections/Hero.jsx'), /saveClinicsToErp: !!props\.saveClinicsToErp/);
     });
 
-    await test('the clinic section reads only saveClinicsToErp; the wizard and Inactivate only saveToErp', () => {
+    await test('the clinic section reads only saveClinicsToErp; Inactivate only saveToErp; the wizard either', () => {
       for (const f of ['components/DoctorLocationsSheet.jsx', 'components/DoctorPeekDialog.jsx', 'components/DoctorCard.jsx']) {
         assert.doesNotMatch(read(f), /\bsaveToErp\b/, f);
       }
       const list = read('components/DoctorList.jsx');
-      assert.match(list, /<AddDoctorWizard[^>]*saveToErp=\{Boolean\(saveToErp\)\}/);
+      assert.match(list, /<AddDoctorWizard[^>]*saveToErp=\{Boolean\(saveToErp \|\| saveClinicsToErp\)\}/);
       assert.match(list, /useSelection\(\{[^}]*\bsaveToErp\b/);
       assert.match(list, /saveClinicsToErp: saveClinicsToErp \? true : undefined/);
       assert.doesNotMatch(list, /saveToErp: saveToErp/, 'the popups no longer get saveToErp');

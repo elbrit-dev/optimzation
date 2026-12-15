@@ -279,7 +279,10 @@ export function mapHeight(box, min = 300) {
   if (!box || typeof window === "undefined") return 0;
   const vh = window.innerHeight;
   let limit = vh;
-  const hits = document.elementsFromPoint ? document.elementsFromPoint(window.innerWidth / 2, vh - 4) : [];
+  // Probe just above the bottom edge, and a little higher for a bar that
+  // floats off it (the Select bar on a computer).
+  const at = (y) => (document.elementsFromPoint ? document.elementsFromPoint(window.innerWidth / 2, y) : []);
+  const hits = [...at(vh - 4), ...at(vh - 28)];
   for (const el of hits) {
     if (box.contains(el)) continue;
     for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
@@ -290,6 +293,16 @@ export function mapHeight(box, min = 300) {
         break;
       }
     }
+  }
+  // The doctor page's Select bar (DoctorInactivate.jsx) sits above the tab
+  // bar: the map stops above it, so the bar never covers the doctor card.
+  // Its top is worked out from its size, not where it is drawn, since it
+  // slides in with a transform.
+  const bar = document.querySelector(".dls-bar");
+  if (bar && box.contains(bar) === false) {
+    const b = parseFloat(getComputedStyle(bar).bottom) || 0;
+    const barTop = vh - b - bar.offsetHeight;
+    if (barTop > vh * 0.5 && barTop < limit) limit = barTop;
   }
   const top = box.getBoundingClientRect().top + window.scrollY;
   return Math.max(min, Math.round(limit - 12 - top));
@@ -347,6 +360,7 @@ export function createDoctorMap(L, el, { onPick }) {
   let clusters = new Map(); // zoom -> clusters
   let version = 0; // goes up whenever the points change
   let drawnSig = "";
+  let tickSig = ""; // the ticked doctors (Select mode), so a tick redraws the pins
   let pendingFrame = false; // framed while the box had no real size yet
 
   // A finger or mouse on the map means the user is looking around: new rows
@@ -446,7 +460,7 @@ export function createDoctorMap(L, el, { onPick }) {
       const maxY = b.max.y + DRAW_MARGIN_PX;
       shown = all.filter((c) => c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY);
     }
-    const sig = `${z}|${data.sel}|${version}`;
+    const sig = `${z}|${data.sel}|${version}|${tickSig}`;
     if (!force && !some && sig === drawnSig) return;
     drawnSig = sig;
 
@@ -459,7 +473,7 @@ export function createDoctorMap(L, el, { onPick }) {
         zIndexOffset: on ? 1000 : 0,
         icon: L.divIcon({
           className: "",
-          html: `<div class="mpin${on ? " on" : ""}${d.key === hovKey ? " hov" : ""}">${esc(d.initials)}</div>`,
+          html: `<div class="mpin${on ? " on" : ""}${data.tick?.has(d.key) ? " pk" : ""}${d.key === hovKey ? " hov" : ""}">${esc(d.initials)}</div>`,
           iconSize: [30, 38],
           iconAnchor: [15, 37],
         }),
@@ -538,6 +552,8 @@ export function createDoctorMap(L, el, { onPick }) {
       version++;
     }
     data = { ...next, card: next.card !== false };
+    // The doctors ticked in Select mode: their pins turn green.
+    tickSig = next.tick ? [...next.tick].sort().join("|") : "";
     const keys = new Set(next.docs.map((d) => d.key));
     const sig = [...keys].sort().join("|");
     const setChanged = sig !== setSig;
@@ -665,6 +681,8 @@ export const MAP_CSS = `
 .dmv-root .mpin::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-5px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #432dd7}
 .dmv-root .mpin.hov{transform:scale(1.18) translateY(-3px);border-color:#432dd7;box-shadow:0 0 0 4px rgba(67,45,215,.18),0 8px 16px -4px rgba(30,42,90,.5)}
 .dmv-root .mpin.on{background:#432dd7;color:#fff;transform:scale(1.22) translateY(-3px)}
+.dmv-root .mpin.pk{background:#16a34a;border-color:#16a34a;color:#fff}
+.dmv-root .mpin.pk::after{border-top-color:#16a34a}
 .dmv-root .mclu{position:relative;width:38px;height:38px;box-sizing:border-box;border-radius:50%;background:#432dd7;color:#fff;border:3px solid #fff;display:grid;place-items:center;font:700 13px/1 Inter,sans-serif;box-shadow:0 0 0 5px rgba(67,45,215,.2),0 6px 14px -4px rgba(30,42,90,.45);cursor:pointer}
 .dmv-root .mclu.sel{background:#2a1aa8;box-shadow:0 0 0 6px rgba(67,45,215,.38),0 6px 14px -4px rgba(30,42,90,.5)}
 .dmv-root .mclu::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
@@ -675,6 +693,8 @@ export const MAP_CSS = `
 .dmv-root .leaflet-control-attribution{font-size:9.5px!important;background:rgba(255,255,255,.75)!important}
 .dmv-root .leaflet-control-attribution a{color:#4a5565!important}
 @keyframes dmvFade{from{opacity:0}to{opacity:1}}
+@keyframes mpLift{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.mp-lift{animation:none!important}}
 .dmv-root .ad-fade{animation:dmvFade .25s ease both}
 .dmv-root .ad-press:active{transform:scale(.97)}
 .dmv-root .ad-press:focus-visible,.dmv-root .ad-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
@@ -719,6 +739,7 @@ export const MAP_CSS = `
 .dmv-root .mp-qx:hover{background:#dfe2ec!important}
 .dmv-root .mp-open:hover{border-color:#c7c2fb!important;background:#fafaff!important}
 }
+.dmv-root .mp-strip-row::-webkit-scrollbar{display:none}
 @media (min-width:768px){
 .dmv-root .mp-card{left:16px!important;right:auto!important;bottom:16px!important;width:min(400px,calc(100% - 32px))!important;border:1px solid rgba(15,23,42,.06)}
 }

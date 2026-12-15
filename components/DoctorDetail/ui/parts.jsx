@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { Drawer } from "@/design-system";
 
 const base = { fill: "none", stroke: "currentColor", strokeLinecap: "round" };
@@ -147,7 +148,7 @@ export function SheetHead({ title, count, onClose, children }) {
       {children}
       <h3>{title}</h3>
       {count ? <span className="dx-count">{count}</span> : null}
-      <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
+      <button type="button" className="dx-x" aria-label="Close" onClick={onClose}><X size={15} aria-hidden="true" /></button>
     </div>
   );
 }

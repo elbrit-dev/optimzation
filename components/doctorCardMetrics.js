@@ -1,0 +1,247 @@
+/**
+ * The numbers on the Doctor page's cards: ROI against the 3x target, support
+ * needed, first support, the one issue to act on, and the last 3 visits with
+ * their POB. Read only, in bulk: one request per doctype for a page of doctors
+ * (`doctor IN [...]`, checked on production 14 Dec 2026), cached per doctor.
+ *
+ * Same rules as the doctor detail page (DoctorDetail/lib/analytics.js
+ * computeRoi, derive.js): support is each month's custom_total_amount, service
+ * every Doctor Service row's service_amount, ROI till date = support / service.
+ * The detail page also narrows rows to the reader's own part of the tree; the
+ * card shows what ERP returns to the reader's login.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
+import { initialsOf } from "./doctorRow";
+import { PLACE_TYPES, clinicFromAddress } from "./doctorLocations";
+
+export const ROI_TARGET = 3;
+const CHUNK = 40;
+const DAY = 24 * 60 * 60 * 1000;
+
+const SUPPORT_Q = `query CardSupport($f: [DBFilterInput], $first: Int) {
+  DoctorSupports(filter: $f, first: $first) { edges { node { doctor__name date custom_total_amount } } }
+}`;
+const SERVICE_Q = `query CardService($f: [DBFilterInput], $first: Int) {
+  DoctorServices(filter: $f, first: $first) { edges { node { doctor__name service_amount service_date date } } }
+}`;
+const VISIT_Q = `query CardVisits($f: [DBFilterInput], $first: Int) {
+  Events(filter: $f, first: $first) { edges { node {
+    name starts_on status custom_doctor__name
+    custom_employee_id { employee_name }
+    event_participants { reference_doctype__name reference_docname__name attending custom_visit_time }
+  } } }
+}`;
+const POB_Q = `query CardPobs($f: [DBFilterInput], $first: Int) {
+  Quotations(filter: $f, first: $first) { edges { node { custom_doctorvisit__name custom_event__name grand_total transaction_date } } }
+}`;
+
+// The doctor's clinics and hospitals: the same ERP Addresses the doctor's
+// popup lists (doctorLocations.js), for a page of doctors at once.
+const ADDRESS_Q = `query CardClinics($f: [DBFilterInput], $first: Int) {
+  Addresses(filter: $f, first: $first) { edges { node {
+    name address_title address_type address_line1 address_line2 city pincode state modified
+    links { link_doctype__name link_name__name }
+  } } }
+}`;
+
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const time = (d) => {
+  const t = d ? new Date(String(d).slice(0, 10)).getTime() : NaN;
+  return Number.isFinite(t) ? t : null;
+};
+const isoDaysAgo = (days) => new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+const IN = (fieldname, values) => ({ fieldname, operator: "IN", values });
+
+async function rows(conn, query, filter, pick) {
+  const data = await gql(conn, query, { f: filter, first: 5000 });
+  return (pick(data)?.edges ?? []).map((e) => e.node);
+}
+
+/** A visit that happened: completed, or an employee stamped as attending. */
+function made(ev) {
+  if (String(ev?.status ?? "").trim().toLowerCase() === "completed") return true;
+  return (ev?.event_participants ?? []).some((p) => {
+    if (String(p?.reference_doctype__name ?? "") !== "Employee") return false;
+    const a = String(p.attending ?? "").toLowerCase();
+    return a === "yes" || a === "1" || Boolean(p.custom_visit_time);
+  });
+}
+
+function joined(ev) {
+  return (ev?.event_participants ?? []).filter((p) => {
+    if (String(p?.reference_doctype__name ?? "") !== "Employee") return false;
+    const a = String(p.attending ?? "").toLowerCase();
+    return a === "yes" || a === "1" || Boolean(p.custom_visit_time);
+  }).length > 1;
+}
+
+/** "5 yrs ago", "8 mo ago", "3 wk ago", "today". */
+export function ago(t, now = Date.now()) {
+  if (t == null) return "";
+  const days = Math.max(0, Math.floor((now - t) / DAY));
+  if (days >= 365) return `${Math.floor(days / 365)} ${Math.floor(days / 365) === 1 ? "yr" : "yrs"} ago`;
+  if (days >= 30) return `${Math.floor(days / 30)} mo ago`;
+  if (days >= 7) return `${Math.floor(days / 7)} wk ago`;
+  return days === 0 ? "today" : `${days} d ago`;
+}
+
+/** One doctor's card numbers from its rows. */
+export function metricsOf({ support = [], service = [], visits = [], pobs = [] }, now = Date.now()) {
+  const supTotal = support.reduce((a, r) => a + num(r.custom_total_amount), 0);
+  const svcTotal = service.reduce((a, r) => a + num(r.service_amount), 0);
+  const roi = svcTotal > 0 ? supTotal / svcTotal : null;
+  const need = svcTotal > 0 ? Math.max(0, ROI_TARGET * svcTotal - supTotal) : 0;
+  const firstT = support.map((r) => time(r.date)).filter((t) => t != null).sort((a, b) => a - b)[0] ?? null;
+
+  const pobByEvent = new Map();
+  pobs.forEach((q) => {
+    if (q.custom_event__name) pobByEvent.set(q.custom_event__name, (pobByEvent.get(q.custom_event__name) ?? 0) + num(q.grand_total));
+  });
+  const done = visits
+    .filter((v) => made(v) && time(v.starts_on) != null && time(v.starts_on) <= now)
+    // Newest first (left on the card): by day, then by the time of day, so
+    // two visits on one day keep their real order.
+    .sort((a, b) => time(b.starts_on) - time(a.starts_on) || String(b.starts_on ?? "").localeCompare(String(a.starts_on ?? "")));
+  // The last 10 visits (the card scrolls through them), newest first.
+  const recent = done.slice(0, 10).map((v) => ({
+    t: time(v.starts_on),
+    who: initialsOf(v.custom_employee_id?.employee_name || "") || "—",
+    joint: joined(v),
+    pob: pobByEvent.get(v.name) ?? 0,
+  }));
+  const last3 = recent.slice(0, 3);
+  const lastT = done.length ? time(done[0].starts_on) : null;
+
+  // Every issue that applies, most urgent first (the card's tags scroll).
+  const issues = [];
+  const months = lastT == null ? null : Math.floor((now - lastT) / (30 * DAY));
+  if (roi != null && roi < 1.5) issues.push({ kind: "roi", text: `Low ROI · ${roi.toFixed(1)}x` });
+  if (lastT == null) issues.push({ kind: "visit", text: "No visit yet" });
+  else if (months >= 4) issues.push({ kind: "visit", text: `No visit for ${months} months` });
+  if (last3.length && last3.every((v) => !v.pob)) issues.push({ kind: "pob", text: "No POB lately" });
+  if (need > 0 && !(roi != null && roi < 1.5)) issues.push({ kind: "below", text: "Below target ROI" });
+  const issue = issues[0] ?? null;
+
+  return { roi, need, supTotal, svcTotal, firstT, last3, recent, lastT, issue, issues };
+}
+
+/** Card numbers for these doctors, cached per doctor: Map(code -> metrics). */
+export function readCardMetrics({ erpUrl, authToken, codes }) {
+  const conn = makeConn({ url: erpUrl, token: authToken });
+  const list = [...new Set(codes.filter(Boolean))].sort();
+  return cached(conn, `doctor-card-metrics-3|${list.join(",")}`, async () => {
+    const since = isoDaysAgo(730);
+    const [support, service, visits, pobs, addresses] = await Promise.all([
+      rows(conn, SUPPORT_Q, [IN("doctor", list)], (d) => d.DoctorSupports),
+      rows(conn, SERVICE_Q, [IN("doctor", list)], (d) => d.DoctorServices).catch(() => null),
+      rows(conn, VISIT_Q, [IN("custom_doctor", list), { fieldname: "starts_on", operator: "GTE", value: since }], (d) => d.Events),
+      rows(conn, POB_Q, [IN("custom_doctorvisit", list), { fieldname: "transaction_date", operator: "GTE", value: since }], (d) => d.Quotations).catch(() => []),
+      rows(conn, ADDRESS_Q, [IN("link_name", list)], (d) => d.Addresses).catch(() => []),
+    ]);
+    // Each clinic under every doctor (Lead) it is linked to, newest first.
+    const places = new Map();
+    const wantedSet = new Set(list);
+    [...addresses]
+      .sort((a, b) => String(b.modified ?? "").localeCompare(String(a.modified ?? "")))
+      .forEach((a) => {
+        const type = String(a?.address_type ?? "").trim();
+        if (!PLACE_TYPES.test(type)) return;
+        const c = clinicFromAddress({ ...a, address_type: type.charAt(0) + type.slice(1).toLowerCase() });
+        (a.links ?? []).forEach((l) => {
+          const code = l?.link_name__name;
+          if (!wantedSet.has(code) || (l.link_doctype__name && l.link_doctype__name !== "Lead")) return;
+          if (!places.has(code)) places.set(code, []);
+          const mine = places.get(code);
+          if (!mine.some((x) => x.name === c.name)) mine.push({ name: c.name, kind: c.kind });
+        });
+      });
+    const by = (arr, key) => {
+      const m = new Map();
+      (arr ?? []).forEach((r) => {
+        const k = r?.[key];
+        if (!k) return;
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(r);
+      });
+      return m;
+    };
+    const sup = by(support, "doctor__name");
+    const svc = by(service, "doctor__name");
+    const vis = by(visits, "custom_doctor__name");
+    const pob = by(pobs, "custom_doctorvisit__name");
+    const out = new Map();
+    list.forEach((code) => {
+      const m = { ...metricsOf({ support: sup.get(code), service: svc.get(code), visits: vis.get(code), pobs: pob.get(code) }), clinics: places.get(code) ?? [] };
+      if (service == null) {
+        // A login that may not read service gets no ROI rather than a wrong one.
+        const issues = m.issues.filter((x) => x.kind !== "roi" && x.kind !== "below");
+        out.set(code, { ...m, roi: null, need: 0, issues, issue: issues[0] ?? null, noService: true });
+      } else out.set(code, m);
+    });
+    return out;
+  });
+}
+
+/**
+ * The cards' numbers, loaded for the doctors on screen in chunks of 40.
+ *   -> Map(code -> metrics | "loading" | "error")
+ */
+export function useCardMetrics({ enabled, erpUrl, authToken, codes }) {
+  const [map, setMap] = useState(() => new Map());
+  const asked = useRef(new Set());
+  // Results arrive after the page asks for more; only an unmount drops them.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const key = enabled ? `${erpUrl}|${authToken}` : "";
+  const prevKey = useRef(key);
+  if (prevKey.current !== key) {
+    prevKey.current = key;
+    asked.current = new Set();
+  }
+  const wanted = useMemo(() => [...new Set((codes ?? []).filter(Boolean))], [codes]);
+  const wantedKey = wanted.join(",");
+
+  useEffect(() => {
+    if (!key) return undefined;
+    const missing = wanted.filter((c) => !asked.current.has(c));
+    if (!missing.length) return undefined;
+    missing.forEach((c) => asked.current.add(c));
+    for (let i = 0; i < missing.length; i += CHUNK) {
+      const chunk = missing.slice(i, i + CHUNK);
+      readCardMetrics({ erpUrl, authToken, codes: chunk })
+        .then((got) => {
+          if (!mounted.current) return;
+          setMap((m) => {
+            const next = new Map(m);
+            got.forEach((v, k) => next.set(k, v));
+            return next;
+          });
+        })
+        .catch((e) => {
+          console.warn(`[DoctorList] card numbers: ${String(e?.message ?? e).slice(0, 200)}`);
+          chunk.forEach((c) => asked.current.delete(c));
+          if (!mounted.current) return;
+          setMap((m) => {
+            const next = new Map(m);
+            chunk.forEach((c) => next.set(c, "error"));
+            return next;
+          });
+        });
+    }
+    return undefined;
+    // `wanted` is keyed by its contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, wantedKey]);
+
+  return map;
+}
