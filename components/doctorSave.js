@@ -474,6 +474,52 @@ export async function readLinkedPharmacies(creds, code) {
   return out;
 }
 
+/**
+ * READ: what the doctor card shows on each clinic (the user, 15 Dec 2026):
+ * where it is, its patients a day (OPD) and its pharmacies. ERP's Address
+ * has no OPD and no clinic-to-pharmacy link, so these come from the
+ * doctor's own requests ("Visiting Cards", not rejected; their address and
+ * pharmacy rows) and from the approved Pharma addresses linked to the
+ * doctor. -> { points: Map(addressId -> [lat, lng]), pharmas: [{ placeId,
+ * name, addr, ll }], rows: [{ erp, name, opd, key }], phRows: [{ key,
+ * placeId, name, addr, ll }] } (newest request first). Never throws.
+ */
+export async function readClinicFacts(creds, code) {
+  const out = { points: new Map(), pharmas: [], rows: [], phRows: [] };
+  if (!isBound(creds) || !code) return out;
+  const conn = connOf(creds);
+  const llOf = (lat, lng) => {
+    const a = Number(lat);
+    const b = Number(lng);
+    return Number.isFinite(a) && Number.isFinite(b) && (a || b) ? [a, b] : null;
+  };
+  const get = (path) => rest(conn, path, { method: "GET" }, "addresses").catch(() => null);
+  const q = (o) => encodeURIComponent(JSON.stringify(o));
+  const [addr, reqs] = await Promise.all([
+    get(`/api/resource/Address?filters=${q([["Dynamic Link", "link_name", "=", code]])}&fields=${q(["name", "address_type", "address_title", "address_line1", "city", "custom_latitude", "custom_longitude", "custom_google_place_id"])}&limit_page_length=200`),
+    get(`/api/resource/${encodeURIComponent(REQUEST_DOCTYPE)}?filters=${q([["doctor", "=", code], ["status", "!=", "Rejected"]])}&fields=${q(["name"])}&order_by=creation%20desc&limit_page_length=10`),
+  ]);
+  for (const a of addr?.data ?? []) {
+    const ll = llOf(a?.custom_latitude, a?.custom_longitude);
+    if (/^pharma/i.test(String(a?.address_type ?? ""))) {
+      out.pharmas.push({ placeId: a?.custom_google_place_id || `erp:${a?.name}`, name: a?.address_title || a?.address_line1 || "Pharmacy", addr: [a?.address_line1, a?.city].filter(Boolean).join(", "), ll });
+    } else if (ll && a?.name) out.points.set(a.name, ll);
+  }
+  const docs = await Promise.all((reqs?.data ?? []).map((r) => get(`/api/resource/${encodeURIComponent(REQUEST_DOCTYPE)}/${encodeURIComponent(r.name)}`)));
+  for (const d of docs) {
+    const doc = d?.data;
+    if (!doc) continue;
+    for (const r of doc.addresses ?? []) {
+      out.rows.push({ erp: r?.erp_address || "", name: String(r?.clinic_name || "").trim(), opd: r?.patients_per_day || "", key: r?.location_key || "", ll: llOf(r?.latitude, r?.longitude) });
+    }
+    for (const p of doc.pharmacies ?? []) {
+      if (String(p?.action || "Add") === "Remove") continue;
+      out.phRows.push({ key: p?.location_key || "", placeId: p?.google_place_id || `req:${p?.address_title}`, name: p?.address_title || "Pharmacy", addr: [p?.address_line1, p?.city].filter(Boolean).join(", "), ll: llOf(p?.latitude, p?.longitude) });
+    }
+  }
+  return out;
+}
+
 /* --- fingerprints (in the browser) */
 
 async function sha256Hex(data) {

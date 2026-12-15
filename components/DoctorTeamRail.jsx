@@ -404,8 +404,24 @@ function useFillScreen(bodyRef, ready) {
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(ask) : null;
     ro?.observe(document.body);
     const tick = setInterval(ask, 400);
+    // While the Doctors bar and search row slide away or back (phone,
+    // .dl-topwrap), follow every frame so the panel grows with them smoothly.
+    let follow = 0;
+    let until = 0;
+    const loop = () => {
+      place();
+      follow = performance.now() < until ? requestAnimationFrame(loop) : 0;
+    };
+    const onSlide = (e) => {
+      if (!e.target?.classList?.contains("dl-topwrap")) return;
+      until = performance.now() + 450;
+      if (!follow) follow = requestAnimationFrame(loop);
+    };
+    document.addEventListener("transitionrun", onSlide, true);
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (follow) cancelAnimationFrame(follow);
+      document.removeEventListener("transitionrun", onSlide, true);
       clearInterval(tick);
       window.removeEventListener("resize", ask);
       ro?.disconnect();

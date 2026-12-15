@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
 import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
 
@@ -41,6 +42,12 @@ const CSS = `
 .pkp-tag{font-size:9.5px;font-weight:600;background:#f2f4f7;color:#475467;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:1px}
 .pkp-in{width:100%;height:40px;border:1px solid #d0d5dd;border-radius:10px;padding:0 12px;font:400 13.5px system-ui,sans-serif;color:#1e2a5a;box-sizing:border-box;outline:none}
 .pkp-in:focus{border-color:#1e2a5a}
+.pkp-tags{display:flex;gap:6px;overflow-x:auto;padding:0 2px 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pkp-tags::-webkit-scrollbar{display:none}
+.pkp-chip{flex:none;display:inline-flex;align-items:center;gap:5px;max-width:200px;height:30px;padding:0 4px 0 6px;border:1px solid #12805c;background:#f3faf6;border-radius:15px;font-size:12px;font-weight:600;color:#1e2a5a}
+.pkp-chip b{width:18px;height:18px;border-radius:50%;background:#12805c;color:#fff;display:grid;place-items:center;font-size:9.5px;flex:none}
+.pkp-chipnm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pkp-chip button{width:24px;height:24px;border:0;background:none;color:#475467;display:grid;place-items:center;cursor:pointer;flex:none;border-radius:50%}
 .pkp-cards{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pkp-cards::-webkit-scrollbar{display:none}
 .pkp-card{flex:none;width:168px;scroll-snap-align:start;display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid #e4e7ec;border-radius:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
@@ -62,7 +69,9 @@ function Tick() {
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export default function PharmacyPicker({ center, name, picked = [], onChange, linked = null, mapH = 260 }) {
+/* readOnly: only shows the clinic and the pharmacies around it (the doctor
+   card's clinic map, 15 Dec 2026): no search, ticks can't change. */
+export default function PharmacyPicker({ center, name, picked = [], onChange, linked = null, mapH = 260, readOnly = false }) {
   const [found, setFound] = useState({ status: center ? "loading" : "nopin", list: [] });
   const [extra, setExtra] = useState([]); // added by name search, outside the nearby list
   const [q, setQ] = useState("");
@@ -110,12 +119,11 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
 
   const isOn = (ph) => picked.some((p) => p.placeId === ph.placeId);
   const toggle = (ph) => {
+    if (readOnly) return;
     const cur = pickedRef.current;
     const adding = !cur.some((p) => p.placeId === ph.placeId);
     const next = adding ? [...cur, ph] : cur.filter((p) => p.placeId !== ph.placeId);
     changeRef.current?.(next);
-    // A newly ticked one moves to the front of the cards: show it.
-    if (adding) requestAnimationFrame(() => cardsRef.current?.scrollTo?.({ left: 0, behavior: "smooth" }));
   };
   const cardsRef = useRef(null);
 
@@ -124,21 +132,29 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const shown = [...found.list];
   for (const p of [...picked, ...extra]) if (!shown.some((s) => s.placeId === p.placeId)) shown.push(p);
   const numberOf = new Map(shown.map((p, i) => [p.placeId, i + 1]));
-  // The cards: ticked ones first (the latest tick at the front), then the rest
-  // by distance. The numbers stay those on the map pins.
-  const tickedIds = [...picked].reverse().map((p) => p.placeId);
-  const cardsOrder = [...tickedIds.map((id) => shown.find((s) => s.placeId === id)).filter(Boolean), ...shown.filter((s) => !tickedIds.includes(s.placeId))];
+  // The cards keep one order (by distance, as numbered on the map), so a
+  // tick never moves them; the ticked ones show as tags above instead.
+  const cardsOrder = shown;
+  const pickedShown = picked.map((p) => shown.find((s) => s.placeId === p.placeId) || p);
 
   // The map: Google's, borrowed once the clinic is known, redrawn with every change.
   const [mapState, setMapState] = useState(googlePickerOn() ? "loading" : "off");
   useEffect(() => {
     if (lat == null || lng == null || !boxRef.current || !googlePickerOn()) return;
     let dead = false;
+    // Redraw only when the clinic or the list of pharmacies changes; a tick
+    // just recolours its pin, so the map doesn't flicker.
+    const drawKey = [lat, lng, name, ...shown.map((p) => p.placeId)].join("|");
+    if (mapRef.current?.key === drawKey) {
+      for (const [id, el] of mapRef.current.pins) el.className = "pkp-pin" + (picked.some((p) => p.placeId === id) ? " on" : "");
+      return;
+    }
     pickerGoogleMap(boxRef.current).then(
       (g) => {
         if (dead || !boxRef.current) return;
         if (g.div.parentNode !== boxRef.current) boxRef.current.appendChild(g.div);
         setMapState("ready");
+        const pins = new Map();
         const old = mapRef.current?.drawn ?? [];
         old.forEach((o) => {
           try {
@@ -162,7 +178,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         shown.forEach((ph) => {
           if (!ph.ll) return;
           const el = document.createElement("div");
-          el.className = "pkp-pin" + (isOn(ph) ? " on" : "");
+          el.className = "pkp-pin" + (pickedRef.current.some((p) => p.placeId === ph.placeId) ? " on" : "");
+          pins.set(ph.placeId, el);
           el.textContent = String(numberOf.get(ph.placeId));
           el.title = ph.name;
           if (Number.isFinite(ph.m) && ph.m > PHARMACY_RADIUS_M) el.style.opacity = "0.5";
@@ -172,7 +189,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           });
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: ph.ll[0], lng: ph.ll[1] }, content: el, title: ph.name }));
         });
-        mapRef.current = { drawn, at: lat + "," + lng };
+        mapRef.current = { drawn, at: lat + "," + lng, key: drawKey, pins };
       },
       () => !dead && setMapState("off"),
     );
@@ -259,8 +276,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         </div>
       )}
 
-      {/* Always shown; greyed out when Google search is off on this page. */}
-      {(
+      {/* Always shown (not read-only); greyed out when Google search is off on this page. */}
+      {!readOnly && (
         <div style={{ paddingTop: 8 }}>
           <div style={{ position: "relative" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667085" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ position: "absolute", left: 11, top: 12 }}>
@@ -298,6 +315,22 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         <span>{found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>
         <span style={{ letterSpacing: 0, fontWeight: 600 }}>{picked.length ? `${picked.length} ticked` : ""}</span>
       </div>
+
+      {pickedShown.length && !readOnly ? (
+        <div role="list" aria-label="Ticked pharmacies" className="pkp-tags">
+          {pickedShown.map((ph) => (
+            <span key={ph.placeId} role="listitem" className="pkp-chip">
+              {numberOf.get(ph.placeId) ? <b>{numberOf.get(ph.placeId)}</b> : null}
+              <span className="pkp-chipnm">{ph.name}</span>
+              {readOnly ? null : (
+                <button type="button" aria-label={`Untick ${ph.name}`} onClick={() => toggle(ph)}>
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       {note ? <div style={{ background: "#f5f7fb", borderRadius: 10, padding: "9px 11px", fontSize: 12, color: "#475467", marginBottom: 6 }}>{note}</div> : null}
       {found.status === "ready" && !found.list.length ? (

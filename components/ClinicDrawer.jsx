@@ -325,15 +325,20 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     </div>
   );
 
+  // Once a clinic is picked, only its type and OPD are asked; the
+  // suggestions go. Typing a new name still searches, to change the pick.
+  const hasPick = drafts.length > 0 && replace < 0;
   const stepOne = (
     <>
       <input className="cdr-in" value={q} onChange={(e) => runSearch(e.target.value)} placeholder="Search hospital or clinic" aria-label="Search hospital or clinic" autoComplete="off" />
-      <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
-        <LocateFixed size={16} aria-hidden="true" /> Use my current location
-      </button>
+      {!hasPick ? (
+        <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
+          <LocateFixed size={16} aria-hidden="true" /> Use my current location
+        </button>
+      ) : null}
       <ClinicPickMap me={meLL} home={home?.ll ? { ll: home.ll, label: homeLabel } : null} picks={drafts.filter((d, i) => d.ll && i !== replace)} onPin={pinAt} />
       {homeBusy && !home?.ll ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding the doctor&apos;s location…</div> : null}
-      {home?.ll && !q.trim() ? (
+      {home?.ll && !q.trim() && !hasPick ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>
             <MapPin size={13} aria-hidden="true" style={{ color: "#1e2a5a", flex: "none" }} />

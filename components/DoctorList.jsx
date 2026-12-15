@@ -39,6 +39,7 @@ import { HQ_FIELD, hqClause, setDoctorHq, useDoctorHq } from "./doctorFilters";
 import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, deriveDoctor, normalizeRow, specialityLabel } from "./doctorRow";
 import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
 import { chipsWithPlan, planForSeat, readSpecialtyPlan } from "./doctorSpecialtyPlan";
+import { DOCTOR_FEATURES } from "./doctorFeatures";
 
 // Loaded only when first needed: the wizard when "Add doctor" is pressed, the
 // map (with Leaflet) when Map is picked.
@@ -199,6 +200,11 @@ body:has([data-pc-section="mask"]>[data-pc-name="sidebar"].left-0){overflow:hidd
 }
 
 .dl-groups{display:flex;flex-direction:column;gap:14px}
+.dl-topwrap{display:grid;grid-template-rows:1fr;transition:grid-template-rows .32s cubic-bezier(.22,1,.36,1)}
+.dl-topin{min-height:0}
+.dl-tophide{grid-template-rows:0fr}
+@media (max-width:767px){.dl-topin{overflow:hidden;margin:-7px -7px 0;padding:7px 7px 0}.dl-topwrap .dl-topin>.dlt{transition:opacity .25s ease}.dl-tophide .dl-topin>.dlt{opacity:0}}
+@media (prefers-reduced-motion:reduce){.dl-topwrap{transition:none}}
 .dl-azh{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;height:34px;margin:0 0 4px;padding:0 4px 0 6px;border-radius:0 0 12px 12px;background:rgba(243,244,246,.94);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);transition:box-shadow .25s cubic-bezier(.22,1,.36,1)}
 .dl-azl{display:inline-block;min-width:14px;transform-origin:left center;font-size:17px;font-weight:800;line-height:1;letter-spacing:-.02em;color:#432dd7}
 .dl-azline{flex:1;height:1px;background:linear-gradient(90deg,#d9deea,rgba(217,222,234,0))}
@@ -803,6 +809,59 @@ function endIsNear(el) {
   const sp = scrollParentOf(el);
   if (sp) bottom = Math.min(bottom, sp.getBoundingClientRect().bottom);
   return el.getBoundingClientRect().top - bottom < END_NEAR_PX;
+}
+
+/**
+ * Phone: the Doctors bar and the search row slide away while the cards are
+ * scrolled down and come back on any scroll up or near the top (the user,
+ * 15 Dec 2026). Only the cards' own scroll counts (the rail's .dtr-scroll),
+ * not chip rows, the people list or the page. Not while typing a search.
+ */
+function useHideTopOnScroll(on) {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setHidden(false);
+      return undefined;
+    }
+    let last = null;
+    let still = 0;
+    let acc = 0; // how far the cards moved in one direction since it last turned
+    let cur = false;
+    const set = (v) => {
+      if (v === cur) return;
+      cur = v;
+      acc = 0;
+      still = Date.now() + 500; // the bar's own slide moves things: let it settle
+      setHidden(v);
+    };
+    const onScroll = (e) => {
+      // Only the cards' box beside the team panel: when the whole page
+      // scrolls, the bar already scrolls away with it.
+      const box = e.target;
+      if (!box?.classList?.contains("dtr-scroll")) return;
+      const y = box.scrollTop;
+      const max = box.scrollHeight - box.clientHeight;
+      // The first read, the settle time, and the bounce past either end
+      // (iPhone) only update where we are; they never flip the bar.
+      if (last == null || Date.now() < still || y < 0 || y > max - 2) {
+        last = y;
+        acc = 0;
+        return;
+      }
+      const dy = y - last;
+      last = y;
+      if (!dy) return;
+      acc = Math.sign(dy) === Math.sign(acc) ? acc + dy : dy;
+      if (y < 24) return set(false); // back at the top
+      if (document.activeElement?.classList?.contains("dlt-in")) return; // typing a search
+      if (!cur && acc > 56 && y > 96) set(true); // a clear scroll down
+      else if (cur && acc < -40) set(false); // a clear scroll up
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, [on]);
+  return on && hidden;
 }
 
 function useLoadWhileEndShows(on, endRef, load, progress) {
@@ -1750,6 +1809,7 @@ export default function DoctorList({
   const [view, setView] = useState("list");
   const mapAllowed = topOn && Boolean(showMapView);
   const mapOn = mapAllowed && view === "map";
+  const topHidden = useHideTopOnScroll(isPhone && !mapOn);
   const listRef = useRef(null);
   const listWidth = useWidthOf(listRef);
   // The team side panel and the new card need ERP; Studio's canvas and rows
@@ -1957,7 +2017,7 @@ export default function DoctorList({
   // The design's "… added to your list" message shows on the list once the
   // wizard closes after a save. With Save to ERP on, the doctor joins the list
   // only after the ABM approves, so it says the request was sent instead.
-  const addOn = topOn && Boolean(showAddDoctor);
+  const addOn = topOn && Boolean(showAddDoctor) && DOCTOR_FEATURES.addDoctor; // held back for now (doctorFeatures.js)
   const [wizardOpen, setWizardOpen] = useState(false);
   // The + menu's Plan visit: the planner's own form (DoctorPlannerVisit).
   const [plannerOpen, setPlannerOpen] = useState(false);
@@ -2259,7 +2319,7 @@ export default function DoctorList({
       note: issueCounts ? null : readingNote ?? "Counts load with every doctor's ROI and visits.",
       options: ISSUES.map((x) => ({ value: x.key, label: x.label, n: issueCounts ? issueCounts[x.key].toLocaleString("en-IN") : "…" })),
     },
-    {
+    DOCTOR_FEATURES.tagFilter && {
       key: "tags",
       label: "Tags",
       kind: "check",
@@ -2280,7 +2340,7 @@ export default function DoctorList({
         subTone: x.state === "flag" ? "#b42318" : x.state === "over" ? "#b45309" : "#6b7280",
       })),
     },
-  ];
+  ].filter(Boolean); // a held-back group (doctorFeatures.js) is false
   const panelApplied = { sort: sortKey, hq: hqs, issue: issues, tags: tagsPicked, spec: specPicked };
   const countFor = (d) => {
     if (d.tags.length) {
@@ -2320,7 +2380,7 @@ export default function DoctorList({
   };
   const filterRow = filtersOn ? (
     <FilterToolbar
-      confirm={toConfirmCount(tagStore)}
+      confirm={DOCTOR_FEATURES.tagFilter ? toConfirmCount(tagStore) : 0}
       count={hqs.length + issues.length + tagsPicked.length + specPicked.length + (sortKey !== DEFAULT_SORT ? 1 : 0) + (gapNow ? 1 : 0)}
       active={active}
       onOpen={setPanelTab}
@@ -2328,10 +2388,10 @@ export default function DoctorList({
       tabs={[
         { key: "hq", label: "HQ" },
         { key: "issue", label: "Issue" },
-        { key: "tags", label: "Tags" },
+        DOCTOR_FEATURES.tagFilter && { key: "tags", label: "Tags" },
         { key: "spec", label: "Speciality" },
         { key: "sort", label: "Sort" },
-      ]}
+      ].filter(Boolean)}
     />
   ) : null;
   // Sorted or narrowed by the numbers: say so, and how far the read got.
@@ -2426,6 +2486,9 @@ export default function DoctorList({
       {topOn ? (
         // The white top area: the search row, then the action bar (the
         // progress card and the speciality chips, opened from one row).
+        // On a phone it slides away while the cards scroll down.
+        <div className={"dl-topwrap" + (topHidden ? " dl-tophide" : "")} aria-hidden={topHidden || undefined} inert={topHidden || undefined}>
+        <div className="dl-topin">
         <TopBar
           term={boxTerm}
           onTerm={setBoxTerm}
@@ -2453,6 +2516,8 @@ export default function DoctorList({
             ) : null
           }
         />
+        </div>
+        </div>
       ) : filtersOn ? null : (
         chips
       )}
@@ -2570,7 +2635,8 @@ export default function DoctorList({
       ) : null}
       {rankNote ? <p style={{ margin: "10px 10px 2px", fontSize: 12, lineHeight: "16px", color: "#6b7280" }}>{rankNote}</p> : null}
       {!showSkeleton && !showError && countLine ? (
-        <div style={{ margin: "6px 12px 2px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32 }}>
+        // Stays at the top of the cards while they scroll (the user, 15 Dec 2026).
+        <div style={{ position: "sticky", top: 0, zIndex: 5, margin: "0 0 2px", padding: "4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32, background: "#f3f4f6" }}>
           <p aria-live="polite" style={{ margin: 0, fontSize: 12, lineHeight: "16px", fontWeight: 600, color: "#475467" }}>{countLine}</p>
           {/* Select all ticks every doctor shown (and starts Select mode); once all are ticked it reads Clear all. */}
           {selectOn ? (

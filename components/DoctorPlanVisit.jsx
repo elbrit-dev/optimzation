@@ -35,9 +35,7 @@ import {
 export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn = false, light = false, flash, onClose, onDone }) {
   const [state, setState] = useState({ status: "loading", team: null, events: [], error: "" });
   const [dayKey, setDayKey] = useState("");
-  const [hqPick, setHqPick] = useState("");
   const [hqLists, setHqLists] = useState({}); // hq -> list | null (failed)
-  const [fixes, setFixes] = useState({}); // code -> another HQ of yours to plan it in
   const [left, setLeft] = useState(() => doctors); // doctors still to save
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -72,27 +70,31 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
   const codes = useMemo(() => left.map((d) => d.code), [left]);
   const names = useMemo(() => Object.fromEntries(doctors.map((d) => [d.code, d.name])), [doctors]);
 
-  // Each day's HQ: the reader's pick on the chosen day, else the planner's.
+  // Each day's HQ, never asked (the user, 15 Dec 2026): the planner's (HQ
+  // Tour Plan, else your seat's HQ); with neither, the HQ of yours that holds
+  // most of the chosen doctors, else your first.
   const hqOfDay = useCallback(
-    (day, chosen) => {
+    (day) => {
       const h = hqFor(seat, state.events, day);
-      return chosen && hqPick && h.options.includes(hqPick) ? { ...h, hq: hqPick } : h;
+      if (h.hq || !h.options.length) return h;
+      const count = (hq) => (Array.isArray(hqLists[hq]) ? codes.filter((c) => hqLists[hq].some((d) => d.value === c)).length : 0);
+      const best = [...h.options].sort((a, b) => count(b) - count(a))[0];
+      return { ...h, hq: best };
     },
-    [seat, state.events, hqPick],
+    [seat, state.events, hqLists, codes],
   );
 
   // The doctors of every HQ the days use, loaded once each.
   useEffect(() => {
     if (!seat) return;
     const wanted = new Set(days.map((d) => hqFor(seat, state.events, d).hq).filter(Boolean));
-    if (hqPick) wanted.add(hqPick);
     seat.ownHqOptions.forEach((o) => o?.value && wanted.add(o.value));
     wanted.forEach((hq) => {
       if (hq in hqLists) return;
       setHqLists((m) => (hq in m ? m : { ...m, [hq]: undefined }));
       doctorsOfHq(seat, hq).then((list) => setHqLists((m) => ({ ...m, [hq]: list })));
     });
-  }, [seat, days, state.events, hqPick, hqLists]);
+  }, [seat, days, state.events, hqLists]);
 
   // The day's own checks (leave, HQ) and each doctor's row, so one doctor
   // can't block the others (the user, 2026-12-14).
@@ -101,7 +103,17 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
       const h = hqOfDay(day, chosen);
       const hqList = h.hq ? hqLists[h.hq] : null;
       const dc = dayChecks({ seat, events: state.events, day, hq: h.hq, hqList, codes, names, perDoctor: true });
-      const rows = doctorRows({ events: state.events, day, hq: h.hq, hqList, codes, lists: hqLists, options: h.options });
+      // Every chosen doctor is planned (the user, 15 Dec 2026): one in another
+      // HQ is only flagged, and planned in its own HQ when it is one of yours.
+      // Only "already planned that day" still holds one back.
+      const rows = doctorRows({ events: state.events, day, hq: h.hq, hqList, codes, lists: hqLists, options: h.options }).map((r) => {
+        if (r.state === "ok") return { ...r, planHq: h.hq, flag: "" };
+        if (r.state !== "no" || r.why === "Already planned on this day") return r;
+        if (!h.hq) return r;
+        return r.fixHq
+          ? { ...r, state: "ok", planHq: r.fixHq, flag: `Other HQ · ${String(r.fixHq).replace(/^HQ-/, "")}` }
+          : { ...r, state: "ok", planHq: h.hq, flag: `Not in ${String(h.hq).replace(/^HQ-/, "")}` };
+      });
       const okN = rows.filter((r) => r.state === "ok").length;
       const wait = rows.some((r) => r.state === "wait") || dc.checks.some((c) => c.state === "wait");
       return { ...h, ...dc, rows, okN, wait };
@@ -128,16 +140,8 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
   const day = days.find((d) => d.toISOString() === dayKey) ?? null;
   const cur = day ? statusOf(day, true) : null;
   const waiting = Boolean(cur?.wait);
-  // Who gets planned: doctors that pass, plus doctors moved to another of your HQs.
-  const plan = cur
-    ? cur.rows.flatMap((r) =>
-        r.state === "ok"
-          ? [{ code: r.code, hq: cur.hq }]
-          : r.fixHq && fixes[r.code] === r.fixHq
-            ? [{ code: r.code, hq: r.fixHq }]
-            : [],
-      )
-    : [];
+  // Who gets planned: every doctor that passes, each in its own HQ.
+  const plan = cur ? cur.rows.filter((r) => r.state === "ok").map((r) => ({ code: r.code, hq: r.planHq || cur.hq })) : [];
   const skipped = left.filter((d) => !plan.some((p) => p.code === d.code));
   const canSave = Boolean(day && cur && !cur.refusal && !waiting && plan.length && !saving);
 
@@ -205,7 +209,15 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
     const failed = [];
     for (const [hq, cs] of groups) {
       const list = hqLists[hq] || [];
-      const picked = cs.map((c) => list.find((x) => x.value === c)).filter(Boolean);
+      // A doctor not in that HQ's list is still planned, from what the card knows.
+      const picked = cs
+        .map((c) => {
+          const hit = list.find((x) => x.value === c);
+          if (hit) return hit;
+          const d = left.find((x) => x.code === c);
+          return d ? { value: c, label: d.name || c, city: d.city || "" } : null;
+        })
+        .filter(Boolean);
       const res = await savePlan({ team, seat, day, hq, doctors: picked, retry: failedOnce.current });
       saved.push(...res.saved);
       failed.push(...res.failed);
@@ -220,7 +232,6 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
     // Keep only the doctors that did not save, so a retry can't duplicate.
     failedOnce.current = true;
     setLeft((l) => l.filter((d) => !saved.includes(d.code)));
-    setFixes({});
     const reason = failed[0].message;
     setErr(
       saved.length
@@ -232,11 +243,8 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
   const one = left.length === 1 ? left[0] : null;
   const tone = toneOf(one?.speciality).hex;
   const title = one ? one.name : `${left.length} doctors`;
-  const saveText = saving
-    ? "Planning…"
-    : day && cur && !cur.refusal && plan.length
-      ? `${plan.length > 1 ? `Plan ${plan.length} visits` : "Plan visit"} · ${dayLabel(day)}`
-      : left.length > 1 ? `Plan ${left.length} visits` : "Plan visit";
+  // Just "Plan visit", however many doctors (the user, 15 Dec 2026).
+  const saveText = saving ? "Planning…" : "Plan visit";
 
   if (typeof document === "undefined") return null;
   return createPortal(
@@ -293,8 +301,6 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
                     aria-label={`${dayLabel(d)}${st.refusal ? `: ${st.refusal}` : wait ? "" : `: ${st.okN} of ${codes.length} can be planned`}`}
                     onClick={() => {
                       setDayKey(d.toISOString());
-                      setHqPick("");
-                      setFixes({});
                       setErr("");
                     }}
                     className="dpv-day"
@@ -310,33 +316,11 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
 
             {cur ? (
               <>
-                <div style={S.lbl}>HQ</div>
-                {cur.options.length > 1 ? (
-                  <select
-                    value={cur.hq || ""}
-                    onChange={(e) => {
-                      setHqPick(e.target.value);
-                      setFixes({});
-                      setErr("");
-                    }}
-                    aria-label="HQ"
-                    style={S.select}
-                  >
-                    {!cur.hq ? <option value="">Pick the HQ</option> : null}
-                    {cur.options.map((h) => (
-                      <option key={h} value={h}>{h}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <div style={S.field}>
-                    <span>{cur.hq || "No HQ"}</span>
-                    <small style={S.small}>{cur.fromPlan ? "From your HQ Tour Plan" : cur.hq ? "Your HQ" : ""}</small>
-                  </div>
-                )}
-
+                {/* No HQ to pick and only the leave check (the user, 15 Dec 2026);
+                    a passed day still says so. */}
                 <div style={S.lbl}>Checks</div>
                 <ul style={S.checks}>
-                  {cur.checks.map((c, i) => (
+                  {cur.checks.filter((c) => /leave|passed/i.test(c.text) || (c.state === "no" && c.text === cur.refusal)).map((c, i) => (
                     <li key={i} style={S.ck}>
                       <span aria-hidden="true" style={{ ...S.ckDot, color: c.state === "ok" ? "#15803d" : c.state === "no" ? "#b42318" : "#98a2b3" }}>
                         {c.state === "ok" ? <Check size={13} strokeWidth={3} /> : c.state === "no" ? <X size={13} strokeWidth={3} /> : "…"}
@@ -344,22 +328,13 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
                       <span>{c.text}</span>
                     </li>
                   ))}
-                  <li style={S.ck}>
-                    <span aria-hidden="true" style={{ ...S.ckDot, color: "#98a2b3" }}>i</span>
-                    <span>
-                      {shareNames.length
-                        ? `Shared with ${shareNames.join(", ")}, as in the planner`
-                        : "Shared with your managers, as in the planner"}
-                    </span>
-                  </li>
                 </ul>
 
                 <div style={S.lbl}>{`Doctors · ${plan.length} of ${left.length} can be planned`}</div>
                 <ul style={S.checks}>
                   {cur.rows.map((r) => {
                     const d = left.find((x) => x.code === r.code);
-                    const moved = Boolean(r.fixHq && fixes[r.code] === r.fixHq);
-                    const st = moved ? "ok" : r.state;
+                    const st = r.state;
                     return (
                       <li key={r.code} style={S.drow}>
                         <span aria-hidden="true" style={{ ...S.ckDot, color: st === "ok" ? "#15803d" : st === "no" ? "#b42318" : "#98a2b3" }}>
@@ -367,18 +342,9 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
                         </span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={S.dname}>{d?.name || r.code}</span>
-                          <span style={S.why}>{moved ? `Planned in ${r.fixHq}` : r.state === "no" && r.fixHq ? `${r.why} · one of ${r.fixHq}'s` : r.why}</span>
+                          <span style={S.why}>{r.state === "ok" ? String(r.planHq || cur.hq || "") : r.why}</span>
                         </span>
-                        {r.fixHq ? (
-                          <button
-                            type="button"
-                            aria-pressed={moved}
-                            onClick={() => setFixes((m) => ({ ...m, [r.code]: moved ? "" : r.fixHq }))}
-                            style={{ ...S.fix, ...(moved ? S.fixOn : null) }}
-                          >
-                            {moved ? "Undo" : `Plan in ${String(r.fixHq).replace(/^HQ-/, "")}`}
-                          </button>
-                        ) : null}
+                        {r.flag ? <span style={S.flag}>{r.flag}</span> : null}
                       </li>
                     );
                   })}
@@ -479,6 +445,7 @@ const S = {
   why: { display: "block", fontSize: 11.5, color: "#6a7282", lineHeight: 1.35 },
   fix: { flex: "none", height: 30, padding: "0 10px", borderRadius: 9, border: "1px solid #d7dbe3", background: "#fff", color: "#1e2a5a", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
   fixOn: { background: "#f3f4f6" },
+  flag: { flex: "none", alignSelf: "center", fontSize: 11, fontWeight: 600, color: "#b54708", background: "#fffaeb", border: "1px solid #fedf89", borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" },
   warn: { background: "#fff1f1", border: "1px solid #fecaca", color: "#b91c1c", borderRadius: 12, padding: "9px 11px", fontSize: 12.5, fontWeight: 600, marginTop: 12, lineHeight: 1.4 },
   loading: { display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "#4a5565", padding: "22px 2px" },
   save: { width: "100%", marginTop: 14, height: 48, borderRadius: 14, border: 0, background: "#1e2a5a", color: "#fff", fontWeight: 800, fontSize: 15, cursor: "pointer", fontFamily: "inherit" },

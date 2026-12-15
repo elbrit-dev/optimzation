@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { REQUEST_DOCTYPE, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
-import { locationKey, pharmacyRow } from "./doctorPharmacies";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { REQUEST_DOCTYPE, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
+import { PHARMACY_RADIUS_M, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
+import PharmacyPicker from "./PharmacyPicker";
 import ClinicDrawer from "./ClinicDrawer";
 import { doctorHome } from "./doctorHome";
 import { gpsPlace, locateMe, mapsLink, pickPlace, readClinics, rememberClinics, reverseTown, searchPlaces } from "./doctorLocations";
@@ -148,6 +150,21 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
   }, [code, erpUrl, authToken, attempt]);
 
   const list = load.list;
+
+  // Each clinic's map point, OPD and pharmacies (readClinicFacts), and the
+  // clinic whose map is open (the user, 15 Dec 2026).
+  const [facts, setFacts] = useState(null);
+  const [mapFor, setMapFor] = useState(null);
+  useEffect(() => {
+    let on = true;
+    setFacts(null);
+    readClinicFacts(creds.current, code).then((f) => on && setFacts(f));
+    return () => {
+      on = false;
+    };
+  }, [code, erpUrl, authToken, attempt]);
+  const shown = useMemo(() => list.map((c) => withFacts(c, facts)), [list, facts]);
+
   const isNew = !!edit && edit.i < 0;
   const picks = isNew ? edit.picks : [];
 
@@ -407,7 +424,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       if (!live.current) return;
       setSaving(false);
     }
-    const card = (d, k) => ({ id: editing ? c.id : `new-${Date.now()}-${k}-${d.name}`, name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: id || true, pharmacies: d.pharmacies.length });
+    const card = (d, k) => ({ id: editing ? c.id : `new-${Date.now()}-${k}-${d.name}`, name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: id || true, pharmacies: d.pharmacies.length, opd: d.opd || "", phList: d.pharmacies });
     if (editing) {
       setLoad((l) => ({ ...l, list: l.list.map((x, k) => (k === i ? { ...x, ...card(drafts[0], 0) } : x)) }));
       flash(saveClinicsToErp ? "Change sent for approval" : "Location updated", !saveClinicsToErp);
@@ -715,10 +732,10 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
             maskImage: "linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 20px),transparent)",
           }}
         >
-          {list.map((c, i) => (
+          {shown.map((c, i) => (
             dense
               ? <ClinicRow key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
-              : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
+              : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} onOpen={() => setMapFor(c)} />
           ))}
           {dense || plain ? null : (
           <div role="listitem" className="dpk-rise" style={{ animationDelay: "200ms", flex: "0 0 96px", display: "flex", scrollSnapAlign: "end" }}>
@@ -782,20 +799,97 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         />
       ) : null}
       {drawerEl}
+      {mapFor ? <ClinicMapDrawer c={mapFor} onClose={() => setMapFor(null)} /> : null}
     </section>
   );
 
-  return { section, footer: inline ? null : footer, editing: !!edit && !inline, openFromCard, drawerOpen: !!drawer };
+  return { section, footer: inline ? null : footer, editing: !!edit && !inline, openFromCard, drawerOpen: !!drawer || !!mapFor };
 }
 
-function ClinicCard({ c, i, wide, onEdit }) {
-  // The live app's plain card: name, a grey Clinic / Hospital tag, the address.
+/**
+ * A clinic with what the doctor's requests and ERP say about it: its map
+ * point, patients a day (OPD) and pharmacies (those sent with it, and the
+ * doctor's approved Pharma addresses within ${PHARMACY_RADIUS_M} m).
+ * A clinic added on this visit already carries its own.
+ */
+function withFacts(c, f) {
+  if (!f || c.phList) return c;
+  const low = (s) => String(s || "").trim().toLowerCase();
+  const row = f.rows.find((r) => r.erp && r.erp === c.id) || f.rows.find((r) => r.name && low(r.name) === low(c.name)) || null;
+  const ll = c.ll || f.points.get(c.id) || row?.ll || null;
+  const near = (p) => ll && p.ll && metresBetween(ll, p.ll) <= PHARMACY_RADIUS_M;
+  const seen = new Set();
+  const phList = [];
+  for (const p of [...f.phRows.filter((p) => (row?.key && p.key === row.key) || near(p)), ...f.pharmas.filter(near)]) {
+    const k = p.placeId || p.name;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    phList.push(p);
+  }
+  // With no map point and no request about it, the count is unknown: no chip.
+  return { ...c, ll, opd: c.opd || row?.opd || "", phList, pharmacies: ll || row || phList.length ? phList.length : undefined };
+}
+
+/** The clinic's map in a drawer: the clinic, the ${PHARMACY_RADIUS_M} m around it and its pharmacies. */
+function ClinicMapDrawer({ c, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (typeof document === "undefined") return null;
+  const meta = [c.kind, c.opd ? `OPD ${c.opd}/day` : "", c.phList ? `${c.phList.length} ${c.phList.length === 1 ? "pharmacy" : "pharmacies"}` : ""].filter(Boolean).join(" · ");
+  return createPortal(
+    <div data-peek-overlay style={{ position: "fixed", inset: 0, zIndex: 1400, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+      <div aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15,23,42,.45)" }} />
+      <div role="dialog" aria-modal="true" aria-label={`${c.name || c.kind} on the map`} className="dcl-mapsheet" style={{ position: "relative", width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", boxSizing: "border-box", background: "#fff", borderRadius: "18px 18px 0 0", padding: "14px 16px max(16px, env(safe-area-inset-bottom))", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#1e2a5a", overflowWrap: "anywhere" }}>{c.name || c.kind}</h3>
+            {meta ? <div style={{ fontSize: 12, color: "#667085", marginTop: 2 }}>{meta}</div> : null}
+            {c.addr ? <div style={{ fontSize: 11.5, color: "#98a2b3", marginTop: 2 }}>{c.addr}</div> : null}
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close map" style={{ flex: "none", width: 32, height: 32, border: 0, background: "none", color: "#667085", cursor: "pointer", display: "grid", placeItems: "center" }}>
+            <Svg size={16} stroke={2.2}>
+              <path d="M6 6l12 12M18 6 6 18" />
+            </Svg>
+          </button>
+        </div>
+        {c.ll ? (
+          <PharmacyPicker readOnly center={c.ll} name={c.name} picked={c.phList || []} onChange={() => {}} mapH={300} />
+        ) : (
+          <div style={{ height: 120, borderRadius: 12, background: "#f2f4f7", display: "grid", placeItems: "center", textAlign: "center", padding: 16, fontSize: 12.5, fontWeight: 600, color: "#98a2b3" }}>
+            This clinic has no map point yet. Edit it and pick it on the map.
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function ClinicCard({ c, i, wide, onEdit, onOpen }) {
+  // The live app's plain card: name, a grey Clinic / Hospital tag, OPD and
+  // pharmacies, the address. Tapping it opens the clinic's map.
   const btn = { flex: "none", width: 28, height: 28, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #eef0f4", borderRadius: 8, background: "#fff", cursor: "pointer", textDecoration: "none" };
   return (
     <article
       role="listitem"
       className="dpk-rise"
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? `${c.name || c.kind}: open on the map` : undefined}
+      onClick={(e) => {
+        if (!onOpen || e.target.closest?.("a,button")) return;
+        onOpen();
+      }}
+      onKeyDown={(e) => {
+        if (onOpen && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
       style={{
+        cursor: onOpen ? "pointer" : undefined,
         animationDelay: `${60 + i * 70}ms`,
         flex: wide ? "0 0 200px" : "1 1 auto",
         boxSizing: "border-box",
@@ -827,6 +921,9 @@ function ClinicCard({ c, i, wide, onEdit }) {
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: "#f1f3f7", color: "#4a5565", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>{c.kind}</span>
         <PendingTag c={c} />
+        {c.opd ? (
+          <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: "#eef2ff", color: "#3538cd", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>{`OPD ${c.opd}/day`}</span>
+        ) : null}
         {Number.isFinite(c.pharmacies) ? (
           <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: c.pharmacies ? "#ecf7f1" : "#f1f3f7", color: c.pharmacies ? "#0b6b4b" : "#6a7282", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>
             {c.pharmacies ? `${c.pharmacies} ${c.pharmacies === 1 ? "pharmacy" : "pharmacies"}` : "No pharmacy"}

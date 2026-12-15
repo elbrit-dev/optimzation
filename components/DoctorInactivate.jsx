@@ -4,6 +4,7 @@ import { useSheetPublish } from "./doctorSheetSignal";
 import { deriveDoctor } from "./doctorRow";
 import { isBound, readSupportCounts, sendInactivation } from "./doctorSave";
 import { AskSheet, TagSheet } from "./DoctorTagAsk";
+import { DOCTOR_FEATURES } from "./doctorFeatures";
 
 /**
  * DoctorInactivate -- the design's "Select" mode on the Doctor list
@@ -37,7 +38,7 @@ const BAR_CSS = `
 .dls-sall{flex:none;height:34px;padding:0 10px;border:0;border-radius:9px;background:rgba(255,255,255,.12);color:#fff;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
 .dls-bar.dls-fab{position:fixed;right:16px;left:auto;bottom:calc(var(--dl-selbar-bottom,calc(64px + env(safe-area-inset-bottom))) + 12px);z-index:44;width:54px;height:54px;padding:0;border:0;border-radius:50%;background:#1e2a5a;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 12px 26px -10px rgba(30,42,90,.7);animation:dlsPop .3s cubic-bezier(.22,1,.36,1) both;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
 .dls-fab .dls-plus{display:block;transition:transform .25s cubic-bezier(.22,1,.36,1)}
-.dls-fab-open .dls-plus{transform:rotate(45deg)}
+.dls-fab-open .dls-plus{transform:rotate(90deg)}
 .dls-fab-off{background:#98a2b3;box-shadow:none;cursor:default}
 .dls-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;box-sizing:border-box;padding:0 5px;border-radius:10px;background:#f04438;border:2px solid #fff;color:#fff;font-size:10.5px;font-weight:800;line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
 .dls-fab-open .dls-badge{display:none}
@@ -305,8 +306,8 @@ export function useSelection({ shown, fields, erpUrl, authToken, saveToErp, flas
           setAsking(true);
         }}
         onPlan={onPlan ? () => onPlan([...picked.values()]) : null}
-        onAsk={manager ? () => setSheet("ask") : null}
-        onTag={manager ? () => setSheet("tag") : null}
+        onAsk={manager && DOCTOR_FEATURES.askToPlan ? () => setSheet("ask") : null}
+        onTag={manager && DOCTOR_FEATURES.tagAction ? () => setSheet("tag") : null}
         sending={sending}
       />
       {sheet === "tag" && n ? <TagSheet doctors={[...picked.values()]} team={team} onClose={() => setSheet(null)} flash={flash} light={light} /> : null}
@@ -380,25 +381,18 @@ function SelectionBar({ n, allOn, onCancel, onSelectAll, onInactivate, onPlan, o
     fn?.();
   };
   const acts = [
-    onPlan ? { k: "plan", label: n > 1 ? `Add ${n} to plan` : "Add to plan", fn: onPlan } : null,
+    onPlan ? { k: "plan", label: "Add to plan", fn: onPlan } : null,
     onAsk ? { k: "ask", label: "Ask to plan", fn: onAsk } : null,
     onTag ? { k: "tag", label: "Tag", fn: onTag } : null,
-    { k: "ina", label: "Inactivate", fn: onInactivate, red: true },
+    DOCTOR_FEATURES.inactivate ? { k: "ina", label: "Inactivate", fn: onInactivate, red: true } : null,
   ].filter(Boolean);
   return (
     <>
       <style href="elbrit-doctor-selbar" precedence="default">{BAR_CSS}</style>
-      <div role="region" aria-label="Selection" className="dls-strip">
-        <button type="button" onClick={onCancel} aria-label="Cancel selection" className="dls-press dls-sx">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" style={{ display: "block" }}>
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
-        <span aria-live="polite" className="dls-sn">{n ? `${n} selected` : "Select doctors"}</span>
-        <button type="button" onClick={onSelectAll} className="dls-press dls-sall">
-          {allOn ? "Clear all" : "Select all"}
-        </button>
-      </div>
+      {/* The navy "N selected" strip at the top is gone (the user, 15 Dec 2026):
+          Select all / Clear all sits by the doctor count, and unticking the
+          last doctor ends Select mode. */}
+      <span aria-live="polite" className="sr-only">{n ? `${n} selected` : ""}</span>
       {open ? <div aria-hidden="true" className="dls-scrim" onClick={() => setOpen(false)} /> : null}
       {open ? (
         <div role="menu" aria-label="Actions for the selected doctors" className="dls-dial">
@@ -425,9 +419,18 @@ function SelectionBar({ n, allOn, onCancel, onSelectAll, onInactivate, onPlan, o
         aria-label={open ? "Close actions" : n ? `Actions for ${n} selected` : "Select doctors first"}
         className={`dls-press dls-bar dls-fab${open ? " dls-fab-open" : ""}${off ? " dls-fab-off" : ""}`}
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="dls-plus">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        {/* A menu's three dots (the user, 15 Dec 2026); ✕ while the menu is open. */}
+        {open ? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="dls-plus">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        ) : (
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="dls-plus">
+            <circle cx="12" cy="5" r="2.1" />
+            <circle cx="12" cy="12" r="2.1" />
+            <circle cx="12" cy="19" r="2.1" />
+          </svg>
+        )}
         {n ? <span className="dls-badge">{n > 99 ? "99+" : n}</span> : null}
       </button>
     </>

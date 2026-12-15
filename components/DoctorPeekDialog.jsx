@@ -122,6 +122,7 @@ const ICON = {
   code: <path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16" />,
   copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></>,
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   down: <path d="m6 9 6 6 6-6" />,
   arrow: <path d="M7 17 17 7M9 7h8v8" />,
   visits: <><path d="M8 2v4M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></>,
@@ -931,6 +932,9 @@ export default function DoctorPeekDialog({
   const hqL = titleCase(stripHqPrefix(hq));
   const title = shownName || name || "Unnamed doctor";
 
+  // A visiting card sent (or added) for this doctor: the card says Verified
+  // and its button goes, leaving Doctor detail alone (the user, 15 Dec 2026).
+  const vcDone = Boolean(vcSent || vcard);
   const footerEl = (
     clinics.editing ? (
           <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
@@ -941,9 +945,9 @@ export default function DoctorPeekDialog({
             className={asCard ? "" : "flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"}
             // The design's footer: Visiting card beside Doctor detail while the
             // doctor has no card; Doctor detail alone once there is one.
-            style={{ display: "grid", gridTemplateColumns: code && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
+            style={{ display: "grid", gridTemplateColumns: code && !vcDone && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
           >
-            {code ? (
+            {code && !vcDone ? (
               <VisitingCardButton
                 onPick={pickVcard}
                 disabled={!!(vcSent || vcard || vcRead || vcCheck)}
@@ -1026,6 +1030,12 @@ export default function DoctorPeekDialog({
                       {specialityLabel(speciality)}
                     </span>
                   ) : null}
+                  {vcDone ? (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[#abefc6] bg-[#ecfdf3] px-[7px] py-[1px] text-[10.5px] font-bold leading-[1.35] tracking-[.02em] text-[#067647]">
+                      <Icon name="check" size={11} />
+                      Verified
+                    </span>
+                  ) : null}
                   {hq ? <span className="whitespace-nowrap">{hq}</span> : null}
                   {code ? (
                     onCopyCode ? (
@@ -1062,6 +1072,12 @@ export default function DoctorPeekDialog({
                   {specialityLabel(speciality)}
                 </span>
               ) : null}
+              {vcDone ? (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[#abefc6] bg-[#ecfdf3] px-[7px] py-[1px] text-[10.5px] font-bold leading-[1.35] tracking-[.02em] text-[#067647]">
+                      <Icon name="check" size={11} />
+                      Verified
+                    </span>
+                  ) : null}
               {code ? (
                 onCopyCode ? (
                   <button
@@ -1114,8 +1130,10 @@ export default function DoctorPeekDialog({
             itself therefore never worked on a phone. This is Sheet.Body's
             pattern: Content scrolls and hands the finger back to the browser;
             a drag starting with it at the top still moves the drawer. */}
+        {/* As a peek card the whole card scrolls in PeekCards' own box, so a
+            finger anywhere (header included) scrolls it: no inner scroller. */}
         <ContentEl
-          className="dpk-body min-h-0 flex-auto overflow-y-auto overscroll-contain [touch-action:auto]"
+          className={asCard ? "dpk-body" : "dpk-body min-h-0 flex-auto overflow-y-auto overscroll-contain [touch-action:auto]"}
         >
           {/* HQ and City, then the doctor's coverage (division at HQ), as the
               live app's popup lists them. */}
@@ -1209,7 +1227,7 @@ export default function DoctorPeekDialog({
   if (asCard) {
     return (
       // White down to the bar: PeekCards keeps 106px of its own (empty) body under it.
-      <div ref={setPanel} role="group" aria-labelledby={titleId} style={{ ...DOCTOR_FONT, color: "#1d293d", marginBottom: -106, paddingBottom: 106 }} className="relative flex grow flex-col bg-white">
+      <div ref={setPanel} role="group" data-peek-swipe aria-labelledby={titleId} style={{ ...DOCTOR_FONT, color: "#1d293d", marginBottom: -106, paddingBottom: 106 }} className="relative flex grow flex-col bg-white">
         <PeekStyles />
         {inner}
       </div>

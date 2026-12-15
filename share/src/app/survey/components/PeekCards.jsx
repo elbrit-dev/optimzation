@@ -395,7 +395,10 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
      it closed; anything else is the card's own scroll ---- */
   const begin = (x, y, target) => {
     if (closing || !cur || overlay) return;
-    if (target?.closest?.(SKIP) || target?.closest?.('[data-peek-overlay]')) return;
+    /* inside [data-peek-swipe] a button can start a sideways swipe too (a plain tap still presses it) */
+    const skipEl = target?.closest?.(SKIP);
+    const swipeOk = skipEl && !target?.closest?.('[data-peek-noswipe]') && skipEl.matches('button,[role="button"]') && skipEl.closest('[data-peek-swipe]');
+    if ((skipEl && !swipeOk) || target?.closest?.('[data-peek-overlay]')) return;
     /* a zoomed-in photo is dragged around, not the card */
     if (target?.closest?.('[data-peek-photo]')?.querySelector?.('[style*="touch-action: none"]')) return;
     const el = scrolls.current[cur.id];
