@@ -128,7 +128,7 @@ export async function checkCard({ creds, doctorName, file }) {
  * `details`: { degree, speciality, mobile, place, type, address }.
  * -> { name } (ERP's record). Throws a SaveError (plain words) when ERP refuses.
  */
-export async function sendCheckedCard({ creds, code, doctorName, checked, details }) {
+export async function sendCheckedCard({ creds, code, doctorName, checked, details, addresses = null, pharmacies = null }) {
   const { sendDoctorRequest, textPrint, typedRequestRow } = await import("./doctorSave");
   const d = details || {};
   const text_hash = await textPrint(doctorName, d.mobile);
@@ -141,7 +141,9 @@ export async function sendCheckedCard({ creds, code, doctorName, checked, detail
     speciality: d.speciality || "",
     mobile: d.mobile || "",
     remarks: `Name on the card: ${String(checked.card?.name || "").trim()} (matched)`,
-    addresses: d.address ? [typedRequestRow({ action: "Add", kind: d.type || "Clinic", name: d.place, address: d.address })] : undefined,
+    // The map-pinned rows from the clinic drawer, else the address as read.
+    addresses: addresses?.length ? addresses : d.address ? [typedRequestRow({ action: "Add", kind: d.type || "Clinic", name: d.place, address: d.address })] : undefined,
+    pharmacies: pharmacies?.length ? pharmacies : undefined,
     ...checked.prints,
     text_hash,
   };
@@ -167,7 +169,7 @@ const SPEC_NAME = Object.fromEntries(SPECS.map(([c, n]) => [c, n]));
  * The confirm sheet: "Name matches", then the details read from the card,
  * each one editable. Send for approval sends exactly these.
  */
-export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCancel, container }) {
+export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCancel, container, mapNext = false }) {
   const [d, setD] = useState(() => detailsOf(checked.card));
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
   const mobileBad = d.mobile !== "" && !/^[6-9]\d{9}$/.test(d.mobile);
@@ -228,7 +230,7 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
             disabled={sending || mobileBad}
             style={{ flex: 2, height: 46, border: 0, borderRadius: 12, background: sending || mobileBad ? "#9aa1b9" : "#1e2a5a", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: sending || mobileBad ? "default" : "pointer" }}
           >
-            {sending ? "Sending…" : "Send for approval"}
+            {sending ? "Sending…" : mapNext && d.address.trim() ? "Next · Pin on map" : "Send for approval"}
           </button>
         </div>
       </div>
@@ -271,9 +273,10 @@ const UPLOAD_ICON = (
 );
 
 /** The design's footer button. `onPick(file)`. */
-export function VisitingCardButton({ onPick }) {
+export function VisitingCardButton({ onPick, disabled = false, label = "Visiting card" }) {
   return (
     <label
+      aria-disabled={disabled || undefined}
       className="dpk-press dpk-ghost"
       style={{
         minWidth: 0,
@@ -287,12 +290,12 @@ export function VisitingCardButton({ onPick }) {
         boxSizing: "border-box",
         border: "1px solid #d9dcea",
         borderRadius: 12,
-        background: "#fff",
-        color: "#432dd7",
+        color: disabled ? "#98a2b3" : "#432dd7",
+        background: disabled ? "#f4f5f8" : "#fff",
         fontSize: 15,
         fontWeight: 600,
         whiteSpace: "nowrap",
-        cursor: "pointer",
+        cursor: disabled ? "default" : "pointer",
         transition: "background .16s cubic-bezier(.2,0,0,1),border-color .16s cubic-bezier(.2,0,0,1)",
       }}
     >
@@ -300,15 +303,16 @@ export function VisitingCardButton({ onPick }) {
         type="file"
         accept="image/*"
         aria-label="Upload visiting card"
+        disabled={disabled}
         onChange={(e) => {
           const f = e.target.files && e.target.files[0];
           e.target.value = "";
           if (f) onPick(f);
         }}
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: disabled ? "default" : "pointer", display: disabled ? "none" : undefined }}
       />
       {UPLOAD_ICON}
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>Visiting card</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
     </label>
   );
 }

@@ -12,12 +12,11 @@ import { gpsPlace, locateMe, pickPlace, reverseTown, searchPlaces } from "./doct
  *   1 · Clinic               search the clinic or hospital (Google, or the
  *                            free search when Google is off) or use the
  *                            phone's location; pick one or more places and
- *                            say Clinic or Hospital for each.
- *   2 · Pharmacies nearby    for each picked place: patients a day, the
- *                            pharmacy set-up (attached / outside) and the
- *                            pharmacies within 500 m on Google's map
- *                            (PharmacyPicker). Patients a day is required
- *                            for every place before Save turns on.
+ *                            say Clinic or Hospital and patients a day (OPD,
+ *                            required before Next) for each.
+ *   2 · Pharmacies nearby    for each picked place: the pharmacy set-up
+ *                            (attached / outside) and the pharmacies within
+ *                            500 m on Google's map (PharmacyPicker).
  *
  * The drawer only collects; the caller saves. Used by the doctor popup's
  * clinic cards ("+ Add", ✎) and by the Add doctor wizard's Locations step.
@@ -139,7 +138,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     if (!open) return;
     const start = Array.isArray(initial) ? initial.map((d) => ({ pharmacies: [], opd: "", att: false, out: false, ...d })) : [];
     setDrafts(start);
-    setStep(start.length ? 2 : 1);
+    setStep(1); // patients a day is asked with the place (step 1)
     setTab(0);
     setQ("");
     setSearch({ busy: false, failed: false, results: null });
@@ -303,6 +302,16 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
                   </button>
                 ))}
               </div>
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em", margin: "10px 0 6px" }}>
+                PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
+              </div>
+              <div role="radiogroup" aria-label={`Patients a day at ${d.name}`} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {OPD_CHOICES.map(([v, l]) => (
+                  <button key={v} type="button" role="radio" aria-checked={d.opd === v} className={"cdr-chip" + (d.opd === v ? " on" : "")} onClick={() => upd(i, { opd: v })}>
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
           ))}
         </>
@@ -341,17 +350,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         </button>
       </div>
 
-      <div className="cdr-lbl">
-        PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
-      </div>
-      <div role="radiogroup" aria-label="Patients a day" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {OPD_CHOICES.map(([v, l]) => (
-          <button key={v} type="button" role="radio" aria-checked={cur.opd === v} className={"cdr-chip" + (cur.opd === v ? " on" : "")} onClick={() => upd(curIx, { opd: v })}>
-            {l}
-          </button>
-        ))}
-      </div>
-
       <div className="cdr-lbl">PHARMACY SET-UP</div>
       {cur.kind === "Hospital" ? (
         <div style={{ fontSize: 12.5, color: "#475467" }}>Pharmacy is attached at the hospital</div>
@@ -377,8 +375,8 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         <button type="button" className="cdr-btn g" onClick={replace >= 0 ? () => (setReplace(-1), setStep(2)) : onClose}>
           {replace >= 0 ? "Back" : "Cancel"}
         </button>
-        <button type="button" className="cdr-btn p" disabled={!drafts.length || replace >= 0} onClick={() => setStep(2)}>
-          Next · Pharmacies
+        <button type="button" className="cdr-btn p" disabled={!drafts.length || replace >= 0 || !!noOpd} onClick={() => setStep(2)}>
+          {drafts.length && noOpd ? "Pick patients a day" : "Next · Pharmacies"}
         </button>
       </>
     ) : (

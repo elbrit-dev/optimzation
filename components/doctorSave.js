@@ -614,3 +614,27 @@ export async function findSameRequest(creds, prints = {}) {
     return null;
   }
 }
+
+/**
+ * READ: this doctor's visiting card already sent (not rejected), so a doctor
+ * gets one card only -> { name, status } | null. Never throws.
+ */
+export async function findDoctorCard(creds, code) {
+  if (!isBound(creds) || !code) return null;
+  const q = new URLSearchParams({
+    fields: JSON.stringify(["name", "status"]),
+    filters: JSON.stringify([
+      ["doctor", "=", String(code)],
+      ["source_type", "=", "Visiting card"],
+      ["status", "!=", "Rejected"],
+    ]),
+    order_by: "creation desc",
+    limit_page_length: "1",
+  });
+  try {
+    const json = await rest(connOf(creds), `/api/resource/${encodeURIComponent(REQUEST_DOCTYPE)}?${q}`, { method: "GET" }, "doctor requests");
+    return json?.data?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}

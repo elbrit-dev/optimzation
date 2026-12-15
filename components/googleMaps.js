@@ -246,7 +246,7 @@ export function pickerGoogleMap(host) {
         minZoom: 12,
         maxZoom: 20,
         disableDefaultUI: true,
-        zoomControl: true,
+        zoomControl: false, // pinch or double-tap to zoom; no + / − buttons
         clickableIcons: false,
         gestureHandling: "greedy",
         backgroundColor: "#e8ecf2",

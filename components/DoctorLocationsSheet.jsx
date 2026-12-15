@@ -320,6 +320,15 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     setDrawer({ mode: "edit", i, initial: [{ name: c.name, addr: c.addr, kind: c.kind, ll, pl }] });
   };
 
+  // The visiting card's clinic: the drawer opens with the card's address
+  // searched; its rows and pharmacies go with the card (one request).
+  const openFromCard = ({ query, send, cancel }) => {
+    clearQ();
+    setError("");
+    readLinked();
+    setDrawer({ mode: "card", query: String(query || ""), send, cancel });
+  };
+
   const saveDrafts = async (drafts) => {
     if (saving || !drawer || !drafts.length) return;
     const editing = drawer.mode === "edit";
@@ -351,7 +360,20 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     };
     let id = "";
     setError("");
-    if (!saveClinicsToErp) {
+    if (drawer.mode === "card") {
+      setSaving(true);
+      try {
+        id = String((await drawer.send(rows, phRows)) || "");
+      } catch (e) {
+        if (live.current) {
+          setSaving(false);
+          setError(e?.message || "ERP couldn't take it.");
+        }
+        return;
+      }
+      if (!live.current) return;
+      setSaving(false);
+    } else if (!saveClinicsToErp) {
       console.info(`[DoctorPeek] Demo – would send to ${REQUEST_DOCTYPE}:`, req);
     } else {
       setSaving(true);
@@ -377,7 +399,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       rememberClinics(creds.current, code, added);
       setLoad((l) => ({ ...l, status: "ready", list: [...l.list, ...added] }));
       const n = added.length;
-      if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
+      if (drawer.mode === "card") flash(saveClinicsToErp ? "Card and clinic sent for approval" : "Card checked", !saveClinicsToErp);
+      else if (saveClinicsToErp) flash(n === 1 ? "Sent for approval" : `${n} locations sent for approval`);
       else flash(n === 1 ? "Location added" : `${n} locations added`, true);
     }
     setDrawer(null);
@@ -386,17 +409,19 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
   const drawerEl = (
     <ClinicDrawer
       open={!!drawer}
-      title={drawer?.mode === "edit" ? `Edit ${list[drawer.i]?.name || "location"}` : "Add clinic / hospital"}
+      title={drawer?.mode === "edit" ? `Edit ${list[drawer.i]?.name || "location"}` : drawer?.mode === "card" ? "Clinic from the visiting card" : "Add clinic / hospital"}
+      query={drawer?.mode === "card" ? drawer.query : ""}
       doctorName={doctorName}
       initial={drawer?.initial ?? null}
       single={drawer?.mode === "edit"}
       linked={linkedPh}
-      saveLabel={drawer?.mode === "edit" ? "Save changes" : "Save"}
+      saveLabel={drawer?.mode === "edit" ? "Save changes" : drawer?.mode === "card" ? "Send for approval" : "Save"}
       busy={saving}
       error={error}
       onClose={() => {
         if (saving) return;
         setError("");
+        if (drawer?.mode === "card") drawer.cancel?.();
         setDrawer(null);
       }}
       onDone={saveDrafts}
@@ -740,7 +765,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     </section>
   );
 
-  return { section, footer: inline ? null : footer, editing: !!edit && !inline };
+  return { section, footer: inline ? null : footer, editing: !!edit && !inline, openFromCard };
 }
 
 function ClinicCard({ c, i, wide, onEdit }) {

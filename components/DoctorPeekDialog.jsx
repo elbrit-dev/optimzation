@@ -792,6 +792,20 @@ export default function DoctorPeekDialog({
   // null | { status: "reading" } | { status: "read" | "sent", place, address, type, ... }
   const [vcRead, setVcRead] = useState(null);
   useEffect(() => setVcRead(null), [code]);
+  // One card per doctor: a card already sent (pending or approved, in ERP or
+  // just now) greys out the Visiting card button. A rejected one allows again.
+  const [vcSent, setVcSent] = useState(null); // null | { status }
+  useEffect(() => {
+    setVcSent(null);
+    if (!code) return undefined;
+    let on = true;
+    import("./doctorSave").then(({ findDoctorCard }) =>
+      findDoctorCard({ erpUrl, authToken }, code).then((hit) => on && hit && setVcSent({ status: String(hit.status || "Pending") })),
+    );
+    return () => {
+      on = false;
+    };
+  }, [code, erpUrl, authToken]);
   const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true, cardRead: vcRead });
 
   // The visiting card (DoctorVisitingCard): shown here at once; with the
@@ -828,6 +842,32 @@ export default function DoctorPeekDialog({
   const sendVcard = (details) => {
     const job = vcCheck;
     if (!job) return;
+    // The card has an address: pin it on the map and map its pharmacies
+    // first (the clinic drawer); the card, the pinned clinic (lat, long,
+    // plus code) and the pharmacies then go for approval together.
+    if (String(details.address || "").trim()) {
+      setVcCheck(null);
+      setVcRead({ status: "read", ...details });
+      clinics.openFromCard({
+        query: [details.place, details.address].filter(Boolean).join(", "),
+        send: async (rows, phRows) => {
+          let name = "";
+          if (saveClinicsToErp) {
+            const saved = await sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details, addresses: rows, pharmacies: phRows });
+            name = saved.name;
+          }
+          keepVcard(job.file);
+          setVcSent({ status: "Pending" });
+          setVcRead(saveClinicsToErp ? null : { status: "read", ...details });
+          return name;
+        },
+        cancel: () => {
+          setVcRead(null);
+          flash("Card not sent");
+        },
+      });
+      return;
+    }
     if (!saveClinicsToErp) {
       keepVcard(job.file);
       setVcRead({ status: "read", ...details });
@@ -839,6 +879,7 @@ export default function DoctorPeekDialog({
     sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details }).then(
       () => {
         keepVcard(job.file);
+        setVcSent({ status: "Pending" });
         setVcRead({ status: "sent", ...details });
         setVcSending(false);
         setVcCheck(null);
@@ -1092,14 +1133,20 @@ export default function DoctorPeekDialog({
           <div className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
             {clinics.footer}
           </div>
-        ) : onOpenDetail || (code && !vcard) ? (
+        ) : onOpenDetail || code ? (
           <div
             className="flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"
             // The design's footer: Visiting card beside Doctor detail while the
             // doctor has no card; Doctor detail alone once there is one.
-            style={{ display: "grid", gridTemplateColumns: code && !vcard && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
+            style={{ display: "grid", gridTemplateColumns: code && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
           >
-            {code && !vcard ? <VisitingCardButton onPick={pickVcard} /> : null}
+            {code ? (
+              <VisitingCardButton
+                onPick={pickVcard}
+                disabled={!!(vcSent || vcard || vcRead || vcCheck)}
+                label={vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : vcRead || vcCheck ? "Reading card…" : "Visiting card"}
+              />
+            ) : null}
             {onOpenDetail ? (
             <button
               type="button"
@@ -1130,6 +1177,7 @@ export default function DoctorPeekDialog({
             checked={vcCheck.checked}
             sending={vcSending}
             onSend={sendVcard}
+            mapNext
             onCancel={() => {
               setVcCheck(null);
               setVcRead(null);
