@@ -84,7 +84,16 @@ export function progressOf(items) {
   let doctors = 0;
   let formsDone = 0;
   let formsAll = 0;
+  /* 15 Dec 2026 (user: "we need 70") · with a target, how far it is = sent against what is needed (7 reps x 10) */
+  let goal = 0;
+  let counted = 0;
+  let open = 0;
   for (const it of items) {
+    const need = it.kind === 'rx-team' ? it.goal : it.kind === 'rx' ? it.min : 0;
+    if (need) {
+      goal += need;
+      counted += it.kind === 'rx-team' ? it.counted : Math.min(need, it.found + it.nf);
+    } else open += 1;
     if (it.kind === 'rx' && it.c) {
       photos += it.c.photos;
       doctors += it.c.doctors;
@@ -103,7 +112,7 @@ export function progressOf(items) {
   parts.formsDone = formsDone;
   const bar = [...RX_BAR, ...MORE_BAR].filter(([k]) => parts[k]).map(([k, bg, word]) => ({ k, bg, word, n: parts[k] }));
   const total = Math.max(1, bar.reduce((a, b) => a + b.n, 0) + Math.max(0, formsAll - formsDone));
-  return { photos, doctors, formsDone, formsAll, hasRx: items.some((x) => x.kind !== 'form'), hasForms: items.some((x) => x.kind === 'form'), bar, total };
+  return { photos, doctors, formsDone, formsAll, hasRx: items.some((x) => x.kind !== 'form'), hasForms: items.some((x) => x.kind === 'form'), bar, total, goal: open ? 0 : goal, counted };
 }
 
 /* ---------------------------------------------------------------- the look (the survey screen's top card) */
@@ -170,6 +179,13 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
         }
         const r = await api.getMyList();
         const items = repSurveys(r);
+        /* 15 Dec 2026 · no team, nothing to fill, but they run a survey (it is theirs in Survey Center): that survey's card */
+        const runs = items.length ? [] : (t?.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
+        if (runs.length) {
+          const details = await Promise.all(runs.map((s) => api.team({ action: 'team', campaign: s.campaign }).catch(() => null)));
+          if (on) setState({ team: true, items: runs.map((s, i) => teamItem(s, details[i])), due: soonest(runs) });
+          return;
+        }
         if (on) setState({ team: false, items, due: soonest(items.map((x) => x.s)) });
       } catch {
         if (on) setState({ team: false, items: [], due: null });
@@ -194,9 +210,9 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     /* 14 Dec 2026 (user: "a widget like Settle, aligned"): Settle's own shape -- 12px caps over a 60px white card, a small
        label then one bold value, and how far it is as a light fill (sent / approved / waiting for a manager, of all) */
     const sentN = p.bar.filter((b) => ['approved', 'done', 'waiting', 'formsDone', 'found', 'notfound'].includes(b.k)).reduce((a, b) => a + b.n, 0);
-    const pct = Math.min(100, Math.round((sentN / p.total) * 100));
+    const pct = Math.min(100, Math.round((p.goal ? p.counted / p.goal : sentN / p.total) * 100));
     const needN = (p.bar.find((b) => b.k === 'need') || {}).n || 0;
-    const main = p.hasRx ? `${fmt(p.photos)} ${plural(p.photos, 'prescription')}` : `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}`;
+    const main = p.goal && state.team ? `${fmt(p.counted)} of ${fmt(p.goal)} prescriptions` : p.hasRx ? `${fmt(p.photos)} ${plural(p.photos, 'prescription')}` : `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}`;
     const sub = [p.hasRx ? `${fmt(p.doctors)} ${plural(p.doctors, 'doctor')}` : '', p.hasRx && p.hasForms ? `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}` : '', needN ? `${fmt(needN)} need you` : ''].filter(Boolean).join(' · ');
     return (
       <section aria-label="Surveys" className={cx('flex min-w-0 flex-col gap-2', className)} style={{ padding: `14px ${pad} 0` }}>
@@ -276,7 +292,7 @@ function teamItem(s, detail) {
       }
     let unsent = 0;
     for (const w of Object.values(detail?.waiting || {})) unsent += Number(w?.photos) || 0;
-    return { s, kind: 'rx-team', found, nf, unsent, doctors: docs.size };
+    return { s, kind: 'rx-team', found, nf, unsent, doctors: docs.size, goal: Number(s.goal) || 0, counted: Number(s.counted) || 0 };
   }
   let done = 0;
   let all = 0;
