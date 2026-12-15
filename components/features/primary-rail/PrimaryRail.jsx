@@ -25,7 +25,7 @@ export default function PrimaryRail({ range, onError }) {
     envKey: `${from}|${to}`,
     start: startPath,
     rootLabel: 'All teams',
-    cacheTag: 'pr3',
+    cacheTag: 'pr4',
     onError,
   });
   return (
@@ -35,11 +35,10 @@ export default function PrimaryRail({ range, onError }) {
         <Drill.Rail />
         <Drill.Main>
           <Drill.Mini />
-          <Drill.Title />
+          <Drill.Callout />
           <Drill.Summary />
           <DailyCard />
           <Drill.Chips />
-          <Drill.Callout />
           <Drill.Search />
           <Drill.List />
         </Drill.Main>

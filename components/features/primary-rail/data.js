@@ -72,17 +72,19 @@ const levelOf = (scope) => (scope.customer ? 'bills' : scope.hq ? 'customers' : 
 /* The drill path ([team, hq, customer] so far) as the report's scope. */
 export const scopeOf = (path) => ({ ...(path[0] ? { team: path[0] } : {}), ...(path[1] ? { hq: path[1] } : {}), ...(path[2] ? { customer: path[2] } : {}) });
 
+const offersOf = (n) => val(n.prod_offer) + val(n.inv_offer) + val(n.claim);
+
 /* Day-wise points for the scope, and per child (label → points). */
 function splitPeriod(period) {
   const total = [];
   const byKid = new Map();
   for (const p of period) {
     const date = String(p.period || '');
-    total.push({ date, inc: val(p.inc_primary), gross: val(p.gross_primary), ret: val(p.credit_note) });
+    total.push({ date, inc: val(p.inc_primary), gross: val(p.gross_primary), ret: val(p.credit_note), offers: offersOf(p) });
     for (const b of p.breakdown || []) {
       const k = text(b.label);
       if (!byKid.has(k)) byKid.set(k, []);
-      byKid.get(k).push({ date, inc: val(b.inc_primary), gross: val(b.gross_primary), ret: val(b.credit_note) });
+      byKid.get(k).push({ date, inc: val(b.inc_primary), gross: val(b.gross_primary), ret: val(b.credit_note), offers: offersOf(b) });
     }
   }
   return { total, byKid };
@@ -194,11 +196,11 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
       const by = new Map();
       for (const b of k.bills) {
         for (const p of b.days) {
-          const a = by.get(p.date) || { inc: 0, gross: 0, ret: 0 };
-          by.set(p.date, { inc: a.inc + p.inc, gross: a.gross + p.gross, ret: a.ret + p.ret });
+          const a = by.get(p.date) || { inc: 0, gross: 0, ret: 0, offers: 0 };
+          by.set(p.date, { inc: a.inc + p.inc, gross: a.gross + p.gross, ret: a.ret + p.ret, offers: a.offers + p.offers });
         }
       }
-      k.days = total.map((t) => ({ date: t.date, ...(by.get(t.date) || { inc: 0, gross: 0, ret: 0 }) }));
+      k.days = total.map((t) => ({ date: t.date, ...(by.get(t.date) || { inc: 0, gross: 0, ret: 0, offers: 0 }) }));
     }
     const billed = new Set(kids.map((k) => k.name));
     const lastDay = {};
@@ -226,6 +228,33 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
     .filter((n) => known(text(n.label)))
     .map((n) => { const id = text(n.label); return { name: id, f: figs(n), date: dateOf(id), days: byKid.get(id) || [] }; });
   return withCmp({ level, kids, total: figs(r.totals), today: figs(r.today), days: total });
+}
+
+/* One day's bills for a scope (the today card's peek, 15 Dec 2026): HQ-wise
+   on all teams and a team (each bill with its customer), customer-wise on an
+   HQ, the bills alone on a customer. → [{ name, f, bills: [{ id, f, customer }] }] */
+export async function fetchDay({ date, scope }) {
+  const dimension_filters = filters(scope);
+  const group_by = scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : ['HQ', 'CUSTOMER', 'INVOICE'];
+  const r = await run({
+    date_range: { from_date: date, to_date: date },
+    ...(dimension_filters.length ? { dimension_filters } : {}),
+    group_by, metrics: METRICS, options: { include_today_totals: false },
+  });
+  const deep = group_by.length - 1;
+  const groups = [];
+  let g = null, cust = '';
+  for (const n of r.rows) {
+    const name = text(n.label), d = depth(n);
+    if (!known(name)) continue;
+    if (d === deep) {
+      if (!g) { g = { name: scope.customer || '', f: figs(r.totals), bills: [] }; groups.push(g); }
+      g.bills.push({ id: name, f: figs(n), customer: deep === 2 ? cust : '' });
+    } else if (d === 0) { g = { name, f: figs(n), bills: [] }; groups.push(g); }
+    else cust = name;
+  }
+  for (const x of groups) x.bills.sort((a, b) => b.f.inc - a.f.inc);
+  return groups.filter((x) => x.bills.length).sort((a, b) => b.f.inc - a.f.inc);
 }
 
 /* What sold: brands for a scope, read when a card or the summary opens. */

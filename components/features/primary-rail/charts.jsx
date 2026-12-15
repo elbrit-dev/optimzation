@@ -1,19 +1,23 @@
-/* Charts for the Primary side-bar view (14 Dec 2026).
+/* Charts for the Primary side-bar view (14 Dec 2026; plain bars 15 Dec 2026).
 
-   PaceChart   the scope's month so far: the running total (green line) against
-               the straight line to target (dashed), with each day's inc.
-               primary as a faint bar underneath. Behind = the green line under
-               the dashed one -- readable without a single number.
-   DayBars     one tiny bar per day for a card: when the money came in.
-   MixBars     where gross went: returns and offers against gross, with what
-               is left as inc. primary. */
+   SalesBars   one group per day (or per month when several are picked): Inc.
+               primary, sales (gross) and offers as bars, returns as a red
+               line (the user, 15 Dec 2026 -- no pace / forecast lines). Every
+               day or month gets room of its own; more than fits scrolls
+               sideways, opening on the latest.
+   MixBars     where gross went: inc. primary first, then gross, returns and
+               offers. */
 
-import { useMemo } from 'react';
-import { Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { short } from './format';
 import sty from './PrimaryRail.module.css';
 
-const GREEN = '#16a34a', RED = '#dc2626', INK = '#0b1220';
+const RED = '#dc2626';
+export const SERIES = [
+  { k: 'inc', l: 'Inc.', c: '#16a34a' },
+  { k: 'gross', l: 'Sales', c: '#cbd2dc' },
+  { k: 'offers', l: 'Offers', c: '#f59e0b' },
+];
 
 const dayLabel = (iso) => {
   const s = String(iso || '');
@@ -28,104 +32,139 @@ const fullDay = (iso) => {
   return s;
 };
 
-function PaceTip({ active, payload }) {
-  if (!active || !payload?.length) return null;
-  const p = payload[0].payload;
-  return (
-    <div className={sty.tip}>
-      <b>{fullDay(p.date)}</b>
-      <span>Day <i style={{ color: p.inc < 0 ? RED : INK }}>{short(p.inc)}</i></span>
-      {p.cum != null && <span>So far <i style={{ color: GREEN }}>{short(p.cum)}</i></span>}
-      {p.fc != null && p.cum == null && <span>Forecast <i style={{ color: GREEN }}>{short(p.fc)}</i></span>}
-      {p.prev != null && <span>Last time <i style={{ color: '#667085' }}>{short(p.prev)}</i></span>}
-      {p.plan != null && <span>Pace <i>{short(p.plan)}</i></span>}
-    </div>
-  );
+/* A flowing line through the points (monotone cubic: smooth, and never
+   swings past a point -- so it never dips below zero or above a peak). */
+function smoothPath(xy) {
+  const n = xy.length;
+  if (n < 2) return n ? `M${xy[0][0]},${xy[0][1]}` : '';
+  const d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((xy[i + 1][1] - xy[i][1]) / (xy[i + 1][0] - xy[i][0]));
+  m.push(d[0]);
+  for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+  m.push(d[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  let out = `M${xy[0][0]},${xy[0][1]}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = xy[i], [x1, y1] = xy[i + 1], dx = (x1 - x0) / 3;
+    out += ` C${x0 + dx},${y0 + m[i] * dx} ${x1 - dx},${y1 - m[i + 1] * dx} ${x1},${y1}`;
+  }
+  return out;
 }
 
-/* `days` [{date, inc}], `target` for the period, `todayISO` cuts the running
-   line at today while the period is still going. `prev` is the comparison
-   stretch day by day (its own running total is the grey line) and
-   `forecast` {rate} carries the green line on, dotted, to the period's end. */
-export function PaceChart({ days, target, todayISO, prev = null, forecast = null, prevLabel = '' }) {
-  const data = useMemo(() => {
-    const n = days.length;
-    let cum = 0, pcum = 0, lastCum = null, lastI = -1;
-    const out = days.map((d, i) => {
-      const future = todayISO && d.date > todayISO;
-      if (!future) { cum += d.inc; lastCum = cum; lastI = i; }
-      if (prev && i < prev.length) pcum += prev[i];
-      return {
-        date: d.date,
-        inc: future ? 0 : d.inc,
-        cum: future ? null : cum,
-        prev: prev && i < prev.length ? pcum : null,
-        plan: target > 0 && n ? (target * (i + 1)) / n : null,
-        fc: null,
-      };
-    });
-    if (forecast && lastI >= 0 && lastI < n - 1) {
-      for (let i = lastI; i < n; i++) out[i].fc = lastCum + forecast.rate * (i - lastI);
-    }
-    return out;
-  }, [days, target, todayISO, prev, forecast]);
-  if (data.length < 2) return null;
-  const interval = data.length > 16 ? Math.ceil(data.length / 8) - 1 : 0;
-  const hasPrev = data.some((p) => p.prev != null);
-  const hasFc = data.some((p) => p.fc != null);
+const tick = (v) => short(v).replace(/\.0+(?=\D|$)/, '');
+
+/* A round number at or above v (1, 2, 2.5, 5 × 10^n), for the scale lines. */
+function niceMax(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+/* `points` [{date, inc, gross, ret, offers}]. `todayISO` drops the days still
+   to come. `size` 'big' (summary, peek: taller, scale lines, a readout of the
+   picked day that is also the legend) or 'card' (short, each month's inc.
+   under it).
+
+   Each day is ONE bar: sales (grey) with inc. primary (green) drawn inside it
+   -- they are often the same, and two equal bars side by side only doubled the
+   noise; the grey left above the green is what returns took. Offers are the
+   thin orange bar beside it; returns the flowing red line with a soft fill. */
+export function SalesBars({ points, todayISO = null, size = 'big' }) {
+  const pts = useMemo(() => (points || []).filter((p) => !todayISO || String(p.date).length !== 10 || p.date <= todayISO), [points, todayISO]);
+  const monthly = pts.length > 0 && String(pts[0].date).length === 7;
+  const card = size === 'card';
+  const [pick, setPick] = useState(null);
+  const scroller = useRef(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [pts.length]);
+  if (pts.length < (card ? 2 : 1) || !pts.some((p) => p.inc || p.gross || p.ret || p.offers)) return null;
+  const top = Math.max(1, ...pts.flatMap((p) => [Math.abs(p.inc), Math.abs(p.gross), Math.abs(p.offers || 0), Math.abs(p.ret)]));
+  const max = card ? top : niceMax(top);
+  const h = (v) => `${Math.min(100, (Math.abs(v || 0) / max) * 100)}%`;
+  const colW = card ? 50 : monthly ? 72 : 32;
+  const n = pts.length;
+  const i = pick != null && pick < n ? pick : n - 1;
+  const at = pts[i];
+  const xy = pts.map((p, j) => [((j + 0.5) / n) * 100, 100 - (Math.abs(p.ret) / max) * 100]);
+  const line = smoothPath(xy);
+  const hasRet = pts.some((p) => p.ret);
   return (
-    <div className={sty.paceWrap}>
-      <div className={sty.paceChart} role="img" aria-label="Running total against pace to target">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 4 }}>
-            <XAxis dataKey="date" tickFormatter={dayLabel} interval={interval} tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: '#8a93a3' }} height={16} />
-            <YAxis yAxisId="c" hide domain={[(min) => Math.min(0, min), (max) => Math.max(max, target || 0)]} />
-            <YAxis yAxisId="d" hide orientation="right" domain={[(min) => Math.min(0, min), (max) => max * (target > 0 ? 3 : 1.4)]} />
-            <Tooltip content={<PaceTip />} cursor={{ fill: 'rgba(15,23,42,.04)' }} />
-            <Bar yAxisId="d" dataKey="inc" radius={[2, 2, 0, 0]} isAnimationActive={false}>
-              {data.map((p) => <Cell key={p.date} fill={p.inc < 0 ? '#fecaca' : '#bbf7d0'} />)}
-            </Bar>
-            {target > 0 && <Line yAxisId="c" dataKey="plan" stroke="#98a2b3" strokeDasharray="4 4" strokeWidth={1.25} dot={false} isAnimationActive={false} />}
-            {hasPrev && <Line yAxisId="c" dataKey="prev" stroke="#c4cad4" strokeWidth={1.5} dot={false} isAnimationActive={false} />}
-            {hasFc && <Line yAxisId="c" dataKey="fc" stroke={GREEN} strokeOpacity={0.6} strokeDasharray="2 3" strokeWidth={2} dot={false} isAnimationActive={false} />}
-            <Line yAxisId="c" dataKey="cum" stroke={GREEN} strokeWidth={2.25} dot={false} connectNulls={false} isAnimationActive={false} />
-          </ComposedChart>
-        </ResponsiveContainer>
+    <div className={sty.sb} data-size={size}>
+      {!card && (
+        <div className={sty.sbRead}>
+          <b>{fullDay(at.date)}</b>
+          {SERIES.map((s) => (
+            <span key={s.k}><i style={{ background: s.c }} />{s.l}<em style={at[s.k] < 0 ? { color: RED } : undefined}>{short(at[s.k] || 0)}</em></span>
+          ))}
+          <span><i className={sty.sbRetKey} />Returns<em style={at.ret ? { color: RED } : undefined}>{short(at.ret)}</em></span>
+        </div>
+      )}
+      <div className={sty.sbFrame}>
+        {!card && (
+          <div className={sty.sbGrid} aria-hidden="true">
+            <span style={{ bottom: '100%' }}><small>{tick(max)}</small></span>
+            <span style={{ bottom: '50%' }}><small>{tick(max / 2)}</small></span>
+          </div>
+        )}
+        <div ref={scroller} className={sty.sbScroll}>
+          <div className={sty.sbInner} style={{ width: `max(100%, ${n * colW}px)`, '--n': n }}>
+            <div className={sty.sbPlot}>
+              {hasRet && (
+                <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path d={`${line} L${xy[n - 1][0]},100 L${xy[0][0]},100 Z`} fill={RED} fillOpacity="0.07" stroke="none" />
+                </svg>
+              )}
+              {pts.map((p, j) => {
+                const Col = card ? 'span' : 'button';
+                return (
+                  <Col key={p.date} {...(card ? {} : { type: 'button', onClick: () => setPick(j), onMouseEnter: () => setPick(j), 'aria-pressed': j === i })}
+                    className={sty.sbCol} data-on={!card && j === i ? '1' : '0'} title={`${fullDay(p.date)} · Inc. ${short(p.inc)} · Sales ${short(p.gross)}`}>
+                    <span className={sty.sbPair}>
+                      <span className={sty.sbSales} style={{ height: h(p.gross) }} />
+                      {p.inc > 0 && <span className={sty.sbInc} style={{ height: h(p.inc), background: SERIES[0].c }} />}
+                    </span>
+                    {p.inc < 0 && <span className={sty.sbNeg} style={{ height: h(p.inc) }} />}
+                    {p.offers ? <span className={sty.sbOff} style={{ height: h(p.offers) }} /> : null}
+                  </Col>
+                );
+              })}
+              {hasRet && (
+                <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path d={line} fill="none" stroke={RED} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+                </svg>
+              )}
+              {hasRet && pts.map((p, j) => (p.ret ? <span key={p.date} className={sty.sbDot} style={{ left: `${xy[j][0]}%`, bottom: h(p.ret) }} /> : null))}
+            </div>
+            <div className={sty.sbAxis}>
+              {pts.map((p, j) => (
+                <span key={p.date} data-on={!card && j === i ? '1' : '0'}>
+                  {card && <b style={p.inc < 0 ? { color: RED } : undefined}>{short(p.inc)}</b>}
+                  <small>{dayLabel(p.date)}</small>
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
-      <div className={sty.legend} aria-hidden="true">
-        <span><i className={sty.lgNow} />Now</span>
-        {hasFc && <span><i className={sty.lgFc} />Forecast</span>}
-        {target > 0 && <span><i className={sty.lgPace} />Pace</span>}
-        {hasPrev && <span><i className={sty.lgPrev} />{prevLabel || 'Before'}</span>}
-      </div>
     </div>
   );
 }
 
-/* One bar per day, no axes: small enough for every card. */
-export function DayBars({ days, todayISO }) {
-  const pts = useMemo(() => days.filter((d) => !todayISO || d.date <= todayISO), [days, todayISO]);
-  const max = Math.max(1, ...pts.map((d) => Math.abs(d.inc)));
-  if (pts.length < 2) return null;
-  return (
-    <div className={sty.dayBars} aria-hidden="true">
-      {pts.map((d) => (
-        <span key={d.date} title={`${fullDay(d.date)} · ${short(d.inc)}`}
-          style={{ height: `${Math.max(d.inc ? 8 : 0, (Math.abs(d.inc) / max) * 100)}%`, background: d.inc < 0 ? RED : d.inc ? GREEN : 'transparent' }} />
-      ))}
-    </div>
-  );
-}
-
-/* Gross, what returns and offers took from it, and inc. primary. Widths are
-   shares of gross; a negative inc. primary shows as a red sliver. */
+/* Inc. primary first, then gross and what returns and offers took from it.
+   Widths are shares of gross; a negative inc. primary shows red. */
 export function MixBars({ f }) {
   const g = Math.max(Math.abs(f.gross), 1);
   const rows = [
+    { l: 'Inc. Primary', v: f.inc, c: f.inc < 0 ? RED : '#16a34a', strong: true },
     { l: 'Gross', v: f.gross, c: '#0b1220' },
     { l: 'Returns', v: f.ret, c: RED },
     { l: 'Offers', v: f.offers, c: '#b54708' },
-    { l: 'Inc. Primary', v: f.inc, c: f.inc < 0 ? RED : GREEN, strong: true },
   ];
   return (
     <div className={sty.mix}>
@@ -133,7 +172,7 @@ export function MixBars({ f }) {
         <div key={r.l} className={sty.mixRow}>
           <span className={sty.mixL}>{r.l}</span>
           <span className={sty.mixTrack}><span style={{ width: `${Math.min(100, (Math.abs(r.v) / g) * 100)}%`, background: r.c }} /></span>
-          <b className={sty.mixV} style={{ color: r.v < 0 ? RED : r.strong ? GREEN : undefined }}>{short(r.v)}</b>
+          <b className={sty.mixV} style={{ color: r.v < 0 ? RED : r.strong ? '#16a34a' : undefined }}>{short(r.v)}</b>
         </div>
       ))}
     </div>

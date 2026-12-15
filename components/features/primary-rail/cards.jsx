@@ -4,8 +4,8 @@
 
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Callout, Card, Chevron, Dot, Fold, FoldList, Muted, Notice, Peek, Progress, Retry, Skeleton, Stats, Status, SummaryPanel, useAsync, useDrillContext, useSubPage } from '../drill';
-import { MixBars, PaceChart, fullDay } from './charts';
-import { fetchBillItems, fetchProducts, scopeOf } from './data';
+import { MixBars, SalesBars, fullDay } from './charts';
+import { fetchBillItems, fetchDay, fetchProducts, scopeOf } from './data';
 import { forecastOf, full, growthOf, growthText, pctText, short, shortTeam, statusOf, todayISO } from './format';
 import sty from './PrimaryRail.module.css';
 
@@ -38,11 +38,11 @@ function tiny(v) {
    breakage; offers are shown, not taken off). */
 function MiniFigs({ f, bills, inc = false, last = '' }) {
   const cells = [
-    inc && ['Inc.', f.inc],
+    (inc || (bills == null && !f.target)) && ['Inc.', f.inc],
     ['Sales', f.gross],
     ['Returns', f.ret],
     ['Offers', f.offers],
-    bills != null ? ['Bills', null, String(bills)] : (f.target ? ['To bill', Math.max(0, f.target - f.inc)] : (!inc && ['Inc.', f.inc])),
+    bills != null ? ['Bills', null, String(bills)] : (f.target ? ['To bill', Math.max(0, f.target - f.inc)] : null),
     last && ['Last bill', null, last],
   ].filter(Boolean);
   return (
@@ -100,8 +100,8 @@ function Products({ range, path, limit = 5 }) {
 
 /* ---- months (the user, 15 Dec 2026) ----------------------------------------
    With more than one month picked the engine sends its day-wise split by
-   MONTH ('2026-10'): cards then carry a month strip, the summary month bars
-   and a peek a month-by-month table. One month picked: none of this shows. */
+   MONTH ('2026-10'): cards then carry month bars, and a peek a month-by-month
+   table. One month picked: cards carry no chart. */
 
 export const isMonthly = (days) => !!days?.length && String(days[0].date).length === 7;
 const monName = (ym, withYear) => {
@@ -109,53 +109,36 @@ const monName = (ym, withYear) => {
   return d.toLocaleDateString('en-IN', { month: 'short' }) + (withYear ? ` ’${String(d.getFullYear()).slice(2)}` : '');
 };
 const yearsOf = (pts) => new Set(pts.map((p) => String(p.date).slice(0, 4))).size > 1;
+const CardMonths = ({ days }) => (isMonthly(days) ? <SalesBars points={days} size="card" /> : null);
 
-/* One bar per month with its amount. `big` for the summary and a peek; on a
-   card only the latest `last` months. */
-export function MonthStrip({ days, big = false, last = 6 }) {
-  if (!isMonthly(days)) return null;
-  const pts = big ? days : days.slice(-last);
-  const max = Math.max(1, ...pts.map((p) => Math.abs(p.inc)));
-  const yr = yearsOf(pts);
-  return (
-    <span className={big ? `${sty.monStrip} ${sty.monBig}` : sty.monStrip} style={{ '--n': pts.length }} aria-label="Month by month">
-      {pts.map((p) => (
-        <span key={p.date} className={sty.monCol} title={`${monName(p.date, true)}: ${full(p.inc)}`}>
-          <span className={sty.monBarBox}>
-            <span className={sty.monBar} data-neg={p.inc < 0 ? '1' : '0'} style={{ height: `${Math.max(4, (Math.abs(p.inc) / max) * 100)}%` }} />
-          </span>
-          <b style={{ color: neg(p.inc) }}>{short(p.inc)}</b>
-          <small>{monName(p.date, yr && big)}</small>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/* Month by month in a peek: sales, returns, inc. and the change on the month before. */
+/* Month by month in a peek: inc. first, sales, offers, returns and the change
+   on the month before. Scrolls sideways on a narrow phone. */
 function MonthTable({ days }) {
   if (!isMonthly(days)) return null;
   const yr = yearsOf(days);
-  const t = days.reduce((a, p) => ({ gross: a.gross + p.gross, ret: a.ret + p.ret, inc: a.inc + p.inc }), { gross: 0, ret: 0, inc: 0 });
+  const t = days.reduce((a, p) => ({ gross: a.gross + p.gross, ret: a.ret + p.ret, inc: a.inc + p.inc, offers: a.offers + (p.offers || 0) }), { gross: 0, ret: 0, inc: 0, offers: 0 });
   return (
-    <table className={sty.monTable}>
-      <thead><tr><th>Month</th><th>Sales</th><th>Returns</th><th>Inc.</th><th>vs prev</th></tr></thead>
-      <tbody>
-        {days.map((p, i) => {
-          const g = i ? growthOf(p.inc, days[i - 1].inc) : null;
-          return (
-            <tr key={p.date}>
-              <td>{monName(p.date, yr)}</td>
-              <td>{short(p.gross)}</td>
-              <td style={{ color: neg(p.ret) }}>{short(p.ret)}</td>
-              <td style={{ color: neg(p.inc) }}><b>{short(p.inc)}</b></td>
-              <td>{g == null ? '—' : <span className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</span>}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-      <tfoot><tr><td>Total</td><td>{short(t.gross)}</td><td style={{ color: neg(t.ret) }}>{short(t.ret)}</td><td style={{ color: neg(t.inc) }}><b>{short(t.inc)}</b></td><td /></tr></tfoot>
-    </table>
+    <div className={sty.monWrap}>
+      <table className={sty.monTable}>
+        <thead><tr><th>Month</th><th>Inc.</th><th>Sales</th><th>Offers</th><th>Returns</th><th>vs prev</th></tr></thead>
+        <tbody>
+          {days.map((p, i) => {
+            const g = i ? growthOf(p.inc, days[i - 1].inc) : null;
+            return (
+              <tr key={p.date}>
+                <td>{monName(p.date, yr)}</td>
+                <td style={{ color: neg(p.inc) }}><b>{short(p.inc)}</b></td>
+                <td>{short(p.gross)}</td>
+                <td>{short(p.offers || 0)}</td>
+                <td style={{ color: neg(p.ret) }}>{short(p.ret)}</td>
+                <td>{g == null ? '—' : <span className={sty.subG} data-up={g >= 0 ? '1' : '0'}>{growthText(g)}</span>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot><tr><td>Total</td><td style={{ color: neg(t.inc) }}><b>{short(t.inc)}</b></td><td>{short(t.gross)}</td><td>{short(t.offers)}</td><td style={{ color: neg(t.ret) }}>{short(t.ret)}</td><td /></tr></tfoot>
+      </table>
+    </div>
   );
 }
 
@@ -196,10 +179,7 @@ export const SalesSummary = memo(function SalesSummary({ page, pace, levelId, ti
       line={hasTarget ? <span><b>{pctText(r)}</b>{pace.live ? ` · pace ${pctText(pace.frac)} · ${pace.left}d left` : ' achieved'}</span> : <span>Inc. Primary</span>}
       aside={<Growth g={g} label={page.cmp?.label} />}
       stats={stats}
-      chart={isMonthly(page.days) ? <MonthStrip days={page.days} big /> : page.days.some((d) => d.inc || d.gross || d.ret) ? (
-        <PaceChart days={page.days} target={hasTarget ? f.target : 0} todayISO={pace.live ? todayISO() : null}
-          prev={page.cmp?.days?.length ? page.cmp.days : null} prevLabel={page.cmp?.label} forecast={fc} />
-      ) : null}
+      chart={<SalesBars points={page.days} todayISO={pace.live ? todayISO() : null} />}
       more={(
         <>
           <Muted>{full(f.inc)}{page.cmp ? ` · ${page.cmp.label}: ${full(page.cmp.total)}` : ''}</Muted>
@@ -267,11 +247,8 @@ function PeekFigures({ f, days, pace, target = true, extra = [] }) {
         t && { k: 'Today', v: short(t.inc), c: neg(t.inc) },
         ...extra,
       ]} />
-      {isMonthly(days) ? (
-        <><MonthStrip days={days} big /><MonthTable days={days} /></>
-      ) : (days || []).some((d) => d.inc || d.gross || d.ret) && (
-        <PaceChart days={days} target={has ? f.target : 0} todayISO={pace.live ? todayISO() : null} forecast={fc} />
-      )}
+      <SalesBars points={days} todayISO={pace.live ? todayISO() : null} />
+      <MonthTable days={days} />
       <MixBars f={f} />
       <Stats wide items={[
         { k: 'Expiry', v: full(f.expired), c: neg(f.expired) },
@@ -284,9 +261,9 @@ function PeekFigures({ f, days, pace, target = true, extra = [] }) {
     </>
   );
 }
-const PeekSection = ({ title, count, children }) => (
+const PeekSection = ({ title, count, right, children }) => (
   <section className={sty.peekSec}>
-    <h3 className={sty.peekH}>{title}{count != null && <span>{count}</span>}</h3>
+    <h3 className={sty.peekH}>{title}{count != null && <span>{count}</span>}{right}</h3>
     {children}
   </section>
 );
@@ -311,10 +288,10 @@ export function UnitCard({ kid, ctx }) {
       onToggle={ctx.toggle}
       title={levelId === 'teams' ? shortTeam(kid.name) : kid.name}
       extra={levelId === 'teams' && kid.subs.length > 0 ? <small className={sty.count}>{kid.subs.length} HQ</small> : null}
-      tags={<>{ctx.x?.gap?.names.has(kid.name) && <span className={sty.gapTag}>Gap</span>}<Growth g={g} /><Dot s={s} /></>}
+      tags={<><Growth g={g} /><Dot s={s} /></>}
       value={f.target ? pctText(r) : short(f.inc)}
       valueColor={r != null && r < 0 ? RED : undefined}
-      below={<>{f.target > 0 && <Progress value={r} mark={mark(pace)} thin />}<MiniFigs f={f} inc /><MonthStrip days={kid.days} /></>}
+      below={<>{f.target > 0 && <Progress value={r} mark={mark(pace)} thin />}<MiniFigs f={f} inc /><CardMonths days={kid.days} /></>}
       body={levelId === 'teams' ? (
         kid.subs.length ? (
           <FoldList>
@@ -448,7 +425,7 @@ export function CustomerCard({ kid, ctx }) {
           <span className={sty.cardSub}>{notBilledLine(kid)}</span>
           {kid.avg > 0 && <span className={sty.cardSub}>~{short(kid.avg)}/mo</span>}
         </span>
-      ) : <><MiniFigs f={f} bills={kid.bills.length} last={last ? fullDay(last) : ''} /><MonthStrip days={kid.days} /></>}
+      ) : <><MiniFigs f={f} bills={kid.bills.length} last={last ? fullDay(last) : ''} /><CardMonths days={kid.days} /></>}
       body={kid.notBilled ? null : (
         <div className={sty.bills}>
           {kid.bills.slice().sort(byDateDesc).map((b) => <BillRow key={b.id} bill={b} date={b.date} range={ctx.env.range} path={custPath} customer={kid.name} />)}
@@ -525,7 +502,7 @@ function BillItems({ load, cn }) {
    with its items; on a customer's page (`inline`, with `open` / `onToggle`
    from the page so a side-bar tap opens it too) it opens its items in place;
    `flat` = a plain row in a peek's list (doesn't open). */
-export function BillRow({ bill, date, range, path, customer, flat = false, inline = false, open: openIn, onToggle }) {
+export function BillRow({ bill, date, range, path, customer, sub, flat = false, inline = false, open: openIn, onToggle }) {
   const [openOwn, setOpenOwn] = useState(false);
   const open = onToggle ? !!openIn : openOwn;
   const toggle = onToggle || (() => setOpenOwn((x) => !x));
@@ -547,7 +524,7 @@ export function BillRow({ bill, date, range, path, customer, flat = false, inlin
             <b>{d.getDate()}</b><small>{d.toLocaleDateString('en-IN', { month: 'short' })}</small>
           </span>
         ) : <span className={sty.billDot} data-cn={cn ? '1' : '0'} aria-hidden="true" />}
-        <span className={sty.billId}>{bill.id}<small>{cn ? 'Credit note' : 'Invoice'}</small></span>
+        <span className={sty.billId}>{bill.id}<small>{sub ? `${cn ? 'Credit note' : 'Invoice'} · ${sub}` : cn ? 'Credit note' : 'Invoice'}</small></span>
         <b className={sty.billAmt} style={bill.f.inc < 0 ? { color: RED } : undefined}>{short(bill.f.inc)}</b>
         {inline && <Chevron open={open} />}
         {!flat && !inline && <span className={sty.billArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
@@ -570,15 +547,16 @@ export function BillRow({ bill, date, range, path, customer, flat = false, inlin
 }
 
 /* ---- today's card (the user, 15 Dec 2026) ----------------------------------
-   Under the summary: today's billing for this page's scope, only while the
-   month picked is the running one (no card for a past month). Opening it
-   lists what billed today, one level down (home: teams, a team: its HQs, an
-   HQ: its customers, a customer: its bills). Read from the page's own
-   day-wise split (no extra call). */
+   Under the summary on every page: today's billing for this page's scope,
+   only while the month picked is the running one (no card for a past month).
+   The same card everywhere; its tap opens a peek with today's bills, HQ-wise
+   on all teams and a team, customer-wise on an HQ, the bills on a customer.
+   The card reads the page's own day-wise split; the peek reads the day. */
 
 const DAY_NOUN = { teams: ['team', 'teams'], hqs: ['HQ', 'HQs'], customers: ['customer', 'customers'], bills: ['bill', 'bills'] };
 const hit = (x) => !!(x && (x.inc || x.gross || x.ret));
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
+const nameAt = (path) => path[2] || path[1] || (path[0] ? shortTeam(path[0]) : 'All teams');
 
 export function DailyCard() {
   const dr = useDrillContext();
@@ -592,45 +570,74 @@ export function DailyCard() {
   if (seen !== pageKey) { setSeen(pageKey); setOpen(false); }
   const day = useMemo(() => {
     if (!live || !data || isMonthly(data.days)) return null;
-    const t = (data.days || []).find((x) => x.date === date) || { inc: 0, gross: 0, ret: 0 };
-    const label = (k) => (levelId === 'teams' ? shortTeam(k.name) : levelId === 'hqs' ? hqLabel(k.name) : k.name);
-    const kids = (data.kids || []).map((k) => ({ name: label(k), v: (k.days || []).find((y) => y.date === date) }))
-      .filter((k) => hit(k.v)).sort((x, y) => y.v.inc - x.v.inc);
-    return { ...t, kids };
-  }, [live, date, data, levelId]);
+    const t = (data.days || []).find((x) => x.date === date) || { inc: 0, gross: 0, ret: 0, offers: 0 };
+    const n = (data.kids || []).filter((k) => hit((k.days || []).find((y) => y.date === date))).length;
+    return { ...t, n };
+  }, [live, date, data]);
   if (dr.status !== 'ready' || !day) return null;
   const [one, many] = DAY_NOUN[levelId] || ['row', 'rows'];
-  const n = day.kids.length;
   const d = new Date(`${date}T00:00:00`);
-  const figs = [['Sales', day.gross], ['Returns', day.ret], ['Inc.', day.inc]];
+  const when = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const figs = [['Inc.', day.inc], ['Sales', day.gross], ['Returns', day.ret]];
+  const any = hit(day);
   return (
-    <article className={sty.dayCard} data-open={open ? '1' : '0'}>
-      <div className={sty.dayHead}>
-        <span className={sty.dayWhen}><b>Today</b><small>{d.getDate()} {d.toLocaleDateString('en-IN', { month: 'short' })}</small></span>
-        <span className={sty.dayAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</span>
-      </div>
-      <div className={sty.dayFigs}>
-        {figs.map(([k, v]) => <span key={k}><small>{k}</small><b style={{ color: neg(v) }}>{short(v)}</b></span>)}
-        <span><small>{cap(n === 1 ? one : many)}</small><b>{n}</b></span>
-      </div>
-      {n > 0 ? (
-        <>
-          <button type="button" className={sty.dayOpen} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide' : `${n} ${n === 1 ? one : many} billed`}<Chevron open={open} />
-          </button>
-          {open && (
-            <div className={sty.dayList}>
-              {day.kids.map((k) => (
-                <div key={k.name} className={sty.dayKid}>
-                  <span title={k.name}>{k.name}</span>
-                  {k.v.ret < 0 && <small style={{ color: RED }}>{short(k.v.ret)}</small>}
-                  <b style={{ color: neg(k.v.inc) }}>{short(k.v.inc)}</b>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      ) : <p className={sty.dayNone}>Nothing billed yet today</p>}
-    </article>
+    <>
+      <button type="button" className={sty.dayCard} aria-haspopup={any ? 'dialog' : undefined} disabled={!any} onClick={() => setOpen(true)}>
+        <span className={sty.dayHead}>
+          <span className={sty.dayWhen}><b>Today</b><small>{when}</small></span>
+          <span className={sty.dayAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</span>
+          {any && <span className={sty.dayArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
+        </span>
+        <span className={sty.dayFigs}>
+          {figs.map(([k, v]) => <span key={k}><small>{k}</small><b style={{ color: neg(v) }}>{short(v)}</b></span>)}
+          <span><small>{cap(day.n === 1 ? one : many)}</small><b>{day.n}</b></span>
+        </span>
+        {!any && <span className={sty.dayNone}>Nothing billed yet today</span>}
+      </button>
+      {any && (
+        <Peek
+          open={open}
+          onClose={() => setOpen(false)}
+          kicker={`Today · ${when}`}
+          title={nameAt(dr.path)}
+          tint={day.inc < 0 ? RED : GREEN}
+          pills={<><b className={sty.peekAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</b><span className={sty.peekOf}>{day.n} {day.n === 1 ? one : many} billed</span></>}
+        >
+          <DayBills date={date} path={dr.path} day={day} />
+        </Peek>
+      )}
+    </>
+  );
+}
+
+/* Today's bills, read when the peek opens: a section per HQ (or customer)
+   with its bills, each with its date and value. */
+function DayBills({ date, path, day }) {
+  const load = useCallback(() => fetchDay({ date, scope: scopeOf(path) }), [date, path]);
+  const st = useAsync(load);
+  const groups = st.data || [];
+  const bills = groups.reduce((a, g) => a + g.bills.length, 0);
+  const byHq = !path[1];
+  return (
+    <>
+      <Stats items={[
+        { k: 'Inc.', v: short(day.inc), c: neg(day.inc) },
+        { k: 'Sales', v: short(day.gross) },
+        { k: 'Returns', v: short(day.ret), c: neg(day.ret) },
+        { k: 'Offers', v: short(day.offers || 0) },
+        st.data && { k: 'Bills', v: String(bills) },
+      ]} />
+      {st.status === 'loading' && <Skeleton lines={4} />}
+      {st.status === 'error' && <Retry onClick={st.retry} />}
+      {st.data && !groups.length && <Muted>No bills</Muted>}
+      {groups.map((g) => (
+        <PeekSection key={g.name || 'bills'} title={g.name ? (byHq ? hqLabel(g.name) : g.name) : 'Bills'} count={g.bills.length}
+          right={g.name ? <b className={sty.dayGroupAmt} style={{ color: neg(g.f.inc) }}>{short(g.f.inc)}</b> : null}>
+          <div className={sty.bills}>
+            {g.bills.map((b) => <BillRow key={b.id} bill={b} date={date} sub={b.customer} flat />)}
+          </div>
+        </PeekSection>
+      ))}
+    </>
   );
 }

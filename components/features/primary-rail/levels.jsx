@@ -16,10 +16,14 @@ const fetchFor = (path, env) => fetchLevel({ from: env.from, to: env.to, scope: 
 
 /* ---- shared by teams and HQs: target, pace, the gap ---- */
 
+const toBill = (k) => Math.max(0, (k.f.target || 0) - k.f.inc);
 const byRatio = (k) => (k.f.target ? k.f.inc / k.f.target : Number.POSITIVE_INFINITY);
 const unitSorts = [
   ['low', 'Lowest first', (a, b) => byRatio(a) - byRatio(b)],
   ['high', 'Highest first', (a, b) => byRatio(b) - byRatio(a)],
+  // Rupees still short of target, biggest first (the user, 15 Dec 2026: in
+  // place of the card's old "Gap" tag).
+  ['bill', 'Most to bill', (a, b) => toBill(b) - toBill(a)],
   ['az', 'A–Z', (a, b) => a.name.localeCompare(b.name)],
 ];
 function unitChips({ env: { pace }, x }) {
