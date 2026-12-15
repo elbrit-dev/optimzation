@@ -28,7 +28,13 @@ import {
   toneFill,
 } from "@/design-system";
 import { RxFound } from "./RxTable";
-import { Bubble, IssueStats, issueBubble, useTickets } from "./Tickets";
+import {
+  Bubble,
+  IssueStats,
+  issueBubble,
+  teamSide,
+  useTickets,
+} from "./Tickets";
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const toneOf = (p) => (p >= 80 ? "success" : p >= 40 ? "brand" : "danger");
@@ -211,6 +217,9 @@ function setModel(list, teams) {
       !rx && Object.values(rowsBy).some((rs) => rs.some((r) => r.photos));
     return {
       id: sv.campaign,
+      /* 15 Dec 2026 · "your team" only when every rep on it is under you; else it is the survey's own progress */
+      own: sv.mine == null || sv.mine >= (sv.reps || 0),
+      people: new Set(TREES[sv.campaign].reps.map((m) => m.id)),
       kind: rx ? "rx" : "form",
       title: sv.title,
       short: rx ? rx.label || rx.product : shortTitle(sv.title),
@@ -440,7 +449,7 @@ function SurveyPicker({ value, onChange }) {
                 : "border-line hover:border-line-strong hover:bg-sunken",
             )}
           >
-            <Bubble b={issueBubble((tk?.items || []).filter((t) => t.role === "manager" && t.campaign === x.id), { team: true })} className="absolute -right-1.5 -top-1.5" />
+            <Bubble b={issueBubble(teamSide(tk?.items, x.people).filter((t) => t.campaign === x.id), { team: true, own: x.own })} className="absolute -right-1.5 -top-1.5" />
             <MiniRing sent={s.sent} total={s.total} size={36}>
               <Icon
                 name={x.icon}
@@ -2270,6 +2279,27 @@ function TreeHead({ x, hint, side }) {
   );
 }
 
+/* the top of a survey you run without having its reps in your team: the survey itself, not "your dashboard" */
+function SurveyHead({ x }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-tint text-brand-text">
+        <Icon name="chart-bar" size="var(--fs-14)" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-10 font-semibold uppercase tracking-wide text-brand-text">
+          Progress
+        </span>
+        <h2 className="m-0 truncate text-[17px] font-semibold leading-6 text-heading">
+          {x.title}
+        </h2>
+        <span className="truncate text-11 text-ds-muted">
+          Everyone on this survey · {treeLine()}
+        </span>
+      </span>
+    </div>
+  );
+}
 /* whose page this is: face, name, level, HQ (yours says "Your dashboard"); in a panel, where they stand on the right */
 function PersonHead({ x, id, you, status, compact }) {
   const m = BY_ID.get(id);
@@ -3046,11 +3076,18 @@ function TeamScreen({ onBack }) {
 
       <div className="flex flex-col gap-5 px-3 pb-24 pt-4 @2xl/scr:px-5 @4xl/scr:pb-10">
         {/* 1 · YOUR dashboard — on top; every name in it opens that person below */}
-        <section className="flex flex-col gap-2.5" aria-label="Your dashboard">
-          <PersonHead x={x} id={ROOT} you />
+        <section
+          className="flex flex-col gap-2.5"
+          aria-label={x.own ? "Your dashboard" : "Survey progress"}
+        >
+          {x.own ? (
+            <PersonHead x={x} id={ROOT} you />
+          ) : (
+            <SurveyHead x={x} />
+          )}
           <Insight key={sid} x={x} id={ROOT} onScope={pick} />
           {/* 12 Dec 2026 · the issues of your team in this survey, as numbers only (no Report here) */}
-          {API ? <IssueStats api={API} campaign={sid} title={(SURVEYS.find((v) => v.id === sid) || {}).title || ''} /> : null}
+          {API ? <IssueStats api={API} campaign={sid} title={x.title} people={x.people} own={x.own} /> : null}
         </section>
 
         {/* 2 · YOUR TEAM — wide: the tree on the left, their page on the right. Narrow: the chips, then their page */}
@@ -3239,12 +3276,12 @@ export function TeamView({ api, onBack, className }) {
         <TeamScreen key={st.v} onBack={leave} />
       ) : (
         <div className="flex flex-col gap-3 px-4 pb-6 pt-3">
-          <PageTitle onBack={leave}>Survey · your team</PageTitle>
+          <PageTitle onBack={leave}>Survey</PageTitle>
           {st.phase === "loading" ? (
             <Notice
               icon="spinner"
-              title="Loading your team…"
-              text="The surveys sent to the people under you, and how far each one is."
+              title="Loading the surveys…"
+              text="Who each one was sent to, and how far it is."
             />
           ) : st.phase === "empty" ? (
             <Notice

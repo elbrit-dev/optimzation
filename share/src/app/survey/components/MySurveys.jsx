@@ -17,7 +17,7 @@ import Router from 'next/router';
 import { Avatar, Card, Icon, ProgressRing, StatusPill, cx } from '@/design-system';
 import { RX_BAR, rxCounts, rxLoad, rxSent } from '../data/rx';
 import { surveysFromMyList } from '../data/shape';
-import { Bubble, MyIssues, issueBubble, mineOnly, useTickets } from './Tickets';
+import { Bubble, MyIssues, issueBubble, mineOnly, teamSide, useTickets } from './Tickets';
 
 const parse = (v) => {
   if (v && typeof v === 'object') return v;
@@ -174,7 +174,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
           const list = (t.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
           const details = await Promise.all(list.map((s) => api.team({ action: 'team', campaign: s.campaign }).catch(() => null)));
           const items = list.map((s, i) => teamItem(s, details[i]));
-          if (on) setState({ team: true, items, due: soonest(list) });
+          if (on) setState({ team: true, own: list.every(ownTeam), reps: repIds(details), items, due: soonest(list) });
           return;
         }
         const r = await api.getMyList();
@@ -183,7 +183,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
         const runs = items.length ? [] : (t?.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
         if (runs.length) {
           const details = await Promise.all(runs.map((s) => api.team({ action: 'team', campaign: s.campaign }).catch(() => null)));
-          if (on) setState({ team: true, items: runs.map((s, i) => teamItem(s, details[i])), due: soonest(runs) });
+          if (on) setState({ team: true, own: false, reps: repIds(details), items: runs.map((s, i) => teamItem(s, details[i])), due: soonest(runs) });
           return;
         }
         if (on) setState({ team: false, items, due: soonest(items.map((x) => x.s)) });
@@ -201,7 +201,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     /* only the surveys on this card: a closed survey's issue would be a number with nowhere to go */
     const liveIds = new Set(state.items.map((x) => x.s?.campaign).filter(Boolean));
     const its = (tk?.items || []).filter((t) => liveIds.has(t.campaign));
-    return state.team ? issueBubble(its.filter((t) => t.role === 'manager'), { team: true }) : issueBubble(mineOnly(its));
+    return state.team ? issueBubble(teamSide(its, state.reps), { team: true, own: state.own }) : issueBubble(mineOnly(its));
   })();
   const go = () => Router.push(state.team ? '/survey/team' : '/survey/mine');
   /* 14 Dec 2026 (user: "a widget, beside Settle"): the home page's widget row -- the same eyebrow and card as Settle
@@ -223,7 +223,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
         <button
           type="button"
           onClick={go}
-          aria-label={`Surveys${state.team ? ', your team' : ''}: ${main}${sub ? `, ${sub}` : ''}, ${pct}% sent${state.due ? `. ${dueLabel(state.due)}` : ''}${bubble ? `. ${bubble.label}` : ''}. Open`}
+          aria-label={`Surveys${state.team && state.own ? ', your team' : ''}: ${main}${sub ? `, ${sub}` : ''}, ${pct}% sent${state.due ? `. ${dueLabel(state.due)}` : ''}${bubble ? `. ${bubble.label}` : ''}. Open`}
           className="relative flex min-h-[60px] w-full items-center gap-2.5 text-left outline-none transition-[box-shadow] duration-200 hover:shadow-[0_0_0_1px_#cfd4dc] focus-visible:ring-2 focus-visible:ring-brand-fill"
           style={{ borderRadius: 14, boxShadow: '0 0 0 1px #e4e7ec', padding: '0 10px 0 14px', background: `linear-gradient(90deg, rgba(37,99,235,.08) ${pct}%, #fff ${pct}%)` }}
         >
@@ -231,7 +231,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
           <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5" style={{ fontSize: 12.5, fontWeight: 600, color: '#5b6576' }}>
               <Icon name="chart-bar" size="15px" className="shrink-0 text-brand-text" />
-              <span className="min-w-0 truncate">{state.team ? 'Your team' : 'Your progress'}</span>
+              <span className="min-w-0 truncate">{!state.team ? 'Your progress' : state.own ? 'Your team' : 'Progress'}</span>
             </span>
             <span className="flex min-w-0 items-baseline gap-1.5">
               <span className="shrink-0 whitespace-nowrap tabular-nums" style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em', color: '#0b1220' }}>{main}</span>
@@ -257,7 +257,7 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
             <Icon name="chart-bar" size="var(--fs-12, 12px)" />
           </span>
           <span className="min-w-0 flex-1 truncate text-14 font-semibold text-heading">
-            Surveys{state.team ? ' · your team' : ''}
+            Surveys{state.team && state.own ? ' · your team' : ''}
             <span className="font-normal text-ds-muted"> · {state.items.length} live</span>
           </span>
           {state.due ? <span className="shrink-0 rounded-full border border-warning-border bg-warning-wash px-2 py-px text-11 font-semibold text-warning-text">{dueLabel(state.due)}</span> : null}
@@ -273,6 +273,11 @@ function soonest(list) {
   const d = list.map((s) => s.due_date).filter(Boolean).sort()[0];
   return d || null;
 }
+
+/* 15 Dec 2026 (user: "why is it Your team for me?") · "Your team" only when every rep on it is under the person; someone who
+   runs the survey without them reads "Progress" */
+const ownTeam = (s) => s.mine == null || Number(s.mine) >= Number(s.reps || 0);
+const repIds = (details) => new Set(details.flatMap((d) => (d?.people || []).filter((p) => p.rep).map((p) => p.id)));
 
 /* a manager: one survey of the team, from survey_team (the team view's own numbers) */
 function teamItem(s, detail) {

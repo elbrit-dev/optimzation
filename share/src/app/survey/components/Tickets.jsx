@@ -127,11 +127,15 @@ function useGrow(value) {
    12 Dec 2026 (user: "in the survey team view remove Report — I need only the stats there, the current status of the
    tickets"). The issues of your team in this survey: with Survey Center, waiting on the rep, stopped by the AI, done.
    Numbers only: nothing to tap, no Report (Report is where a problem happens: a flagged photo, a photo that won't go). */
-export function IssueStats({ api, campaign, title = '', className }) {
+/* 15 Dec 2026 · the reps' issues, seen from above: their manager's, and head office's (the server calls Survey Center's
+   people 'center' — they were left out, so the CEO always read "None in this survey"). people: only these reps */
+export const teamSide = (items, people) => (items || []).filter((t) => (t.role === 'manager' || t.role === 'center') && (!people || people.has(t.employee)));
+export function IssueStats({ api, campaign, title = '', people = null, own = true, className }) {
+  const head = own ? "Your team's issues" : 'Issues';
   const { data, loading, reload } = useTickets(api, { campaign, every: 30000 });
   const [open, setOpen] = useState(false);
   /* 13 Dec 2026 (review): the team's issues only, and they open (the numbers alone led nowhere) */
-  const items = (data?.items || []).filter((t) => t.role === 'manager');
+  const items = teamSide(data?.items, people);
   const n = { center: 0, rep: 0, done: 0, ai: 0 };
   items.forEach((t) => {
     if (isDone(t)) n.done += 1;
@@ -145,14 +149,14 @@ export function IssueStats({ api, campaign, title = '', className }) {
     { n: n.done, label: 'Resolved', dot: 'bg-approved-text' },
   ];
   const total = items.length;
-  const b = issueBubble(items, { team: true });
+  const b = issueBubble(items, { team: true, own });
   return (
     <>
       <button
         type="button"
         onClick={() => total && setOpen(true)}
         disabled={!total}
-        aria-label={`Your team's issues in this survey: ${total ? stats.map((x) => `${x.n} ${x.label}`).join(', ') : 'none'}${b ? `. ${b.label}` : ''}`}
+        aria-label={`${head} in this survey: ${total ? stats.map((x) => `${x.n} ${x.label}`).join(', ') : 'none'}${b ? `. ${b.label}` : ''}`}
         className={cx('relative flex w-full flex-col gap-2 rounded-2xl bg-surface px-3 py-2.5 text-left outline-none ring-1 ring-line transition-colors enabled:hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill', className)}
       >
         <Bubble b={b} className="absolute -right-1.5 -top-1.5" />
@@ -161,7 +165,7 @@ export function IssueStats({ api, campaign, title = '', className }) {
             <span className="grid size-6 place-items-center rounded-lg bg-brand-tint text-brand-text">
               <Icon name="comments" size="var(--fs-12, 12px)" />
             </span>
-            Your team's issues
+            {head}
           </span>
           <span className="flex items-center gap-1 text-11 text-ds-muted">
             {loading && !data ? 'Loading…' : total ? `${total} in this survey` : 'None in this survey'}
@@ -198,6 +202,8 @@ export function IssueStats({ api, campaign, title = '', className }) {
         campaign={campaign}
         campaignTitle={title}
         only="manager"
+        people={people}
+        own={own}
       />
     </>
   );
@@ -274,7 +280,7 @@ export function MyIssues({ api, campaign, title, className }) {
    13 Dec 2026 (user: "a single number in a bubble — green for resolved, red for something"): what is new on your
    issues, as one number. Red: the ones that need you (a question or a reply, or "not uploaded" not read yet). Green:
    resolved ones not read yet (uploaded, allowed…). Red wins. Opening the chat reads it, and the number goes. */
-export function issueBubble(items, { team = false } = {}) {
+export function issueBubble(items, { team = false, own = true } = {}) {
   let red = 0;
   let green = 0;
   (items || []).forEach((t) => {
@@ -287,7 +293,7 @@ export function issueBubble(items, { team = false } = {}) {
   });
   if (team) {
     const n = red + green;
-    return n ? { n, tone: red ? 'red' : 'green', label: `${n} new on your team's issues` } : null;
+    return n ? { n, tone: red ? 'red' : 'green', label: own ? `${n} new on your team's issues` : `${n} new on its issues` } : null;
   }
   if (red) return { n: red, tone: 'red', label: `${red} issue${red === 1 ? ' needs' : 's need'} you` };
   if (green) return { n: green, tone: 'green', label: `${green} issue${green === 1 ? '' : 's'} resolved, not read yet` };
@@ -544,7 +550,7 @@ function IssueLine({ api, t, onOpen, pad = 'px-3' }) {
 
 /* ---------------------------------------------------------------- the sheet */
 
-export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitle = '', start = null, preset = null, onReported = null, only = '' }) {
+export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitle = '', start = null, preset = null, onReported = null, only = '', people = null, own = true }) {
   /* null: your issues · 'new': the report form · else the issue's chat */
   const [view, setView] = useState(null);
   const [listed, setListed] = useState(false);
@@ -555,7 +561,7 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
     } else setView(null); /* (a chat left open must not mark new messages read when the sheet opens again) */
   }, [open, start]);
   const { data, loading, error, reload } = useTickets(api, { campaign, enabled: open });
-  const items = only ? (data?.items || []).filter((t) => t.role === only) : data?.items || [];
+  const items = only === 'manager' ? teamSide(data?.items, people) : only ? (data?.items || []).filter((t) => t.role === only) : data?.items || [];
   const toList = () => {
     setListed(true);
     setView(null);
@@ -599,7 +605,7 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
           <>
             <Sheet.Header>
               <div className="flex min-w-0 flex-col">
-                <Sheet.Title>{only === 'manager' ? "Your team's issues" : 'Your issues'}</Sheet.Title>
+                <Sheet.Title>{only === 'manager' ? (own ? "Your team's issues" : 'Issues') : 'Your issues'}</Sheet.Title>
                 <p className="m-0 truncate text-12 text-ds-muted">
                   {campaignTitle || 'Your surveys'}
                   {items.length
