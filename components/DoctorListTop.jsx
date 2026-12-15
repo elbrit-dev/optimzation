@@ -130,7 +130,9 @@ const TOP_CSS = `
 .dab-main:focus-visible,.dab-act:focus-visible,.dab-pr:focus-visible{outline:2px solid #432dd7;outline-offset:2px;border-radius:10px}
 .dab-ring{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center}
 .dab-ring>span{width:22px;height:22px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:8px;font-weight:800;color:#1e2a5a;font-variant-numeric:tabular-nums}
-.dab-t{flex:none;font-size:13.5px;font-weight:800}
+.dab-t{flex:none;font-size:13.5px;font-weight:800;padding-left:4px}
+.dab-pct{flex:none;display:inline-flex;align-items:center;gap:7px;font-size:10.5px;font-weight:700;color:#475467;font-variant-numeric:tabular-nums;padding:0 2px}
+.dab-pct::before{content:"";width:1px;height:16px;background:#d5d9e6}
 .dab-minis{flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow:hidden}
 .dab-mini{flex:none;display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border-radius:7px;background:#f3f4f6;color:#1e2a5a;font-size:11.5px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dab-mini>svg{flex:none;display:block;color:#6a7282}
@@ -481,18 +483,13 @@ export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, p
   const toggle = () => setOpen((o) => !o);
   return (
     <div className={`dab${open ? " dab-open" : ""}`}>
-      <div className="dab-bar">
+      {/* The whole bar fills (light) with doctors against the allotment; the % sits at the end. */}
+      <div
+        className="dab-bar"
+        title={pct != null ? `${formatNum(ring.have)} of ${formatNum(ring.n)} allotted` : undefined}
+        style={pct != null ? { background: `linear-gradient(90deg,#e6eaf7 0 ${pct}%,#fff ${pct}% 100%)` } : undefined}
+      >
         <button type="button" onClick={toggle} aria-expanded={open} aria-label={open ? "Hide doctor summary" : "Show doctor summary"} className="dab-main">
-          {pct != null ? (
-            <span
-              aria-hidden="true"
-              className="dab-ring"
-              title={`${formatNum(ring.have)} of ${formatNum(ring.n)} allotted`}
-              style={{ background: `conic-gradient(#1e2a5a 0 ${pct}%, #eceef3 ${pct}% 100%)` }}
-            >
-              <span>{pct}%</span>
-            </span>
-          ) : null}
           <span className="dab-t">Doctors</span>
           <span className={`dab-minis${active ? " dab-minis-busy" : ""}`}>
             {(rows ?? []).map((r) =>
@@ -534,6 +531,11 @@ export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, p
               </span>
             ) : null}
           </span>
+          {pct != null ? (
+            <span className="dab-pct" aria-label={`${pct}% of the allotment`}>
+              {pct}%
+            </span>
+          ) : null}
         </button>
         {active ? (
           <button type="button" onClick={active.onClear} aria-label={`Clear ${active.label}`} className="dab-act">
@@ -650,7 +652,7 @@ function ProfileCards({ rows, gap, onTap }) {
           <span className="dab-ch">{r.k === "pl" ? "Clinics" : "Visiting card"}</span>
           {/* What the card is for: always shown. */}
           <span className="dab-cd">
-            {r.k === "pl" ? "Geo-tagged clinic location, used to work out field expenses" : "Visiting card or other proof, used to verify the doctor"}
+            {r.k === "pl" ? "Add geo tag for field expense" : "Visiting card or other proof, used to verify the doctor"}
           </span>
           <button
             type="button"
