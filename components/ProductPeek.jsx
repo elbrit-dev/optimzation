@@ -8,7 +8,7 @@ import ProductMark from "./ProductMark";
  * 480px dialog from 768px. Built like the doctor popup (DoctorPeekDialog):
  * a header fading down from the brand's colour, its initials tile, the name
  * over its pills, a one-row figure strip, the details, and one full-width
- * action. In the product list's teal (ProductList.jsx).
+ * action. In the product list's Elbrit blue (ProductList.jsx).
  *
  * It is handed the brand as ProductList sends it: { brand, variant, row,
  * variants } plus the card's tone and initials. The variant can be changed
@@ -63,7 +63,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
   const wide = useWide();
   const titleId = useId();
   const panelRef = useRef(null);
-  const { brand = "", tone = { bg: "#e6f2f1", fg: "#115e59" }, init = "", list = [], therapy = "" } = product ?? {};
+  const { brand = "", tone = { bg: "#e6f0fe", fg: "#0a4cbd" }, init = "", list = [], therapy = "" } = product ?? {};
   const [idx, setIdx] = useState(0);
   const [opening, setOpening] = useState(false);
 
@@ -103,10 +103,10 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
             ref={panelRef}
             aria-labelledby={titleId}
             initialFocus={panelRef}
-            className="pp box-border flex max-h-[94dvh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(18,52,59,.45)] outline-none md:max-h-[min(720px,calc(100dvh-48px))] md:w-[min(480px,calc(100vw-32px))] md:overflow-hidden md:rounded-2xl"
+            className="pp box-border flex max-h-[94dvh] w-full max-w-none flex-col rounded-t-[20px] bg-white shadow-[0_-20px_50px_-20px_rgba(23,37,84,.45)] outline-none md:max-h-[min(720px,calc(100dvh-48px))] md:w-[min(480px,calc(100vw-32px))] md:overflow-hidden md:rounded-2xl"
           >
             <div aria-hidden="true" className="pp-grab" style={{ background: tone.bg }}>
-              <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[rgba(18,52,59,.22)]" />
+              <Drawer.Handle className="m-0 h-1 w-10 rounded bg-[rgba(23,37,84,.22)]" />
             </div>
 
             <div className="pp-hd" style={{ background: `linear-gradient(180deg, ${tone.bg}, #fff)` }}>
@@ -231,40 +231,41 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
 }
 
 const CSS = `
-.pp{--pp-p:#0f766e;--pp-pd:#115e59;--pp-ink:#12343b;--pp-mut:#64748b;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pp-ink);-webkit-font-smoothing:antialiased}
+.pp{--pp-p:var(--brand-fill,#0958d9);--pp-pd:var(--brand-fill-hover,#0a4cbd);--pp-ink:var(--brand-wordmark,#172554);--pp-mut:#64748b;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pp-ink);-webkit-font-smoothing:antialiased}
 .pp *,.pp *::before,.pp *::after{box-sizing:border-box}
 :where(.pp) button{font:inherit}
 .pp-grab{flex:none;display:flex;justify-content:center;padding-top:8px;border-radius:20px 20px 0 0}
 @media (min-width:768px){.pp-grab{display:none}}
 .pp-hd{position:relative;flex:none;display:flex;align-items:flex-start;gap:14px;padding:12px 56px 14px 20px}
 @media (min-width:768px){.pp-hd{padding-top:18px}}
-.pp-av{flex:none;display:grid;place-items:center;width:116px;height:56px;border-radius:16px;font-size:18px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(18,52,59,.5),inset 0 0 0 1px rgba(18,52,59,.06);animation:ppPop .4s cubic-bezier(.34,1.56,.64,1) both}
-.pp-av.is-logo{padding:8px 10px;background:#fff;box-shadow:inset 0 0 0 1px rgba(18,52,59,.09)}
+.pp-av{flex:none;display:grid;place-items:center;width:116px;height:56px;border-radius:16px;font-size:18px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(23,37,84,.5),inset 0 0 0 1px rgba(23,37,84,.06);animation:ppPop .4s cubic-bezier(.34,1.56,.64,1) both}
+.pp-av.is-logo{padding:8px 10px;background:#fff;box-shadow:inset 0 0 0 1px rgba(23,37,84,.09)}
 .pp-av>img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .pp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px;padding-top:2px}
 .pp-title{margin:0;font-size:18px;font-weight:800;line-height:1.25;letter-spacing:-.01em;color:var(--pp-ink);overflow-wrap:anywhere}
 .pp-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.pp-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 9px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px rgba(18,52,59,.08);font-size:11.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
+.pp-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 9px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px rgba(23,37,84,.08);font-size:11.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .pp-pill>i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .pp-grey{background:#f1f4f6;color:#364153;box-shadow:none}
-.pp-type{background:#f0fdfa;color:#115e59;box-shadow:inset 0 0 0 1px #cfe6e3;letter-spacing:.02em}
+.pp-type{background:#eff6ff;color:#0a4cbd;box-shadow:inset 0 0 0 1px #c9defc;letter-spacing:.02em}
 .pp-tags{display:flex;flex-wrap:wrap;gap:6px}
 .pp-tag{display:inline-flex;align-items:center;min-height:26px;padding:3px 10px;border-radius:7px;background:#f6f8fa;border:1px solid #e6eaee;color:#364153;font-size:12.5px;font-weight:600;line-height:1.3}
-.pp-st--ok{color:#15803d;background:#dcfce7;box-shadow:none}
+.pp-st--ok{color:#364153;background:#f1f4f6;box-shadow:none}
+.pp-st--ok::before{content:"";width:6px;height:6px;border-radius:50%;background:#16a34a}
 .pp-st--low{color:#b45309;background:#fef3c7;box-shadow:none}
 .pp-st--out{color:#b91c1c;background:#fee2e2;box-shadow:none}
 .pp-x{position:absolute;right:8px;top:8px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:#4a5565;cursor:pointer;transition:background .16s}
 @media (min-width:768px){.pp-x{top:12px}}
-.pp-x:hover{background:rgba(18,52,59,.06)}
+.pp-x:hover{background:rgba(23,37,84,.06)}
 .pp-x:focus-visible,.pp-var:focus-visible,.pp-cta:focus-visible{outline:2px solid var(--pp-p);outline-offset:2px}
 .pp-body{padding:2px 20px 0}
 .pp-vars{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .pp-var{display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:999px;border:1px solid #dfe5ea;background:#fff;color:#364153;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s,border-color .16s,color .16s}
 .pp-var--out{color:#9aa3af;text-decoration:line-through;text-decoration-color:rgba(185,28,28,.5)}
-.pp-var[aria-pressed="true"]{background:#f0fdfa;border-color:var(--pp-p);color:var(--pp-pd);box-shadow:inset 0 0 0 1px var(--pp-p)}
-.pp-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;border:1px solid #eaf0f2;background:#f6f9fa}
+.pp-var[aria-pressed="true"]{background:#eff6ff;border-color:var(--pp-p);color:var(--pp-pd);box-shadow:inset 0 0 0 1px var(--pp-p)}
+.pp-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;border:1px solid #e6edf8;background:#f6f9fe}
 .pp-strip>div{min-width:0;display:flex;flex-direction:column;gap:3px;padding:9px 12px}
-.pp-strip>div+div{border-left:1px solid #eaf0f2}
+.pp-strip>div+div{border-left:1px solid #e6edf8}
 .pp-strip span{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#99a1af}
 .pp-strip b{font-size:15px;font-weight:800;color:var(--pp-ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-sec{margin-top:16px}
@@ -272,14 +273,14 @@ const CSS = `
 .pp-h>svg{color:var(--pp-p)}
 .pp-hn{margin-left:auto;font-size:11.5px;font-weight:700;color:#99a1af;letter-spacing:0}
 .pp-comp{margin:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--pp-ink)}
-@media (hover:hover){.pp-whb:not(:disabled):hover{background:#f7fbfb}}
+@media (hover:hover){.pp-whb:not(:disabled):hover{background:#f7faff}}
 .pp-qty--out{color:#b91c1c}
 .pp-fade{position:sticky;bottom:0;z-index:2;height:16px;margin-top:4px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff);pointer-events:none}
 .pp-foot{flex:none;display:flex;align-items:center;gap:12px;padding:12px 20px max(16px,env(safe-area-inset-bottom));border-top:1px solid #f1f2f6;background:#fff}
 .pp-total{flex:none;display:flex;flex-direction:column;gap:1px}
 .pp-total>span{font-size:11px;font-weight:600;color:var(--pp-mut)}
 .pp-total>b{font-size:19px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
-.pp-cta{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--pp-p);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 20px -12px rgba(15,118,110,.8);transition:background .18s,transform .12s}
+.pp-cta{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--pp-p);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 20px -12px rgba(9,88,217,.8);transition:background .18s,transform .12s}
 .pp-cta:hover{background:var(--pp-pd)}
 .pp-cta:active{transform:scale(.98)}
 .pp-cta:disabled{cursor:wait;opacity:.75}
