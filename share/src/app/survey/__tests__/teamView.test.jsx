@@ -60,6 +60,25 @@ describe('the team view', () => {
     expect(await screen.findByText('Your dashboard')).toBeTruthy();
     expect(await screen.findByText("Your team's issues")).toBeTruthy();
   });
+  it('Still to finish: the managers only; a tap opens their reps in place, and the page stays where it is', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<TeamView api={api} />);
+    await screen.findAllByRole('tree');
+    const board = screen.getByRole('region', { name: 'Your dashboard' });
+    const divya = within(board).getByRole('button', { name: /^Divya/ });
+    expect(divya.getAttribute('aria-expanded')).toBe('false');
+    expect(within(board).queryByText('Rep 1')).toBeNull();
+    const at = () => screen.getAllByRole('treeitem', { selected: true }).map((n) => n.getAttribute('data-node')).join();
+    const was = at();
+    fireEvent.click(divya);
+    expect(divya.getAttribute('aria-expanded')).toBe('true');
+    expect(within(board).getByText('Rep 1')).toBeTruthy();
+    expect(within(board).queryByText('Rep 4')).toBeNull();
+    expect(within(board).getByText('Rep 1').closest('button')).toBeNull();
+    expect(at()).toBe(was);
+    fireEvent.click(divya);
+    expect(within(board).queryByText('Rep 1')).toBeNull();
+  });
   it('another survey shows its own people', async () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<TeamView api={api} />);

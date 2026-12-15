@@ -836,7 +836,9 @@ function LeftPill({ rs }) {
     </span>
   );
 }
-function LeftBox({ head, people, onScope }) {
+/* 15 Dec 2026 (user: "only the ABM, and a dropdown when I click; pressing must not take us down") · one manager per row;
+   a tap opens their reps right there. The reps are plain rows: nothing here moves the page (the tree below opens people). */
+function LeftBox({ head, people, open = true, id }) {
   const behind = people
     .filter((r) => !allIn(r.s))
     .sort((a, b) => a.s.p - b.s.p);
@@ -844,66 +846,59 @@ function LeftBox({ head, people, onScope }) {
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line-subtle bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       {head}
-      {behind.length ? (
-        <ul className="m-0 list-none divide-y divide-line-subtle p-0">
-          {behind.map((r) => (
-            <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => onScope(r.id)}
-                aria-label={`Go to ${r.name}: ${repState(r.s) === "never" ? "not started" : `${r.s.total - r.s.sent} left`}`}
-                className="group flex min-h-11 w-full min-w-0 items-center gap-2.5 px-3 py-1.5 text-left outline-none transition-colors duration-150 hover:bg-sunken/60 focus-visible:bg-sunken/60 active:bg-brand-tint-weak"
-              >
-                <Face name={r.name} />
-                <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                  <span className="truncate text-12 font-semibold text-heading group-hover:text-brand-text">
-                    {r.name}
-                  </span>
-                  <span className="truncate text-10 text-ds-muted">
-                    {r.s.rx
-                      ? rxLine(r.s)
-                      : r.s.sent
-                        ? `${r.s.sent} of ${r.s.total} in · last ${dayLabel(r.s.last)}`
-                        : `0 of ${r.s.total} in · nothing yet`}
-                  </span>
-                </span>
-                <LeftPill rs={r.s} />
-                <Icon
-                  name="chevron-right"
-                  size="var(--fs-6)"
-                  className="w-2.5 shrink-0 text-ds-muted transition-transform duration-150 group-hover:translate-x-0.5"
-                />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {done.length ? (
-        <p
-          className={cx(
-            "m-0 flex min-w-0 items-center gap-1.5 bg-success-wash/40 px-3 py-1.5 text-10 text-ds-muted",
-            behind.length && "border-t border-line-subtle",
-          )}
+      {open ? (
+        <div
+          id={id}
+          className={cx("sv-fade", head && "border-t border-line-subtle")}
         >
-          <span className="shrink-0 text-success">
-            <Icon name="check-circle" size="var(--fs-6)" />
-          </span>
-          <span className="min-w-0">
-            {behind.length ? "Done: " : "All done: "}
-            {done.map((r, k) => (
-              <span key={r.id}>
-                {k ? ", " : ""}
-                <button
-                  type="button"
-                  onClick={() => onScope(r.id)}
-                  className="-my-1.5 inline-flex min-h-8 items-center px-0.5 font-semibold text-ds-secondary hover:text-brand-text hover:underline"
+          {behind.length ? (
+            <ul className="m-0 list-none divide-y divide-line-subtle p-0">
+              {behind.map((r) => (
+                <li
+                  key={r.id}
+                  className={cx(
+                    "flex min-h-11 min-w-0 items-center gap-2.5 py-1.5 pr-3",
+                    head ? "pl-5" : "pl-3",
+                  )}
                 >
-                  {r.name}
-                </button>
+                  <Face name={r.name} />
+                  <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                    <span className="truncate text-12 font-semibold text-heading">
+                      {r.name}
+                    </span>
+                    <span className="truncate text-10 text-ds-muted">
+                      {r.s.rx
+                        ? rxLine(r.s)
+                        : r.s.sent
+                          ? `${r.s.sent} of ${r.s.total} in · last ${dayLabel(r.s.last)}`
+                          : `0 of ${r.s.total} in · nothing yet`}
+                    </span>
+                  </span>
+                  <LeftPill rs={r.s} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {done.length ? (
+            <p
+              className={cx(
+                "m-0 flex min-w-0 items-start gap-1.5 bg-success-wash/40 py-2 pr-3 text-11 leading-4 text-ds-muted",
+                head ? "pl-5" : "pl-3",
+                behind.length && "border-t border-line-subtle",
+              )}
+            >
+              <span className="mt-px shrink-0 text-success">
+                <Icon name="check-circle" size="var(--fs-6)" />
               </span>
-            ))}
-          </span>
-        </p>
+              <span className="min-w-0">
+                {behind.length ? "Done: " : "All done: "}
+                <b className="font-semibold text-ds-secondary">
+                  {done.map((r) => r.name).join(", ")}
+                </b>
+              </span>
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -1367,7 +1362,15 @@ function TeamRows({ x, id, why, onScope }) {
     </div>
   );
 }
-function TeamList({ x, id, why, onScope }) {
+function TeamList({ x, id, why }) {
+  /* whose reps are open (all closed at first; more than one can be) */
+  const [opened, setOpened] = useState(() => new Set());
+  const toggle = (k) =>
+    setOpened((o) => {
+      const n = new Set(o);
+      if (!n.delete(k)) n.add(k);
+      return n;
+    });
   /* one manager over everyone: start at the people under them (a box per area manager, not one box for all) */
   let kids = KIDS(id);
   while (kids.length === 1 && !kids[0].rep) kids = KIDS(kids[0].id);
@@ -1470,49 +1473,70 @@ function TeamList({ x, id, why, onScope }) {
           groups.length > 2 && "@5xl/sv:grid-cols-3",
         )}
       >
-        {groups.map(({ k, people }) => {
+        {groups.map(({ k, s, people }) => {
           const done = people.filter((r) => allIn(r.s)).length;
+          const on = !k || opened.has(k.id);
+          const word = people.length === 1 ? "rep" : "reps";
           return (
             <LeftBox
               key={k ? k.id : "all"}
+              id={k ? `left-${k.id}` : undefined}
               people={people}
-              onScope={onScope}
+              open={on}
               head={
                 k ? (
                   <button
                     type="button"
-                    onClick={() => onScope(k.id)}
-                    aria-label={`Go to ${k.name}: ${done} of ${people.length} ${people.length === 1 ? "rep" : "reps"} done`}
-                    className="group flex min-h-11 w-full min-w-0 items-center gap-2.5 border-b border-line-subtle bg-sunken/50 px-3 py-1.5 text-left outline-none transition-colors duration-150 hover:bg-sunken focus-visible:bg-sunken"
+                    onClick={() => toggle(k.id)}
+                    aria-expanded={on}
+                    aria-controls={`left-${k.id}`}
+                    aria-label={`${k.name}, ${k.tier}, ${hqName(k)}: ${s.target ? `${s.sent} of ${s.total} prescriptions, ` : ""}${done} of ${people.length} ${word} done. ${on ? "Hide" : "Show"} the ${word}`}
+                    className={cx(
+                      "flex min-h-14 w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-150 hover:bg-sunken/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-fill active:bg-sunken",
+                      on && "bg-sunken/50",
+                    )}
                   >
                     <Face name={k.name} brand />
-                    <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                      <span className="truncate text-12 font-semibold text-heading group-hover:text-brand-text">
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+                      <span className="truncate text-13 font-semibold text-heading">
                         {k.name}
                       </span>
-                      <span className="text-[9px] font-semibold uppercase tracking-wide text-ds-muted">
-                        {k.tier} · {hqName(k)}
+                      <span className="truncate text-11 text-ds-muted">
+                        {k.tier} · {hqName(k)} ·{" "}
+                        <span
+                          className={cx(
+                            done === people.length &&
+                              "font-semibold text-success",
+                          )}
+                        >
+                          {done} of {people.length} {word} done
+                        </span>
                       </span>
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="text-12 font-semibold tabular-nums text-heading">
+                        {s.target || !s.rx ? `${s.sent} of ${s.total}` : s.pres}
+                        {s.rx ? (
+                          <span className="font-medium text-ds-muted"> Rx</span>
+                        ) : null}
+                      </span>
                       <span
+                        aria-hidden="true"
                         className={cx(
-                          "text-10 font-semibold tabular-nums",
-                          done === people.length
-                            ? "text-success"
-                            : "text-ds-secondary",
+                          "flex",
+                          people.length > 8 ? "w-28 gap-px" : "gap-0.5",
                         )}
                       >
-                        {done}/{people.length} done
-                      </span>
-                      <span aria-hidden="true" className="flex gap-0.5">
                         {[...people]
                           .sort((a, b) => b.s.p - a.s.p)
                           .map((r) => (
                             <span
                               key={r.id}
                               title={r.name}
-                              className="h-1.5 w-3.5 rounded-full"
+                              className={cx(
+                                "h-1.5 rounded-full",
+                                people.length > 8 ? "min-w-0 flex-1" : "w-3.5",
+                              )}
                               style={{
                                 backgroundColor: toneFill(SEG[repState(r.s)]),
                               }}
@@ -1521,9 +1545,12 @@ function TeamList({ x, id, why, onScope }) {
                       </span>
                     </span>
                     <Icon
-                      name="chevron-right"
-                      size="var(--fs-6)"
-                      className="w-2.5 shrink-0 text-ds-muted transition-transform duration-150 group-hover:translate-x-0.5"
+                      name="chevron-down"
+                      size="var(--fs-8)"
+                      className={cx(
+                        "shrink-0 text-ds-muted transition-transform duration-200 motion-reduce:transition-none",
+                        on && "rotate-180",
+                      )}
                     />
                   </button>
                 ) : null
@@ -1734,7 +1761,7 @@ function Insight({ x, id, onScope, flat }) {
       ) : flat ? (
         <TeamRows x={x} id={id} why={why} onScope={onScope} />
       ) : (
-        <TeamList x={x} id={id} why={why} onScope={onScope} />
+        <TeamList x={x} id={id} why={why} />
       )}
 
       {/* every doctor's outcome · by HQ · by day · (one rep: their doctors still to do) */}
@@ -3075,7 +3102,7 @@ function TeamScreen({ onBack }) {
       </div>
 
       <div className="flex flex-col gap-5 px-3 pb-24 pt-4 @2xl/scr:px-5 @4xl/scr:pb-10">
-        {/* 1 · YOUR dashboard — on top; every name in it opens that person below */}
+        {/* 1 · YOUR dashboard — on top; its managers open in place (the tree below opens a person) */}
         <section
           className="flex flex-col gap-2.5"
           aria-label={x.own ? "Your dashboard" : "Survey progress"}
