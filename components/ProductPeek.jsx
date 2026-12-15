@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Drawer } from "@/design-system";
 import { PriceTable, STOCK_LABEL, StockList, extraFor, int, money, num, stockOf, stripLabel, useProductExtras } from "./ProductStock";
+import ProductMark from "./ProductMark";
 
 /**
  * ProductPeek — the product card's popup: a bottom sheet on a phone, a centred
@@ -109,9 +110,12 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
             </div>
 
             <div className="pp-hd" style={{ background: `linear-gradient(180deg, ${tone.bg}, #fff)` }}>
-              <div className="pp-av" style={{ background: `linear-gradient(145deg, ${tone.bg}, #fff)`, color: tone.fg }} aria-hidden="true">
-                {init}
-              </div>
+              <ProductMark
+                name={row?.item_name}
+                init={init}
+                className="pp-av"
+                style={{ background: `linear-gradient(145deg, ${tone.bg}, #fff)`, color: tone.fg }}
+              />
               <div className="pp-id">
                 <Drawer.Title render={<h2 id={titleId} className="pp-title" />}>{row?.item_name || brand || "Product"}</Drawer.Title>
                 <div className="pp-pills">
@@ -234,7 +238,9 @@ const CSS = `
 @media (min-width:768px){.pp-grab{display:none}}
 .pp-hd{position:relative;flex:none;display:flex;align-items:flex-start;gap:14px;padding:12px 56px 14px 20px}
 @media (min-width:768px){.pp-hd{padding-top:18px}}
-.pp-av{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:18px;font-size:18px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(18,52,59,.5),inset 0 0 0 1px rgba(18,52,59,.06);animation:ppPop .4s cubic-bezier(.34,1.56,.64,1) both}
+.pp-av{flex:none;display:grid;place-items:center;width:116px;height:56px;border-radius:16px;font-size:18px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(18,52,59,.5),inset 0 0 0 1px rgba(18,52,59,.06);animation:ppPop .4s cubic-bezier(.34,1.56,.64,1) both}
+.pp-av.is-logo{padding:8px 10px;background:#fff;box-shadow:inset 0 0 0 1px rgba(18,52,59,.09)}
+.pp-av>img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .pp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px;padding-top:2px}
 .pp-title{margin:0;font-size:18px;font-weight:800;line-height:1.25;letter-spacing:-.01em;color:var(--pp-ink);overflow-wrap:anywhere}
 .pp-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

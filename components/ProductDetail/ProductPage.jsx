@@ -6,6 +6,7 @@ import { erpGql } from "../../lib/erp/client";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "../ProductCard";
 import { initials, toneFor } from "../ProductList";
 import { PriceTable, STOCK_LABEL, StockList, cleanComp, int, money, num, stockOf, stripLabel, useStockScope, warehousesFrom } from "../ProductStock";
+import ProductMark from "../ProductMark";
 
 /**
  * ProductPage — /product_item/<item name>, remade 11 Dec 2026 in the product
@@ -557,9 +558,12 @@ export default function ProductPage() {
         <aside className="pd-side">
           <div className="pd-card">
             <div className="pd-hd" style={{ background: `linear-gradient(180deg, ${tone.bg}, #fff)` }}>
-              <span className="pd-av" style={{ background: `linear-gradient(145deg, ${tone.bg}, #fff)`, color: tone.fg }} aria-hidden="true">
-                {initials(brand || cur.item_name)}
-              </span>
+              <ProductMark
+                name={cur.item_name}
+                init={initials(brand || cur.item_name)}
+                className="pd-av"
+                style={{ background: `linear-gradient(145deg, ${tone.bg}, #fff)`, color: tone.fg }}
+              />
               <div className="pd-id">
                 <h1>{cur.item_name}</h1>
                 <div className="pd-pills">
@@ -802,7 +806,9 @@ const CSS = `
 .pd-card,.pd-panel{background:#fff;border:1px solid var(--bd);border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 18px -14px rgba(18,52,59,.25)}
 .pd-card{overflow:hidden}
 .pd-hd{display:flex;align-items:flex-start;gap:13px;padding:16px 16px 12px}
-.pd-av{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:16px;font-size:17px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(18,52,59,.5),inset 0 0 0 1px rgba(18,52,59,.06)}
+.pd-av{flex:none;display:grid;place-items:center;width:108px;height:52px;border-radius:14px;font-size:17px;font-weight:800;letter-spacing:.02em;box-shadow:0 10px 20px -12px rgba(18,52,59,.5),inset 0 0 0 1px rgba(18,52,59,.06)}
+.pd-av.is-logo{padding:7px 9px;background:#fff;box-shadow:inset 0 0 0 1px rgba(18,52,59,.09)}
+.pd-av>img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .pd-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .pd-id h1{margin:0;font-size:20px;font-weight:800;line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
 .pd-pills{display:flex;flex-wrap:wrap;gap:6px}

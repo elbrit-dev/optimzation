@@ -1,6 +1,12 @@
 /**
- * productTherapy — the therapy area a product is sold in (Diabetes, Cardiac,
- * Ortho, Gyno…) and its composition as one tag per molecule.
+ * productTherapy — the therapy area a product is sold in (AntiDiabetes,
+ * Cardiac, Antihypertensive, Ortho, Gynae…) and its composition as one tag
+ * per molecule.
+ *
+ * Since 14 Dec 2026 the area is a real Item field (custom_therapy_area); on
+ * 15 Dec MIS's sheet renamed/split the areas to the names in RULES below
+ * (Diabetes→AntiDiabetes, Gyno→Gynae, Nutrition→Nutraceutical, Cardiac split
+ * into Cardiac + Antihypertensive). The rules below only fill an EMPTY field.
  *
  * ERP keeps no therapy-area field on Item. The area is read from what ERP
  * does keep, in this order:
@@ -13,22 +19,32 @@
  * product page).
  */
 
-/* Order matters: Gyno before Diabetes (PCOS insulin sensitisers), Cardiac
-   before Ortho ("calcium channel" vs "calcium"), Nutrition last (catch-all
-   for supplements). */
+/* Order matters: Gynae before AntiDiabetes (PCOS insulin sensitisers),
+   Antihypertensive before Cardiac, Cardiac before Ortho ("calcium channel" vs
+   "calcium"), Nutraceutical last (catch-all for supplements). */
 const RULES = [
-  ["Gyno", /progest|luteal|pregnan|ovar|pcos|preconception|female fertility|vaginal|dydrogesterone|gyn|obstet/i],
-  ["Diabetes", /antidiabet|dpp-?4|sglt|sulfonylurea|biguanide|glucosidase|gliptin|metformin|glimepiride|gliclazide|voglibose|gliflozin|diabetolog/i],
+  ["Gynae", /progest|luteal|pregnan|ovar|pcos|preconception|female fertility|vaginal|dydrogesterone|gyn|obstet/i],
+  ["AntiDiabetes", /antidiabet|dpp-?4|sglt|sulfonylurea|biguanide|glucosidase|gliptin|metformin|glimepiride|gliclazide|voglibose|gliflozin|diabetolog/i],
+  ["Antihypertensive", /antihypert|sartan|\barb\b|angiotensin receptor|thiazide|chlorthalidone|cilnidipine|nebivolol|metoprolol/i],
   ["Cardiac", /statin|lipid|beta.?block|calcium channel|\bccb\b|\barb\b|angiotensin|\barni\b|diuretic|antihypert|anticoag|antiplatelet|p2y12|nitrate|antiangin|heart|cardio|venotonic|vascular|nicorandil|torsemide|sartan|olol\b|dipine/i],
   ["Ortho", /nsaid|joint|bone|osteo|calcitriol|proteolytic|anti-?edema|muscle relax|orthop|rheumat/i],
   ["Neuro", /neuroprot|nootropic|anticonvuls|gabapentin|pregabalin|antidepress|ssri|vertigo|neuropath|nerve|neurolog|psychiat/i],
   ["Gastro", /proton pump|\bppi\b|probiotic|synbiotic|\bgut\b|gastro|prazole/i],
-  ["Nutrition", /vitamin|supplement|antioxidant|hematinic|immun|zinc|magnesium|amino acid|calcium/i],
+  ["Nutraceutical", /vitamin|supplement|antioxidant|hematinic|immun|zinc|magnesium|amino acid|calcium/i],
 ];
 
 export const OTHERS = "Others";
 /** Every area, in the order the filter lists them when counts tie. */
 export const THERAPIES = [...RULES.map(([name]) => name), OTHERS];
+
+/* The field's names before MIS's 15 Dec sheet, still read as the new ones. */
+const OLD_NAMES = { Diabetes: "AntiDiabetes", Gyno: "Gynae", Nutrition: "Nutraceutical" };
+/** The ERP field's value as one of THERAPIES, or null (empty / unknown). */
+export function areaName(v) {
+  const s = String(v ?? "").trim();
+  const n = OLD_NAMES[s] ?? s;
+  return THERAPIES.includes(n) ? n : null;
+}
 
 const GENERAL = /general physician|internal medicine|^physicians?$/i;
 const ruleFor = (text) => (text ? RULES.find(([, re]) => re.test(text))?.[0] ?? null : null);

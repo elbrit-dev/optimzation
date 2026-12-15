@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import Router from 'next/router';
 import * as Sentry from '@sentry/nextjs';
 import app from '../firebase';
+import { dropListCaches } from '../lib/queryCaches';
 
 /**
  * IMPERSONATION: signing in as someone else, and getting back.
@@ -347,7 +348,7 @@ export function switchTo(id, reason, name) {
 }
 
 /** Back to the account you signed in with, on the home page. */
-export function backToSelf() {
+export async function backToSelf() {
   const record = readRecord();
   if (record?.originalToken) {
     try {
@@ -359,6 +360,8 @@ export function backToSelf() {
     markReload();
   }
   writeRecord(null);
+  // The impersonated person's saved lists must not show as yours.
+  await dropListCaches();
   window.location.replace('/');
 }
 

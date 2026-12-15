@@ -17,6 +17,7 @@ import LoginHelpForm from '../LoginHelpForm';
 import PageRoot from '../shell/PageRoot';
 import { CORE_VERSION } from '../../lib/coreVersion';
 import { actorToken } from '../Impersonation';
+import { dropListCaches } from '../../lib/queryCaches';
 import sty from './Login.module.css';
 
 const PLACEHOLDERS = new Set(['', '[id]', '-']);
@@ -54,8 +55,9 @@ export default function LoginScreen() {
     const target = decodeURIComponent(String(id ?? ''));
     if (PLACEHOLDERS.has(target)) return;
     postJson('/api/auth/impersonate', { id: target, name, reason }, { Authorization: actorToken() })
-      .then(({ token }) => {
+      .then(async ({ token }) => {
         localStorage.setItem('token', token);
+        await dropListCaches(); // the last person's saved lists
         router.push('/');
       })
       .catch((e) => console.error('Switch to person failed:', e));
@@ -74,6 +76,7 @@ export default function LoginScreen() {
               const idToken = await firebaseUser.getIdToken();
               const { token } = await postJson('/api/auth/login', { idToken });
               localStorage.setItem('token', token);
+              await dropListCaches(); // the last person's saved lists
               if (token.length) await replaceWithFallback('/joining');
             }}
             renderToaster

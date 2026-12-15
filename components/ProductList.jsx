@@ -4,6 +4,7 @@ import { useDataViews } from "@/app/datatable/contexts/ViewContext";
 import { compareVariantSortKeys, parseVariantSortKey, variantLabel } from "./ProductCard";
 import { STOCK_LABEL, cleanComp, extraFor, money, stockOf, stripLabel, useProductExtras, useStockScope, warehousesFrom } from "./ProductStock";
 import { OTHERS, THERAPIES, brandTherapy, compTags, therapyOf } from "./productTherapy";
+import ProductMark from "./ProductMark";
 
 /**
  * ProductList — the Product page's catalogue, drawn like the Doctor list
@@ -15,7 +16,7 @@ import { OTHERS, THERAPIES, brandTherapy, compTags, therapyOf } from "./productT
  *   - the top bar: search box (brand, product or composition) with the stock
  *     select (All / In stock / Low / Out) at its end and, in the Table view,
  *     the list engine's own Filter / Sort button;
- *   - the therapy chips (All / Diabetes / Cardiac / Ortho / Gyno…, see
+ *   - the therapy chips (All / AntiDiabetes / Cardiac / Antihypertensive…, see
  *     productTherapy.js), counted per product, only the areas there are;
  *   - the view row: "N brands · M products" and the Cards | Table switch;
  *   - in the Cards view, one card per brand: initials tile, brand, its
@@ -205,10 +206,19 @@ function BrandCard({ b, onOpen, extras }) {
       }}
       aria-label={`${b.brand}, ${STOCK_LABEL[st].toLowerCase()}`}
     >
-      <div className="pl-top-row">
-        <span className="pl-av" style={{ background: b.tone.bg, color: b.tone.fg }} aria-hidden="true">
-          {b.init}
-        </span>
+      {/* Line 1: the variant on show's logo (ERP Item.image, else the initials)
+          with the stock on the right; the name, strip and area below it, so
+          the logo never squeezes the name. */}
+      <div className="pl-top">
+        <div className="pl-top-row">
+          <ProductMark name={active?.item_name} init={b.init} tone={b.tone} className="pl-av" />
+          <div className={`pl-stock pl-stock--${st}`}>
+            <span>
+              <i aria-hidden="true" />
+              {st === "ok" ? "In stock" : st === "low" ? "Low" : "Out"}
+            </span>
+          </div>
+        </div>
         <div className="pl-id">
           <div className="pl-nrow">
             <h3 className="pl-name" title={b.brand}>{b.brand}</h3>
@@ -218,12 +228,6 @@ function BrandCard({ b, onOpen, extras }) {
             <span className="pl-type">{b.therapy}</span>
             {b.all.length > 1 ? <span>{b.all.length} variants</span> : null}
           </p>
-        </div>
-        <div className={`pl-stock pl-stock--${st}`}>
-          <span>
-            <i aria-hidden="true" />
-            {st === "ok" ? "In stock" : st === "low" ? "Low" : "Out"}
-          </span>
         </div>
       </div>
 
@@ -570,7 +574,7 @@ export default function ProductList({ onOpen, className }) {
         <div className="pl-grid" aria-busy="true">
           {Array.from({ length: phone ? 4 : 9 }, (_, i) => (
             <div key={i} className="pl-card pl-skel" aria-hidden="true">
-              <div className="pl-top-row">
+              <div className="pl-top">
                 <span className="pl-av pl-sk" />
                 <div className="pl-id">
                   <span className="pl-sk" style={{ width: "55%", height: 14 }} />
@@ -678,15 +682,19 @@ const CSS = `
 .pl-card{position:relative;display:flex;flex-direction:column;gap:11px;min-width:0;padding:13px 14px 11px;border-radius:16px;border:1px solid #edf0f5;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 18px -12px rgba(18,52,59,.26);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .2s,border-color .2s}
 .pl-card:active{transform:scale(.985)}
 @media (hover:hover) and (min-width:768px){.pl-card:hover{transform:translateY(-2px);border-color:#b7ece3;box-shadow:0 2px 4px rgba(16,24,40,.04),0 16px 28px -14px rgba(15,118,110,.35)}.pl-card:hover .pl-go{color:var(--pl-p);transform:translateX(2px)}}
-.pl-top-row{display:flex;align-items:flex-start;gap:11px;min-width:0}
-.pl-av{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;font-size:14.5px;font-weight:800;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(18,52,59,.05)}
-.pl-id{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:2px}
+.pl-top{display:flex;flex-direction:column;gap:9px;min-width:0}
+.pl-top-row{display:flex;align-items:center;justify-content:space-between;gap:11px;min-width:0;height:40px}
+.pl-av{flex:none;display:grid;place-items:center;width:96px;height:40px;border-radius:12px;font-size:14px;font-weight:800;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(18,52,59,.05)}
+/* The logo on its own line: as large as the line allows, left, no box. */
+.pl-av.is-logo{flex:0 1 auto;display:flex;align-items:center;justify-content:flex-start;width:auto;min-width:0;max-width:min(180px,60%);height:40px;overflow:hidden;border-radius:0;background:none;box-shadow:none}
+.pl-av>img{display:block;flex:none;width:auto;max-width:100%;height:36px;object-fit:contain;object-position:left center;pointer-events:none}
+.pl-id{min-width:0;display:flex;flex-direction:column}
 .pl-nrow{display:flex;align-items:center;gap:7px;min-width:0}
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .pl-meta{display:flex;align-items:center;gap:8px;min-width:0;margin:4px 0 0;font-size:11.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap}
 .pl-type{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cfe6e3;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
-.pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;padding-top:2px}
+.pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
 .pl-stock>span>i{width:6px;height:6px;border-radius:50%}
 .pl-stock--ok>span{background:#f3f5f7;color:#364153}.pl-stock--ok>span>i{background:#16a34a}

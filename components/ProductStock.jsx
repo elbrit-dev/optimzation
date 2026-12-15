@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { erpGql, getToken } from "../lib/erp/client";
-import { THERAPIES, therapyOf } from "./productTherapy";
+import { ERP_GRAPHQL_URL, erpGql, getToken } from "../lib/erp/client";
+import { areaName, therapyOf } from "./productTherapy";
 
 /**
  * ProductStock — stock by warehouse, shared by the product popup
@@ -152,11 +152,18 @@ export function warehousesFrom(levels, scope) {
    schema cache not cleared), the query is asked again without it. */
 const extrasQuery = (withArea) => `query ProductExtras {
   Items(first: 500, filter: [{fieldname: "item_group", operator: EQ, value: "Products"}, {fieldname: "disabled", operator: EQ, value: "0"}]) {
-    edges { node { item_name fsl_box fsl_packing${withArea ? " custom_therapy_area" : ""} custom_therapeutic_class kly_target_doc whg_composition custom_price_table { batch__name pts ptr mrp month } } }
+    edges { node { item_name image fsl_box fsl_packing${withArea ? " custom_therapy_area" : ""} custom_therapeutic_class kly_target_doc whg_composition custom_price_table { batch__name pts ptr mrp month } } }
   }
 }`;
+/* Item.image: the logo set on the item in ERP, a public "/files/…" path on
+   the ERP host (the same host as GraphQL). */
+const ERP_ORIGIN = new URL(ERP_GRAPHQL_URL).origin;
+function fileUrl(path) {
+  const p = String(path ?? "").trim();
+  if (!p) return null;
+  try { return new URL(p, ERP_ORIGIN).href; } catch { return null; }
+}
 const keyOf = (name) => String(name ?? "").trim().toUpperCase();
-const AREAS = new Set(THERAPIES);
 let extrasLoad = null;
 function loadExtras() {
   if (!extrasLoad) {
@@ -174,9 +181,10 @@ function loadExtras() {
               strip: num(n.fsl_box),
               strips: num(n.fsl_packing),
               prices: n.custom_price_table ?? [],
-              therapy: AREAS.has(n.custom_therapy_area)
-                ? n.custom_therapy_area
-                : therapyOf({ cls: n.custom_therapeutic_class, comp: n.whg_composition, targets: n.kly_target_doc }),
+              image: fileUrl(n.image),
+              therapy:
+                areaName(n.custom_therapy_area) ??
+                therapyOf({ cls: n.custom_therapeutic_class, comp: n.whg_composition, targets: n.kly_target_doc }),
             });
         }
         return m;
