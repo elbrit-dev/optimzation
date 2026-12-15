@@ -1073,8 +1073,10 @@ function TagRow({ tags, text, onText, label = 'Quick words' }) {
     </div>
   );
 }
-function Shot({ api, src, label, flag, onZoom }) {
-  const img = usePhoto(api, '', src);
+/* local: the photo on this phone (one not sent yet is only here) */
+function Shot({ api, src, local = '', label, flag, onZoom }) {
+  const far = usePhoto(api, '', local ? '' : src);
+  const img = local || far;
   return (
     <button type="button" onClick={() => img && onZoom(img)} aria-label={`${label}: open the photo`} className="flex min-w-0 flex-col gap-1.5 text-left">
       <span className="relative block aspect-[4/5] w-full overflow-hidden rounded-xl bg-sunken ring-1 ring-line">
@@ -1103,7 +1105,11 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
     setErr('');
     try {
       /* nothing written: what you say is the message (the ERP wants one) */
-      const t = await api.ticketDo({ action: 'create', text: text.trim() || w0, campaign: campaign || '', claim: JSON.stringify(cl), files: JSON.stringify(att.urls) });
+      /* 15 Dec 2026 · a photo not sent is only on this phone (the AI's copy goes once it is read): it goes up with the report,
+         so Survey Center sees it, and can send it for you */
+      const up = typeof preset.upload === 'function' ? await preset.upload() : {};
+      const claim = cl.photos ? { ...cl, photos: cl.photos.map((x) => (x.job && up[x.job] ? { ...x, url: up[x.job] } : x)) } : cl;
+      const t = await api.ticketDo({ action: 'create', text: text.trim() || w0, campaign: campaign || '', claim: JSON.stringify(claim), files: JSON.stringify(att.urls) });
       att.clear();
       onMade(t);
     } catch (e) {
@@ -1141,7 +1147,7 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
           ) : null}
           <div className={cx('grid gap-3', shots.length + (preset.sentRef ? 1 : 0) > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
             {shots.map((x, i) => (
-              <Shot key={x.id || i} api={api} src={x.src} label={x.label} flag={x.flag} onZoom={setZoom} />
+              <Shot key={x.id || i} api={api} src={x.src} local={x.local} label={x.label} flag={x.flag} onZoom={setZoom} />
             ))}
             {preset.sentRef ? (
               <div className="flex min-w-0 flex-col gap-1.5">

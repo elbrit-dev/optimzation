@@ -42,6 +42,8 @@ describe('sending', () => {
     const kept = new Map();
     vi.stubGlobal('localStorage', { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) });
     Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.scrollTo = vi.fn();
+    vi.stubGlobal('CSS', { escape: (v) => String(v), supports: () => false });
     Element.prototype.animate = vi.fn(() => ({ finished: Promise.resolve(), cancel() {}, onfinish: null }));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -62,6 +64,24 @@ describe('sending', () => {
     for (let i = 0; i < 3 && !api.rxDups.mock.calls.length; i += 1) await sendAll().catch(() => {});
     await waitFor(() => expect(api.rxDups).toHaveBeenCalledWith({ job: 'J-a', sent: 1, file_url: '/private/files/up.jpg' }));
     await waitFor(() => expect(screen.getAllByText(/Already sent for Dr Made Up/).length).toBeGreaterThan(0));
+    expect(api.rxSend).not.toHaveBeenCalled();
+  });
+  it('Report on a duplicate: the photo goes up with it, beside the one it repeats, and it waits for Survey Center', async () => {
+    const x = it1('a');
+    x.read = { ...x.read, dup: { how: 'same picture', of: 'RX-9', doctor: 'Dr Made Up', at: '2026-12-14', block: 1 } };
+    rxSave('rep@x', 'S1', [x]);
+    const api = mk({ ticketDo: vi.fn(async () => ({ name: 'TKT-1', messages: [] })), ticketFile: vi.fn(async () => null), ticketPhotos: vi.fn(async () => ({ items: [], flagged: 0 })), ticketGet: vi.fn(async () => ({ name: 'TKT-1', messages: [] })) });
+    render(<RxScreen survey={survey} api={api} today="2026-12-15" user="rep@x" />);
+    const find = async (re) => (await screen.findAllByRole('button')).filter((b) => re.test(`${b.getAttribute('aria-label') || ''} ${b.textContent}`) && !b.disabled);
+    if (!(await find(/Report$/)).length) fireEvent.click((await find(/Open it|Open$/))[0]);
+    fireEvent.click((await find(/Report$/))[0]);
+    expect(await screen.findByText('Ask Survey Center to check')).toBeTruthy();
+    expect(screen.getByText('Sent before')).toBeTruthy();
+    const send = (await find(/Ask Survey Center|Send/)).pop();
+    fireEvent.click(send);
+    await waitFor(() => expect(api.ticketDo).toHaveBeenCalledTimes(1));
+    const claim = JSON.parse(api.ticketDo.mock.calls[0][0].claim);
+    expect(claim).toMatchObject({ type: 'duplicate', photos: [{ job: 'J-a', url: '/private/files/up.jpg' }, { record: 'RX-9' }] });
     expect(api.rxSend).not.toHaveBeenCalled();
   });
   it('nothing new: sent, and the fingerprints are asked for', async () => {
