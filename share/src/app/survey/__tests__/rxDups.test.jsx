@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RxScreen } from '../components/RxScreen';
-import { rxDupLocal, rxSave, rxStop, rxTwinNext } from '../data/rx';
+import { rxDupLocal, rxGoneList, rxGoneSave, rxSave, rxStop, rxTwinNext } from '../data/rx';
 
 vi.mock('../data/localFiles', () => ({ keepFile: async () => {}, dropFile: async () => {}, keptFile: async () => new File(['x'], 'rx.jpg', { type: 'image/jpeg' }) }));
 
@@ -92,5 +92,40 @@ describe('sending', () => {
     for (let i = 0; i < 3 && !api.rxDups.mock.calls.length; i += 1) await sendAll().catch(() => {});
     await waitFor(() => expect(api.rxSend).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.rxPrints).toHaveBeenCalledWith('S1'));
+  });
+
+  /* 16 Dec 2026 (user: "the not sent one, fix it") */
+  it('a photo the rep removes is told to the ERP; one sent is not', async () => {
+    const x = it1('a');
+    x.read = { ...x.read, dup: { how: 'same picture', of: 'RX-9', doctor: 'Dr Made Up', at: '2026-12-14', block: 1 } };
+    rxSave('rep@x', 'S1', [x]);
+    const api = mk({ rxGone: vi.fn(async (jobs) => ({ removed: jobs, later: [] })) });
+    render(<RxScreen survey={survey} api={api} today="2026-12-15" user="rep@x" />);
+    const find = async (re) => (await screen.findAllByRole('button')).filter((b) => re.test(`${b.getAttribute('aria-label') || ''} ${b.textContent}`) && !b.disabled);
+    expect(api.rxGone).not.toHaveBeenCalled();
+    fireEvent.click((await find(/Remove/))[0]);
+    for (let i = 0; i < 2 && !api.rxGone.mock.calls.length; i += 1) fireEvent.click((await find(/emove/))[0]);
+    await waitFor(() => expect(api.rxGone).toHaveBeenCalledWith(['J-a']));
+    await waitFor(() => expect(rxGoneList('rep@x', 'S1')).toEqual([]));
+  });
+  it('sending does not count as removing', async () => {
+    rxSave('rep@x', 'S1', [it1('a')]);
+    const api = mk({ rxGone: vi.fn(async () => ({ removed: [], later: [] })) });
+    render(<RxScreen survey={survey} api={api} today="2026-12-15" user="rep@x" />);
+    await sendAll();
+    for (let i = 0; i < 3 && !api.rxSend.mock.calls.length; i += 1) await sendAll().catch(() => {});
+    await waitFor(() => expect(api.rxSend).toHaveBeenCalledTimes(1));
+    expect(api.rxGone).not.toHaveBeenCalled();
+  });
+  it('no signal, or still being read: asked again when the survey is opened', async () => {
+    rxGoneSave('rep@x', 'S1', ['J-1', 'J-2']);
+    const off = mk({ rxGone: vi.fn(async () => { throw new Error('offline'); }) });
+    const a = render(<RxScreen survey={survey} api={off} today="2026-12-15" user="rep@x" />);
+    await waitFor(() => expect(off.rxGone).toHaveBeenCalled());
+    expect(rxGoneList('rep@x', 'S1')).toEqual(['J-1', 'J-2']);
+    a.unmount();
+    const on = mk({ rxGone: vi.fn(async () => ({ removed: ['J-1'], later: ['J-2'] })) });
+    render(<RxScreen survey={survey} api={on} today="2026-12-15" user="rep@x" />);
+    await waitFor(() => expect(rxGoneList('rep@x', 'S1')).toEqual(['J-2']));
   });
 });
