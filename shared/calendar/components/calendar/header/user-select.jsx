@@ -8,16 +8,17 @@ import {
   PopoverTrigger,
 } from "@calendar/components/ui/popover";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
-import { Check, ChevronDown, Minus } from "lucide-react";
+import { Check, ChevronDown, Info, Loader2, Minus } from "lucide-react";
 import {
   memo,
-  startTransition,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import {resolveVisibleEmployeeIds, seesAllOtherWork} from "@calendar/lib/employeeHeirachy";
 import { getAvatarColorBySeed, getFirstLetters } from "@calendar/components/calendar/helpers";
 import { cn } from "@calendar/lib/utils";
@@ -47,7 +48,7 @@ function AllCheckbox({ state, onToggle }) {
     <CheckboxPrimitive.Root
       checked={state === "all" ? true : state === "some" ? "indeterminate" : false}
       onCheckedChange={onToggle}
-      className="peer h-4 w-4 shrink-0 rounded-sm border border-primary shadow focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground"
+      className="peer h-4 w-4 shrink-0 rounded-sm border border-primary shadow transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground"
     >
       <CheckboxPrimitive.Indicator className="flex items-center justify-center text-current">
         {state === "some" ? <Minus className="h-3.5 w-3.5" /> : <Check className="h-4 w-4" />}
@@ -245,6 +246,65 @@ function FilterMenu({
   );
 }
 
+/* "LOADING CALENDARS…" WHILE THE CALENDAR DRAWS A BIG SELECTION.
+
+   The picker puts the note up just before it hands a big selection to the
+   calendar (see flushSend), and the note goes away once the calendar
+   holds that selection. It lives outside the panel, so it stays up after the
+   panel or the phone sheet closes. Mounted once, by the Calendar. */
+const loadingNote = {
+  target: null, // the selection being drawn, or null
+  listeners: new Set(),
+};
+function setLoadingTarget(target) {
+  loadingNote.target = target;
+  loadingNote.listeners.forEach((listener) => listener());
+}
+const subscribeLoadingNote = (listener) => {
+  loadingNote.listeners.add(listener);
+  return () => loadingNote.listeners.delete(listener);
+};
+const readLoadingTarget = () => loadingNote.target;
+const readNoLoadingTarget = () => null;
+
+export function CalendarsLoadingNote() {
+  const { selectedUserId } = useCalendar();
+  const target = useSyncExternalStore(
+    subscribeLoadingNote,
+    readLoadingTarget,
+    readNoLoadingTarget
+  );
+
+  // The calendar is given the very list the picker sent, so it holds it
+  // (same array) once it has drawn it.
+  useEffect(() => {
+    if (target !== null && selectedUserId === target) setLoadingTarget(null);
+  }, [selectedUserId, target]);
+
+  if (target === null || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[100] flex justify-center px-3"
+    >
+      {/* bg-white, like the trigger: on the Planner page another style
+          sheet's --background makes bg-background see-through. */}
+      <div className="flex items-center gap-2 rounded-full border bg-white px-3.5 py-2 text-[13px] font-medium leading-5 text-foreground shadow-lg">
+        {/* The spin is a CSS transform: the browser keeps it turning even
+            while the page is busy drawing the calendar. */}
+        <Loader2
+          aria-hidden="true"
+          className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+        />
+        Loading calendars…
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 /* A row's face: a plain circle with initials. The Radix Avatar (an image
    loader per row) is only used when there is a picture to load. */
 function RowAvatar({ user }) {
@@ -270,18 +330,22 @@ const ROW_OVERSCAN = 6;
 const ROW_VIEWPORT_GUESS = 480;
 
 /* One person. Memoized: ticking a name redraws that row only. Its props are
-   plain values and handlers the panel keeps the same from tick to tick. */
-const EmployeeRow = memo(function EmployeeRow({
-  user,
-  checked,
-  isYou,
-  showOnly,
-  onToggle,
-  onOnly,
-  touch,
-}) {
+   plain values and a handler the panel keeps the same from tick to tick.
+   The whole row is the label of its check box, so a tap anywhere on it
+   ticks or unticks that person. */
+const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, onToggle }) {
   return (
-    <label className="group flex h-12 w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 text-left transition hover:bg-muted">
+    <label
+      className={cn(
+        "flex h-12 w-full cursor-pointer select-none items-center gap-2.5 rounded-md px-2 text-left transition-colors duration-150 motion-reduce:transition-none",
+        // Ticked rows carry a very light tint of the primary colour.
+        checked
+          ? "bg-primary/5 hover:bg-primary/10 active:bg-primary/10"
+          : "hover:bg-muted active:bg-muted",
+        // Reached with the keyboard: a ring round the whole row.
+        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
+      )}
+    >
       {/* A native check box drawn like the calendar's Checkbox (same size,
           border, fill and tick). The Radix one measures its styles each
           time it appears, which added up while scrolling a long list. */}
@@ -290,7 +354,7 @@ const EmployeeRow = memo(function EmployeeRow({
           type="checkbox"
           checked={checked}
           onChange={() => onToggle(user.id)}
-          className="peer size-4 shrink-0 cursor-pointer appearance-none rounded-sm border border-primary shadow checked:bg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="peer size-4 shrink-0 cursor-pointer appearance-none rounded-sm border border-primary shadow transition-colors duration-150 checked:bg-primary focus-visible:outline-none motion-reduce:transition-none"
         />
         <Check
           aria-hidden="true"
@@ -318,30 +382,6 @@ const EmployeeRow = memo(function EmployeeRow({
           </p>
         ) : null}
       </div>
-
-      {/* "Only": just this person. Shown on hover (or keyboard focus);
-          always shown where there is no hover (touch screens), and always
-          in the phone sheet, where it is a 44 px target. A button inside
-          the label does not tick the row's checkbox. */}
-      {showOnly ? (
-        <button
-          type="button"
-          aria-label={`Show only ${user.name}`}
-          title={`Show only ${user.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onOnly(user.id);
-          }}
-          className={
-            touch
-              ? "-mr-1 flex h-11 shrink-0 items-center rounded-md px-3 text-xs font-medium text-primary active:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              : "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary opacity-0 transition-opacity hover:bg-accent hover:underline focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-          }
-        >
-          Only
-        </button>
-      ) : null}
     </label>
   );
 });
@@ -357,11 +397,8 @@ function EmployeeRowList({
   className,
   isAllChecked,
   checkedIdSet,
-  soleSelectedId,
   onToggle,
-  onOnly,
   emptyText,
-  touch = false,
 }) {
   const [range, setRange] = useState({
     start: 0,
@@ -428,10 +465,7 @@ function EmployeeRowList({
                 user={user}
                 checked={isAllChecked || checkedIdSet.has(user.id)}
                 isYou={user.id === LOGGED_IN_USER.id}
-                showOnly={user.id !== soleSelectedId}
                 onToggle={onToggle}
-                onOnly={onOnly}
-                touch={touch}
               />
             ))}
           </div>
@@ -447,15 +481,30 @@ const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 const EMPTY_ID_SET = new Set();
 // Ticks are sent to the calendar this long after the last one.
 const SEND_DELAY_MS = 300;
+// From this many people on, the calendar takes long enough to draw that
+// "Loading calendars…" goes up while it does.
+const LOADING_NOTE_MIN_PEOPLE = 20;
+
+/* The panel's selection, and the calendar's.
+
+   The calendar's list (selectedUserId) is empty for "everyone" (no filter).
+   The panel needs one more state, "nobody ticked", so it keeps its own:
+     null        everyone (the calendar's empty list)
+     []          nobody ticked: never sent; the calendar keeps showing
+                 the last selection until someone is picked
+     [ids...]    those people */
+const fromCalendarSelection = (ids) =>
+  Array.isArray(ids) && ids.length > 0 ? ids : null;
+const toCalendarSelection = (selection) => selection ?? [];
+const isNobody = (selection) => Array.isArray(selection) && selection.length === 0;
 
 /* mode:
    "popover" (default) — the desktop header's button and its panel.
    "inline"            — the panel on its own, always open.
    "sheet"             — the panel filling a phone sheet (the eye button's
                          bottom sheet, the Scheduler menu): 44 px targets,
-                         Done calls onDone. On a phone no button leaves the
-                         selection empty: "All" and "All departments" pick
-                         every person in the list by name, Clear leaves you. */
+                         Done calls onDone. "All" and "All departments" pick
+                         every person in the list by name there. */
 export function UserSelect({ mode = "popover", onDone }) {
   const {
     users = [],
@@ -465,8 +514,11 @@ export function UserSelect({ mode = "popover", onDone }) {
     elbritRoleLoading,
   } = useCalendar();
 
-  // UI-only checkbox state
-  const [checkedIds, setCheckedIds] = useState([]);
+  // UI-only checkbox state (see fromCalendarSelection), starting from the
+  // calendar's so the panel never opens on a wrong count for a moment.
+  const [checkedIds, setCheckedIds] = useState(() =>
+    fromCalendarSelection(selectedUserId)
+  );
   const [search, setSearch] = useState("");
   const [designationFilter, setDesignationFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -474,10 +526,10 @@ export function UserSelect({ mode = "popover", onDone }) {
   const [openMenu, setOpenMenu] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // Who goes on top of the list: the people selected when the panel opened
-  // (or after Clear / All / a department). Ticking one name does not move
+  // (or after Just me / All / a department). Ticking one name does not move
   // the rows under the pointer; the next opening sorts again.
   const [pinnedIds, setPinnedIds] = useState(null);
-  // The scrolling names list, so Clear can take it back to the top.
+  // The scrolling names list, so Just me can take it back to the top.
   const namesListRef = useRef(null);
   const shouldForceSingleFallback = mode === "inline";
   const isSheet = mode === "sheet";
@@ -486,10 +538,17 @@ export function UserSelect({ mode = "popover", onDone }) {
 
      checkedIds is the panel's own copy of the selection. A change is drawn
      in the panel straight away and handed to the calendar
-     (filterEventsBySelectedUser) SEND_DELAY_MS after the last change, as a
-     low-priority update (startTransition): five quick ticks reload the
-     calendar once, and the panel stays responsive while it redraws.
-     Closing the panel sends a waiting change at once.
+     (filterEventsBySelectedUser) SEND_DELAY_MS after the last change: five
+     quick ticks reload the calendar once. Done, or closing the panel,
+     sends a waiting change at once. Nobody ticked is never sent.
+
+     The calendar gets it as a normal update, not a low-priority one
+     (startTransition). Measured with everyone picked (454 people, ~26,000
+     events) both finish in the same time; a low-priority redraw is thrown
+     away and started again whenever something else updates the page in
+     its first 5 s (a click, the 30 s background refresh), a normal one is
+     drawn once. For a big selection the panel first puts up "Loading
+     calendars…" and lets it reach the screen.
 
      selectionRef is the latest selection, read by the handlers so they can
      stay the same function from tick to tick (the rows are memoized on
@@ -498,10 +557,13 @@ export function UserSelect({ mode = "popover", onDone }) {
      updater, i.e. while React was rendering this component, which is what
      raised "Cannot update a component (CalendarProvider) while rendering a
      different component (UserSelect)". */
-  const selectionRef = useRef([]);
+  const selectionRef = useRef(checkedIds);
   const pendingSendRef = useRef(null);
   const sendTimerRef = useRef(null);
+  const sendCountRef = useRef(0);
   const filterEventsRef = useRef(filterEventsBySelectedUser);
+  // How many people "everyone" is, for the loading note.
+  const everyoneCountRef = useRef(0);
 
   useEffect(() => {
     filterEventsRef.current = filterEventsBySelectedUser;
@@ -515,18 +577,46 @@ export function UserSelect({ mode = "popover", onDone }) {
     const next = pendingSendRef.current;
     if (next === null) return;
     pendingSendRef.current = null;
-    startTransition(() => {
+
+    // Each send gets a number; a big send still waiting for its frame is
+    // dropped if a newer one has gone out by then.
+    sendCountRef.current += 1;
+    const sendNumber = sendCountRef.current;
+
+    const people = next.length === 0 ? everyoneCountRef.current : next.length;
+    if (people < LOADING_NOTE_MIN_PEOPLE) {
+      if (readLoadingTarget() !== null) setLoadingTarget(null);
       filterEventsRef.current(next);
-    });
+      return;
+    }
+
+    // Big: "Loading calendars…" first, then the calendar, once the note is
+    // on the screen (the frame after next; the timer covers a hidden tab,
+    // where frames do not come).
+    setLoadingTarget(next);
+    let sent = false;
+    const send = () => {
+      if (sent || sendNumber !== sendCountRef.current) return;
+      sent = true;
+      filterEventsRef.current(next);
+    };
+    requestAnimationFrame(() => setTimeout(send, 0));
+    setTimeout(send, 250);
   }, []);
 
   const commitSelection = useCallback(
     (next, { now = false } = {}) => {
       selectionRef.current = next;
       setCheckedIds(next);
-      pendingSendRef.current = next;
       if (sendTimerRef.current !== null) clearTimeout(sendTimerRef.current);
       sendTimerRef.current = null;
+      // Nobody ticked: nothing to send, and a change still waiting is
+      // dropped. The calendar keeps what it shows until someone is picked.
+      if (isNobody(next)) {
+        pendingSendRef.current = null;
+        return;
+      }
+      pendingSendRef.current = toCalendarSelection(next);
       if (now) flushSend();
       else sendTimerRef.current = setTimeout(flushSend, SEND_DELAY_MS);
     },
@@ -540,13 +630,15 @@ export function UserSelect({ mode = "popover", onDone }) {
     // A change is waiting to be sent, so the panel is ahead of the calendar:
     // keep it (the waiting send wins) instead of going back to the old list.
     if (pendingSendRef.current !== null) return;
+    // Nobody ticked: stay so until someone is picked or the panel closes.
+    if (isNobody(selectionRef.current)) return;
 
     if (!Array.isArray(selectedUserId) || selectedUserId.length === 0) {
       if (shouldForceSingleFallback) {
         filterEventsBySelectedUser([LOGGED_IN_USER.id]);
       }
-      selectionRef.current = [];
-      setCheckedIds([]);
+      selectionRef.current = null;
+      setCheckedIds(null);
       setPinnedIds((current) => current ?? new Set());
       return;
     }
@@ -561,7 +653,16 @@ export function UserSelect({ mode = "popover", onDone }) {
     setPinnedIds((current) => current ?? new Set(selectedUserId));
   }, [filterEventsBySelectedUser, selectedUserId, shouldForceSingleFallback]);
 
-  const isAllChecked = checkedIds.length === 0;
+  // Back to what the calendar shows: the panel closed with nobody ticked.
+  const resetToCalendar = () => {
+    const shown = fromCalendarSelection(selectedUserId);
+    selectionRef.current = shown;
+    setCheckedIds(shown);
+    setPinnedIds(new Set(shown ?? []));
+  };
+
+  const isAllChecked = checkedIds === null;
+  const nobodySelected = isNobody(checkedIds);
 
   const scrollNamesToTop = () => {
     if (namesListRef.current) namesListRef.current.scrollTop = 0;
@@ -641,12 +742,15 @@ export function UserSelect({ mode = "popover", onDone }) {
     [enrichedVisibleUsers]
   );
 
+  useEffect(() => {
+    everyoneCountRef.current = allVisibleIds.length;
+  }, [allVisibleIds]);
+
   // "Everyone" for the All box and "All departments". The desktop sends an
   // empty list (no filter). The phone sheet names every person in the list
-  // instead, so no button there leaves the selection empty; with nobody in
-  // the list it falls back to you.
+  // instead; with nobody in the list it falls back to you.
   const everyoneSelection = () => {
-    if (!isSheet) return [];
+    if (!isSheet) return null;
     return allVisibleIds.length ? allVisibleIds : [LOGGED_IN_USER.id];
   };
 
@@ -669,7 +773,7 @@ export function UserSelect({ mode = "popover", onDone }) {
 
     if (dept === "all") {
       const next = shouldForceSingleFallback ? [LOGGED_IN_USER.id] : everyoneSelection();
-      setPinnedIds(new Set(next));
+      setPinnedIds(new Set(next ?? []));
       commitSelection(next);
       return;
     }
@@ -708,7 +812,7 @@ export function UserSelect({ mode = "popover", onDone }) {
     search,
   ]);
 
-  const checkedIdSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+  const checkedIdSet = useMemo(() => new Set(checkedIds ?? []), [checkedIds]);
 
   // You first (always), then the people selected when the panel opened,
   // then A→Z. Ticking does not re-sort: the rows stay under the pointer.
@@ -728,16 +832,16 @@ export function UserSelect({ mode = "popover", onDone }) {
   }, [filteredUsers, pinnedIds]);
 
   const selectedUsers = useMemo(() => {
-    if (!checkedIds.length) return [];
+    if (!checkedIds?.length) return [];
 
     return enrichedVisibleUsers.filter((user) => checkedIdSet.has(user.id));
-  }, [checkedIdSet, checkedIds.length, enrichedVisibleUsers]);
+  }, [checkedIdSet, checkedIds, enrichedVisibleUsers]);
   const shouldShowAllOption = enrichedVisibleUsers.length > 1;
 
   const visibleCount = enrichedVisibleUsers.length;
   const selectedCount = isAllChecked ? visibleCount : checkedIds.length;
-  // No filter (empty selection) means everyone is in view: every row shows
-  // ticked, and the All box with them.
+  // No filter (the calendar's empty list) means everyone is in view: every
+  // row shows ticked, and the All box with them.
   const selectedVisibleCount = isAllChecked ? visibleCount : selectedUsers.length;
   const allState =
     isAllChecked || (visibleCount > 0 && selectedVisibleCount === visibleCount)
@@ -747,13 +851,14 @@ export function UserSelect({ mode = "popover", onDone }) {
       : "none";
 
   // A row's tick. The same function from tick to tick (rows are memoized
-  // on it); it reads the latest selection from selectionRef.
+  // on it); it reads the latest selection from selectionRef. Unticking the
+  // last person (you included) leaves nobody ticked.
   const toggleRow = useCallback(
     (id) => {
       const prev = selectionRef.current;
       let next;
 
-      if (prev.length === 0) {
+      if (prev === null) {
         // Everyone is in view and every row shows ticked, so unticking one
         // keeps all the others.
         next = allVisibleIds.filter((v) => v !== id);
@@ -763,30 +868,22 @@ export function UserSelect({ mode = "popover", onDone }) {
         next = [...prev, id];
       }
 
-      if (next.length === 0) next = [LOGGED_IN_USER.id];
       commitSelection(next);
     },
     [allVisibleIds, commitSelection]
   );
 
-  // "Only" on a row: just that person. The rows stay where they are.
-  const selectOnly = useCallback(
-    (id) => {
-      commitSelection([id]);
-    },
-    [commitSelection]
-  );
-
-  // All ticked → back to just you (the same fallback as unticking the last
-  // name). Dash or empty → everyone.
+  // Everyone ticked → nobody (Done waits until someone is picked).
+  // Some or nobody → everyone.
   const toggleAllRows = () => {
-    const next = allState === "all" ? [LOGGED_IN_USER.id] : everyoneSelection();
-    setPinnedIds(new Set(next));
+    const next = allState === "all" ? [] : everyoneSelection();
+    setPinnedIds(new Set(next ?? []));
     commitSelection(next);
   };
 
-  // Clear: untick everyone (you stay, as the fallback) and reset the filters.
-  const clearSelection = () => {
+  // Just me: only you ticked, the search and filters reset, and the list
+  // back at the top, where "you" is.
+  const selectJustMe = () => {
     const next = [LOGGED_IN_USER.id];
     setSearch("");
     setDesignationFilter("all");
@@ -794,21 +891,26 @@ export function UserSelect({ mode = "popover", onDone }) {
     setOpenMenu(null);
     setPinnedIds(new Set(next));
     commitSelection(next);
-    // Back to the top of the names, where "you" now is.
     scrollNamesToTop();
   };
 
-  const canClear =
-    search !== "" ||
-    designationFilter !== "all" ||
-    departmentFilter !== "all" ||
-    !(checkedIds.length === 1 && checkedIds[0] === LOGGED_IN_USER.id);
+  const isJustMe =
+    search === "" &&
+    designationFilter === "all" &&
+    departmentFilter === "all" &&
+    checkedIds?.length === 1 &&
+    checkedIds[0] === LOGGED_IN_USER.id;
 
   const handlePanelOpenChange = (next) => {
     setPanelOpen(next);
     setOpenMenu(null);
-    if (next) setPinnedIds(new Set(selectionRef.current));
-    // Done / a click outside: a change still waiting goes to the calendar now.
+    if (next) {
+      setPinnedIds(new Set(selectionRef.current ?? []));
+      return;
+    }
+    // Closed with nobody ticked (a click outside, Esc): back to what the
+    // calendar shows. Otherwise a change still waiting goes to it now.
+    if (isNobody(selectionRef.current)) resetToCalendar();
     else flushSend();
   };
 
@@ -823,7 +925,14 @@ export function UserSelect({ mode = "popover", onDone }) {
   const hasDesignations = designationOptions.length > 0;
   const hasDepartments = departmentOptions.length > 0;
 
-  // Search, filters, the list and Clear / Done: the same panel in the
+  // Both footer buttons: the same height, 44 px on the phone.
+  const footerButtonClass = (touch) =>
+    cn(
+      "text-sm motion-reduce:transition-none",
+      touch ? "h-11 min-w-24 px-5" : "h-9 min-w-20 px-4"
+    );
+
+  // Search, filters, the list and Just me / Done: the same panel in the
   // popover, the inline mode and the phone sheet. `touch` (the sheet) makes
   // every control a 44 px finger target; only the names list scrolls.
   const renderPanel = ({ onDone: onPanelDone, listClassName, touch = false } = {}) => (
@@ -882,6 +991,15 @@ export function UserSelect({ mode = "popover", onDone }) {
           </div>
         ) : null}
 
+        <p
+          className={cn(
+            "px-1 text-xs leading-4 text-muted-foreground",
+            touch && "text-[13px] leading-5"
+          )}
+        >
+          Tap names to add or remove
+        </p>
+
         <div
           className={cn(
             "flex min-h-7 items-center justify-between gap-2 px-1",
@@ -901,7 +1019,7 @@ export function UserSelect({ mode = "popover", onDone }) {
           ) : (
             <span />
           )}
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {selectedCount} of {visibleCount} selected
           </span>
         </div>
@@ -913,40 +1031,54 @@ export function UserSelect({ mode = "popover", onDone }) {
         className={listClassName}
         isAllChecked={isAllChecked}
         checkedIdSet={checkedIdSet}
-        soleSelectedId={checkedIds.length === 1 ? checkedIds[0] : null}
         onToggle={toggleRow}
-        onOnly={selectOnly}
         emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
-        touch={touch}
       />
 
       <div
         className={cn(
-          "flex shrink-0 items-center justify-between gap-2 border-t p-2",
+          "shrink-0 border-t p-2",
           // Clear of the phone's home bar.
           touch && "px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         )}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={touch ? "h-11 min-w-24 px-5 text-sm" : undefined}
-          disabled={!canClear}
-          onClick={clearSelection}
-        >
-          Clear
-        </Button>
-        {onPanelDone ? (
+        {/* Read out when it appears; the calendar keeps what it shows. */}
+        <div aria-live="polite">
+          {nobodySelected ? (
+            <p
+              className={cn(
+                "flex items-center gap-1.5 px-1 pb-2 text-xs font-medium leading-4 text-foreground",
+                touch && "text-[13px] leading-5"
+              )}
+            >
+              <Info aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+              Pick at least one person
+            </p>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-between gap-2">
           <Button
             type="button"
+            variant="outline"
             size="sm"
-            className={touch ? "h-11 min-w-24 px-5 text-sm" : undefined}
-            onClick={onPanelDone}
+            className={cn(footerButtonClass(touch), "active:bg-accent")}
+            disabled={isJustMe}
+            onClick={selectJustMe}
           >
-            Done
+            Just me
           </Button>
-        ) : null}
+          {onPanelDone ? (
+            <Button
+              type="button"
+              size="sm"
+              className={cn(footerButtonClass(touch), "active:bg-primary/80")}
+              disabled={nobodySelected}
+              onClick={onPanelDone}
+            >
+              Done
+            </Button>
+          ) : null}
+        </div>
       </div>
     </>
   );
@@ -979,14 +1111,24 @@ export function UserSelect({ mode = "popover", onDone }) {
     );
   }
 
-  // Button: at most 3 faces, "+N" for the rest, and a count in words.
-  const triggerUsers = (isAllChecked ? enrichedVisibleUsers : selectedUsers).slice(0, 3);
-  const extraCount = Math.max(0, selectedCount - triggerUsers.length);
-  const triggerLabel = isAllChecked
+  // Button: at most 3 faces, "+N" for the rest, and a count in words. While
+  // nobody is ticked in the open panel it shows what the calendar shows.
+  const shown = nobodySelected ? fromCalendarSelection(selectedUserId) : checkedIds;
+  const shownAll = shown === null;
+  let shownUsers = selectedUsers;
+  if (shownAll) shownUsers = enrichedVisibleUsers;
+  else if (shown !== checkedIds) {
+    const shownSet = new Set(shown);
+    shownUsers = enrichedVisibleUsers.filter((user) => shownSet.has(user.id));
+  }
+  const shownCount = shownAll ? visibleCount : shown.length;
+  const triggerUsers = shownUsers.slice(0, 3);
+  const extraCount = Math.max(0, shownCount - triggerUsers.length);
+  const triggerLabel = shownAll
     ? "All employees"
-    : checkedIds.length === 1
-    ? selectedUsers[0]?.name ?? "1 employee"
-    : `${checkedIds.length} employees`;
+    : shown.length === 1
+    ? shownUsers[0]?.name ?? "1 employee"
+    : `${shown.length} employees`;
 
   return (
     <Popover open={panelOpen} onOpenChange={handlePanelOpenChange}>
