@@ -1,5 +1,7 @@
 /* Money, dates and pace for the Primary side-bar view. */
 
+import { todayISO } from '../report-screen/period';
+
 const num = (v) => Number(v) || 0;
 
 /* ₹ in Indian units for tight places: ₹1.25 Cr, ₹37.2 L, ₹18.9 K. */
@@ -19,28 +21,8 @@ export function full(v) {
 
 export const pctText = (r) => (r == null || !isFinite(r) ? '—' : `${r < 0 ? '−' : ''}${Math.abs(r * 100).toFixed(Math.abs(r) >= 1 ? 0 : 1)}%`);
 
-const pad = (n) => String(n).padStart(2, '0');
-export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const todayISO = () => iso(new Date());
-
-export function thisMonth() {
-  const d = new Date();
-  return [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
-}
-
-/* Where the period stands today. `live` while today is inside it: `frac` is
-   the share of its days gone (today counted), `left` the days still to bill
-   (today counted, as the Need / day figure always has). */
-export function paceOf(from, to) {
-  const a = new Date(`${from}T00:00:00`), b = new Date(`${to}T00:00:00`);
-  const t = new Date(`${todayISO()}T00:00:00`);
-  const day = 864e5;
-  const total = Math.round((b - a) / day) + 1;
-  if (t < a) return { live: false, future: true, total };
-  if (t > b) return { live: false, total };
-  const gone = Math.round((t - a) / day) + 1;
-  return { live: true, total, gone, left: total - gone + 1, frac: gone / total };
-}
+/* Month ranges and pace are the report frame's. */
+export { iso, paceOf, periodLabel, thisMonth, todayISO } from '../report-screen/period';
 
 /* The one status word a unit gets. Bars stay green whatever this says (the
    user, 12 Dec 2026); the word and its dot carry the judgement. */
@@ -96,14 +78,4 @@ export function gapSet(kids) {
   let sum = 0;
   for (const g of gaps) { if (sum >= total * 0.5 || pick.length >= 5) break; pick.push(g.name); sum += g.gap; }
   return { names: new Set(pick), sum, total, share: sum / total };
-}
-
-/* "Dec 2026 · Day 14 of 31" while the month runs, else "Nov 2026" or
-   "Apr – Dec 2026": the line under the page title. */
-export function periodLabel(from, to) {
-  const a = new Date(`${from}T00:00:00`), b = new Date(`${to}T00:00:00`);
-  const m = (d) => d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-  const base = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? m(a) : `${a.toLocaleDateString('en-IN', { month: 'short' })} – ${m(b)}`;
-  const pace = paceOf(from, to);
-  return pace.live ? `${base} · Day ${pace.gone} of ${pace.total}` : base;
 }

@@ -67,7 +67,10 @@ const filters = (scope) => [
   scope.customer && { dimension: 'CUSTOMER', operator: 'IN', values: [scope.customer] },
 ].filter(Boolean);
 
-export const levelOf = (scope) => (scope.customer ? 'bills' : scope.hq ? 'customers' : scope.team ? 'hqs' : 'teams');
+const levelOf = (scope) => (scope.customer ? 'bills' : scope.hq ? 'customers' : scope.team ? 'hqs' : 'teams');
+
+/* The drill path ([team, hq, customer] so far) as the report's scope. */
+export const scopeOf = (path) => ({ ...(path[0] ? { team: path[0] } : {}), ...(path[1] ? { hq: path[1] } : {}), ...(path[2] ? { customer: path[2] } : {}) });
 
 /* Day-wise points for the scope, and per child (label → points). */
 function splitPeriod(period) {
@@ -224,36 +227,6 @@ export async function fetchProducts({ from, to, scope }) {
     .sort((a, b) => b.f.gross - a.f.gross);
 }
 
-/* ---- a small cache: a page opened before shows at once, then refreshes.
-   Keyed by the signed-in token, so an impersonation never sees another
-   person's figures. */
-const CACHE_V = 'pr1';
-const TTL = 12 * 3600e3;
-function tokenTag() {
-  try {
-    const t = localStorage.getItem('token') || localStorage.getItem('token1') || '';
-    let h = 0;
-    for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
-    return (h >>> 0).toString(36);
-  } catch { return 'x'; }
-}
-export function cacheGet(key) {
-  try {
-    const raw = sessionStorage.getItem(`${CACHE_V}:${tokenTag()}:${key}`);
-    if (!raw) return null;
-    const v = JSON.parse(raw);
-    return Date.now() - v.at < TTL ? v : null;
-  } catch { return null; }
-}
-export function cachePut(key, data) {
-  try {
-    sessionStorage.setItem(`${CACHE_V}:${tokenTag()}:${key}`, JSON.stringify({ at: Date.now(), data }));
-  } catch {
-    // Full: drop this view's old entries and carry on without caching.
-    try { Object.keys(sessionStorage).filter((k) => k.startsWith(`${CACHE_V}:`)).forEach((k) => sessionStorage.removeItem(k)); } catch { /* nothing to do */ }
-  }
-}
-
 /* The products on one bill, read when its card opens: each item with its
    batches (group_by ITEM, BATCH_NO) and every figure the engine has for it --
    qty, gross, the credit-note split (expiry / breakage / return) and offers. */
@@ -277,11 +250,11 @@ export async function fetchBillItems({ from, to, scope, bill }) {
    scoped to them, so its shape says it -- one team with one HQ (a BE) opens
    on that HQ's customers, one team with several HQs (an ABM, an RBM) on its
    HQs, and anyone who sees several teams on all teams. */
-export function startScope(root) {
+export function startPath(root) {
   const teams = root?.kids || [];
-  if (teams.length !== 1) return {};
+  if (teams.length !== 1) return [];
   const t = teams[0];
   const hqs = t.subs.filter((h) => known(h.name));
-  if (hqs.length === 1) return { team: t.name, hq: hqs[0].name };
-  return { team: t.name };
+  if (hqs.length === 1) return [t.name, hqs[0].name];
+  return [t.name];
 }
