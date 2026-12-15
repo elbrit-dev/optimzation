@@ -230,40 +230,56 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
   return withCmp({ level, kids, total: figs(r.totals), today: figs(r.today), days: total });
 }
 
-/* One day's bills for a scope (the today card's peek, 15 Dec 2026): HQ-wise
-   on all teams and a team (each bill with its customer), customer-wise on an
-   HQ, the bills alone on a customer. → [{ name, f, bills: [{ id, f, customer }] }] */
+/* One day's bills for a scope (the today card's peek, 15 Dec 2026) as a tree:
+   all teams Team > HQ > bills; a team HQ > bills; an HQ Customer > bills; a
+   customer its bills. A bill carries its customer's name. The same HQ can sit
+   under two teams, so on all teams it is read team first.
+   → { f, bills, kids: [{ name, dim, f, bills, kids }] } */
 export async function fetchDay({ date, scope }) {
   const dimension_filters = filters(scope);
-  const group_by = scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : ['HQ', 'CUSTOMER', 'INVOICE'];
+  const dims = scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : scope.team ? ['HQ', 'CUSTOMER', 'INVOICE'] : ['DEPARTMENT', 'HQ', 'CUSTOMER', 'INVOICE'];
   const r = await run({
     date_range: { from_date: date, to_date: date },
     ...(dimension_filters.length ? { dimension_filters } : {}),
-    group_by, metrics: METRICS, options: { include_today_totals: false },
+    group_by: dims, metrics: METRICS, options: { include_today_totals: false },
   });
-  const deep = group_by.length - 1;
-  const groups = [];
-  let g = null, cust = '';
+  // A level the peek folds by: everything but the invoice, and the customer
+  // only when it is the first level (on an HQ).
+  const folds = (d) => dims[d] !== 'INVOICE' && !(dims[d] === 'CUSTOMER' && d > 0);
+  const levelOf = (d) => dims.slice(0, d).filter((_, i) => folds(i)).length;
+  const root = { name: '', dim: '', f: figs(r.totals), kids: [], bills: [] };
+  const stack = [root];
+  let cust = '';
   for (const n of r.rows) {
-    const name = text(n.label), d = depth(n);
-    if (!known(name)) continue;
-    if (d === deep) {
-      if (!g) { g = { name: '', f: figs(r.totals), bills: [] }; groups.push(g); }
-      g.bills.push({ id: name, f: figs(n), customer: deep === 2 ? cust : '' });
-    } else if (d === 0) { g = { name, f: figs(n), bills: [] }; groups.push(g); }
-    else cust = name;
+    const d = depth(n), name = text(n.label) || 'Unknown';
+    if (dims[d] === 'INVOICE') stack[stack.length - 1].bills.push({ id: name, f: figs(n), customer: cust });
+    else if (!folds(d)) cust = name;
+    else {
+      const node = { name, dim: dims[d], f: figs(n), kids: [], bills: [] };
+      stack.length = levelOf(d) + 1;
+      stack[stack.length - 1].kids.push(node);
+      stack.push(node);
+      if (dims[d] === 'CUSTOMER') cust = name;
+    }
   }
-  for (const x of groups) x.bills.sort((a, b) => b.f.inc - a.f.inc);
-  return groups.filter((x) => x.bills.length).sort((a, b) => b.f.inc - a.f.inc);
+  const tidy = (x) => {
+    x.kids.forEach(tidy);
+    x.kids.sort((a, b) => b.f.inc - a.f.inc);
+    x.bills.sort((a, b) => b.f.inc - a.f.inc);
+    x.count = x.bills.length + x.kids.reduce((s2, k) => s2 + k.count, 0);
+  };
+  tidy(root);
+  return root;
 }
 
-/* What sold: brands for a scope, read when a card or the summary opens. */
-export async function fetchProducts({ from, to, scope }) {
+/* What sold: brands (or, with by 'CUSTOMER', customers) for a scope, read
+   when the summary's details open. */
+export async function fetchProducts({ from, to, scope, by = 'BRAND' }) {
   const dimension_filters = filters(scope);
   const r = await run({
     date_range: { from_date: from, to_date: to },
     ...(dimension_filters.length ? { dimension_filters } : {}),
-    group_by: ['BRAND'], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
+    group_by: [by], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
     options: { include_today_totals: false },
   });
   return r.rows.filter((n) => known(text(n.label))).map((n) => ({ name: text(n.label), f: figs(n) }))

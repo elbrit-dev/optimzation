@@ -84,14 +84,25 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
     if (el) el.scrollLeft = el.scrollWidth;
   }, [pts.length]);
   if (pts.length < (card ? 2 : 1) || !pts.some((p) => p.inc || p.gross || p.ret || p.offers)) return null;
-  const top = Math.max(1, ...pts.flatMap((p) => [Math.abs(p.inc), Math.abs(p.gross), Math.abs(p.offers || 0), Math.abs(p.ret)]));
+  // Above zero: sales, inc., offers and the returns line; below zero: a
+  // negative inc. (the user, 15 Dec 2026). The space below is only as deep
+  // as the biggest negative needs.
+  const top = Math.max(1, ...pts.flatMap((p) => [Math.max(0, p.inc), p.gross, p.offers || 0, Math.abs(p.ret)]));
   const max = card ? top : niceMax(top);
-  const h = (v) => `${Math.min(100, (Math.abs(v || 0) / max) * 100)}%`;
+  const low = Math.max(0, ...pts.map((p) => -Math.min(0, p.inc)));
+  const all = max + low;
+  const zero = (low / all) * 100; // % of the plot under zero
+  // Anything not zero gets at least 3px, so a ₹781 day next to a ₹2 L one
+  // still shows (the user, 15 Dec 2026).
+  const tall = (v, of) => (v ? `max(3px, ${Math.min(100, (Math.abs(v) / of) * 100)}%)` : '0');
+  const h = (v) => tall(v || 0, max);
+  const hLow = (v) => tall(v || 0, low || 1);
+  const up = (v) => zero + (Math.min(Math.abs(v || 0), max) / all) * 100; // % from the bottom
   const colW = card ? 50 : monthly ? 72 : 32;
   const n = pts.length;
   const i = pick != null && pick < n ? pick : n - 1;
   const at = pts[i];
-  const xy = pts.map((p, j) => [((j + 0.5) / n) * 100, 100 - (Math.abs(p.ret) / max) * 100]);
+  const xy = pts.map((p, j) => [((j + 0.5) / n) * 100, 100 - up(p.ret)]);
   const line = smoothPath(xy);
   const hasRet = pts.some((p) => p.ret);
   return (
@@ -109,7 +120,8 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
         {!card && (
           <div className={sty.sbGrid} aria-hidden="true">
             <span style={{ bottom: '100%' }}><small>{tick(max)}</small></span>
-            <span style={{ bottom: '50%' }}><small>{tick(max / 2)}</small></span>
+            <span style={{ bottom: `${zero + (100 - zero) / 2}%` }}><small>{tick(max / 2)}</small></span>
+            {low > 0 && <span className={sty.sbZero} style={{ bottom: `${zero}%` }}><small>0</small></span>}
           </div>
         )}
         <div ref={scroller} className={sty.sbScroll}>
@@ -117,7 +129,7 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
             <div className={sty.sbPlot}>
               {hasRet && (
                 <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <path d={`${line} L${xy[n - 1][0]},100 L${xy[0][0]},100 Z`} fill={RED} fillOpacity="0.07" stroke="none" />
+                  <path d={`${line} L${xy[n - 1][0]},${100 - zero} L${xy[0][0]},${100 - zero} Z`} fill={RED} fillOpacity="0.07" stroke="none" />
                 </svg>
               )}
               {pts.map((p, j) => {
@@ -125,21 +137,29 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
                 return (
                   <Col key={p.date} {...(card ? {} : { type: 'button', onClick: () => setPick(j), onMouseEnter: () => setPick(j), 'aria-pressed': j === i })}
                     className={sty.sbCol} data-on={!card && j === i ? '1' : '0'} title={`${fullDay(p.date)} · Inc. ${short(p.inc)} · Sales ${short(p.gross)}`}>
-                    <span className={sty.sbPair}>
-                      <span className={sty.sbSales} style={{ height: h(p.gross) }} />
-                      {p.inc > 0 && <span className={sty.sbInc} style={{ height: h(p.inc), background: SERIES[0].c }} />}
+                    <span className={sty.sbUp} style={{ bottom: `${zero}%` }}>
+                      <span className={sty.sbPair}>
+                        <span className={sty.sbSales} style={{ height: h(p.gross) }} />
+                        {p.inc > 0 && <span className={sty.sbInc} style={{ height: h(p.inc), background: SERIES[0].c }} />}
+                      </span>
+                      <span className={sty.sbOff} style={{ height: h(p.offers) }} />
                     </span>
-                    {p.inc < 0 && <span className={sty.sbNeg} style={{ height: h(p.inc) }} />}
-                    {p.offers ? <span className={sty.sbOff} style={{ height: h(p.offers) }} /> : null}
+                    {low > 0 && (
+                      <span className={sty.sbDown} style={{ top: `${100 - zero}%` }}>
+                        <span className={sty.sbPair}>{p.inc < 0 && <span className={sty.sbNeg} style={{ height: hLow(p.inc) }} />}</span>
+                        <span className={sty.sbOff} />
+                      </span>
+                    )}
                   </Col>
                 );
               })}
+              {low > 0 && <span className={sty.sbZeroLine} style={{ bottom: `${zero}%` }} aria-hidden="true" />}
               {hasRet && (
                 <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   <path d={line} fill="none" stroke={RED} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
                 </svg>
               )}
-              {hasRet && pts.map((p, j) => (p.ret ? <span key={p.date} className={sty.sbDot} style={{ left: `${xy[j][0]}%`, bottom: h(p.ret) }} /> : null))}
+              {hasRet && pts.map((p, j) => (p.ret ? <span key={p.date} className={sty.sbDot} style={{ left: `${xy[j][0]}%`, bottom: `${up(p.ret)}%` }} /> : null))}
             </div>
             <div className={sty.sbAxis}>
               {pts.map((p, j) => (

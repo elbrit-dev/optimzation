@@ -14,7 +14,7 @@ import { Drill, useDrill } from '../drill';
 import { startPath } from './data';
 import { paceOf } from './format';
 import { LEVELS } from './levels';
-import { DailyCard } from './cards';
+import { ChipNote, DailyCard, Glossary } from './cards';
 
 export default function PrimaryRail({ range, onError }) {
   const [from, to] = range;
@@ -30,15 +30,19 @@ export default function PrimaryRail({ range, onError }) {
   });
   return (
     <Drill value={drill} railKey="pr.rail" errorText="Could not load Primary" onError={onError}>
-      <Drill.Path />
+      <Drill.Path>
+        <Drill.RailToggle />
+        <Drill.Crumbs after={<Glossary />} />
+        <Drill.Refresh />
+      </Drill.Path>
       <Drill.Body>
         <Drill.Rail />
         <Drill.Main>
           <Drill.Mini />
-          <Drill.Callout />
           <Drill.Summary />
           <DailyCard />
           <Drill.Chips />
+          <ChipNote />
           <Drill.Search />
           <Drill.List />
         </Drill.Main>

@@ -149,17 +149,6 @@
 .dayWhen b { font-size: 14px; font-weight: 700; }
 .dayWhen small { font-size: 11.5px; color: var(--muted, #5b6576); }
 .dayAmt { flex: none; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dayFigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; background: #f7f9fc; border-radius: 10px; padding: 7px 10px; }
-.dayFigs span { min-width: 0; display: flex; flex-direction: column; }
-.dayFigs small { font-size: 10px; line-height: 12px; color: var(--faint, #8a93a3); }
-.dayFigs b { font-size: 12.5px; line-height: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.dayOpen { align-self: stretch; display: flex; align-items: center; justify-content: space-between; border: 0; background: none; padding: 2px 2px; min-height: 30px; font-size: 12.5px; font-weight: 600; color: var(--blue, #2563eb) !important; }
-.dayList { display: flex; flex-direction: column; border-top: 1px solid #f0f2f5; }
-.dayKid { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px; font-size: 12.5px; border-bottom: 1px dashed #eaedf1; }
-.dayKid:last-child { border-bottom: 0; }
-.dayKid span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dayKid small { flex: none; font-size: 11px; }
-.dayKid b { flex: none; font-variant-numeric: tabular-nums; }
 .dayNone { margin: 0; font-size: 12px; color: var(--muted, #5b6576); }
 
 /* card peeks */
@@ -210,14 +199,21 @@
 .sbInner { display: flex; flex-direction: column; gap: 3px; }
 .sbPlot { position: relative; height: 120px; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); border-bottom: 1px solid #d0d5dd; }
 .sb[data-size='card'] .sbPlot { height: 40px; border-bottom-color: #eaedf1; }
-.sbCol { all: unset; box-sizing: border-box; position: relative; z-index: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 2px; border-radius: 6px 6px 0 0; cursor: pointer; }
+.sbCol { all: unset; box-sizing: border-box; position: relative; z-index: 1; height: 100%; border-radius: 6px 6px 0 0; cursor: pointer; }
+.sbUp, .sbDown { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 2px; padding: 0 2px; }
+.sbUp { top: 0; align-items: flex-end; }
+.sbDown { bottom: 0; align-items: flex-start; }
+.sbDown .sbPair { height: 100%; }
+.sbDown .sbOff { height: 0; }
+.sbNeg { position: absolute; left: 0; right: 0; top: 0; border-radius: 0 0 3px 3px; background: #dc2626; }
+.sbZero { border-top-color: transparent !important; }
+.sbZeroLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #98a2b3; z-index: 2; pointer-events: none; }
 span.sbCol { cursor: inherit; }
 .sbCol[data-on='1'] { background: rgba(15, 23, 42, .05); }
 .sbPair { position: relative; width: 14px; height: 100%; flex: none; }
 .sb[data-size='card'] .sbPair { width: 12px; }
 .sbSales, .sbInc { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px 3px 0 0; }
 .sbSales { background: #cbd2dc; }
-.sbNeg { flex: none; width: 10px; border-radius: 3px 3px 0 0; background: #dc2626; }
 .sbOff { flex: none; width: 5px; border-radius: 2px 2px 0 0; background: #f59e0b; }
 .sbLine { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
 .sbLine:first-child { z-index: 0; }
@@ -228,13 +224,45 @@ span.sbCol { cursor: inherit; }
 .sbAxis span[data-on='1'] small { color: var(--ink, #0b1220); font-weight: 700; }
 .sbAxis b { font-size: 10.5px; line-height: 13px; white-space: nowrap; }
 .monWrap { overflow-x: auto; }
-/* today card = one button (15 Dec 2026): its tap opens the day's bills */
-button.dayCard { width: 100%; font: inherit; color: var(--ink, #0b1220); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button.dayCard:disabled { cursor: default; opacity: 1; }
-button.dayCard:not(:disabled):active { background: #fafbfc; }
-.dayCard > .dayHead, .dayCard > .dayFigs, .dayCard > .dayNone { display: flex; }
-.dayCard > .dayFigs { display: grid; }
+/* today card (15 Dec 2026): head opens the day's bills; a strip of small
+   cards, one per team / HQ / customer that billed, scrolls sideways */
+button.dayHead { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.dayHead:disabled { cursor: default; }
 .dayArrow { flex: none; display: grid; place-items: center; color: #98a2b3; }
-.dayGroupAmt { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dayStrip { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; scroll-padding-inline: 12px; scroll-snap-type: x proximity; }
+.dayStrip::-webkit-scrollbar { display: none; }
+.dayChip { all: unset; box-sizing: border-box; flex: none; width: 116px; display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border-radius: 10px; background: #f7f9fc; border: 1px solid #eef1f5; cursor: pointer; scroll-snap-align: start; }
+.dayChip:active { background: #eef2f7; }
+.dayChipName { font-size: 11.5px; line-height: 14px; color: var(--muted, #5b6576); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dayChip b { font-size: 14px; line-height: 18px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dayChip small { font-size: 10.5px; line-height: 13px; color: var(--faint, #8a93a3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dayNode { scroll-margin-top: 8px; }
 .peekH { min-width: 0; }
 .monWrap .monTable { min-width: 340px; }
+
+/* the picked chip's note (15 Dec 2026), the drill callout's look */
+.chipNote { border: 1px solid #fedf89; background: #fffaeb; border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; line-height: 17px; color: var(--ink, #0b1220); }
+.chipNote em { font-style: normal; }
+.chipNote b { color: #93370d; font-weight: 700; }
+.chipNote span { font-size: 11px; color: var(--faint, #8a93a3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* summary details: products / customers switch (15 Dec 2026) */
+.topHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.seg { display: inline-flex; padding: 2px; border-radius: 9px; background: #f2f4f7; }
+.seg button { all: unset; box-sizing: border-box; padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--muted, #5b6576); cursor: pointer; }
+.seg button[aria-pressed='true'] { background: #fff; color: var(--ink, #0b1220); box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
+
+/* "?" next to the path and its word list (15 Dec 2026) */
+.helpBtn { all: unset; box-sizing: border-box; flex: none; width: 22px; height: 22px; margin-left: 6px; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid #98a2b3; color: #475467; font-size: 12px; font-weight: 800; line-height: 1; cursor: pointer; align-self: center; }
+.helpBtn:active { background: #f2f4f7; }
+.words { margin: 0; display: flex; flex-direction: column; }
+.word { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 9px 0; border-bottom: 1px dashed #eaedf1; }
+.word:last-child { border-bottom: 0; }
+.word dt { font-size: 13px; font-weight: 700; color: var(--ink, #0b1220); }
+.word dd { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted, #5b6576); display: flex; flex-direction: column; gap: 2px; }
+.word dd small { display: flex; gap: 10px; font-size: 11.5px; font-weight: 600; }
+.wordDots { display: inline-flex; gap: 5px; }
+.wordDots i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.wordBar { position: relative; display: inline-block; width: 70px; height: 6px; border-radius: 999px; background: #eceff3; vertical-align: middle; }
+.wordBar i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: #16a34a; }
+.wordBar b { position: absolute; left: 55%; top: -4px; width: 2px; height: 14px; background: #0b1220; border-radius: 1px; }

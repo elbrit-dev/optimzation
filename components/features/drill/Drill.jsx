@@ -103,13 +103,15 @@ function RailToggle() {
   );
 }
 
-function Crumbs() {
+/* `after`: something right after the last crumb (Primary's "?"). */
+function Crumbs({ after = null }) {
   const d = useDrillContext();
   return (
     <nav className={ui.crumbs} aria-label="Path">
       {d.crumbs.map((c, i) => (i < d.crumbs.length - 1
         ? <button type="button" key={c.key} className={ui.crumb} onClick={c.onClick}>{c.label}<Arrow /></button>
         : <span key={c.key} className={ui.crumbHere} aria-current="page">{c.label}</span>))}
+      {after}
     </nav>
   );
 }
