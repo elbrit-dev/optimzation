@@ -13,6 +13,7 @@ import {
   toneOf,
 } from "./doctorRow";
 import { useToast } from "./doctorToast";
+import { DoctorHelpBar } from "./DoctorHelp";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
 import { VisitingCardButton, VisitingCardConfirm, VisitingCardRow, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
@@ -924,6 +925,23 @@ export default function DoctorPeekDialog({
   }, [busyNow, onBusy]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
   const TitleEl = asCard ? CardTitle : Drawer.Title;
+  // The DR code, tap to copy: beside the name in a peek card, on the line below otherwise.
+  const codeEl = code ? (
+    onCopyCode ? (
+      <button
+        type="button"
+        onClick={onCopyCode}
+        aria-label={`Copy code ${code}`}
+        title="Copy code"
+        className="dpk-press inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent p-0 text-[12.5px] font-medium tabular-nums text-[#98a2b3]"
+      >
+        {code}
+        <Icon name="copy" size={12} />
+      </button>
+    ) : (
+      <span className="tabular-nums text-[12.5px] text-[#98a2b3]">{code}</span>
+    )
+  ) : null;
   const ContentEl = asCard ? "div" : Drawer.Content;
   const cityL = titleCase(city);
   // The coverage rows (department at HQ) deriveDoctor read from the row.
@@ -1003,24 +1021,38 @@ export default function DoctorPeekDialog({
         {/* HEADER — fades down from the speciality's colour. The design's own
             row: avatar, then the name over its pills, with the close button
             pinned to the top-right corner. */}
-        <div className={`relative flex-none border-b border-[#eef0f4] bg-white pb-3.5 pl-5 ${asCard ? "pr-5 pt-[56px]" : "pr-14 pt-3 md:pt-4"}`}>
+        <div className={`relative flex-none border-b border-[#eef0f4] bg-white pb-3.5 pl-5 ${asCard ? "pr-14 pt-4" : "pr-14 pt-3 md:pt-4"}`}>
           <div className="flex items-start gap-3.5">
-            <div
-              aria-hidden="true"
-              className="dpk-pop grid h-12 w-12 flex-none place-items-center rounded-full text-[16px] font-bold tracking-[.02em]"
-              style={{ background: hex.avatar, color: hex.text }}
-            >
-              {initials}
-            </div>
+            {/* As a peek card: no initials circle; the code sits beside the name (the user, 16 Dec 2026). */}
+            {asCard ? null : (
+              <div
+                aria-hidden="true"
+                className="dpk-pop grid h-12 w-12 flex-none place-items-center rounded-full text-[16px] font-bold tracking-[.02em]"
+                style={{ background: hex.avatar, color: hex.text }}
+              >
+                {initials}
+              </div>
+            )}
 
             {planFace ? (
               <div className="flex min-w-0 flex-1 flex-col gap-[5px] pt-0.5">
                 {/* Design B: the name, then speciality · HQ · code on one line. */}
-                <TitleEl
-                  render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
-                >
-                  {title}
-                </TitleEl>
+                {asCard ? (
+                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <TitleEl
+                      render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
+                    >
+                      {title}
+                    </TitleEl>
+                    {codeEl}
+                  </div>
+                ) : (
+                  <TitleEl
+                    render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
+                  >
+                    {title}
+                  </TitleEl>
+                )}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#5d6779]">
                   {speciality ? (
                     <span
@@ -1037,22 +1069,7 @@ export default function DoctorPeekDialog({
                     </span>
                   ) : null}
                   {hq ? <span className="whitespace-nowrap">{hq}</span> : null}
-                  {code ? (
-                    onCopyCode ? (
-                      <button
-                        type="button"
-                        onClick={onCopyCode}
-                        aria-label={`Copy code ${code}`}
-                        title="Copy code"
-                        className="dpk-press inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent p-0 text-[12.5px] font-medium tabular-nums text-[#7d8696]"
-                      >
-                        {code}
-                        <Icon name="copy" size={12} />
-                      </button>
-                    ) : (
-                      <span className="tabular-nums text-[#7d8696]">{code}</span>
-                    )
-                  ) : null}
+                  {asCard ? null : codeEl}
                 </div>
               </div>
             ) : (
@@ -1157,6 +1174,7 @@ export default function DoctorPeekDialog({
                 ) : null}
               </div>
             ) : null}
+            {authToken ? <DoctorHelpBar authToken={authToken} doctor={name} code={code} /> : null}
             {coverage.length ? (
               <>
                 <span className={`${PLAIN_LABEL} mt-1.5`}>Coverage</span>

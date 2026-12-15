@@ -23,6 +23,7 @@ import DoctorPeekCards from "./DoctorPeekCards";
 // The planner's own Doctor Visit plan form, loaded only when the + menu opens it.
 const DoctorPlannerVisit = dynamic(() => import("./DoctorPlannerVisit"), { ssr: false });
 import DoctorListDownload from "./DoctorListDownload";
+import { DoctorHelpCard } from "./DoctorHelp";
 import { ActionBar, planGroups, MapCapNote, MapStatus, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
 import { ALPHABET, CLINIC_MISSING, useAzList, useMapDoctors } from "./doctorAzList";
 import { useToast } from "./doctorToast";
@@ -244,6 +245,10 @@ const PHONE = "(max-width: 767px)";
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 // The design asks for at least this many doctors before letters are worth it.
 const AZ_MIN_ROWS = 20;
+// Doctor cards drawn at first, and added each time the list's end comes near.
+const REVEAL_STEP = 20;
+// The note above a sorted list ("Sorted the first 1,000 of …"): off.
+const SHOW_RANK_NOTE = false;
 
 /** Whether a media query matches, kept up to date. False while server-rendering. */
 function useMedia(query) {
@@ -1880,7 +1885,7 @@ export default function DoctorList({
   // more (ERP's count for the search and filters, when it has come).
   const lettersOn = LETTER_HEADERS && showLetterBar && azMode && isPhone && !mapOn && !rankOn && !tagsOn && (az.counts?.total ?? az.entries.length) >= AZ_MIN_ROWS;
 
-  const groups = useMemo(() => {
+  const allGroups = useMemo(() => {
     if (rankList) return [{ letter: "", entries: rankList }];
     if (rankOn) return [{ letter: "", entries: [] }];
     if (!azMode) return [{ letter: "", entries: rows.map((row, i) => ({ row, key: keys[i] })) }];
@@ -1894,7 +1899,26 @@ export default function DoctorList({
     });
     return out;
   }, [rankList, rankOn, azMode, lettersOn, az.entries, rows, keys]);
-  const shownCount = groups.reduce((n, g) => n + g.entries.length, 0);
+  const shownCount = allGroups.reduce((n, g) => n + g.entries.length, 0);
+
+  // Only the first REVEAL_STEP cards are drawn (and read their numbers); 20
+  // more each time the end of the list comes near (the user, 16 Dec 2026).
+  // A new list (search, filter, sort, team, button) starts again at 20.
+  const revealKey = `${azSession}|${rankOn ? 1 : 0}|${mapOn ? 1 : 0}|${allGroups[0]?.entries?.[0]?.key ?? ""}`;
+  const [reveal, setReveal] = useState({ key: revealKey, n: REVEAL_STEP });
+  const revealN = reveal.key === revealKey ? reveal.n : REVEAL_STEP;
+  const groups = useMemo(() => {
+    let left = revealN;
+    const out = [];
+    for (const g of allGroups) {
+      if (left <= 0) break;
+      out.push(g.entries.length <= left ? g : { ...g, entries: g.entries.slice(0, left) });
+      left -= g.entries.length;
+    }
+    return out.length ? out : [{ letter: "", entries: [] }];
+  }, [allGroups, revealN]);
+  const drawnCount = Math.min(shownCount, revealN);
+  const revealMore = useCallback(() => setReveal((r) => ({ key: revealKey, n: (r.key === revealKey ? r.n : REVEAL_STEP) + REVEAL_STEP })), [revealKey]);
 
   // --- Select & Inactivate (the design's Select mode; DoctorInactivate.jsx) ---
   const shownEntries = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
@@ -2128,11 +2152,13 @@ export default function DoctorList({
 
   // A to Z: the next page whenever the end of the list is on screen (or near).
   const azShown = azMode ? az.entries.length : 0;
+  // Cards already loaded but not drawn yet come first.
+  useLoadWhileEndShows(!mapOn && drawnCount < shownCount, endRef, revealMore, `${revealKey}|${drawnCount}|${shownCount}`);
   useLoadWhileEndShows(
-    azMode && !mapOn && !rankOn && !tagsOn && az.status === "ready" && azShown > 0 && !az.done && !az.failed,
+    azMode && !mapOn && !rankOn && !tagsOn && az.status === "ready" && azShown > 0 && drawnCount >= azShown && !az.done && !az.failed,
     endRef,
     az.loadMore,
-    `${azSession}|${azShown}|${az.busy ? 1 : 0}`,
+    `${azSession}|${azShown}|${az.busy ? 1 : 0}|${drawnCount}`,
   );
 
   const cols = Math.floor(Number(desktopColumns));
@@ -2266,6 +2292,10 @@ export default function DoctorList({
   const issueLabel = (k) => ISSUES.find((x) => x.key === k)?.label ?? k;
   const tagLabel = (k) => allTags(tagStore).find((x) => x.key === k)?.label ?? k;
   const sortLabel = (k) => SORTS.find((x) => x.key === k)?.label ?? k;
+  // The side panel on a BE's seat lists these specialities (one picked at a time).
+  const railSpecs = planChips
+    .filter((x) => (Number(x.count) || 0) > 0 || specPicked.includes(x.value))
+    .map((x) => ({ value: x.value, label: specOf(x.value) }));
   const setSpecs = (list) => {
     if (typeof applyFilterValues !== "function") return;
     const next = { ...(filterValues ?? {}) };
@@ -2335,8 +2365,10 @@ export default function DoctorList({
       options: planChips.map((x) => ({
         value: x.value,
         label: specOf(x.value),
-        n: x.allot != null ? `${formatCount(x.count)} / ${formatCount(x.allot)}` : formatCount(x.count),
-        sub: x.state === "flag" ? "Not in plan" : x.state === "over" ? "Over plan" : x.state === "low" || x.state === "zero" ? "Below plan" : null,
+        // Counts and the plan notes (Below / Over / Not in plan) are held back with
+        // the plan cards (doctorFeatures.js planCards; the user, 16 Dec 2026).
+        n: DOCTOR_FEATURES.planCards ? (x.allot != null ? `${formatCount(x.count)} / ${formatCount(x.allot)}` : formatCount(x.count)) : null,
+        sub: !DOCTOR_FEATURES.planCards ? null : x.state === "flag" ? "Not in plan" : x.state === "over" ? "Over plan" : x.state === "low" || x.state === "zero" ? "Below plan" : null,
         subTone: x.state === "flag" ? "#b42318" : x.state === "over" ? "#b45309" : "#6b7280",
       })),
     },
@@ -2505,13 +2537,14 @@ export default function DoctorList({
               gap={gapNow}
               onTapTile={tapTile}
               ring={ring}
-              flag={flagCount}
-              plan={planNow}
+              flag={DOCTOR_FEATURES.planCards ? flagCount : 0}
+              plan={DOCTOR_FEATURES.planCards ? planNow : null}
               planOn={planOnKey}
               onTapPlan={tapPlan}
               active={filtersOn ? null : activeNow}
+              help={authToken ? <DoctorHelpCard authToken={authToken} /> : null}
             >
-              {filtersOn ? null : chips}
+              {filtersOn || !DOCTOR_FEATURES.planCards ? null : chips}
             </ActionBar>
             ) : null
           }
@@ -2604,6 +2637,9 @@ export default function DoctorList({
         wide={railWide}
         head={mapAllowed ? <ViewToggle view={mapOn ? "map" : "list"} onView={pickView} /> : null}
         toolbar={filterRow}
+        specs={railSpecs}
+        specOn={specPicked.length === 1 ? String(specPicked[0]) : ""}
+        onSpec={(v) => setSpecs(v ? [v] : [])}
       >
       {mapOn ? (
         <div style={{ margin: "0 5px" }}>
@@ -2633,20 +2669,34 @@ export default function DoctorList({
       {rankWaiting && readingNote ? (
         <p role="status" style={{ margin: "10px 10px 2px", fontSize: 12.5, lineHeight: "17px", color: "#475467" }}>{readingNote}</p>
       ) : null}
-      {rankNote ? <p style={{ margin: "10px 10px 2px", fontSize: 12, lineHeight: "16px", color: "#6b7280" }}>{rankNote}</p> : null}
+      {/* "Sorted the first 1,000 of N doctors…": not shown (the user, 16 Dec 2026). */}
+      {SHOW_RANK_NOTE && rankNote ? <p style={{ margin: "10px 10px 2px", fontSize: 12, lineHeight: "16px", color: "#6b7280" }}>{rankNote}</p> : null}
       {!showSkeleton && !showError && countLine ? (
         // Stays at the top of the cards while they scroll (the user, 15 Dec 2026).
         <div style={{ position: "sticky", top: 0, zIndex: 5, margin: "0 0 2px", padding: "4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32, background: "#f3f4f6" }}>
           <p aria-live="polite" style={{ margin: 0, fontSize: 12, lineHeight: "16px", fontWeight: 600, color: "#475467" }}>{countLine}</p>
-          {/* Select all ticks every doctor shown (and starts Select mode); once all are ticked it reads Clear all. */}
+          {/* Select all ticks every doctor shown; Clear all shows as soon as any doctor is ticked. */}
           {selectOn ? (
-            <button
-              type="button"
-              onClick={sel.selectAll}
-              style={{ flex: "none", height: 32, padding: "0 4px", border: 0, background: "none", color: "#1a4fd6", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
-            >
-              {sel.allOn ? "Clear all" : "Select all"}
-            </button>
+            <span style={{ display: "flex", gap: 12, flex: "none" }}>
+              {!sel.allOn ? (
+                <button
+                  type="button"
+                  onClick={sel.selectAll}
+                  style={{ flex: "none", height: 32, padding: "0 4px", border: 0, background: "none", color: "#1a4fd6", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
+                >
+                  Select all
+                </button>
+              ) : null}
+              {sel.selecting && sel.count > 0 ? (
+                <button
+                  type="button"
+                  onClick={sel.clearAll}
+                  style={{ flex: "none", height: 32, padding: "0 4px", border: 0, background: "none", color: "#1a4fd6", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
+                >
+                  Clear all
+                </button>
+              ) : null}
+            </span>
           ) : null}
         </div>
       ) : null}

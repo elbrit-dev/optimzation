@@ -164,10 +164,15 @@ export async function readTeamStatusCounts({ erpUrl, authToken, root, base, scop
   const body = asks.map(([alias, f]) => `  ${alias}: ${root}(first: 1, filter: [${f.map(lit).join(", ")}]) { totalCount }`).join("\n");
   const data = await gql(conn, `query DoctorTeamStatus($a: [String], $p: [String], $v: [String]) {\n${body}\n}`, { a, p, v });
   const n = (k) => Number(data?.[k]?.totalCount) || 0;
+  // Doctor counts (each doctor once). The three never overlap, so All is their sum.
+  const toplan = n("toplan");
+  const planned = n("planned");
+  const visited = n("visited");
   return {
-    toplan: n("toplan"),
-    planned: n("planned"),
-    visited: n("visited"),
+    all: toplan + planned + visited,
+    toplan,
+    planned,
+    visited,
     bySeat: new Map(seats.filter(Boolean).map((seat, i) => [seat, n(`s${i}`)])),
   };
 }

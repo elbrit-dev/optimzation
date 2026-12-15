@@ -337,6 +337,9 @@ export function useSelection({ shown, fields, erpUrl, authToken, saveToErp, flas
     selecting,
     toggleSelecting,
     stop: reset,
+    // Ticked count and Clear all (untick everyone, back to the normal list).
+    count: n,
+    clearAll: reset,
     isPicked: (key) => picked.has(key),
     // key -> doctor, for the map's ticked pins and cards.
     picked,

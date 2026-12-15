@@ -94,6 +94,7 @@ export default function DoctorPeekCards({
       index={Math.max(0, idx)}
       onIndex={(i) => entries[i] && onId(entries[i].id)}
       onClose={() => onId(null)}
+      closeRight
       title={(e) => e.own.shownName || e.own.name || "Doctor"}
       hero={(e, me) =>
         me ? (

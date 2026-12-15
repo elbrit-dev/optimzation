@@ -18,6 +18,8 @@ import { useSyncExternalStore } from "react";
 import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
 
 export const STATUSES = [
+  // All = To plan + Planned + Visited: every doctor once, no status filter (the user, 16 Dec 2026).
+  { key: "all", label: "All" },
   { key: "toplan", label: "To plan" },
   { key: "planned", label: "Planned" },
   { key: "visited", label: "Visited" },
@@ -73,7 +75,7 @@ export function readMonthStatus({ erpUrl, authToken, employees, seat = "" }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const days = monthDays();
   const emp = Array.isArray(employees) ? [...new Set(employees.filter(Boolean))].sort() : null;
-  const key = `doctor-month-status-2|${days[0]}|${seat}|${emp ? emp.join(",") : "*"}`;
+  const key = `doctor-month-status-3|${days[0]}|${seat}|${emp ? emp.join(",") : "*"}`;
   return cached(conn, key, async () => {
     // First the app's server (pages/api/doctors/month-status.js): a manager's
     // own login can't read the visits of the people under them (ERP shares a
@@ -88,7 +90,11 @@ export function readMonthStatus({ erpUrl, authToken, employees, seat = "" }) {
         });
         if (res.ok) {
           const j = await res.json();
-          if (Array.isArray(j?.planned) && Array.isArray(j?.visited)) return { planned: new Set(j.planned), visited: new Set(j.visited) };
+          if (Array.isArray(j?.planned) && Array.isArray(j?.visited)) {
+            // One doctor, one status: a doctor visited this month is never also Planned.
+            const visited = new Set(j.visited);
+            return { planned: new Set(j.planned.filter((c) => !visited.has(c))), visited };
+          }
         }
       } catch {
         /* the login's own read below */
@@ -148,7 +154,7 @@ const names = (set) => (set && set.size ? [...set].sort() : NONE);
 
 /** The ERP clause for a status, or null while the month is still loading. */
 export function statusClause(status, sets) {
-  if (!sets || !status) return null;
+  if (!sets || !status || status === "all") return null;
   if (status === "visited") return { fieldname: "name", operator: "IN", values: names(sets.visited) };
   if (status === "planned") return { fieldname: "name", operator: "IN", values: names(sets.planned) };
   const done = new Set([...sets.planned, ...sets.visited]);

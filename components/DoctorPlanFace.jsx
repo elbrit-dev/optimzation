@@ -45,6 +45,32 @@ const SCROLL_CSS = `.dpf-x{display:flex;gap:5px;overflow-x:auto;overscroll-behav
  *   2026): one line "ROI 7.5x | Need None | Since 2.6y", then the issues and
  *   tags, then the visits with POB. The popup draws the name line itself.
  */
+/*
+ * A clinic's name alone for the card's chip: ERP's title often carries the
+ * whole address ("ANNAI MEDICAL CENTER B 3 CHERAN NAGAR COIMBATORE" ->
+ * "Annai Medical Center"). Up to the last facility word (Clinic, Hospital,
+ * Center...); else before a comma, a door number or "No", "Plot", "Opp"...;
+ * at most 4 words. The full title stays in the tooltip (the user, 16 Dec 2026).
+ */
+const KIND = /\b(clinics?|hospitals?|cent(?:er|re)|nursing\s+home|poly\s?clinic|healthcare|health\s+care|care|diagnostics?|labs?|laborator(?:y|ies)|medicals?|pharmacy|maternity|dispensary|institute|speciality|specialty|eye\s+care)\b/gi;
+function shortPlace(name) {
+  const s = String(name ?? "").replace(/\s+/g, " ").trim();
+  if (!s) return s;
+  let cut = s.split(/\s*[,;(|]\s*|\s+-\s+/)[0];
+  // Up to the last facility word ("Annai Medical Center", "Sri Ram Clinic").
+  let last = -1, m;
+  KIND.lastIndex = 0;
+  while ((m = KIND.exec(cut))) last = m.index + m[0].length;
+  if (last > 0) {
+    return cut.slice(0, last).trim();
+  }
+  // Else stop before a door number, "No", "#", "Door", "Plot", "Opp", "Near".
+  const stop = cut.search(/\s(?:\S*\d\S*|no\.?|#|door|plot|opp\.?|near|beside|behind)(?=\s|$)/i);
+  if (stop > 0) cut = cut.slice(0, stop);
+  const words = cut.split(" ");
+  return (words.length > 4 ? words.slice(0, 4).join(" ") : cut).trim();
+}
+
 export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = null, big = false, noPlaces = false, codeEl = null, peek = false, compact = false }) {
   const loading = metrics === undefined;
   const failed = metrics === "error";
@@ -220,7 +246,7 @@ export default function DoctorPlanFace({ info, metrics, ticked, foot, corner = n
               {clinics.map((c) => (
                 <span key={c.name} style={{ ...P.chip, ...P.place }} title={`${c.name} · ${c.kind}`}>
                   <Pin />
-                  {c.name}
+                  {shortPlace(c.name)}
                 </span>
               ))}
             </div>

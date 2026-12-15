@@ -98,7 +98,7 @@ function useRoom(frame, on, whole = false) {
   return box;
 }
 
-export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep, z = null }) {
+export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep, z = null, closeRight = false }) {
   const box = useRoom(frame, open, z != null);
   const roomW = box?.w || 390;
   const roomH = box?.h || 700;
@@ -737,9 +737,11 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
                         : 'h-14 border-b border-transparent px-2.5 pt-1',
                   )}
                 >
-                  <button type="button" tabIndex={me ? 0 : -1} aria-label="Close: back to the list" onClick={shut} className={peekBtn(look)}>
-                    <Icon name="chevron-down" size="var(--fs-14, 14px)" />
-                  </button>
+                  {closeRight ? null : (
+                    <button type="button" tabIndex={me ? 0 : -1} aria-label="Close: back to the list" onClick={shut} className={peekBtn(look)}>
+                      <Icon name="chevron-down" size="var(--fs-14, 14px)" />
+                    </button>
+                  )}
                   <span className={cx('flex min-w-0 flex-1 flex-col transition-opacity duration-200', look === 'glass' ? 'opacity-0' : 'opacity-100')}>
                     <span className={cx('truncate text-14 font-bold leading-5', look === 'dark' ? 'text-white' : 'text-heading')}>{title(e)}</span>
                     <span className={cx('text-11 leading-4 tabular-nums', look === 'dark' ? 'text-white/60' : 'text-ds-muted')}>
@@ -747,6 +749,12 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
                     </span>
                   </span>
                   <span className={cx('flex shrink-0 items-center gap-1.5', me ? 'pointer-events-auto' : '')}>{tools ? tools(e, me, look) : null}</span>
+                  {/* closeRight: the ⌄ sits at the right corner instead (Doctor page, 16 Dec 2026). */}
+                  {closeRight ? (
+                    <button type="button" tabIndex={me ? 0 : -1} aria-label="Close: back to the list" onClick={shut} className={peekBtn(look)}>
+                      <Icon name="chevron-down" size="var(--fs-14, 14px)" />
+                    </button>
+                  ) : null}
                 </div>
               );
             })()}

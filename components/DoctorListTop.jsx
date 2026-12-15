@@ -152,7 +152,7 @@ const TOP_CSS = `
 .dab-cards::-webkit-scrollbar{display:none}
 .dab-card{flex:none;width:210px;box-sizing:border-box;padding:7px 10px 3px;border:1px solid #e4e6f1;border-radius:12px;background:#fff}
 .dab-ch{display:block;margin-bottom:1px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6a7282}
-.dab-cd{display:block;margin:2px 0 4px;font-size:11px;line-height:1.35;color:#5d6779}
+.dab-cd{display:block;margin:2px 0 4px;font-size:11px;line-height:1.35;color:#5d6779;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .dab-pr{width:100%;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;min-height:30px;padding:0;border:0;background:none;font:inherit;color:#1e2a5a;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dab-pr+.dab-pr{border-top:1px solid #f0f1f5}
 .dab-pr>svg{flex:none;display:block;color:#6a7282}
@@ -477,7 +477,7 @@ export function ProgressTiles({ rows, gap, onTap }) {
  *            filtering the list ("" none); onTapPlan(kind)
  *   active   { label, onClear } -- a chip or a progress row filtering the list
  */
-export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, planOn = "", onTapPlan, active, children }) {
+export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, planOn = "", onTapPlan, active, help = null, children }) {
   const [open, setOpen] = React.useState(false);
   const pct = ring && ring.n > 0 ? Math.min(100, Math.round((ring.have / ring.n) * 100)) : null;
   const toggle = () => setOpen((o) => !o);
@@ -553,9 +553,10 @@ export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, p
       </div>
       {open ? (
         <div className="dab-body">
-          {rows ? (
+          {rows || help ? (
             <div role="group" aria-label="Doctor summary" className="dab-cards">
-              <ProfileCards rows={rows} gap={gap} onTap={onTapTile} />
+              {help}
+              {rows ? <ProfileCards rows={rows} gap={gap} onTap={onTapTile} /> : null}
               {plan ? <PlanCards plan={plan} on={planOn} onTap={onTapPlan} /> : null}
             </div>
           ) : plan ? (

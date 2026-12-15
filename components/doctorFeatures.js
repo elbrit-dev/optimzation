@@ -10,4 +10,5 @@ export const DOCTOR_FEATURES = {
   tagAction: false, // "Tag" in that menu
   inactivate: false, // "Inactivate" in that menu
   tagFilter: false, // the Tags tab in Filters and its "To confirm" chip (tag chips on cards still show)
+  planCards: false, // the Doctors bar's To remove / To add / Fine cards, their counts and the speciality chips in it (16 Dec 2026)
 };

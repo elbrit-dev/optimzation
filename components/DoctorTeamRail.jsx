@@ -33,7 +33,20 @@ const ROLE_TONE = {
 };
 const toneOf = (seat) => ROLE_TONE[roleOfSeat(seat)] ?? { bg: "#e4e7ec", ink: "#344054" };
 
-export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, children }) {
+/** A speciality's short name for its circle: GASTRO SURGEON -> GS, CARDIO -> CARD. */
+const shortSpec = (label) => {
+  const w = String(label ?? "").trim().toUpperCase().split(/[\s/&-]+/).filter(Boolean);
+  if (w.length > 1) return w.slice(0, 3).map((x) => x[0]).join("");
+  return (w[0] ?? "").slice(0, 4);
+};
+
+/*
+ * specs     [{ value, label }]: the specialities of the doctors in view; on a BE's
+ *           seat the panel lists them instead of people (the user, 16 Dec 2026)
+ * specOn    the one picked ("" = All); onSpec(value | "") picks it, as the
+ *           Filters panel's Speciality tab does, so it works with the buttons below.
+ */
+export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, specs = null, specOn = "", onSpec = null, children }) {
   const bodyRef = useRef(null);
   // The panel can be hidden: the ☰ button, or a swipe (left to right from the
   // left edge opens it; right to left on the panel closes it). Remembered.
@@ -153,6 +166,14 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
   );
 
   const kids = useMemo(() => (team && node != null ? team.children.get(node) ?? [] : []), [team, node]);
+  // Leaving a BE's seat (a manager going back up): its speciality pick goes too.
+  const wasBe = useRef(false);
+  useEffect(() => {
+    const be = Boolean(team && node && team.isBe(node));
+    if (wasBe.current && !be && specOn && typeof onSpec === "function") onSpec("");
+    wasBe.current = be;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team, node]);
   const path = useMemo(() => (team && node != null ? pathTo(team, node) : []), [team, node]);
   // The buttons need a seat: an admin's whole company is too big a month.
   const statusOn = Boolean(team && node);
@@ -212,6 +233,8 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
   const allTitle = !node || node === team.root ? (kids.length ? "All teams" : "My doctors") : kids.length ? `${first(node) ?? "Vacant"}'s team` : "All doctors";
   const allSub = kids.length ? `${bes} BE${bes === 1 ? "" : "s"}` : roleOfSeat(node) || "";
   const badge = (n) => (n != null && n > 0 ? <i className="dtr-n">{n > 999 ? `${Math.floor(n / 1000)}k` : n}</i> : null);
+  // On a BE's seat (BE seats only, the user): the specialities, not people.
+  const beSpecs = Boolean(node && team.isBe(node) && !kids.length && Array.isArray(specs) && typeof onSpec === "function");
 
   const allItem = (
     <button key={`all-${node}`} type="button" aria-pressed="true" className="dtr-it dtr-on" aria-label={`${allTitle}${data ? `, ${data.toplan} to plan` : ""}`}>
@@ -292,8 +315,36 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
         <div className="dtr-railbox" aria-hidden={railOpen ? undefined : true} inert={railOpen ? undefined : true}>
         <aside aria-label="Team members" className="dtr-rail">
           <div className="dtr-people">
-            {allItem}
-            {kids.map(person)}
+            {beSpecs ? (
+              <>
+                <button type="button" aria-pressed={!specOn} onClick={() => onSpec("")} className={`dtr-it${specOn ? "" : " dtr-on"}`} aria-label={`All specialities${data ? `, ${data.toplan} to plan` : ""}`}>
+                  <span className="dtr-av dtr-all" aria-hidden="true">
+                    All
+                    {badge(data?.toplan)}
+                  </span>
+                  <span className="dtr-tx">
+                    <b>All</b>
+                    <small>{`${specs.length} specialit${specs.length === 1 ? "y" : "ies"}`}</small>
+                  </span>
+                </button>
+                {specs.map((x) => {
+                  const on = specOn === x.value;
+                  return (
+                    <button key={x.value} type="button" aria-pressed={on} title={x.label} onClick={() => onSpec(on ? "" : x.value)} className={`dtr-it${on ? " dtr-on" : ""}`}>
+                      <span className="dtr-av dtr-sp" aria-hidden="true">{shortSpec(x.label)}</span>
+                      <span className="dtr-tx">
+                        <b>{x.label}</b>
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                {allItem}
+                {kids.map(person)}
+              </>
+            )}
           </div>
           <div className="dtr-status" role="group" aria-label="This month">
             {statusOn ? (
@@ -314,7 +365,7 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
                 );
               })
             ) : (
-              <p className="dtr-pick">Pick a team to see To plan, Planned and Visited</p>
+              <p className="dtr-pick">Pick a team to see All, To plan, Planned and Visited</p>
             )}
           </div>
         </aside>
@@ -461,6 +512,8 @@ const CSS = `
 .dtr-it:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
 .dtr-av{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#e4e7ec;color:#344054;font-size:11px;font-weight:700;letter-spacing:.02em}
 .dtr-av.dtr-all{background:transparent;color:#1e2a5a;font-size:13px;font-weight:800;width:auto;min-width:32px;height:24px}
+.dtr-av.dtr-sp{background:#eef1f8;color:#1e2a5a;font-size:9.5px;letter-spacing:0}
+.dtr-on .dtr-av.dtr-sp{background:#1e2a5a;color:#fff}
 .dtr-av.dtr-vac{background:#fff;border:1px dashed #c9ced8;color:#98a2b3}
 .dtr-n{position:absolute;top:-5px;right:-8px;min-width:17px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;border:1.5px solid #fff;background:#e5242b;color:#fff;font-style:normal;font-size:9px;font-weight:800;display:grid;place-items:center;font-variant-numeric:tabular-nums}
 .dtr-all .dtr-n{top:-7px;right:-12px}
@@ -473,6 +526,8 @@ const CSS = `
 .dtr-st:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
 .dtr-st-on{background:#fff;border-color:#d7def0;box-shadow:0 1px 3px rgba(16,24,40,.1)}
 .dtr-stn{min-width:24px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;display:grid;place-items:center;font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.dtr-st-all .dtr-stn{background:#eaecf0;color:#344054}
+.dtr-st-all.dtr-st-on .dtr-stn{background:#1e2a5a;color:#fff}
 .dtr-st-toplan .dtr-stn{background:#fde8e8;color:#c81e1e}
 .dtr-st-toplan.dtr-st-on .dtr-stn{background:#e5242b;color:#fff}
 .dtr-st-planned .dtr-stn{background:#e6ebff;color:#3538cd}

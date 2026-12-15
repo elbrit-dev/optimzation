@@ -345,6 +345,16 @@ export default function DoctorPlanVisit({ doctors, erpUrl, authToken, me, saveOn
                           <span style={S.why}>{r.state === "ok" ? String(r.planHq || cur.hq || "") : r.why}</span>
                         </span>
                         {r.flag ? <span style={S.flag}>{r.flag}</span> : null}
+                        {/* Take this doctor out of this plan; the last one out closes the sheet. */}
+                        <button
+                          type="button"
+                          disabled={saving}
+                          aria-label={`Remove ${d?.name || r.code}`}
+                          onClick={() => (left.length <= 1 ? onClose?.() : setLeft((l) => l.filter((x) => x.code !== r.code)))}
+                          style={{ flex: "none", width: 32, height: 32, margin: "-4px -6px -4px 0", border: 0, background: "none", color: "#98a2b3", cursor: saving ? "default" : "pointer", display: "grid", placeItems: "center" }}
+                        >
+                          <X size={16} />
+                        </button>
                       </li>
                     );
                   })}
