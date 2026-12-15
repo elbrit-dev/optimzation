@@ -100,14 +100,15 @@ export function Card({ title, extra, tags, value, valueColor, open = false, onTo
   );
 }
 
-/* A row inside a card; opens to `body` (its own level) in place. */
+/* A row inside a card; opens to `body` (its own level) in place, or with
+   chevron 'more' shows an arrow and `onToggle` opens a peek instead. */
 export function Fold({ title, badge, value, valueColor, open = false, onToggle, chevron = true, below, body, tone }) {
   const top = (
     <span className={ui.childTop}>
       <span className={ui.childName} title={typeof title === 'string' ? title : undefined}>{title}</span>
       {badge}
       {value != null && <b className={ui.childValue} style={valueColor ? { color: valueColor } : undefined}>{value}</b>}
-      {onToggle && chevron && <Chevron open={open} />}
+      {onToggle && chevron && (chevron === 'more' ? <span className={ui.moreIcon}><Arrow /></span> : <Chevron open={open} />)}
     </span>
   );
   if (!onToggle) {
@@ -115,8 +116,8 @@ export function Fold({ title, badge, value, valueColor, open = false, onToggle, 
   }
   return (
     <div className={ui.fold} data-open={open ? '1' : '0'}>
-      <button type="button" className={ui.childRow} data-tone={tone || undefined} aria-expanded={open} onClick={onToggle}>{top}{below}</button>
-      {open && <div className={ui.foldBody} data-drill="fold-body">{body}</div>}
+      <button type="button" className={ui.childRow} data-tone={tone || undefined} aria-expanded={chevron === 'more' ? undefined : open} aria-haspopup={chevron === 'more' ? 'dialog' : undefined} onClick={onToggle}>{top}{below}</button>
+      {open && chevron !== 'more' && <div className={ui.foldBody} data-drill="fold-body">{body}</div>}
     </div>
   );
 }

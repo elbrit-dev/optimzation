@@ -1,7 +1,6 @@
 /* Primary's cards and summary (15 Dec 2026), built from the drill layout's
-   parts. Every card and row opens in place, one level at a time, right down
-   to the items: Team > HQ > Customer > Bill > Items. The side bar is how you
-   move to a level's own page. */
+   parts. A card opens one level in place; a row in it opens a peek with a
+   button to that row's page. The side bar also moves between pages. */
 
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Callout, Card, Chevron, Dot, Fold, FoldList, Muted, Notice, Peek, Progress, Retry, Skeleton, Stats, Status, SummaryPanel, useAsync, useDrillContext, useSubPage } from '../drill';
@@ -239,11 +238,11 @@ export function GapCallout({ gap, levelId, onPick }) {
 
 /* ---- cards ---- */
 
-/* A card's tap opens its details in a Peek -- a sheet on a phone, a popup on
-   a desktop -- with a button to open that level's page (the user, 15 Dec 2026).
-   The side bar still moves between pages; nothing opens in place. */
-
-const KIND = { teams: 'Team', hqs: 'HQ', customers: 'Customer' };
+/* A card opens ONE level in place; a row inside it opens that row's details
+   in a Peek -- a sheet on a phone, a popup on a desktop -- with a button to
+   open the row's own page (the user, 15 Dec 2026): home Team > HQ rows; a
+   team's page HQ > customer rows; an HQ's page Customer > bill rows; a
+   customer's page Bill > its items. */
 
 /* The figures every peek opens with: the bar, the stats, the month's chart
    and the credit-note / offer split. */
@@ -291,146 +290,171 @@ const PeekSection = ({ title, count, children }) => (
     {children}
   </section>
 );
+const lastBillOf = (days) => {
+  const hits = (days || []).filter((d) => d.inc || d.gross || d.ret);
+  const d = hits.length ? hits[hits.length - 1].date : '';
+  return d.length === 10 ? d : '';
+};
+const byDateDesc = (a, b) => String(b.date).localeCompare(String(a.date));
 
-/* A team or an HQ. Its peek lists a team's HQs or an HQ's customers. */
+/* A team or an HQ: a team opens to its HQs, an HQ to its customers. */
 export function UnitCard({ kid, ctx }) {
   const { pace } = ctx.env;
   const levelId = ctx.level.id;
   const f = kid.f, r = ratio(f), s = statusOf(f, pace);
   const g = growthOf(f.inc, ctx.data?.cmp?.by?.[kid.name]);
-  const name = levelId === 'teams' ? shortTeam(kid.name) : kid.name;
+  const hqPath = useMemo(() => (levelId === 'hqs' ? [ctx.path[0], kid.name] : null), [levelId, ctx.path, kid.name]);
+  const hqPage = useSubPage(ctx, ctx.open ? hqPath : null);
+  return (
+    <Card
+      open={ctx.open}
+      onToggle={ctx.toggle}
+      title={levelId === 'teams' ? shortTeam(kid.name) : kid.name}
+      extra={levelId === 'teams' && kid.subs.length > 0 ? <small className={sty.count}>{kid.subs.length} HQ</small> : null}
+      tags={<>{ctx.x?.gap?.names.has(kid.name) && <span className={sty.gapTag}>Gap</span>}<Growth g={g} /><Dot s={s} /></>}
+      value={f.target ? pctText(r) : short(f.inc)}
+      valueColor={r != null && r < 0 ? RED : undefined}
+      below={<>{f.target > 0 && <Progress value={r} mark={mark(pace)} thin />}<MiniFigs f={f} inc /><MonthStrip days={kid.days} /></>}
+      body={levelId === 'teams' ? (
+        kid.subs.length ? (
+          <FoldList>
+            {kid.subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((h) => (
+              <HqRow key={h.name} h={h} team={kid.name} ctx={ctx} g={growthOf(h.f.inc, ctx.data?.cmp?.by?.[`${kid.name}|${h.name}`])} />
+            ))}
+          </FoldList>
+        ) : <Muted>No HQs</Muted>
+      ) : (
+        <CustomerRows entry={hqPage} onRetry={() => ctx.need(hqPath, true)} ctx={ctx} at={hqPath} />
+      )}
+    />
+  );
+}
+
+/* An HQ inside a team card: its tap opens the HQ's peek. */
+function HqRow({ h, g, team, ctx }) {
+  const { pace } = ctx.env;
+  const [open, setOpen] = useState(false);
+  const hr = ratio(h.f), s = statusOf(h.f, pace);
   return (
     <>
-      <Card
-        open={ctx.open}
-        onToggle={ctx.toggle}
+      <Fold
+        title={h.name}
+        badge={<SubGrowth g={g} />}
+        value={h.f.target ? pctText(hr) : short(h.f.inc)}
+        valueColor={hr != null && hr < 0 ? RED : undefined}
+        below={<>{h.f.target > 0 && <Progress value={hr} mark={mark(pace)} thin />}<MiniFigs f={h.f} /></>}
         chevron="more"
-        title={name}
-        extra={levelId === 'teams' && kid.subs.length > 0 ? <small className={sty.count}>{kid.subs.length} HQ</small> : null}
-        tags={<>{ctx.x?.gap?.names.has(kid.name) && <span className={sty.gapTag}>Gap</span>}<Growth g={g} /><Dot s={s} /></>}
-        value={f.target ? pctText(r) : short(f.inc)}
-        valueColor={r != null && r < 0 ? RED : undefined}
-        below={<>{f.target > 0 && <Progress value={r} mark={mark(pace)} thin />}<MiniFigs f={f} inc /><MonthStrip days={kid.days} /></>}
+        onToggle={() => setOpen(true)}
       />
       <Peek
-        open={ctx.open}
-        onClose={ctx.toggle}
-        kicker={KIND[levelId]}
-        title={name}
+        open={open}
+        onClose={() => setOpen(false)}
+        kicker="HQ"
+        title={h.name}
         tint={s?.c}
-        pills={<><b className={sty.peekAmt} style={{ color: neg(f.inc) }}>{f.target ? pctText(r) : short(f.inc)}</b>{f.target > 0 && <span className={sty.peekOf}>{short(f.inc)} of {short(f.target)}</span>}<Status s={s} /><Growth g={g} label={ctx.data?.cmp?.label} /></>}
-        action={{ label: levelId === 'teams' ? `Open ${name}` : 'Open HQ page', onClick: () => ctx.go([...ctx.path, kid.name]) }}
+        pills={<><b className={sty.peekAmt} style={{ color: neg(h.f.inc) }}>{h.f.target ? pctText(hr) : short(h.f.inc)}</b>{h.f.target > 0 && <span className={sty.peekOf}>{short(h.f.inc)} of {short(h.f.target)}</span>}<Status s={s} /><Growth g={g} label={ctx.data?.cmp?.label} /></>}
+        action={{ label: 'Open HQ page', onClick: () => ctx.go([team, h.name]) }}
       >
-        <PeekFigures f={f} days={kid.days} pace={pace} />
-        {levelId === 'teams' ? <TeamHqs kid={kid} ctx={ctx} pace={pace} /> : <HqCustomers kid={kid} ctx={ctx} />}
+        <HqPeekBody f={h.f} team={team} hq={h.name} ctx={ctx} />
       </Peek>
     </>
   );
 }
 
-function TeamHqs({ kid, ctx, pace }) {
-  if (!kid.subs.length) return <Muted>No HQs</Muted>;
-  return (
-    <PeekSection title="HQs" count={kid.subs.length}>
-      <FoldList>
-        {kid.subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((h) => (
-          <HqRow key={h.name} h={h} pace={pace} g={growthOf(h.f.inc, ctx.data?.cmp?.by?.[`${kid.name}|${h.name}`])} />
-        ))}
-      </FoldList>
-    </PeekSection>
-  );
-}
-
 /* Read only when the peek is open (Peek draws its body only then). */
-function HqCustomers({ kid, ctx }) {
-  const hqPath = useMemo(() => [ctx.path[0], kid.name], [ctx.path, kid.name]);
+function HqPeekBody({ f, team, hq, ctx }) {
+  const hqPath = useMemo(() => [team, hq], [team, hq]);
   const entry = useSubPage(ctx, hqPath);
   return (
-    <PeekSection title="Customers" count={entry?.data?.kids?.length}>
-      <CustomerRows entry={entry} onRetry={() => ctx.need(hqPath, true)} />
-    </PeekSection>
+    <>
+      <PeekFigures f={f} days={entry?.data?.days} pace={ctx.env.pace} />
+      <PeekSection title="Customers" count={entry?.data?.kids?.length}>
+        <CustomerRows entry={entry} onRetry={() => ctx.need(hqPath, true)} />
+      </PeekSection>
+    </>
   );
 }
 
-/* An HQ inside a team's peek: figures only. */
-function HqRow({ h, g, pace }) {
-  const hr = ratio(h.f);
-  return (
-    <Fold
-      title={h.name}
-      badge={<SubGrowth g={g} />}
-      value={h.f.target ? pctText(hr) : short(h.f.inc)}
-      valueColor={hr != null && hr < 0 ? RED : undefined}
-      below={<>{h.f.target > 0 && <Progress value={hr} mark={mark(pace)} thin />}<MiniFigs f={h.f} /></>}
-    />
-  );
-}
-
-/* An HQ's customers: billed ones by amount, then the not-billed. Figures only. */
-function CustomerRows({ entry, onRetry }) {
+/* An HQ's customers: billed ones by amount, then the not-billed. With `at`
+   (the HQ's path) a billed row opens the customer's peek; inside a peek
+   (no `at`) rows are figures only. */
+function CustomerRows({ entry, onRetry, ctx, at }) {
   if (!entry || (entry.status === 'loading' && !entry.data)) return <Skeleton lines={3} />;
   if (entry.status === 'error' && !entry.data) return <Retry onClick={onRetry} />;
   const kids = (entry.data?.kids || []).slice().sort((a, b) => (a.notBilled - b.notBilled) || (a.notBilled ? (b.avg || 0) - (a.avg || 0) : b.f.inc - a.f.inc));
   if (!kids.length) return <Muted>No customers</Muted>;
   return (
     <FoldList>
-      {kids.map((c) => <CustRow key={c.name} c={c} g={c.notBilled ? null : growthOf(c.f.inc, entry.data?.cmp?.by?.[c.name])} />)}
+      {kids.map((c) => (
+        <CustRow key={c.name} c={c} g={c.notBilled ? null : growthOf(c.f.inc, entry.data?.cmp?.by?.[c.name])}
+          ctx={at ? ctx : null} path={at ? [...at, c.name] : null} cmpLabel={entry.data?.cmp?.label} />
+      ))}
     </FoldList>
   );
 }
 
-function CustRow({ c, g }) {
-  return c.notBilled ? (
-    <Fold title={c.name} value="Not billed" valueColor={RED} tone="warn"
-      below={<small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small>} />
-  ) : (
-    <Fold title={c.name} badge={<SubGrowth g={g} />} value={short(c.f.inc)} valueColor={neg(c.f.inc)}
-      below={<MiniFigs f={c.f} bills={c.bills.length} />} />
-  );
-}
-
-/* A customer on its HQ's page: its peek lists its bills; a not-billed one
-   doesn't open. */
-export function CustomerCard({ kid, ctx }) {
-  const f = kid.f;
-  const g = kid.notBilled ? null : growthOf(f.inc, ctx.data?.cmp?.by?.[kid.name]);
-  const billedDays = kid.days.filter((d) => d.inc || d.gross || d.ret);
-  const last = billedDays.length ? billedDays[billedDays.length - 1].date : '';
+function CustRow({ c, g, ctx, path, cmpLabel }) {
+  const [open, setOpen] = useState(false);
+  if (c.notBilled) {
+    return (
+      <Fold title={c.name} value="Not billed" valueColor={RED} tone="warn"
+        below={<small className={sty.custMeta}>{notBilledLine(c)}{c.avg > 0 ? ` · ~${short(c.avg)}/mo` : ''}</small>} />
+    );
+  }
+  const last = lastBillOf(c.days);
   return (
     <>
-      <Card
-        open={ctx.open && !kid.notBilled}
-        onToggle={kid.notBilled ? undefined : ctx.toggle}
-        chevron="more"
-        tone={kid.notBilled ? 'warn' : undefined}
-        title={kid.name}
-        tags={<Growth g={g} />}
-        value={kid.notBilled ? 'Not billed' : short(f.inc)}
-        valueColor={kid.notBilled || f.inc < 0 ? RED : undefined}
-        below={kid.notBilled ? (
-          <span className={sty.nbRow}>
-            <span className={sty.cardSub}>{notBilledLine(kid)}</span>
-            {kid.avg > 0 && <span className={sty.cardSub}>~{short(kid.avg)}/mo</span>}
-          </span>
-        ) : <><MiniFigs f={f} bills={kid.bills.length} last={last && last.length === 10 ? fullDay(last) : ''} /><MonthStrip days={kid.days} /></>}
-      />
-      {!kid.notBilled && (
+      <Fold title={c.name} badge={<SubGrowth g={g} />} value={short(c.f.inc)} valueColor={neg(c.f.inc)}
+        below={<MiniFigs f={c.f} bills={c.bills.length} />}
+        chevron={ctx ? 'more' : undefined} onToggle={ctx ? () => setOpen(true) : undefined} />
+      {ctx && (
         <Peek
-          open={ctx.open}
-          onClose={ctx.toggle}
+          open={open}
+          onClose={() => setOpen(false)}
           kicker="Customer"
-          title={kid.name}
-          tint={f.inc < 0 ? RED : '#2563eb'}
-          pills={<><b className={sty.peekAmt} style={{ color: neg(f.inc) }}>{short(f.inc)}</b>{last && last.length === 10 && <span className={sty.peekOf}>Last bill {fullDay(last)}</span>}<Growth g={g} label={ctx.data?.cmp?.label} /></>}
-          action={{ label: 'Open customer page', onClick: () => ctx.go([...ctx.path, kid.name]) }}
+          title={c.name}
+          tint={c.f.inc < 0 ? RED : '#2563eb'}
+          pills={<><b className={sty.peekAmt} style={{ color: neg(c.f.inc) }}>{short(c.f.inc)}</b>{last && <span className={sty.peekOf}>Last bill {fullDay(last)}</span>}<Growth g={g} label={cmpLabel} /></>}
+          action={{ label: 'Open customer page', onClick: () => ctx.go(path) }}
         >
-          <PeekFigures f={f} days={kid.days} pace={ctx.env.pace} target={false} extra={[{ k: 'Bills', v: String(kid.bills.length) }]} />
-          <PeekSection title="Bills" count={kid.bills.length}>
-            <div className={sty.bills}>{kid.bills.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map((b) => <BillRow key={b.id} bill={b} date={b.date} flat />)}</div>
+          <PeekFigures f={c.f} days={c.days} pace={ctx.env.pace} target={false} extra={[{ k: 'Bills', v: String(c.bills.length) }]} />
+          <PeekSection title="Bills" count={c.bills.length}>
+            <div className={sty.bills}>{c.bills.slice().sort(byDateDesc).map((b) => <BillRow key={b.id} bill={b} date={b.date} flat />)}</div>
           </PeekSection>
         </Peek>
       )}
     </>
+  );
+}
+
+/* A customer on its HQ's page: opens to its bills, each of which opens its
+   items in a peek; a not-billed one doesn't open. */
+export function CustomerCard({ kid, ctx }) {
+  const f = kid.f;
+  const g = kid.notBilled ? null : growthOf(f.inc, ctx.data?.cmp?.by?.[kid.name]);
+  const last = lastBillOf(kid.days);
+  const custPath = useMemo(() => [...ctx.path, kid.name], [ctx.path, kid.name]);
+  return (
+    <Card
+      open={ctx.open && !kid.notBilled}
+      onToggle={kid.notBilled ? undefined : ctx.toggle}
+      tone={kid.notBilled ? 'warn' : undefined}
+      title={kid.name}
+      tags={<Growth g={g} />}
+      value={kid.notBilled ? 'Not billed' : short(f.inc)}
+      valueColor={kid.notBilled || f.inc < 0 ? RED : undefined}
+      below={kid.notBilled ? (
+        <span className={sty.nbRow}>
+          <span className={sty.cardSub}>{notBilledLine(kid)}</span>
+          {kid.avg > 0 && <span className={sty.cardSub}>~{short(kid.avg)}/mo</span>}
+        </span>
+      ) : <><MiniFigs f={f} bills={kid.bills.length} last={last ? fullDay(last) : ''} /><MonthStrip days={kid.days} /></>}
+      body={kid.notBilled ? null : (
+        <div className={sty.bills}>
+          {kid.bills.slice().sort(byDateDesc).map((b) => <BillRow key={b.id} bill={b} date={b.date} range={ctx.env.range} path={custPath} customer={kid.name} />)}
+        </div>
+      )}
+    />
   );
 }
 
@@ -497,10 +521,11 @@ function BillItems({ load, cn }) {
   );
 }
 
-/* One bill (or credit note). On a customer's page its tap opens a peek with
-   its items (`open` / `onToggle` from the page, so a side-bar tap opens it
-   too); `flat` = a plain row in a list (no arrow, doesn't open). */
-export function BillRow({ bill, date, range, path, flat = false, open: openIn, onToggle }) {
+/* One bill (or credit note). Inside a customer card its tap opens a peek
+   with its items; on a customer's page (`inline`, with `open` / `onToggle`
+   from the page so a side-bar tap opens it too) it opens its items in place;
+   `flat` = a plain row in a peek's list (doesn't open). */
+export function BillRow({ bill, date, range, path, customer, flat = false, inline = false, open: openIn, onToggle }) {
   const [openOwn, setOpenOwn] = useState(false);
   const open = onToggle ? !!openIn : openOwn;
   const toggle = onToggle || (() => setOpenOwn((x) => !x));
@@ -509,8 +534,14 @@ export function BillRow({ bill, date, range, path, flat = false, open: openIn, o
   const d = date && String(date).length === 10 ? new Date(`${date}T00:00:00`) : null;
   const Tag = flat ? 'div' : 'button';
   return (
-    <div className={sty.bill}>
-      <Tag type={flat ? undefined : 'button'} className={sty.billHead} aria-haspopup={flat ? undefined : 'dialog'} onClick={flat ? undefined : toggle}>
+    <div className={sty.bill} data-open={inline && open ? '1' : '0'}>
+      <Tag
+        type={flat ? undefined : 'button'}
+        className={sty.billHead}
+        aria-expanded={inline ? open : undefined}
+        aria-haspopup={!flat && !inline ? 'dialog' : undefined}
+        onClick={flat ? undefined : toggle}
+      >
         {d ? (
           <span className={sty.dateTile} data-cn={cn ? '1' : '0'}>
             <b>{d.getDate()}</b><small>{d.toLocaleDateString('en-IN', { month: 'short' })}</small>
@@ -518,16 +549,18 @@ export function BillRow({ bill, date, range, path, flat = false, open: openIn, o
         ) : <span className={sty.billDot} data-cn={cn ? '1' : '0'} aria-hidden="true" />}
         <span className={sty.billId}>{bill.id}<small>{cn ? 'Credit note' : 'Invoice'}</small></span>
         <b className={sty.billAmt} style={bill.f.inc < 0 ? { color: RED } : undefined}>{short(bill.f.inc)}</b>
-        {!flat && <span className={sty.billArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
+        {inline && <Chevron open={open} />}
+        {!flat && !inline && <span className={sty.billArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
       </Tag>
-      {!flat && (
+      {inline && open && <div className={sty.billBody}><BillItems load={load} cn={cn} /></div>}
+      {!flat && !inline && (
         <Peek
           open={open}
           onClose={toggle}
           kicker={cn ? 'Credit note' : 'Invoice'}
           title={bill.id}
           tint={cn ? RED : '#2563eb'}
-          pills={<><b className={sty.peekAmt} style={{ color: neg(bill.f.inc) }}>{short(bill.f.inc)}</b>{d && <span className={sty.peekOf}>{fullDay(date)}</span>}{path?.[2] && <span className={sty.peekOf}>{path[2]}</span>}</>}
+          pills={<><b className={sty.peekAmt} style={{ color: neg(bill.f.inc) }}>{short(bill.f.inc)}</b>{d && <span className={sty.peekOf}>{fullDay(date)}</span>}{customer && <span className={sty.peekOf}>{customer}</span>}</>}
         >
           <BillItems load={load} cn={cn} />
         </Peek>

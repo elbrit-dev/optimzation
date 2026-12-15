@@ -142,7 +142,7 @@ export const LEVELS = [
       ['new', 'Newest first', (a, b) => String(b.date).localeCompare(String(a.date))],
       ['high', 'Highest first', (a, b) => b.f.inc - a.f.inc],
     ],
-    card: (kid, ctx) => <BillRow bill={{ id: kid.name, f: kid.f }} date={kid.date} range={ctx.env.range} path={ctx.path} open={ctx.open} onToggle={ctx.toggle} />,
+    card: (kid, ctx) => <BillRow bill={{ id: kid.name, f: kid.f }} date={kid.date} range={ctx.env.range} path={ctx.path} inline open={ctx.open} onToggle={ctx.toggle} />,
     empty: (ctx) => (pickedNotBilled(ctx) ? null : NO_SALES),
   },
 ];
