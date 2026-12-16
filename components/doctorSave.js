@@ -764,7 +764,10 @@ export async function fetchCardPhoto(creds, path) {
 export async function findDoctorCard(creds, code) {
   if (!isBound(creds) || !code) return null;
   const q = new URLSearchParams({
-    fields: JSON.stringify(["name", "status", "card_image"]),
+    fields: JSON.stringify([
+      "name", "status", "card_image", "speciality", "detected_speciality", "degree", "detected_degree",
+      "old_speciality", "remarks", "captured_by", "creation",
+    ]),
     filters: JSON.stringify([
       ["doctor", "=", String(code)],
       ["source_type", "=", "Visiting card"],

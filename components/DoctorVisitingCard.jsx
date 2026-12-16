@@ -292,6 +292,117 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
   );
 }
 
+// A Specialty code as words, any case ("Endo" / "ENDO" -> Endocrinology).
+const specWords = (c) => {
+  const k = String(c || "").trim();
+  if (!k) return "";
+  const hit = SPECS.find(([code]) => code.toLowerCase() === k.toLowerCase());
+  return hit ? hit[1] : k;
+};
+
+/**
+ * A saved card, read-only (the user, 16 Dec 2026): the same details as the
+ * save screen - photo, name on the card, speciality, degree - with what the
+ * card said when the rep changed it, the speciality before, who saved it.
+ * "Raise help" opens the Help drawer (onHelp) when something is wrong.
+ * `rec`: the Visiting Cards record (or null while it loads / if unreadable).
+ */
+export function VisitingCardView({ doctorName, photoUrl, rec, onHelp, onClose, container }) {
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Escape" || big) return;
+      e.stopPropagation();
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose, big]);
+  if (typeof document === "undefined") return null;
+  const cardName = (String(rec?.remarks || "").match(/Name on the card: (.*?) \(matched\)/) || [])[1] || "";
+  const spec = specWords(rec?.speciality);
+  const seenSpec = specWords(rec?.detected_speciality);
+  const before = specWords(rec?.old_speciality);
+  const degree = String(rec?.degree || "").trim();
+  const seenDegree = String(rec?.detected_degree || "").trim();
+  const when = rec?.creation ? new Date(String(rec.creation).replace(" ", "T")) : null;
+  const whenL = when && !Number.isNaN(when.getTime()) ? when.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const row = (label, value, note) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2, padding: "10px 12px", borderTop: "1px solid #f2f4f7" }}>
+      <span style={{ fontSize: 11.5, fontWeight: 600, color: "#6a7282" }}>{label}</span>
+      <span style={{ fontSize: 14, fontWeight: 600, color: "#1e2a5a" }}>{value || <span style={{ color: "#98a2b3", fontWeight: 500 }}>Not on the card</span>}</span>
+      {note ? <span style={{ fontSize: 11.5, color: "#b54708" }}>{note}</span> : null}
+    </div>
+  );
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Saved visiting card"
+      className="dpk-fade"
+      style={{ position: "fixed", inset: 0, zIndex: 2147483001, display: "flex", alignItems: "flex-end", justifyContent: "center", background: "rgba(17,24,39,.45)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div style={{ width: "100%", maxWidth: 480, maxHeight: "90dvh", overflowY: "auto", boxSizing: "border-box", padding: "18px 16px calc(16px + env(safe-area-inset-bottom))", borderRadius: "18px 18px 0 0", background: "#fff", display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#1e2a5a" }}>Visiting card</div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: 12.5, fontWeight: 600, color: "#15803d" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+              Saved{rec?.status && rec.status !== "Applied" ? ` · ${rec.status}` : ""}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#6a7282", marginTop: 2 }}>{doctorName}</div>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} style={{ border: 0, background: "none", fontSize: 22, lineHeight: 1, color: "#667085", cursor: "pointer", padding: 4 }}>
+            ×
+          </button>
+        </div>
+        {photoUrl ? (
+          <button
+            type="button"
+            onClick={() => setBig(true)}
+            aria-label="View the card big"
+            style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", borderRadius: 12, overflow: "hidden", boxShadow: "0 0 0 1px rgba(30,42,90,.1)" }}
+          >
+            <img src={photoUrl} alt="The visiting card" style={{ display: "block", width: "100%", maxHeight: 220, objectFit: "contain", background: "#f7f8fb" }} />
+          </button>
+        ) : (
+          <div style={{ padding: 16, borderRadius: 12, background: "#f7f8fb", color: "#6a7282", fontSize: 13, textAlign: "center" }}>The card&rsquo;s photo couldn&rsquo;t be opened.</div>
+        )}
+        {rec ? (
+          <div style={{ border: "1px solid #e4e7ec", borderRadius: 12, overflow: "hidden" }}>
+            <div style={{ marginTop: -1 }}>{row("Name on the card", cardName || doctorName)}</div>
+            {row(
+              "Speciality",
+              spec,
+              seenSpec !== spec ? `Card said ${seenSpec || "nothing"}; changed by the rep` : before && before !== spec ? `Was ${before} before this card` : "",
+            )}
+            {row("Degree", degree, seenDegree !== degree ? `Card said ${seenDegree || "nothing"}; changed by the rep` : "")}
+            {row("Saved", whenL ? `${whenL}${rec.captured_by ? ` · ${String(rec.captured_by).split("@")[0]}` : ""}` : "")}
+          </div>
+        ) : (
+          <div style={{ fontSize: 12.5, color: "#6a7282" }}>Loading the card&rsquo;s details…</div>
+        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "#f9fafb", border: "1px solid #e4e7ec" }}>
+          <span style={{ flex: 1, fontSize: 12.5, color: "#344054" }}>Something wrong on this card?</span>
+          <button
+            type="button"
+            onClick={onHelp}
+            style={{ flex: "none", height: 32, padding: "0 12px", border: "1px solid #1e2a5a", borderRadius: 8, background: "#fff", color: "#1e2a5a", font: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer" }}
+          >
+            Raise help
+          </button>
+        </div>
+      </div>
+      {big && photoUrl ? <CardViewer card={{ url: photoUrl, name: "Visiting card" }} onClose={() => setBig(false)} container={container} /> : null}
+    </div>,
+    container || document.body,
+  );
+}
+
 const cards = new Map();
 const keyOf = (creds, code) => `${creds?.erpUrl ?? ""}|${creds?.authToken ?? ""}|${code}`;
 

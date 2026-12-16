@@ -18,7 +18,7 @@ import { markVerified } from "./doctorVerified";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
 import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Upload } from "lucide-react";
-import { CardViewer, VisitingCardConfirm, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
+import { VisitingCardConfirm, VisitingCardView, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -876,7 +876,7 @@ export default function DoctorPeekDialog({
     } catch {
       file = f.file || null;
     }
-    setVcHelp({ text: `Visiting card couldn't be saved for ${vcName}${code ? ` (${code})` : ""}.\n${f.why}\n`, file });
+    setVcHelp({ text: "", file, placeholder: "What's wrong?", context: `Visiting card not saved: ${f.why}` });
   };
   const pickVcard = (file) => {
     if (!file || !String(file.type || "").startsWith("image/")) return;
@@ -941,20 +941,49 @@ export default function DoctorPeekDialog({
   // the clinic / hospital drawer (the user, 16 Dec 2026); one card per doctor.
   const vcDoneLabel = vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : /appl/i.test(vcSent.status) ? "Card saved" : "Card sent") : vcard ? "Card added" : "";
   const vcBusy = vcRead?.status === "reading" || Boolean(vcCheck);
-  // View: the photo taken here, else the one saved in ERP (private file).
-  const [vcView, setVcView] = useState(null); // { url, name }
+  // View (the user, 16 Dec 2026): the saved card read-only, as on the save
+  // screen, with Raise help. The record is read fresh from ERP; the photo is
+  // the one taken here, else ERP's (private file, via the app's file route).
+  const [vcView, setVcView] = useState(null); // { url, rec }
   const [vcViewBusy, setVcViewBusy] = useState(false);
   const viewVcard = () => {
-    if (vcard) return setVcView(vcard);
-    if (!vcSent?.image) return flash("The card's photo isn't saved.", "error");
     setVcViewBusy(true);
     import("./doctorSave")
-      .then(({ fetchCardPhoto }) => fetchCardPhoto({ erpUrl, authToken }, vcSent.image))
-      .then((url) => {
-        setVcViewBusy(false);
-        if (url) setVcView({ url, name: "Visiting card" });
-        else flash("Couldn't open the card's photo.", "error");
-      });
+      .then(async ({ findDoctorCard, fetchCardPhoto }) => {
+        const rec = await findDoctorCard({ erpUrl, authToken }, code);
+        const url = vcard?.url || (rec?.card_image ? await fetchCardPhoto({ erpUrl, authToken }, rec.card_image) : "");
+        return { rec, url };
+      })
+      .then(
+        ({ rec, url }) => {
+          setVcViewBusy(false);
+          if (!rec && !url) return flash("Couldn't open the card. Try again.", "error");
+          setVcView({ rec, url });
+        },
+        () => {
+          setVcViewBusy(false);
+          flash("Couldn't open the card. Try again.", "error");
+        },
+      );
+  };
+  // Raise help from the saved card: the same Help drawer, empty for the rep's
+  // words, with the card's number and photo going along.
+  const helpFromView = async () => {
+    const v = vcView;
+    if (!v) return;
+    let file = null;
+    try {
+      if (v.url) {
+        const blob = await (await fetch(v.url)).blob();
+        file = new File([blob], "visiting-card.jpg", { type: blob.type || "image/jpeg" });
+      }
+    } catch {
+      file = null;
+    }
+    const r = v.rec || {};
+    setVcView(null);
+    // Nothing written for them: the rep says what's wrong; the card goes along.
+    setVcHelp({ text: "", file, placeholder: "What's wrong with this card?", context: `Visiting card${r.name ? ` ${r.name}` : ""}` });
   };
   const clinics = useClinics({
     code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true,
@@ -1306,7 +1335,16 @@ export default function DoctorPeekDialog({
                 ) : null}
               </div>
             ) : null}
-            {vcView ? <CardViewer card={vcView} onClose={() => setVcView(null)} container={asCard ? null : panelRef.current} /> : null}
+            {vcView ? (
+              <VisitingCardView
+                doctorName={vcName}
+                photoUrl={vcView.url}
+                rec={vcView.rec}
+                onHelp={helpFromView}
+                onClose={() => setVcView(null)}
+                container={asCard ? null : panelRef.current}
+              />
+            ) : null}
             {vcHelp ? (
               <DoctorHelpSheet
                 authToken={authToken}
