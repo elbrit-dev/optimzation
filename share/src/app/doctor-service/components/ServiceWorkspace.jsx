@@ -121,6 +121,8 @@ export function ServiceWorkspace({
   const [busy, setBusy] = useState(null);
   /* approval: where the drill is -- [team, hq, person] (ApprovalDrill) */
   const [drillPath, setDrillPath] = useState([]);
+  /* ...and the order its list shows the services in (ApprovalDrill) */
+  const [drillOrder, setDrillOrder] = useState([]);
 
   const scope = E;
   const roles = approverRoles(viewer);
@@ -191,7 +193,11 @@ export function ServiceWorkspace({
   const live = useMemo(() => (drillView ? E.filter((e) => !approval || e.state !== NOT_SUBMITTED).filter(match) : []), [drillView, approval, E, search]); // eslint-disable-line react-hooks/exhaustive-deps
   const drillRows = useMemo(() => live.filter(tabFn(tabKey)), [live, tabKey, viewer]); // eslint-disable-line react-hooks/exhaustive-deps
   const inDrill = (e) => (drillPath[0] == null || e.dept === drillPath[0]) && (drillPath[1] == null || e.hq === drillPath[1]) && (drillPath[2] == null || e.by === drillPath[2]);
-  const drillItems = drillView ? drillRows.filter(inDrill).sort(sorters.wait) : [];
+  // In the list's own order (cards in their sort, each card oldest first),
+  // so the detail opens on the top row and next / previous walk the list.
+  const drillRank = useMemo(() => new Map(drillOrder.map((id, i) => [id, i])), [drillOrder]);
+  const byList = (a, b) => (drillRank.get(a.id) ?? 1e9) - (drillRank.get(b.id) ?? 1e9) || sorters.wait(a, b);
+  const drillItems = drillView ? drillRows.filter(inDrill).sort(byList) : [];
   const drillTabs = drillView ? tabs.map(([k, l, fn]) => ({ key: k, label: l, n: live.filter(inDrill).filter(fn).length })) : [];
   // What needs this viewer: a decision (approval) or a fix (MIS).
   const needs = useCallback((e) => (approval ? canDecide(e, viewer) : canEdit(e, viewer)), [approval, viewer]);
@@ -639,6 +645,7 @@ export function ServiceWorkspace({
                 onReload={reload}
                 scopeRows={items}
                 onPath={(p) => { setDrillPath(p); setFocusId(null); }}
+                onOrder={setDrillOrder}
               />
             ) : null}
             {bulkEl}

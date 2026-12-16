@@ -688,9 +688,12 @@ export function DailyCard() {
   return (
     <article className={sty.dayCard}>
       <button type="button" className={sty.dayHead} aria-haspopup={any ? 'dialog' : undefined} disabled={!any} onClick={() => setOpen('')}>
-        <span className={sty.dayWhen}><b>Today</b><small>{when}{any ? ` · ${day.n} ${day.n === 1 ? one : many}` : ''}</small></span>
-        <span className={sty.dayAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</span>
-        {any && <span className={sty.dayArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
+        <span className={sty.dayTop}>
+          <span className={sty.dayWhen}><b>Today</b><small>{when}{any ? ` · ${day.n} ${day.n === 1 ? one : many}` : ''}</small></span>
+          {any && <span className={sty.dayArrow} aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>}
+        </span>
+        {/* Inc., sales, returns, offers -- the cards' own line (the user, 16 Dec 2026) */}
+        {any && <MiniFigs f={{ inc: day.inc, gross: day.gross, ret: day.ret, offers: day.offers || 0, target: 0 }} inc />}
       </button>
       {day.n > 0 ? (
         <div className={sty.dayStrip} role="list">

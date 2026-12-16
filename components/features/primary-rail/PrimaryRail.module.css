@@ -226,7 +226,8 @@ span.sbCol { cursor: inherit; }
 .monWrap { overflow-x: auto; }
 /* today card (15 Dec 2026): head opens the day's bills; a strip of small
    cards, one per team / HQ / customer that billed, scrolls sideways */
-button.dayHead { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.dayHead { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; width: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dayTop { display: flex; align-items: center; gap: 10px; }
 button.dayHead:disabled { cursor: default; }
 .dayArrow { flex: none; display: grid; place-items: center; color: #98a2b3; }
 .dayStrip { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; scroll-padding-inline: 12px; scroll-snap-type: x proximity; }

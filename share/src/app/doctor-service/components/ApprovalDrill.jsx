@@ -410,6 +410,21 @@ function PathReporter({ onPath }) {
   return null;
 }
 
+/* Tells the workspace the services in the order the list shows them --
+   cards in the drill's sort, each card's services oldest first -- so the
+   detail opens on the top one and next / previous walk the list as seen
+   (the user, 16 Dec 2026: the detail showed a doctor not on top of the list). */
+function OrderReporter({ onOrder }) {
+  const d = useDrillContext();
+  const s = useContext(SvcCtx);
+  const ids = useMemo(() => d.list.flatMap((k) => (k.ids || [k.name]).map((id) => s.byId.get(id)).filter(Boolean)
+    .sort((a, b) => (k.ids && k.ids.length > 1 ? String(a.lastAt).localeCompare(String(b.lastAt)) : 0))
+    .map((e) => e.id)), [d.list, s.byId]);
+  const key = ids.join('\u0001');
+  useEffect(() => { if (onOrder) onOrder(ids); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
 /* ---- the view ---- */
 /* Props from ServiceWorkspace: the rows (`rows` in the status picked, `all`
    every status), the status tabs, the ticks, onOpen(e) (peek / column),
@@ -417,7 +432,7 @@ function PathReporter({ onPath }) {
 
 export function ServiceDrill({
   rows, all, version, viewer, needs, tab, tabs, onTab, needTab = 'pending', needWord = 'need you',
-  search, onSearch, sel, setSel, selectable, scopeRows, onPath, onOpen, focusId, onReload, onError,
+  search, onSearch, sel, setSel, selectable, scopeRows, onPath, onOrder, onOpen, focusId, onReload, onError,
 }) {
   const tabLabel = (tabs.find((t) => t.key === tab) || tabs[0]).label;
   const env = useMemo(() => ({ rows, all, needs, tab, tabLabel, viewer, needTab, needWord }), [rows, all, needs, tab, tabLabel, viewer, needTab, needWord]);
@@ -442,6 +457,7 @@ export function ServiceDrill({
     <SvcCtx.Provider value={svc}>
       <Drill value={drill} railKey="svc.rail" errorText="Could not show the services" onError={onError}>
         <PathReporter onPath={onPath} />
+        <OrderReporter onOrder={onOrder} />
         <PathRow scopeRows={scopeRows} onReload={onReload} />
         <Drill.Body>
           <Drill.Rail />
