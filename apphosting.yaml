@@ -93,13 +93,9 @@ env:
     value: gql
 
   # ── Google Maps Platform (Doctor page: Map view + clinic search) ──────────
-  # Browser key, restricted to the app's websites, so it is public like the
-  # Firebase key. Empty (as in apphosting.prod.yaml) = the free map (Esri) and
-  # search (Photon), exactly as before. Daily caps on the Cloud project: 300
-  # map loads, 300 suggestion lists, 300 place details (components/googleMaps.js).
-  - variable: NEXT_PUBLIC_GOOGLE_MAPS_KEY
-    value: AIzaSyDV2mSD4ISETQXYHzcOo3bWEmdY-wNIDYg
-    availability: [BUILD, RUNTIME]
+  # The browser key is not here: the page reads it from ERP (API Settings,
+  # components/googleMaps.js). Only the map's style id is set here; live uses
+  # the same one. No key in ERP = the free map (Esri) and search (Photon).
   - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
     value: 6b511e761926ec40e2eb9f84
     availability: [BUILD, RUNTIME]

@@ -8,7 +8,7 @@
 //       Madurai clinic;
 //   (b) the Visiting Cards request a clinic Add / Edit sends (doctorSave.js
 //       clinicRequestRow, typedRequestRow, sendDoctorRequest);
-//   (c) no key -> nothing from Google: Photon search, Leaflet map; with a
+//   (c) the key comes from ERP, once; no key -> nothing from Google: Photon search, Leaflet map; with a
 //       key, a failed Google search falls back to Photon.
 // Also the GPS clinic's name and place, and the Google map's pixel maths.
 
@@ -23,6 +23,7 @@ const root = path.resolve(__dirname, '..');
 const FILES = [
   'components/googleMaps.js',
   'components/doctorLocations.js',
+  'components/doctorPharmacies.js',
   'components/doctorSave.js',
   'components/doctorRow.js',
   'components/doctorMap.js',
@@ -110,11 +111,12 @@ async function main() {
   /**
    * A fresh copy of the modules, as a page with these env values would have.
    * `google`: what Google's loader gives per library (or throws).
-   * `fetch`: the stand-in for the network.
+   * `key`: the browser key ERP answers with (an Error: ERP does not answer).
+   * `fetch`: the stand-in for the rest of the network.
    */
-  function boot({ env = {}, google = null, fetch, clusterer = null, document = undefined, timers = null } = {}) {
+  function boot({ env = {}, key: erpKey = '', token = 'token a:b', google = null, fetch, clusterer = null, document = undefined, timers = null } = {}) {
     const cache = new Map();
-    const calls = { importLibrary: [], setOptions: [], fetch: [], warn: [] };
+    const calls = { importLibrary: [], setOptions: [], fetch: [], keyReads: [], warn: [] };
     const quietConsole = { ...console, warn: (...a) => calls.warn.push(a.join(' ')), info: () => {} };
     const loader = {
       setOptions: (o) => calls.setOptions.push(o),
@@ -128,6 +130,12 @@ async function main() {
       },
     };
     const doFetch = async (url, init) => {
+      if (String(url).includes('survey_maps_key')) {
+        calls.keyReads.push({ url: String(url), init });
+        const k = typeof erpKey === 'function' ? erpKey() : erpKey;
+        if (k instanceof Error) throw k;
+        return { ok: true, status: 200, json: async () => ({ message: { key: k } }) };
+      }
       calls.fetch.push({ url: String(url), init });
       return fetch ? fetch(String(url), init) : { ok: true, status: 200, json: async () => ({ features: [] }) };
     };
@@ -141,13 +149,14 @@ async function main() {
         module: mod, exports: mod.exports, console: quietConsole,
         setTimeout: timers ? timers.set : setTimeout, clearTimeout: timers ? timers.clear : clearTimeout,
         document, MutationObserver: undefined, ResizeObserver: undefined,
-        process: { env }, fetch: doFetch, Promise, Map, Set, WeakMap, Intl, Math, JSON, Number, String, Object, Symbol, TypeError, Error,
+        process: { env }, fetch: doFetch, Promise, Map, Set, WeakMap, Intl, Math, JSON, Number, String, Object, Symbol, TypeError, Error, URL,
         require: (name) => {
           if (name === '@googlemaps/js-api-loader') return loader;
           if (name === '@googlemaps/markerclusterer') {
             if (!clusterer) throw new Error('Tests: the clusterer is not loaded');
             return clusterer;
           }
+          if (name === '../lib/erp/client') return { ERP_GRAPHQL_URL: 'https://erp.test/api/method/graphql', getToken: () => token };
           if (name === './DoctorDetail/lib/source') return { fetchAddresses: async () => [] };
           if (name === './features/support-report/data/erpClient') {
             return { makeConn: ({ url, token }) => ({ origin: String(url).replace(/\/+$/, ''), authToken: token }), gql: async () => ({}) };
@@ -172,7 +181,7 @@ async function main() {
     };
   }
 
-  const KEY_ENV = { NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'test-key', NEXT_PUBLIC_GOOGLE_MAP_ID: 'test-map-id' };
+  const MAP_ENV = { NEXT_PUBLIC_GOOGLE_MAP_ID: 'test-map-id' };
 
   // ------------------------------------------------- (a) Google -> our shape
   console.log('(a) Google place -> our shape');
@@ -253,7 +262,7 @@ async function main() {
 
     await test('the picked place and the request row (clinic_name) use the cut name', async () => {
       const pl = { AutocompleteSessionToken: class {}, AutocompleteSuggestion: { fetchAutocompleteSuggestions: async () => ({ suggestions: [] }) } };
-      const b = boot({ env: KEY_ENV, google: { places: pl } });
+      const b = boot({ env: MAP_ENV, key: 'test-key', google: { places: pl } });
       const r = b.loc.suggestionResult(prediction(BAR, 'Greams Road, Chennai, India', ['hospital']));
       r.pred.toPlace = () => ({ ...CHENNAI_HOSPITAL, fetchFields: async () => {} });
       const full = await b.loc.pickPlace(r, {});
@@ -361,23 +370,56 @@ async function main() {
   };
   const photonFetch = async () => ({ ok: true, status: 200, json: async () => photonAnswer });
 
-  await test('no key: Google is off, map and search, and its loader is never called', async () => {
-    const b = boot({ fetch: photonFetch });
-    assert.equal(b.gm.googleOn(), false);
-    assert.equal(b.gm.googleMapOn(), false); // DoctorMapView then draws Leaflet
+  await test('no key in ERP: Google goes off, map and search, and its loader is never called', async () => {
+    const b = boot({ env: MAP_ENV, fetch: photonFetch });
+    let told = 0;
+    b.gm.onGoogleDown(() => { told += 1; });
     b.gm.preloadGoogle();
     const r = await b.loc.searchPlaces('apollo', null, {});
+    assert.equal(b.gm.googleOn(), false);
+    assert.equal(b.gm.googleMapOn(), false); // DoctorMapView then draws Leaflet
+    assert.equal(told, 1, 'an open Map view is told');
+    assert.equal(b.calls.keyReads.length, 1);
     assert.equal(r.google, undefined);
     assert.equal(r.results[0].name, 'Apollo Hospital');
     assert.ok(b.calls.fetch.every((c) => c.url.startsWith('https://photon.komoot.io/api/')));
     await assert.rejects(b.gm.sharedGoogleMap(), /off/);
     assert.equal(b.calls.importLibrary.length, 0);
     assert.equal(b.calls.setOptions.length, 0);
-    assert.equal(b.calls.warn.length, 0);
+    assert.equal(b.calls.warn.length, 1);
+  });
+
+  await test('the key: read from ERP once, as the signed-in person, only when needed, and given to Google', async () => {
+    const b = boot({ env: { ...MAP_ENV, NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'old-key' }, key: ' erp-key ', google: { places: {}, maps: {}, marker: {} } });
+    assert.equal(b.calls.keyReads.length, 0, 'not asked before Google is needed');
+    await Promise.all([b.gm.googleLib('places'), b.gm.googleLib('maps'), b.gm.googleLib('marker')]);
+    assert.equal(b.calls.keyReads.length, 1);
+    assert.equal(b.calls.keyReads[0].url, 'https://erp.test/api/method/survey_maps_key');
+    assert.equal(b.calls.keyReads[0].init.headers.Authorization, 'token a:b');
+    assert.equal(b.calls.setOptions.length, 1);
+    assert.equal(b.calls.setOptions[0].key, 'erp-key', "ERP's key, not a setting's");
+  });
+
+  await test('ERP not answering once: the free search for that search, then Google when ERP answers', async () => {
+    let n = 0;
+    const pl = placesLib(() => ({ suggestions: [] }));
+    const b = boot({ env: MAP_ENV, key: () => { n += 1; return n === 1 ? new Error('Failed to fetch') : 'k'; }, google: { places: pl.lib }, fetch: photonFetch });
+    const r = await b.loc.searchPlaces('apollo', null, {});
+    assert.equal(r.google, undefined);
+    assert.equal(r.results[0].name, 'Apollo Hospital');
+    assert.equal(b.gm.googleSearchOn(), true);
+    assert.equal((await b.loc.searchPlaces('apollo', null, {})).google, true);
+  });
+
+  await test('not signed in: ERP and Google are not asked', async () => {
+    const b = boot({ env: MAP_ENV, token: null, key: 'k', fetch: photonFetch });
+    await assert.rejects(b.gm.sharedGoogleMap(), /could not be read/);
+    assert.equal(b.calls.keyReads.length, 0);
+    assert.equal(b.calls.importLibrary.length, 0);
   });
 
   await test('a key but no map id: Google search on, map stays Leaflet', () => {
-    const b = boot({ env: { NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'k' } });
+    const b = boot({ key: 'k' });
     assert.equal(b.gm.googleOn(), true);
     assert.equal(b.gm.googleMapOn(), false);
   });
@@ -402,7 +444,7 @@ async function main() {
 
   await test('with a key: Google suggestions, India, health types, near the rep, one token until the pick', async () => {
     const pl = placesLib(() => ({ suggestions: [{ placePrediction: prediction('Apollo Hospitals', 'Greams Road, Chennai, India', ['hospital'], { place: CHENNAI_HOSPITAL }) }] }));
-    const b = boot({ env: KEY_ENV, google: { places: pl.lib }, fetch: photonFetch });
+    const b = boot({ env: MAP_ENV, key: 'test-key', google: { places: pl.lib }, fetch: photonFetch });
     const session = {};
     const r1 = await b.loc.searchPlaces('apol', [13.05, 80.25], session);
     const r2 = await b.loc.searchPlaces('apollo', [13.05, 80.25], session);
@@ -437,7 +479,7 @@ async function main() {
       if (n === 1) throw new Error('Network glitch');
       return { suggestions: [] };
     });
-    const b = boot({ env: KEY_ENV, google: { places: pl.lib }, fetch: photonFetch });
+    const b = boot({ env: MAP_ENV, key: 'test-key', google: { places: pl.lib }, fetch: photonFetch });
     const r = await b.loc.searchPlaces('apollo', null, {});
     assert.equal(r.results[0].name, 'Apollo Hospital');
     assert.ok(b.calls.fetch[0].url.startsWith('https://photon.komoot.io/api/'));
@@ -449,7 +491,7 @@ async function main() {
 
   await test('with a key: a quota / key refusal turns Google SEARCH off for the visit, the map stays, one warning', async () => {
     const pl = placesLib(() => { throw new Error('RESOURCE_EXHAUSTED: Quota exceeded for quota metric'); });
-    const b = boot({ env: KEY_ENV, google: { places: pl.lib }, fetch: photonFetch });
+    const b = boot({ env: MAP_ENV, key: 'test-key', google: { places: pl.lib }, fetch: photonFetch });
     const r = await b.loc.searchPlaces('apollo', null, {});
     assert.equal(r.results[0].name, 'Apollo Hospital');
     assert.equal(b.gm.googleSearchOn(), false);
@@ -461,7 +503,7 @@ async function main() {
   });
 
   await test('with a key: Google failing to load turns it off; the Map view is told', async () => {
-    const b = boot({ env: KEY_ENV, google: { maps: new Error('script failed'), places: new Error('script failed') } });
+    const b = boot({ env: MAP_ENV, key: 'test-key', google: { maps: new Error('script failed'), places: new Error('script failed') } });
     let told = 0;
     b.gm.onGoogleDown(() => { told += 1; });
     await assert.rejects(b.gm.sharedGoogleMap());
@@ -544,7 +586,7 @@ async function main() {
   function bootMap() {
     const g = fakeGoogle();
     const timers = fakeTimers();
-    const b = boot({ env: KEY_ENV, google: g.google, clusterer: g.clusterer, timers, document: { createElement: () => box(null, null, false) } });
+    const b = boot({ env: MAP_ENV, key: 'test-key', google: g.google, clusterer: g.clusterer, timers, document: { createElement: () => box(null, null, false) } });
     return { ...b, made: g.made, timers };
   }
 

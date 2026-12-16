@@ -3,10 +3,14 @@
  * is needed: when the Map view opens, or when the rep puts the cursor in the
  * Add search box (doctor popup, "Clinics & hospitals").
  *
- *   NEXT_PUBLIC_GOOGLE_MAPS_KEY  the browser key (website-restricted). Empty
- *                                (as on live, apphosting.prod.yaml): nothing
- *                                from Google is ever loaded, and the page
- *                                works exactly as before: Leaflet + Esri for
+ *   the browser key              (website-restricted) comes from ERP: API
+ *                                Settings, through the same ERP script as
+ *                                Surveys (survey_maps_key), as the signed-in
+ *                                person. It is asked for once per visit, when
+ *                                Google is first needed, and is never in the
+ *                                app's own settings (the user, 2026-12-16).
+ *                                No key in ERP: nothing from Google is
+ *                                loaded, and the page uses Leaflet + Esri for
  *                                the map, Photon for the search.
  *   NEXT_PUBLIC_GOOGLE_MAP_ID    the map's style id. The Google map needs it
  *                                (its pins are "advanced markers"); without
@@ -29,9 +33,9 @@
  */
 
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
+import { ERP_GRAPHQL_URL, getToken } from "../lib/erp/client";
 
-// Written out in full so Next puts the values into the page when it builds.
-const KEY = String(process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY ?? "").trim();
+// Written out in full so Next puts the value into the page when it builds.
 const MAP_ID = String(process.env.NEXT_PUBLIC_GOOGLE_MAP_ID ?? "").trim();
 
 /** The health types the Add search asks Google for (Places "Table A", 5 at most). */
@@ -51,9 +55,13 @@ let warned = false;
 let started = false;
 const whenDown = new Set();
 
-/** True when Google may be used now (a key is set and Google has not failed on this visit). */
+/**
+ * True when Google may be used now (it has not failed on this visit). Until
+ * ERP has answered with the key this is true as well: googleLib waits for the
+ * key, and turns Google off when ERP has none.
+ */
 export function googleOn() {
-  return KEY !== "" && !down;
+  return !down;
 }
 
 let searchDown = false; // only Google's place SEARCH was refused: the free search (Photon), the map still Google
@@ -152,7 +160,48 @@ export function googleFailed(e, what) {
 
 /* ---------------------------------------------------------------- loading */
 
-function start() {
+const KEY_WAIT_MS = 8000;
+
+let keyRead = null; // the one read of the key, shared by everything that needs Google
+
+async function readKey() {
+  const token = getToken();
+  if (!token) throw new Error("not signed in");
+  const res = await fetch(`${new URL(ERP_GRAPHQL_URL).origin}/api/method/survey_maps_key`, {
+    headers: { Authorization: /^(token|bearer)\s/i.test(token) ? token : `token ${token}` },
+    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(KEY_WAIT_MS) : undefined,
+  });
+  if (!res.ok) throw new Error("ERP did not answer");
+  const json = await res.json();
+  return String(json?.message?.key ?? "").trim();
+}
+
+/**
+ * The browser key from ERP, read once per visit. ERP answering without a key
+ * turns Google off for the visit. ERP not answering (a dropped connection)
+ * only fails this time: the next map or search asks again.
+ */
+async function googleKey() {
+  if (!keyRead) {
+    keyRead = readKey();
+    keyRead.catch(() => {
+      keyRead = null;
+    });
+  }
+  let key;
+  try {
+    key = await keyRead;
+  } catch (e) {
+    throw new Error(`The Google key could not be read from ERP: ${textOf(e)}`);
+  }
+  if (!key) {
+    googleDown("ERP has no Google key (API Settings)");
+    throw new Error("Google Maps is off");
+  }
+  return key;
+}
+
+function start(key) {
   if (started) return;
   started = true;
   if (typeof window !== "undefined") {
@@ -163,17 +212,20 @@ function start() {
       if (typeof before === "function") before();
     };
   }
-  setOptions({ key: KEY, v: "weekly", language: "en", region: "IN" });
+  setOptions({ key, v: "weekly", language: "en", region: "IN" });
 }
 
 /**
  * One of Google's libraries ("maps", "marker", "places"), loaded once with
- * Google's own loader. Throws when Google is off or does not load (then it
- * is off for the visit).
+ * Google's own loader, after the key has come from ERP. Throws when Google is
+ * off or does not load (then it is off for the visit), or when ERP did not
+ * answer (only this time).
  */
 export async function googleLib(name) {
   if (!googleOn()) throw new Error("Google Maps is off");
-  start();
+  const key = await googleKey();
+  if (!googleOn()) throw new Error("Google Maps is off");
+  start(key);
   try {
     return await importLibrary(name);
   } catch (e) {
