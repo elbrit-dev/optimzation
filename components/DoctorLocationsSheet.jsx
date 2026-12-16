@@ -112,7 +112,7 @@ function PendingTag({ c }) {
  */
 // inline: the Add / Edit form opens in a box under the clinic cards, with its
 // own Cancel / Save; the cards and the rest of the page stay (the doctor popup).
-export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false, inline = false, cardRead = null }) {
+export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToErp, flash, dense = false, inline = false, cardRead = null, cardPick = null }) {
   const formBox = useRef(null);
   const creds = useRef({ erpUrl, authToken });
   creds.current = { erpUrl, authToken };
@@ -466,6 +466,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         if (drawer?.mode === "card") drawer.cancel?.();
         setDrawer(null);
       }}
+      cardPick={drawer && drawer.mode !== "card" ? cardPick : null}
       onDone={saveDrafts}
     />
   );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, LocateFixed, MapPin, X } from "lucide-react";
+import { Camera, Check, LocateFixed, MapPin, X } from "lucide-react";
 import ClinicPickMap from "./ClinicPickMap";
 import PharmacyPicker from "./PharmacyPicker";
 import { gpsPlace, locateMe, nearbyClinics, pickPlace, reverseTown, searchPlaces } from "./doctorLocations";
@@ -68,6 +68,13 @@ const CSS = `
 .cdr-in:focus{border-color:#1e2a5a}
 .cdr-res{display:flex;align-items:center;gap:10px;width:100%;padding:10px 2px;border:0;border-top:1px solid #f2f4f7;background:none;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
 .cdr-res:disabled{opacity:.5;cursor:default}
+.cdr-way{position:relative;display:flex;align-items:center;gap:9px;min-width:0;padding:9px 10px;border:1px solid #e4e7ec;border-radius:12px;background:#fff;color:#1e2a5a;text-align:left;cursor:pointer;font:inherit;box-sizing:border-box}
+.cdr-way span{display:flex;flex-direction:column;min-width:0}
+.cdr-way b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdr-way small{font-size:11px;color:#667085;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdr-way:disabled,.cdr-way[aria-disabled]{opacity:.55;cursor:default}
+.cdr-spin{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid #d0d5dd;border-top-color:#1e2a5a;animation:cdrspin .8s linear infinite}
+@keyframes cdrspin{to{transform:rotate(360deg)}}
 .cdr-chip{border:1px solid #d0d5dd;background:#fff;border-radius:999px;padding:5px 12px;font:600 12px inherit;font-family:inherit;color:#1e2a5a;cursor:pointer}
 .cdr-chip.on{background:#1e2a5a;border-color:#1e2a5a;color:#fff}
 .cdr-btn{flex:1;height:44px;border-radius:12px;font:600 14px inherit;font-family:inherit;cursor:pointer;border:0}
@@ -102,7 +109,7 @@ function draftOf(r) {
  *            as suggestions; the phone's location only when there is none.
  * homeBusy   that spot is still being read from ERP.
  */
-export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", home = null, homeBusy = false, fromLabel = "From card", onClose, onDone }) {
+export default function ClinicDrawer({ open, title = "Add location", doctorName = "", initial = null, query = "", single = false, linked = null, saveLabel = "Save", busy = false, error = "", home = null, homeBusy = false, fromLabel = "From card", cardPick = null, onClose, onDone }) {
   const [step, setStep] = useState(1);
   const [drafts, setDrafts] = useState([]);
   const [tab, setTab] = useState(0);
@@ -186,7 +193,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, query]);
 
   // Where the map starts: the clinic being edited, else the card's address,
   // else the doctor's spot (ERP, else the visits); only with none of them,
@@ -441,9 +448,36 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
           </button>
         ) : null}
       </div>
-      <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
-        <LocateFixed size={16} aria-hidden="true" /> Use my current location
-      </button>
+      {cardPick ? (
+        // Two ways in, side by side: where the rep stands, or the doctor's
+        // visiting card (or board, or prescription), read and name-checked.
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8, margin: "8px 0 4px" }}>
+          <button type="button" className="cdr-way" onClick={pickHere} disabled={!!working}>
+            <LocateFixed size={18} aria-hidden="true" />
+            <span><b>Use my location</b><small>where you stand</small></span>
+          </button>
+          <label className="cdr-way" aria-disabled={cardPick.busy || cardPick.done || undefined}>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              disabled={cardPick.busy || cardPick.done}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) cardPick.onPick(f);
+              }}
+              style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+            />
+            {cardPick.busy ? <span aria-hidden="true" className="cdr-spin" /> : cardPick.done ? <Check size={18} aria-hidden="true" /> : <Camera size={18} aria-hidden="true" />}
+            <span><b>{cardPick.busy ? "Reading card…" : cardPick.done ? cardPick.done : "Visiting card"}</b><small>{cardPick.done ? "one per doctor" : "card, board or Rx"}</small></span>
+          </label>
+        </div>
+      ) : (
+        <button type="button" className="cdr-res" style={{ borderTop: 0, fontWeight: 600, fontSize: 13 }} onClick={pickHere} disabled={!!working}>
+          <LocateFixed size={16} aria-hidden="true" /> Use my current location
+        </button>
+      )}
       <ClinicPickMap
         me={known ? null : meLL}
         visits={recent}

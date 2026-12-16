@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { Minus, Plus, Search, X } from "lucide-react";
 import { locateMe } from "./doctorLocations";
 import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
 import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
@@ -52,15 +52,21 @@ const CSS = `
 .pkp-cards{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pkp-cards::-webkit-scrollbar{display:none}
 .pkp-card{position:relative;flex:none;width:150px;box-sizing:border-box;scroll-snap-align:start;display:flex;flex-direction:column;gap:2px;padding:7px 9px 8px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
-.pkp-top{display:flex;align-items:center;gap:5px;margin-bottom:1px;padding-right:58px}
+.pkp-top{display:flex;align-items:center;gap:5px;margin-bottom:1px;padding-right:26px}
+.pkp-added{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 2px 8px}
+.pkp-added::-webkit-scrollbar{display:none}
+.pkp-added .k{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:#667085;margin-right:2px}
+.pkp-chip{flex:none;display:inline-flex;align-items:center;gap:5px;max-width:190px;font:600 11.5px/1.2 inherit;color:#12805c;background:#dcf3e6;border:0;border-radius:999px;padding:3px 5px 3px 9px;white-space:nowrap;cursor:pointer}
+.pkp-chip span{overflow:hidden;text-overflow:ellipsis}
+.pkp-chip i{font-style:normal;flex:none;width:15px;height:15px;border-radius:50%;background:#12805c;color:#fff;display:grid;place-items:center}
 .pkp-card .pkp-n{width:20px;height:20px}
 .pkp-card.on{border-color:#12805c;background:#f3faf6}
 .pkp-card.on .pkp-n{background:#12805c;border-color:#12805c;color:#fff}
 .pkp-card.on .pkp-ck{background:#12805c;border-color:#12805c}
 .pkp-card:focus-visible{outline:2px solid #1e2a5a;outline-offset:1px}
 
-.pkp-btn{position:absolute;top:-1px;right:-1px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;border:1px solid #e4e7ec;border-radius:0 10px 0 9px;padding:4px 8px;color:#1e2a5a;background:#fff;white-space:nowrap}
-.pkp-card.on .pkp-btn{background:#12805c;border-color:#12805c;color:#fff}
+.pkp-btn{position:absolute;top:6px;right:6px;width:22px;height:22px;box-sizing:border-box;display:grid;place-items:center;border:1px solid #d0d5dd;border-radius:7px;color:#1e2a5a;background:#fff}
+.pkp-card.on .pkp-btn{background:#fff;border-color:#12805c;color:#12805c}
 .pkp-nm{font-size:13px;font-weight:600;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pkp-ad{font-size:11px;color:#667085;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
@@ -316,8 +322,24 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 6px", fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em" }}>
         <span>{q.trim().length >= 3 ? (sr.busy ? "SEARCHING…" : `${(sr.results ?? []).length} MATCH${(sr.results ?? []).length === 1 ? "" : "ES"}`) : found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>
-        <span style={{ letterSpacing: 0, fontWeight: 600 }}>{picked.length ? `${picked.length} added` : ""}</span>
       </div>
+
+      {picked.length ? (
+        // Added ones as small chips above the cards (the user, 16 Dec 2026); × takes one off.
+        <div className="pkp-added" role="group" aria-label="Pharmacies added">
+          <span className="k">{picked.length} ADDED</span>
+          {picked.map((p) => (
+            <button key={p.placeId} type="button" className="pkp-chip" disabled={readOnly} title={readOnly ? p.name : `Remove ${p.name}`} onClick={() => toggle(p)}>
+              <span>{p.name}</span>
+              {readOnly ? null : (
+                <i aria-hidden="true">
+                  <X size={10} strokeWidth={3} />
+                </i>
+              )}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {note ? <div style={{ background: "#f5f7fb", borderRadius: 10, padding: "9px 11px", fontSize: 12, color: "#475467", marginBottom: 6 }}>{note}</div> : null}
       {found.status === "ready" && !found.list.length ? (
@@ -331,8 +353,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           <div role="group" aria-label="Pharmacies found" className="pkp-cards">
             {(sr.results ?? []).map((r) => (
               <button key={r.placeId} type="button" className="pkp-card" onClick={() => pickSearched(r)}>
-                <span className="pkp-btn">
-                  <Plus size={12} strokeWidth={2.4} aria-hidden="true" /> Add
+                <span className="pkp-btn" aria-hidden="true">
+                  <Plus size={13} strokeWidth={2.6} />
                 </span>
                 <span className="pkp-top">
                   <span className="pkp-n" style={{ borderStyle: "dashed" }}><Plus size={11} aria-hidden="true" /></span>
@@ -352,9 +374,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           const m = Number.isFinite(ph.m) ? ph.m : metresBetween(center, ph.ll);
           return (
             <button key={ph.placeId} type="button" className={"pkp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggle(ph)}>
-              <span className="pkp-btn">
-                {on ? <Tick /> : <Plus size={12} strokeWidth={2.4} aria-hidden="true" />}
-                {on ? "Added" : "Add"}
+              <span className="pkp-btn" aria-hidden="true">
+                {on ? <Minus size={13} strokeWidth={2.6} /> : <Plus size={13} strokeWidth={2.6} />}
               </span>
               <span className="pkp-top">
                 <span className="pkp-n">{n}</span>

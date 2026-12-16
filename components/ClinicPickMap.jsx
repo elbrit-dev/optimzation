@@ -59,12 +59,15 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: home.ll[0], lng: home.ll[1] }, content: el, title: home.label || "Doctor's location", zIndex: 950 }));
         }
         // The doctor's last visits: numbered, 1 = the newest.
-        (visits ?? []).forEach((v, i) => {
-          if (!Array.isArray(v.ll)) return;
+        // Visits at (almost) the same spot share one pin (the user, 16 Dec
+        // 2026: five visits stacked showed as just "1"): it reads "1–5" or
+        // "1, 3", and its title lists each visit's date.
+        visitGroups(visits).forEach((grp, k) => {
           const el = document.createElement("div");
-          el.className = "cpm-visit";
-          el.textContent = String(i + 1);
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: v.ll[0], lng: v.ll[1] }, content: el, title: v.date ? `Visit ${i + 1} · ${v.date}` : `Visit ${i + 1}`, zIndex: 1100 - i }));
+          el.className = grp.n.length > 1 ? "cpm-visit many" : "cpm-visit";
+          el.textContent = numbersText(grp.n);
+          const title = grp.v.map((v, j) => (v.date ? `Visit ${grp.n[j]} · ${v.date}` : `Visit ${grp.n[j]}`)).join("\n");
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: grp.ll[0], lng: grp.ll[1] }, content: el, title, zIndex: 1100 - k }));
         });
         (spots ?? []).forEach((p, i) => {
           if (!Array.isArray(p.ll)) return;
@@ -209,5 +212,35 @@ const CSS = `
 .cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cpm-pin:not(.last):not(.cpm-home):not(.cpm-spot){opacity:.75}
 .cpm-spot{cursor:pointer;width:12px;height:12px;border-radius:50%;background:#d92d20;border:2px solid #fff;box-shadow:0 1px 3px rgba(16,24,40,.35)}
+.cpm-visit.many{width:auto;min-width:20px;padding:0 6px;border-radius:10px;white-space:nowrap}
 .cpm-visit{width:20px;height:20px;border-radius:50%;background:#1e2a5a;color:#fff;font:700 10.5px/20px Inter,system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)}
 `;
+
+/* Visits within SAME_SPOT_M of the first visit of a group share one pin. */
+const SAME_SPOT_M = 25;
+function metresApart(a, b) {
+  const R = 6371000;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b[0] - a[0]);
+  const dLng = rad(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function visitGroups(visits) {
+  const groups = [];
+  (visits ?? []).forEach((v, i) => {
+    if (!Array.isArray(v?.ll) || !Number.isFinite(+v.ll[0]) || !Number.isFinite(+v.ll[1])) return;
+    const ll = [+v.ll[0], +v.ll[1]];
+    const g = groups.find((x) => metresApart(x.ll, ll) <= SAME_SPOT_M);
+    if (g) {
+      g.n.push(i + 1);
+      g.v.push(v);
+    } else groups.push({ ll, n: [i + 1], v: [v] });
+  });
+  return groups;
+}
+/** [1,2,3,4,5] -> "1–5"; [1,3,4] -> "1, 3, 4". */
+function numbersText(n) {
+  if (n.length > 2 && n.every((x, i) => i === 0 || x === n[i - 1] + 1)) return `${n[0]}–${n[n.length - 1]}`;
+  return n.join(", ");
+}

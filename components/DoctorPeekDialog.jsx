@@ -16,7 +16,8 @@ import { useToast } from "./doctorToast";
 import { DoctorHelpBar } from "./DoctorHelp";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
-import { VisitingCardButton, VisitingCardConfirm, VisitingCardRow, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
+import { CalendarPlus } from "lucide-react";
+import { VisitingCardConfirm, VisitingCardRow, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -721,6 +722,8 @@ export default function DoctorPeekDialog({
   employee,
   detailLabel = "Doctor detail",
   onOpenDetail,
+  // Opens the Plan visit sheet for this doctor ("Add to plan" in the footer).
+  onPlanVisit,
   // The "Clinics & hospitals" section and the Visiting card. Off: their Save /
   // Upload show "Demo – not saved" and send nothing. On: each is sent for
   // approval as an ERP "Visiting Cards" request; nothing is written to the
@@ -821,7 +824,6 @@ export default function DoctorPeekDialog({
       on = false;
     };
   }, [code, erpUrl, authToken]);
-  const clinics = useClinics({ code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true, cardRead: vcRead });
 
   // The visiting card (DoctorVisitingCard): shown here at once; with the
   // switch on it is also sent for approval (ERP "Visiting Cards"), never
@@ -907,6 +909,14 @@ export default function DoctorPeekDialog({
     );
   };
 
+  // The visiting card is picked inside the Add / Edit clinic drawer, next to
+  // "Use my location" (the user, 16 Dec 2026); one card per doctor.
+  const vcDoneLabel = vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : "";
+  const clinics = useClinics({
+    code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true, cardRead: vcRead,
+    cardPick: code ? { onPick: pickVcard, busy: vcRead?.status === "reading" || Boolean(vcCheck), done: vcDoneLabel } : null,
+  });
+
   const wide = useIsWide();
   // The same ceilings as the popup's own max-height classes below.
   useSteadyHeight(
@@ -961,16 +971,19 @@ export default function DoctorPeekDialog({
         ) : onOpenDetail || code ? (
           <div
             className={asCard ? "" : "flex-none border-t border-[#f1f2f6] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3"}
-            // The design's footer: Visiting card beside Doctor detail while the
-            // doctor has no card; Doctor detail alone once there is one.
-            style={{ display: "grid", gridTemplateColumns: code && !vcDone && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
+            // Add to plan beside Doctor detail; the visiting card now lives in
+            // the Add / Edit clinic drawer (the user, 16 Dec 2026).
+            style={{ display: "grid", gridTemplateColumns: code && onPlanVisit && onOpenDetail ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)", gap: 8 }}
           >
-            {code && !vcDone ? (
-              <VisitingCardButton
-                onPick={pickVcard}
-                disabled={!!(vcSent || vcard || vcRead || vcCheck)}
-                label={vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : vcRead || vcCheck ? "Reading card…" : "Visiting card"}
-              />
+            {code && onPlanVisit ? (
+              <button
+                type="button"
+                onClick={() => onPlanVisit()}
+                className="dpk-press dpk-ghost box-border inline-flex h-12 w-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] border border-[#d9dcea] bg-white px-3 text-[15px] font-semibold text-[#1e2a5a]"
+              >
+                <CalendarPlus size={17} aria-hidden="true" />
+                Add to plan
+              </button>
             ) : null}
             {onOpenDetail ? (
             <button
@@ -1233,7 +1246,7 @@ export default function DoctorPeekDialog({
               setVcCheck(null);
               setVcRead(null);
             }}
-            container={asCard ? null : panelRef.current}
+            container={asCard || clinics.drawerOpen ? null : panelRef.current}
           />
         ) : null}
 

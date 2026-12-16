@@ -161,6 +161,7 @@ function PeekHost({
   saveClinicsToErp,
   planFace = false,
   metrics,
+  onPlanVisit,
 }) {
   // The popup's own "DR-12345 copied" toast, shown for a moment.
   const [copied, setCopied] = useState(false);
@@ -190,6 +191,7 @@ function PeekHost({
       saveClinicsToErp={saveClinicsToErp}
       planFace={planFace}
       metrics={metrics}
+      onPlanVisit={onPlanVisit}
       /*
        * The popup is deliberately LEFT OPEN on this press. It used to close and
        * then nothing happened for as long as the route took to change and the
@@ -515,6 +517,7 @@ export default function DoctorCard({
       <PeekHost
         own={self}
         onOpenChange={setPeekOpen}
+        onPlanVisit={onPlanVisit ? () => { setPeekOpen(false); onPlanVisit(data); } : undefined}
         onDoctorClick={onDoctorClick}
         onCopyCode={onCopyCode}
         showCopyCode={showCopyCode}

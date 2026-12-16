@@ -43,6 +43,7 @@ export default function DoctorPeekCards({
   saveClinicsToErp = false,
   detailLabel = "Doctor detail",
   onDoctorClick,
+  onPlanVisit,
   onCopyCode,
   showCopyCode = true,
 }) {
@@ -115,6 +116,7 @@ export default function DoctorPeekCards({
             planFace={planFace}
             metrics={metricsOf ? metricsOf(e.id) : undefined}
             onOpenDetail={onDoctorClick ? () => onDoctorClick(payloadOf(e.own)) : undefined}
+            onPlanVisit={onPlanVisit ? () => { onId(null); onPlanVisit(e.own); } : undefined}
           />
         ) : (
           <SideFace own={e.own} planFace={planFace} metrics={metricsOf ? metricsOf(e.id) : undefined} />

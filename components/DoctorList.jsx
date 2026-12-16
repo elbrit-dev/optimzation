@@ -1981,6 +1981,10 @@ export default function DoctorList({
     },
     [selFields],
   );
+  // The doctor popup's "Add to plan": the doctor is already derived there.
+  const planOwn = useCallback((d) => {
+    if (d?.code) setPlanFor([{ code: d.code, name: d.rawName || d.name || d.code, speciality: d.speciality || "" }]);
+  }, []);
   const planPicked = useCallback((list) => {
     const docs = list.filter((d) => d?.code).map((d) => ({ code: d.code, name: d.name || d.code, speciality: d.speciality || "" }));
     if (docs.length) setPlanFor(docs);
@@ -2650,6 +2654,7 @@ export default function DoctorList({
           saveClinicsToErp={Boolean(saveClinicsToErp)}
           detailLabel={detailLabel}
           onDoctorClick={onDoctorClick}
+          onPlanVisit={planOn ? planOwn : undefined}
           onCopyCode={onCopyCode}
           showCopyCode={showCopyCode}
         />
