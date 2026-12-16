@@ -495,6 +495,9 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
     </div>
   ) : null;
 
+  // While a search is typed, its results sit right under the box and the map
+  // steps aside, so the keyboard never covers them (the user, 2026-12-16).
+  const searching = Boolean(typed && q.trim());
   const stepOne = (
     <>
       <div style={{ position: "relative" }}>
@@ -514,6 +517,15 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
           </button>
         ) : null}
       </div>
+      {searching ? (
+        <div style={{ marginTop: 4 }}>
+          {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
+          {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}
+          {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name, or clear the search and tap the map where the clinic is.</div> : null}
+          {(search.results ?? []).map((r, i) => row(r, i))}
+        </div>
+      ) : (
+      <>
       <ClinicPickMap
         onLocate={picked?.ll && ownSpot ? moveToMe : pickHere}
         locating={!!working}
@@ -544,15 +556,10 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       ) : !waiting && !known && meLL && !picked ? (
         <div style={{ fontSize: 12, color: "#475467", padding: "4px 2px 0" }}>No visits or location for this doctor yet · showing your location</div>
       ) : null}
+      </>
+      )}
       {working ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>{working}</div> : null}
-      {typed && q.trim() ? (
-        <>
-          {search.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Searching…</div> : null}
-          {search.failed ? <div style={{ fontSize: 12.5, color: "#b42318", padding: "6px 2px" }}>Couldn&apos;t search. Check the connection and try again.</div> : null}
-          {search.results && !search.results.length ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Nothing found. Try another name, or tap the map where the clinic is.</div> : null}
-          {(search.results ?? []).map((r, i) => row(r, i))}
-        </>
-      ) : centre || picked ? (
+      {searching ? null : centre || picked ? (
         <>
           {/* The row's heading, and with a pick its type as two icons on the right. */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "12px 0 6px" }}>
