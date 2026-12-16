@@ -383,8 +383,9 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
         </aside>
         </div>
         <div className="dtr-main">
-          {toolbar}
           <div className="dtr-scroll">
+            {/* The filter row scrolls away with the cards, not pinned (the user, 16 Dec 2026). */}
+            {toolbar}
             <TeamCrumbContext.Provider value={{ crumb }}>{children}</TeamCrumbContext.Provider>
           </div>
         </div>

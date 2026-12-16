@@ -2736,8 +2736,8 @@ export default function DoctorList({
       {/* "Sorted the first 1,000 of N doctors…": not shown (the user, 16 Dec 2026). */}
       {SHOW_RANK_NOTE && rankNote ? <p style={{ margin: "10px 10px 2px", fontSize: 12, lineHeight: "16px", color: "#6b7280" }}>{rankNote}</p> : null}
       {!showSkeleton && !showError && countLine ? (
-        // Stays at the top of the cards while they scroll (the user, 15 Dec 2026).
-        <div style={{ position: "sticky", top: 0, zIndex: 5, margin: "0 0 2px", padding: "4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32, background: "#f3f4f6" }}>
+        // Scrolls with the cards, not pinned (the user, 16 Dec 2026).
+        <div style={{ margin: "0 0 2px", padding: "4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32, background: "#f3f4f6" }}>
           {/* The team breadcrumb, not "N doctors" (the user, 2026-12-16); the
               count stays only where there is no team panel. */}
           <CrumbOrCount count={countLine} />

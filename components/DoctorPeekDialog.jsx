@@ -17,7 +17,7 @@ import { DoctorHelpBar, DoctorHelpSheet } from "./DoctorHelp";
 import { markVerified } from "./doctorVerified";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
-import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Upload } from "lucide-react";
+import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Loader2, Upload } from "lucide-react";
 import { VisitingCardConfirm, VisitingCardView, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
@@ -941,6 +941,24 @@ export default function DoctorPeekDialog({
   // the clinic / hospital drawer (the user, 16 Dec 2026); one card per doctor.
   const vcDoneLabel = vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : /appl/i.test(vcSent.status) ? "Card saved" : "Card sent") : vcard ? "Card added" : "";
   const vcBusy = vcRead?.status === "reading" || Boolean(vcCheck);
+  // One "Verify profile" button -> Take photo / Upload from device (TA/DA's
+  // bill picker, field-bills.jsx useBillPicker); a computer goes to the files.
+  const vcCamRef = useRef(null);
+  const vcFileRef = useRef(null);
+  const [vcAsk, setVcAsk] = useState(false);
+  const askVcard = () => {
+    if (typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches) vcFileRef.current?.click();
+    else setVcAsk(true);
+  };
+  const openVcInput = (ref) => {
+    setVcAsk(false);
+    ref.current?.click();
+  };
+  const onVcInput = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (f) pickVcard(f);
+  };
   // View (the user, 16 Dec 2026): the saved card read-only, as on the save
   // screen, with Raise help. The record is read fresh from ERP; the photo is
   // the one taken here, else ERP's (private file, via the app's file route).
@@ -1261,65 +1279,76 @@ export default function DoctorPeekDialog({
             ) : null}
             {authToken ? <DoctorHelpBar authToken={authToken} doctor={name} code={code} /> : null}
             {code && vcDoneLabel ? (
-              // Saved: the same green line, tap to view the card (the user, 16 Dec 2026).
+              // Verified: the whole row is green and opens the saved card.
               <button
                 type="button"
                 onClick={viewVcard}
                 disabled={vcViewBusy}
-                aria-label="Visiting card saved. View the card"
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#e4e7ec] bg-[#f9fafb] px-2.5 py-1.5 text-left text-[12.5px] whitespace-nowrap text-[#344054]"
+                aria-label="Profile verified. View the visiting card"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#abefc6] bg-[#ecfdf3] px-2.5 py-2 text-left text-[13px] whitespace-nowrap text-[#067647]"
               >
-                <span className="grid h-[18px] w-[18px] flex-none place-items-center rounded-full bg-[#ecfdf3] text-[#067647]">
-                  <Check size={11} strokeWidth={3} aria-hidden="true" />
+                <span className="grid h-[20px] w-[20px] flex-none place-items-center rounded-full bg-[#12b76a] text-white">
+                  <Check size={12} strokeWidth={3} aria-hidden="true" />
                 </span>
-                <span>
-                  Visiting card <span className="text-[11px] font-semibold text-[#067647]">· {vcDoneLabel}</span>
-                </span>
-                <span className="ml-auto text-[12px] font-semibold text-[#1e2a5a]">{vcViewBusy ? "Opening…" : "View"}</span>
-                <span className="text-[#98a2b3]">›</span>
+                <b className="font-bold">Profile verified</b>
+                <span className="ml-auto text-[12.5px] font-semibold">{vcViewBusy ? "Opening…" : "View"}</span>
+                <span aria-hidden="true">›</span>
               </button>
             ) : null}
             {code && !vcDoneLabel ? (
-              // Same look as the Help bar above: card, board or Rx, read and
-              // name-checked. Two ways in (the user, 16 Dec 2026): Camera
-              // (capture, opens the camera) and Gallery (a photo already taken).
-              <div className="flex w-full items-center gap-2 rounded-lg border border-[#e4e7ec] bg-[#f9fafb] py-1 pr-1 pl-2.5 text-[12.5px] whitespace-nowrap text-[#344054]">
-                <span className="grid h-[18px] w-[18px] flex-none place-items-center rounded-full bg-[#eef1f8] text-[#1e2a5a]">
-                  <IdCard size={11} strokeWidth={2.5} aria-hidden="true" />
-                </span>
-                <span className="min-w-0 truncate">
-                  {vcBusy ? "Reading the visiting card…" : <>Visiting card? <b className="text-[#1e2a5a]">Add card</b></>}
-                </span>
-                {vcBusy ? null : (
-                  <span className="ml-auto flex flex-none gap-1">
-                    {[
-                      { key: "camera", label: "Camera", Icon: Camera, capture: "environment" },
-                      { key: "gallery", label: "Upload", Icon: Upload, capture: undefined },
-                    ].map(({ key, label, Icon, capture }) => (
-                      <label
-                        key={key}
-                        title={label}
-                        className="relative grid h-7 w-8 cursor-pointer place-items-center rounded-md border border-[#d0d5dd] bg-white text-[#1e2a5a]"
-                      >
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture={capture}
-                          aria-label={key === "camera" ? "Take a photo of the visiting card" : "Upload the visiting card from the gallery"}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = "";
-                            if (f) pickVcard(f);
-                          }}
-                          className="pointer-events-none absolute h-px w-px opacity-0"
-                        />
-                        <Icon size={15} strokeWidth={2.2} aria-hidden="true" />
-                      </label>
-                    ))}
+              // Verify profile (the user, 16 Dec 2026): one primary button, the
+              // whole row, as TA/DA's bill picker - Take photo / Upload from
+              // device on a phone, straight to the files on a computer.
+              <>
+                <button
+                  type="button"
+                  onClick={askVcard}
+                  disabled={vcBusy}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-[#1e2a5a] px-2.5 py-2 text-left text-[13px] whitespace-nowrap text-white disabled:cursor-default disabled:opacity-80"
+                >
+                  <span className="grid h-[20px] w-[20px] flex-none place-items-center rounded-full bg-white/15">
+                    {vcBusy ? <Loader2 size={12} strokeWidth={2.6} aria-hidden="true" className="animate-spin" /> : <IdCard size={12} strokeWidth={2.4} aria-hidden="true" />}
                   </span>
-                )}
-              </div>
+                  <b className="font-bold">{vcBusy ? "Reading the visiting card…" : "Verify profile"}</b>
+                  {vcBusy ? null : (
+                    <>
+                      <span className="ml-auto truncate text-[11.5px] font-medium text-white/75">Visiting card, board or Rx</span>
+                      <span aria-hidden="true" className="text-white/75">›</span>
+                    </>
+                  )}
+                </button>
+                <input ref={vcCamRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onVcInput} />
+                <input ref={vcFileRef} type="file" accept="image/*" className="hidden" onChange={onVcInput} />
+              </>
             ) : null}
+            {vcAsk && typeof document !== "undefined"
+              ? createPortal(
+                  <div
+                    className="fixed inset-0 flex items-end justify-center bg-black/30"
+                    style={{ zIndex: 2147483001 }}
+                    onClick={() => setVcAsk(false)}
+                  >
+                    <div
+                      role="dialog"
+                      aria-label="Verify profile"
+                      className="w-full max-w-[480px] rounded-t-3xl bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <b className="block px-1 pb-2 text-[15px] font-extrabold text-gray-900">Verify profile</b>
+                      <button type="button" onClick={() => openVcInput(vcCamRef)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-bold text-gray-900 hover:bg-gray-50">
+                        <Camera size={20} className="text-[#1e2a5a]" aria-hidden="true" /> Take photo
+                      </button>
+                      <button type="button" onClick={() => openVcInput(vcFileRef)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-bold text-gray-900 hover:bg-gray-50">
+                        <Upload size={20} className="text-[#1e2a5a]" aria-hidden="true" /> Upload from device
+                      </button>
+                      <button type="button" onClick={() => setVcAsk(false)} className="mt-1 w-full rounded-2xl bg-gray-100 py-3 text-[15px] font-bold text-gray-700">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>,
+                  asCard || !panelRef.current ? document.body : panelRef.current,
+                )
+              : null}
             {code && vcFail && !vcBusy && !vcDoneLabel ? (
               <div role="alert" className="flex w-full items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[12.5px] text-[#b42318]">
                 <AlertCircle size={14} strokeWidth={2.4} aria-hidden="true" className="mt-px flex-none" />
