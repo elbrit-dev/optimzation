@@ -15,6 +15,7 @@ import {
 import { useToast } from "./doctorToast";
 import { DoctorHelpBar, DoctorHelpSheet } from "./DoctorHelp";
 import { markVerified } from "./doctorVerified";
+import { doctorDataChanged } from "./doctorAzList";
 import VerifiedTick from "./VerifiedTick";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
@@ -926,6 +927,8 @@ export default function DoctorPeekDialog({
         setVcSending(false);
         setVcCheck(null);
         markVerified(code);
+        // Tiles, "No visiting card", the list's speciality: read again now.
+        doctorDataChanged();
         if (r?.changed) setSpecNow(String(r.speciality || ""));
         flash(r?.changed ? `Card saved · speciality ${specialityLabel(r.old_speciality) || "none"} → ${specialityLabel(r.speciality)}` : "Visiting card saved");
       },

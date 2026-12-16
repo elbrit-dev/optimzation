@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { doctorDataChanged } from "./doctorAzList";
 import { Drawer } from "@/design-system";
 import { REQUEST_DOCTYPE, saveClinicToErp, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
 import { PHARMACY_RADIUS_M, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
@@ -412,6 +413,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       try {
         const saved = await saveClinicToErp(creds.current, { code, draft: drafts[0], address: erpAddress, pharmacyRow });
         savedAs = String(saved?.address || "");
+        // The list's tiles, "No clinic" filter and counts read again now.
+        doctorDataChanged();
         if (drawer.mode === "card") await drawer.send(false, false);
       } catch (e) {
         if (live.current) {

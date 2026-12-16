@@ -26,6 +26,7 @@ import DoctorListDownload from "./DoctorListDownload";
 import { DoctorHelpCard } from "./DoctorHelp";
 import { ActionBar, planGroups, MapCapNote, MapStatus, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
 import { ALPHABET, clinicMissing, useAzList, useGeoDoctors, useMapDoctors } from "./doctorAzList";
+import { useVerifiedCodes } from "./doctorVerified";
 import { useToast } from "./doctorToast";
 import { useSelection } from "./DoctorInactivate";
 import DoctorTeamRail, { useTeamCrumb } from "./DoctorTeamRail";
@@ -1799,6 +1800,10 @@ export default function DoctorList({
   const gapNow = tilesOn ? gap : "";
   const geoDoctors = useGeoDoctors({ erpUrl, authToken, enabled: tilesOn });
   const noClinic = useMemo(() => clinicMissing(geoDoctors), [geoDoctors]);
+  // "No visiting card": doctors without a saved card (doctorVerified.js).
+  const verifiedCodes = useVerifiedCodes({ erpUrl, authToken });
+  const noCard = useMemo(() => clinicMissing(verifiedCodes), [verifiedCodes]);
+  const gapExtra = gapNow === "pl" ? noClinic : gapNow === "vc" ? noCard : undefined;
   const [toastNode, flash] = useToast();
 
   const az = useAzList({
@@ -1809,7 +1814,7 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? noClinic : undefined,
+    extra: gapExtra,
     more: statusMore,
     untiled: stClause ? [stClause] : undefined,
   });
@@ -1819,7 +1824,7 @@ export default function DoctorList({
     const t = az.tiles;
     return [
       { k: "pl", title: "Clinics & hospitals", have: t ? t.clinics : null, n: t ? t.total : null, what: "a clinic or hospital" },
-      { k: "vc", title: "Verified profile", have: t ? 0 : null, n: t ? t.total : null, what: "a verified profile" },
+      { k: "vc", title: "Verified profile", have: t ? t.verified ?? 0 : null, n: t ? t.total : null, what: "a verified profile" },
     ];
   }, [az.tiles]);
   const tapTile = (r) => {
@@ -1878,7 +1883,7 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? noClinic : undefined,
+    extra: gapExtra,
     fields: rankFields,
     more: statusMore,
     located: false,
@@ -2085,7 +2090,7 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? noClinic : undefined,
+    extra: gapExtra,
     fields: selFields,
     more: statusMore,
   });

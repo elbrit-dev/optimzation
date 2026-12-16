@@ -13,7 +13,8 @@ import {
   valueInClause,
 } from "@/app/datatable/utils/serverQueryOps";
 import { queryRegistry } from "@/app/graphql-playground/services/queryRegistry";
-import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
+import { cached, evictCachedPrefix, gql, makeConn } from "./features/support-report/data/erpClient";
+import { readVerifiedCodes, reloadVerified } from "./doctorVerified";
 
 /**
  * doctorAzList — the Doctor list in TRUE A to Z order, read straight from ERP
@@ -758,6 +759,7 @@ const MAP_OFF = Object.freeze({ key: "", status: "off", rows: Object.freeze([]),
  * rows carry the fields the popup reads.
  */
 export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, fields, more, located = true }) {
+  const version = useDoctorDataVersion();
   const settledTerm = useSettled(String(term ?? "").trim(), SEARCH_DEBOUNCE_MS);
   // `more`: clauses that narrow everything (the side panel's To plan /
   // Planned / Visited), on top of the panel's own filters.
@@ -765,7 +767,7 @@ export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValue
   const extraList = Array.isArray(extra) ? extra : EMPTY_CLAUSES;
   const keepKey = mapKeepOf(fields).join(",");
   const key = enabled
-    ? [erpUrl, authToken, queryId, JSON.stringify(panel), settledTerm, JSON.stringify(Array.isArray(searchFields) ? searchFields : null), JSON.stringify(extraList), keepKey, located ? "L" : "A"].join("|")
+    ? [erpUrl, authToken, queryId, JSON.stringify(panel), settledTerm, JSON.stringify(Array.isArray(searchFields) ? searchFields : null), JSON.stringify(extraList), keepKey, located ? "L" : "A", version].join("|")
     : "";
   const [state, setState] = useState(MAP_OFF);
   const [attempt, setAttempt] = useState(0);
@@ -845,6 +847,30 @@ export function readGeoDoctors(conn) {
   });
 }
 
+/* ------------------------------------------------------- data changed */
+
+// A save that changes what the list counts (a clinic, a visiting card, a
+// speciality) calls doctorDataChanged(): the cached reads are dropped and the
+// list, its tiles, filters and map read again at once, not after a refresh
+// (the user, 16 Dec 2026).
+let dataVersion = 0;
+const versionListeners = new Set();
+export function doctorDataChanged() {
+  evictCachedPrefix(["doctor-tiles", "doctor-geo", "doctor-letter", "doctor-map", "doctor-search", "doctor-verified"]);
+  dataVersion += 1;
+  reloadVerified();
+  versionListeners.forEach((f) => f(dataVersion));
+}
+export function useDoctorDataVersion() {
+  const [v, setV] = useState(dataVersion);
+  useEffect(() => {
+    versionListeners.add(setV);
+    setV(dataVersion);
+    return () => versionListeners.delete(setV);
+  }, []);
+  return v;
+}
+
 /** The "no clinic" filter: doctors not among those with a geo-tagged clinic. */
 export function clinicMissing(geo) {
   // NOT_IN with nothing in it would match nothing on some ERPs; "-" is no doctor.
@@ -854,6 +880,7 @@ export function clinicMissing(geo) {
 /** The geo-tagged doctors for the page (null while they are read). */
 export function useGeoDoctors({ erpUrl, authToken, enabled = true }) {
   const [geo, setGeo] = useState(null);
+  const version = useDoctorDataVersion();
   useEffect(() => {
     if (!enabled || !erpUrl || !authToken) return undefined;
     let dead = false;
@@ -867,21 +894,27 @@ export function useGeoDoctors({ erpUrl, authToken, enabled = true }) {
     return () => {
       dead = true;
     };
-  }, [enabled, erpUrl, authToken]);
+  }, [enabled, erpUrl, authToken, version]);
   return geo;
 }
 
 /** How many doctors the search, chip and filters give, and how many of them have a clinic. */
 function readTileCounts(ctx, filters) {
   const root = ctx.query.shape.rootField;
-  return cached(ctx.conn, `doctor-tiles-3|${root}|${JSON.stringify(filters)}`, async () => {
-    const geo = await readGeoDoctors(ctx.conn);
+  return cached(ctx.conn, `doctor-tiles-4|${root}|${JSON.stringify(filters)}`, async () => {
+    const [geo, verified] = await Promise.all([readGeoDoctors(ctx.conn), readVerifiedCodes(ctx.conn).catch(() => [])]);
     const q =
-      `query DoctorTiles($f0: [${FILTER_INPUT_TYPE}], $f1: [${FILTER_INPUT_TYPE}]) {\n` +
+      `query DoctorTiles($f0: [${FILTER_INPUT_TYPE}], $f1: [${FILTER_INPUT_TYPE}], $f2: [${FILTER_INPUT_TYPE}]) {\n` +
       `  all: ${root}(first: 1, filter: $f0) { totalCount }\n` +
-      `  pl: ${root}(first: 1, filter: $f1) { totalCount }\n}`;
-    // "Has a clinic": among the doctors with a geo-tagged clinic ("-" is none).
-    const vars = { f0: filters, f1: [...filters, { fieldname: "name", operator: "IN", values: geo.length ? geo : ["-"] }] };
+      `  pl: ${root}(first: 1, filter: $f1) { totalCount }\n` +
+      `  vc: ${root}(first: 1, filter: $f2) { totalCount }\n}`;
+    // "Has a clinic": among the doctors with a geo-tagged clinic ("-" is none);
+    // "verified": among the doctors with a saved visiting card.
+    const vars = {
+      f0: filters,
+      f1: [...filters, { fieldname: "name", operator: "IN", values: geo.length ? geo : ["-"] }],
+      f2: [...filters, { fieldname: "name", operator: "IN", values: verified.length ? verified : ["-"] }],
+    };
     let failure = null;
     for (let attempt = 0; attempt < TRIES; attempt += 1) {
       if (attempt > 0) await sleep(RETRY_WAIT_MS * attempt);
@@ -892,7 +925,8 @@ function readTileCounts(ctx, filters) {
         if (!Number.isFinite(total) || !Number.isFinite(clinics) || total < 0 || clinics < 0 || clinics > total) {
           throw new Error("ERP sent no tile counts");
         }
-        return { total, clinics };
+        const vc = Number(data?.vc?.totalCount);
+        return { total, clinics, verified: Number.isFinite(vc) && vc >= 0 ? vc : 0 };
       } catch (e) {
         failure = e;
       }
@@ -959,7 +993,8 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
   const extraList = Array.isArray(extra) ? extra : EMPTY_CLAUSES;
   const extraKey = JSON.stringify(extraList);
   const [start, setStart] = useState(null);
-  const baseKey = enabled ? [erpUrl, authToken, queryId, panelKey, settledTerm, fieldsKey].join("|") : "";
+  const version = useDoctorDataVersion();
+  const baseKey = enabled ? [erpUrl, authToken, queryId, panelKey, settledTerm, fieldsKey, version].join("|") : "";
   const listKey = baseKey ? `${baseKey}|${extraKey}` : "";
   const sessionKey = listKey ? `${listKey}|${start ?? ""}` : "";
 

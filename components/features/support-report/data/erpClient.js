@@ -100,6 +100,15 @@ export function evictCached(conn, key) {
   cache.delete(`${conn.endpointUrl}|${conn.authToken}|${key}`);
 }
 
+/** Drop every cached read whose key starts with one of `prefixes` (any token). */
+export function evictCachedPrefix(prefixes) {
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  for (const k of [...cache.keys()]) {
+    const key = k.split("|").slice(2).join("|");
+    if (list.some((p) => key.startsWith(p))) cache.delete(k);
+  }
+}
+
 export function clearSupportCache() {
   cache.clear();
 }
