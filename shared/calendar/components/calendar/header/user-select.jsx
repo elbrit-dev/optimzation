@@ -14,7 +14,9 @@ import {
   Info,
   Loader2,
   Minus,
+  Plus,
   Search,
+  Trash2,
   UserRound,
   Users,
   X,
@@ -23,6 +25,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -456,7 +459,11 @@ function sendToCalendar(filterEvents, next, everyoneCount) {
    selection (a tick, All, Just me, a department), and when the panel opens
    again. All but the last also end the run: opening again keeps it, for a
    second "only". A panel that then closes without one ends it (seen when
-   the panel next opens). */
+   the panel next opens).
+
+   The phone header's eye card uses the same toast for its bin ("Aakash
+   removed") and Clear filter ("Back to your calendar"), see
+   offerCardUndo. */
 const viewOnlyUndo = {
   run: null,
   offer: null,
@@ -481,6 +488,18 @@ function offerViewOnlyUndo({ before, everyoneCount, name }) {
     tapped: true,
   };
   viewOnlyUndo.offer = { name };
+  notifyViewOnlyUndo();
+}
+
+/* The eye card changed the calendar at once (a bin, or Clear filter).
+   Undo puts back exactly the list from before THIS change (null =
+   everyone); nothing carries on into a later "only". words: { name,
+   suffix } shows "<name in bold><suffix>", { text } shows just the text.
+   A new object each time, so the 5 s start again. */
+function offerCardUndo({ before, everyoneCount, words }) {
+  // tapped: false, so the Scheduler or a panel opening ends it.
+  viewOnlyUndo.run = { before, everyoneCount, tapped: false };
+  viewOnlyUndo.offer = { ...words };
   notifyViewOnlyUndo();
 }
 
@@ -643,6 +662,9 @@ function ViewOnlyUndoToast({ offer, onUndo, onTimeUp }) {
   return (
     <div
       ref={toastRef}
+      // A tap here does not close the phone header's eye card (see
+      // isCalendarUndoEvent).
+      data-calendar-undo=""
       onPointerEnter={() => setHold("pointer", true)}
       onPointerLeave={() => setHold("pointer", false)}
       onFocus={() => setHold("focus", true)}
@@ -654,9 +676,20 @@ function ViewOnlyUndoToast({ offer, onUndo, onTimeUp }) {
         leaving && "pointer-events-none"
       )}
     >
-      <p className="min-w-0 flex-1 truncate leading-5">
-        Showing only <span className="font-semibold">{shown.name}</span>
-      </p>
+      {shown.suffix != null ? (
+        // The eye card's bin: "<name> removed". Only the name is cut with
+        // "…", never the word after it.
+        <p className="flex min-w-0 flex-1 leading-5">
+          <span className="truncate font-semibold">{shown.name}</span>
+          <span className="shrink-0 whitespace-pre">{shown.suffix}</span>
+        </p>
+      ) : shown.text != null ? (
+        <p className="min-w-0 flex-1 truncate leading-5">{shown.text}</p>
+      ) : (
+        <p className="min-w-0 flex-1 truncate leading-5">
+          Showing only <span className="font-semibold">{shown.name}</span>
+        </p>
+      )}
       <button
         type="button"
         tabIndex={leaving ? -1 : undefined}
@@ -717,11 +750,13 @@ export function CalendarsLoadingNote() {
       {createPortal(
         // Always there, so a screen reader reads the toast out when it
         // appears. Phone (under 768 px, where the "+" bar sits at the
-        // bottom): above that bar. Otherwise near the bottom edge.
+        // bottom): above that bar, and above the header's eye card (a
+        // popover, layer 1000), which can reach this low on a short phone.
+        // Otherwise near the bottom edge.
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom)_+_1rem)] z-[100] flex justify-center px-3 max-md:bottom-[max(5.5rem,env(safe-area-inset-bottom)_+_1rem)]"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom)_+_1rem)] z-[100] flex justify-center px-3 max-md:bottom-[max(5.5rem,env(safe-area-inset-bottom)_+_1rem)] max-md:z-[1001]"
         >
           <ViewOnlyUndoToast
             offer={undoOffer}
@@ -1065,8 +1100,8 @@ const isNobody = (selection) => Array.isArray(selection) && selection.length ===
    GM / CEO see everyone's Other Work, so they can pick anyone; everybody
    else gets the people under them. Empty while the lists are loading.
    Shared by the laptop panel, the phone Scheduler and the phone header's
-   people chip. */
-export function usePickerVisibleUsers() {
+   eye (useViewingSummary). */
+function usePickerVisibleUsers() {
   const { users = [], usersLoading, elbritRoleEdges, elbritRoleLoading } = useCalendar();
 
   return useMemo(() => {
@@ -1923,9 +1958,8 @@ export function PersonFace({ user, size = 34, className, style }) {
 }
 
 /* A few faces in a row, each overlapping the one before by `overlap` px,
-   with a ring in the colour behind them so they stay apart. `narrowMax`:
-   at most that many below 380 px wide. */
-export function FaceStack({ users, size, overlap, ringClassName, narrowMax = Infinity }) {
+   with a ring in the colour behind them so they stay apart. */
+function FaceStack({ users, size, overlap, ringClassName }) {
   if (!users.length) return null;
   return (
     <span aria-hidden="true" className="flex shrink-0 items-center">
@@ -1934,7 +1968,7 @@ export function FaceStack({ users, size, overlap, ringClassName, narrowMax = Inf
           key={user.id}
           user={user}
           size={size}
-          className={cn("ring-2", ringClassName, index >= narrowMax && "max-[379px]:hidden")}
+          className={cn("ring-2", ringClassName)}
           style={index > 0 ? { marginLeft: -overlap } : undefined}
         />
       ))}
@@ -2558,6 +2592,46 @@ function SchedulerPeoplePicker({ onDone }) {
   const onRowTap = useCallback((user, row) => rowHandlersRef.current.tapRow(user, row), []);
   const onRowKey = useCallback((user, event) => rowHandlersRef.current.keyRow(user, event), []);
 
+  /* THE FOOTER PILL'S FACES: 3, then 2, then 1, as many as leave its words
+     ("3 selected", a name) whole. Measured from the pill's real room (the
+     row less View schedule), not from the screen width: the Scheduler is
+     92 % of the screen, so at 390 px three faces cut "3 select…". Looked
+     at again when the picks change and when the row changes width. */
+  const footerRowRef = useRef(null);
+  const pillRef = useRef(null);
+  const pillLabelRef = useRef(null);
+  const [pillFaceRoom, setPillFaceRoom] = useState(3);
+  const pillFaceCount = Math.min(3, effective.length);
+  useLayoutEffect(() => {
+    const row = footerRowRef.current;
+    if (!row) return undefined;
+    const fit = () => {
+      const pill = pillRef.current;
+      const label = pillLabelRef.current;
+      const button = row.lastElementChild;
+      if (!pill || !label || !button || button === pill) return;
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      const pillMax = row.clientWidth - button.getBoundingClientRect().width - gap;
+      // The faces drawn now (the span before the words), if any.
+      const stack = label.previousElementSibling;
+      const stackNow = stack ? stack.getBoundingClientRect().width : 0;
+      // Padding, gaps and the × button: the pill less its faces and words.
+      const fixed = pill.getBoundingClientRect().width - stackNow - label.getBoundingClientRect().width;
+      // The words' full width (scrollWidth, even while cut), 1 px spare.
+      const words = label.scrollWidth + 1;
+      // 22 px faces overlapping by 4 (see the FaceStack below).
+      const facesWidth = (count) => (count > 0 ? 22 + (count - 1) * 18 : 0);
+      let faces = pillFaceCount;
+      while (faces > 1 && fixed + facesWidth(faces) + words > pillMax) faces -= 1;
+      setPillFaceRoom((current) => (current === faces ? current : faces));
+    };
+    fit();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [effective, isMulti, pillFaceCount, usersLoading]);
+
   if (usersLoading) {
     return <p className="px-4 py-6 text-sm text-muted-foreground">Loading employees…</p>;
   }
@@ -2738,10 +2812,11 @@ function SchedulerPeoplePicker({ onDone }) {
           onTimeUp={() => setUndoOffer(null)}
         />
 
-        {/* Below 380 px: 2 faces and a little less padding, so "3
-            selected" is not cut. */}
-        <div className="flex items-center gap-2 min-[380px]:gap-3">
+        {/* As many faces as leave the words whole (pillFaceRoom); below
+            380 px a little less padding too. */}
+        <div ref={footerRowRef} className="flex items-center gap-2 min-[380px]:gap-3">
           <div
+            ref={pillRef}
             className={cn(
               "flex h-10 min-w-0 items-center gap-1.5 rounded-full bg-[#eef4fc] text-[14px] font-medium text-[#0f172a] shadow-[inset_0_0_0_1px_#d6e5f7] min-[380px]:gap-2",
               footerFaces.length ? "pl-[9px]" : "pl-4",
@@ -2749,13 +2824,14 @@ function SchedulerPeoplePicker({ onDone }) {
             )}
           >
             <FaceStack
-              users={footerFaces}
+              users={footerFaces.slice(0, pillFaceRoom)}
               size={22}
               overlap={4}
               ringClassName="ring-[#eef4fc]"
-              narrowMax={2}
             />
-            <span className="min-w-0 truncate">{footerLabel}</span>
+            <span ref={pillLabelRef} className="min-w-0 truncate">
+              {footerLabel}
+            </span>
             {footerClear ? (
               <button
                 type="button"
@@ -2779,6 +2855,323 @@ function SchedulerPeoplePicker({ onDone }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   THE PHONE HEADER'S EYE CARD (the eye button's popover).
+
+   Whose calendars are on the calendar now, each with a bin, plus Clear
+   filter and "+ Add calendar". Unlike the Scheduler it changes the
+   calendar at once, as the live app's card does: a bin takes that person
+   off (the last one off: back to just you), Clear filter goes back to just
+   you (not everyone), and each offers Undo in the calendar's own toast
+   (offerCardUndo). "+ Add calendar" closes the card and opens the
+   Scheduler. */
+
+const calendarsWord = (count) => (count === 1 ? "1 calendar" : `${count} calendars`);
+
+/* What the calendar shows, for the eye's badge and the card:
+   ids            the calendar's list (empty = everyone, no filter)
+   everyone       no filter
+   everyoneCount  how many people everyone is (0 while loading)
+   count          how many calendars are on it
+   onlyYou        just your own */
+export function useViewingSummary() {
+  const { selectedUserId } = useCalendar();
+  const visibleUsers = usePickerVisibleUsers();
+  const youId = LOGGED_IN_USER.id;
+
+  return useMemo(() => {
+    const ids = Array.isArray(selectedUserId) ? selectedUserId : [];
+    const everyone = ids.length === 0;
+    const everyoneCount = visibleUsers.length;
+    return {
+      ids,
+      everyone,
+      everyoneCount,
+      count: everyone ? everyoneCount : ids.length,
+      onlyYou: everyone
+        ? everyoneCount === 1 && visibleUsers[0].id === youId
+        : ids.length === 1 && ids[0] === youId,
+    };
+  }, [selectedUserId, visibleUsers, youId]);
+}
+
+// "Viewing 4 calendars", "Viewing 1 calendar", "Viewing all 452
+// calendars": the card's title and the eye's aria-label.
+export function viewingTitle({ everyone, count }) {
+  if (count === 0) return "Viewing all calendars";
+  if (everyone && count > 1) return `Viewing all ${calendarsWord(count)}`;
+  return `Viewing ${calendarsWord(count)}`;
+}
+
+/* A press on (or a focus move to) the calendar's Undo toast. The card
+   does not take it as an "outside" tap, so it stays open and the person
+   is seen coming back. details: Base UI's onOpenChange event details. */
+export function isCalendarUndoEvent(details) {
+  const event = details?.event;
+  const node = event?.relatedTarget || event?.target;
+  return typeof node?.closest === "function" && node.closest("[data-calendar-undo]") !== null;
+}
+
+// A removed row slides out over this long (not at all with reduced motion).
+const VIEWER_ROW_OUT_MS = 200;
+
+/* A row: 56 px, white, a thin border, 12 px corners; the app's face, the
+   name (+ "(you)") over the email, and the red bin (40 px, round). Rows are
+   6 px apart: each carries 6 px under it, so a row sliding out (its height
+   to 0) takes its gap with it and nothing jumps at the end. */
+const ViewerRow = memo(function ViewerRow({ user, isYou, leaving, canRemove, onRemove, onGone }) {
+  const rowRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!leaving) return undefined;
+    const row = rowRef.current;
+    if (!row?.animate) {
+      onGone(user.id);
+      return undefined;
+    }
+    const slide = row.animate(
+      [
+        { height: `${row.offsetHeight}px`, opacity: 1, transform: "translateX(0)" },
+        { height: "0px", opacity: 0, transform: "translateX(24px)" },
+      ],
+      { duration: VIEWER_ROW_OUT_MS, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" }
+    );
+    slide.onfinish = () => onGone(user.id);
+    // Back before it had gone (Undo): it stays, as it was.
+    return () => {
+      slide.onfinish = null;
+      slide.cancel();
+    };
+  }, [leaving, onGone, user.id]);
+
+  const name = user.name || "this employee";
+  const binLabel = isYou ? "Stop viewing your calendar" : `Stop viewing ${name}'s calendar`;
+
+  return (
+    <li
+      ref={rowRef}
+      data-viewer-row={user.id}
+      inert={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      className="overflow-hidden pb-1.5"
+    >
+      <div className="flex h-14 items-center gap-3 rounded-[12px] border border-[#e5e7eb] bg-white pl-3 pr-1.5">
+        <PersonFace user={user} size={34} />
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-baseline gap-1 text-[14px] font-medium leading-5 text-[#0f172a]">
+            <span className="truncate">{name}</span>
+            {isYou ? <span className="shrink-0 font-normal text-[#64748b]">(you)</span> : null}
+          </p>
+          {user.email ? (
+            <p className="truncate text-[12px] leading-4 text-[#64748b]">{user.email}</p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          data-viewer-bin=""
+          disabled={!canRemove}
+          aria-label={binLabel}
+          title={binLabel}
+          onClick={(event) => onRemove(user, event.currentTarget)}
+          className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#dc2626] transition-colors duration-150 hover:bg-[#fef2f2] active:bg-[#fef2f2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]/40 disabled:cursor-default disabled:text-[#cbd5e1] disabled:hover:bg-transparent disabled:active:bg-transparent motion-reduce:transition-none"
+        >
+          <Trash2 aria-hidden="true" className="size-[18px]" />
+        </button>
+      </div>
+    </li>
+  );
+});
+
+/* The card. The popover unmounts when it closes, so each opening starts
+   afresh. */
+export function PhoneViewerCard({ onAddCalendar }) {
+  const { users = [], filterEventsBySelectedUser } = useCalendar();
+  const viewing = useViewingSummary();
+  const { ids, everyone, everyoneCount, onlyYou } = viewing;
+  const youId = LOGGED_IN_USER.id;
+
+  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  // Rows sliding out after a bin: id → person, drawn until their 200 ms
+  // are up (the calendar has already let them go).
+  const [leaving, setLeaving] = useState(() => new Map());
+  const scrollRef = useRef(null);
+  const addRef = useRef(null);
+  // More rows below the ones in view: the soft white fade at the bottom.
+  const [moreBelow, setMoreBelow] = useState(false);
+
+  // You first, then A→Z; a row sliding out keeps its place.
+  const rows = useMemo(() => {
+    const shown = new Set(ids);
+    const list = ids.map((id) => ({ user: usersById.get(id) ?? { id, name: id }, leaving: false }));
+    leaving.forEach((user, id) => {
+      if (!shown.has(id)) list.push({ user, leaving: true });
+    });
+    return list.sort((left, right) => {
+      if (left.user.id === youId) return -1;
+      if (right.user.id === youId) return 1;
+      return NAME_COLLATOR.compare(left.user.name ?? "", right.user.name ?? "");
+    });
+  }, [ids, usersById, leaving, youId]);
+  const hasRows = rows.length > 0;
+
+  // The fade shows while there is more to scroll to.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return undefined;
+    const check = () => {
+      const more = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1;
+      setMoreBelow((current) => (current === more ? current : more));
+    };
+    check();
+    scroller.addEventListener("scroll", check, { passive: true });
+    let observer = null;
+    if (typeof ResizeObserver === "function") {
+      observer = new ResizeObserver(check);
+      observer.observe(scroller);
+      if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    }
+    return () => {
+      scroller.removeEventListener("scroll", check);
+      observer?.disconnect();
+    };
+  }, [hasRows]);
+
+  const rowGone = useCallback((id) => {
+    setLeaving((current) => {
+      if (!current.has(id)) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  /* THE BIN: that person off the calendar now; the last one off, back to
+     just you. The card stays open, the row slides out, and the toast
+     offers Undo back to the list from before. */
+  const removePerson = (user, bin) => {
+    if (!ids.includes(user.id) || leaving.has(user.id)) return;
+    const before = ids;
+    const rest = ids.filter((id) => id !== user.id);
+    const next = rest.length ? rest : [youId];
+
+    // The focus moves on first (to the next row's bin, else the one
+    // before, else + Add calendar), so it never drops out of the card.
+    const bins = [
+      ...(scrollRef.current?.querySelectorAll("li:not([inert]) [data-viewer-bin]:not(:disabled)") ??
+        []),
+    ];
+    const at = bins.indexOf(bin);
+    const backToYou = next.length === 1 && next[0] === youId;
+    const focusTo = backToYou ? addRef.current : bins[at + 1] ?? bins[at - 1] ?? addRef.current;
+    focusTo?.focus();
+
+    sendToCalendar(filterEventsBySelectedUser, next, everyoneCount);
+    offerCardUndo({
+      before,
+      everyoneCount,
+      words: {
+        name: user.id === youId ? "Your calendar" : user.name || "1 employee",
+        suffix: " removed",
+      },
+    });
+    if (!prefersReducedMotion()) {
+      setLeaving((current) => new Map(current).set(user.id, user));
+    }
+  };
+
+  // CLEAR FILTER: back to just you (not everyone), with Undo.
+  const clearFilter = () => {
+    if (onlyYou) return;
+    // The button is about to be disabled: the focus goes on first.
+    addRef.current?.focus();
+    sendToCalendar(filterEventsBySelectedUser, [youId], everyoneCount);
+    offerCardUndo({
+      before: everyone ? null : ids,
+      everyoneCount,
+      words: { text: "Back to your calendar" },
+    });
+  };
+
+  // The rows get one function for good (they are memoized on it).
+  const removeRef = useRef(removePerson);
+  useEffect(() => {
+    removeRef.current = removePerson;
+  });
+  const onRemove = useCallback((user, bin) => removeRef.current(user, bin), []);
+
+  return (
+    <div className="text-[#0f172a]">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold leading-5 text-[#0f172a]">
+            {viewingTitle(viewing)}
+          </h2>
+          <p className="mt-0.5 truncate text-[12px] leading-4 text-[#64748b]">
+            {everyone ? "No employee filter applied" : "Selected employees shown below"}
+          </p>
+        </div>
+        {/* 44 px tall to tap; the negative margins keep the top compact. */}
+        <button
+          type="button"
+          onClick={clearFilter}
+          disabled={onlyYou}
+          className="-my-1 -mr-1 h-11 shrink-0 rounded-[10px] px-2.5 text-[13px] font-semibold text-[#1465c2] transition-colors duration-150 hover:bg-[#eef4fc] active:bg-[#eef4fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] disabled:cursor-default disabled:text-[#94a3b8] disabled:hover:bg-transparent disabled:active:bg-transparent motion-reduce:transition-none"
+        >
+          Clear filter
+        </button>
+      </div>
+
+      {hasRows ? (
+        <div className="relative mt-3">
+          {/* At most half the screen, or about 5½ rows (5 × 62 + 28 px). */}
+          <div
+            ref={scrollRef}
+            className={cn(
+              "max-h-[min(50vh,338px)] overflow-y-auto overscroll-contain",
+              SLIM_SCROLLBAR
+            )}
+          >
+            <ul aria-label="Calendars on view">
+              {rows.map(({ user, leaving: isLeaving }) => (
+                <ViewerRow
+                  key={user.id}
+                  user={user}
+                  isYou={user.id === youId}
+                  leaving={isLeaving}
+                  canRemove={!(user.id === youId && onlyYou)}
+                  onRemove={onRemove}
+                  onGone={rowGone}
+                />
+              ))}
+            </ul>
+          </div>
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent transition-opacity duration-150 motion-reduce:transition-none",
+              moreBelow ? "opacity-100" : "opacity-0"
+            )}
+          />
+        </div>
+      ) : null}
+
+      {/* 12 px under the last row: its own 6 px and this 6 px. */}
+      <button
+        ref={addRef}
+        type="button"
+        onClick={onAddCalendar}
+        className={cn(
+          "flex h-11 w-full items-center justify-center gap-1.5 rounded-[12px] border border-[#d6e5f7] bg-white text-[14px] font-semibold text-[#1465c2] transition-colors duration-150 hover:bg-[#eef4fc] active:bg-[#eef4fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] focus-visible:ring-offset-1 motion-reduce:transition-none",
+          hasRows ? "mt-1.5" : "mt-3"
+        )}
+      >
+        <Plus aria-hidden="true" strokeWidth={2.25} className="size-4" />
+        Add calendar
+      </button>
     </div>
   );
 }

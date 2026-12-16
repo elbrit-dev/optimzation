@@ -17,7 +17,7 @@ const VIEW_OPTIONS = [
   { label: "Month", value: "month" },
 ];
 
-/* The "Scheduler" menu (opened by ☰ and by the header's people chip):
+/* The "Scheduler" menu (opened by ☰ and by the eye card's + Add calendar):
    Agenda / Week / Month, then whose calendars to view.
 
    The people part is UserSelect in "sheet" mode (SchedulerPeoplePicker):
