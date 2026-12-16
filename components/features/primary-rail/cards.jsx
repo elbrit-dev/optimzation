@@ -842,36 +842,39 @@ const PICS = {
 };
 
 /* In tabs (the user, 16 Dec 2026): each word its heading, the picture the
-   full width, the line, and how it is worked out. */
+   full width, what it means, then (16 Dec, the user) where the number comes
+   from, its formula and a worked example. Checked against the ERP's Nov 2026
+   totals: Sales − Returns = Net, and Inc. = Net + Breakage (breakage is not
+   taken off). `what`, `pic`, then optional `from`, `calc`, `eg`, `note`. */
 const HELP_TABS = [
   {
     id: 'figs', label: 'Figures', words: [
-      ['Inc. Primary', 'What counts towards target.', 'inc', 'Sales − Returns'],
-      ['Sales', 'Value of all invoices billed.', 'sales', 'Every bill added up'],
-      ['Returns', 'Stock taken back: expiry, breakage and sales returns.', 'ret', 'Credit notes added up'],
-      ['Offers', 'Free goods, price offers and claims given on bills.', 'offers', 'Shown only, not taken off Inc.'],
+      { k: 'Inc. Primary', what: 'Our billing after returns. This is what counts towards target.', pic: 'inc', from: 'This month\'s bills and credit notes', calc: 'Sales − Expiry − Sales return', eg: '₹10 L − ₹40K − ₹60K = ₹9 L', note: 'Expiry = expired stock taken back. Sales return = stock sent back. Breakage is not taken off.' },
+      { k: 'Sales', what: 'Value of every bill raised this month, before tax.', pic: 'sales', from: 'Sales invoices', calc: 'All bills added up', eg: '₹6 L + ₹4 L = ₹10 L', note: 'Samples, internal and cancelled bills are not counted.' },
+      { k: 'Returns', what: 'Value of stock taken back.', pic: 'ret', from: 'Credit notes (bills for stock taken back)', calc: 'Expiry + Sales return + Breakage', eg: '₹40K + ₹60K + ₹10K = ₹1.1 L', note: 'Breakage = stock that reached damaged.' },
+      { k: 'Offers', what: 'Free goods, price offers and claims we gave.', pic: 'offers', from: 'Bills and claims', calc: 'Free goods + Price offers + Claims', eg: '₹30K + ₹5K + ₹50K = ₹85K', note: 'Shown for information. Not taken off Inc. Primary.' },
     ],
   },
   {
     id: 'target', label: 'Target', words: [
-      ['%', 'How much of the target is reached.', 'pct', 'Inc. ÷ Target'],
-      ['To bill', 'Target still left to bill.', 'tobill', 'Target − Inc.'],
-      ['Need / day', 'What to bill each day from here.', 'need', 'To bill ÷ days left'],
-      ['Month-end', 'Where the month ends at this speed.', 'monthEnd', 'Inc. + (daily speed × days left)'],
+      { k: '%', what: 'How much of this month\'s target is done.', pic: 'pct', from: 'Target: the month\'s target set for the HQ', calc: 'Inc. Primary ÷ Target × 100', eg: '₹9 L ÷ ₹12 L × 100 = 75%' },
+      { k: 'To bill', what: 'How much more to bill to reach target.', pic: 'tobill', calc: 'Target − Inc. Primary', eg: '₹12 L − ₹9 L = ₹3 L', note: 'Shows Met once the target is reached.' },
+      { k: 'Need / day', what: 'How much to bill each day to reach target.', pic: 'need', calc: 'To bill ÷ days left in the month', eg: '₹3 L ÷ 10 days = ₹30K', note: 'Days left includes today.' },
+      { k: 'Month-end', what: 'Where the month ends if billing goes on at the same speed.', pic: 'monthEnd', calc: 'Inc. Primary + (average per day × days after today)', eg: '₹9 L + (₹40K × 9) = ₹12.6 L', note: 'Average per day = billing so far ÷ days gone, today not counted. The % under it = Month-end ÷ Target. Shows from day 4.' },
     ],
   },
   {
     id: 'signs', label: 'Signs', words: [
-      ['Dots', 'Where you stand against where you should be today.', 'dots', 'Ahead: % at or past pace · Behind: over half of pace · Far behind: under half'],
-      ['Bar mark', 'Shows, lit, once you pass where you should be today.', 'mark', 'Pace = days gone ÷ days in month'],
-      ['▲ ▼ %', 'Up or down on the same days last month.', 'growth', 'Inc. now ÷ Inc. same days last month'],
-      ['Today', 'What was billed today. Tap it for the bills.', 'today', null],
+      { k: 'Dots', what: 'Ahead or behind for today.', pic: 'dots', calc: 'Ahead: % at or above pace · Behind: at least half of pace · Far behind: less than half', eg: 'Pace 50%: 55% is Ahead · 30% is Behind · 20% is Far behind', note: 'Pace = where you should be today (see Bar mark). A past month shows Met or Short.' },
+      { k: 'Bar mark', what: 'Where you should be today. It lights once you pass it.', pic: 'mark', calc: 'Pace = today\'s date ÷ days in the month × 100', eg: 'Day 15 of 30 = 50%', note: 'The page shows it as “pace 50%”.' },
+      { k: '▲ ▼ %', what: 'Up or down against last month, same dates.', pic: 'growth', calc: '(This month − Last month) ÷ Last month × 100', eg: '(₹9 L − ₹8 L) ÷ ₹8 L × 100 = ▲ 12.5%', note: 'Inc. Primary of the same dates, e.g. 1–15 Dec against 1–15 Nov.' },
+      { k: 'Today', what: 'Billed today. Tap it for the bills.', pic: 'today', from: 'Today\'s bills and credit notes', calc: 'Inc. Primary of today only' },
     ],
   },
   {
     id: 'lists', label: 'Lists', words: [
-      ['Not billed', 'A customer we billed in the last 3 months, but not yet this month.', 'notBilled', null],
-      ['Big gap', 'The few holding the most money still to bill.', 'gap', 'Biggest To bill first, until half of all To bill (5 at most)'],
+      { k: 'Not billed', what: 'A customer who buys from us, with no bill yet this month.', pic: 'notBilled', calc: 'Billed in any of the last 3 months, ₹0 this month' },
+      { k: 'Big gap', what: 'The few with the most still to bill.', pic: 'gap', calc: 'Largest To bill first, until they make half of all To bill', eg: 'All To bill ₹10 L, half is ₹5 L · A ₹3 L + B ₹2.5 L = ₹5.5 L · So A and B are Big gap', note: '5 at most.' },
     ],
   },
 ];
@@ -941,31 +944,36 @@ const SEC_PICS = {
     </g>
   ),
 };
+/* Secondary sales and closing are priced in the ERP: each entry line is
+   qty × the item's PTS for that month (Secondary Data Entry totals script). */
 const SEC_TABS = [
   {
     id: 'figs', label: 'Figures', words: [
-      ['Sales', 'What the stockist sold on, as entered for the month.', 'sales', 'Secondary entries added up'],
-      ['Qty', 'Units the stockist sold on.', 'qty', null],
-      ['Closing', 'Stock left with the stockist at month-end.', 'closing', null],
-      ['Primary', 'What we billed the same stockists that month.', 'primary', 'Inc. Primary'],
+      { k: 'Sales', what: 'What the stockist sold on to chemists this month.', pic: 'sales', from: 'The month\'s secondary entries', calc: 'Sold qty × PTS, all items', eg: '200 × ₹50 + 100 × ₹80 = ₹18K', note: 'PTS = price to stockist for that month.' },
+      { k: 'Qty', what: 'Units the stockist sold on.', pic: 'qty', from: 'The month\'s secondary entries', calc: 'Sold qty, all items', eg: '200 + 100 = 300' },
+      { k: 'Closing', what: 'Stock still with the stockist at month-end.', pic: 'closing', from: 'The month\'s secondary entries', calc: 'Closing qty × PTS, all items', eg: '150 × ₹50 = ₹7,500', note: 'PTS = price to stockist for that month.' },
+      { k: 'Primary', what: 'What we billed these stockists this month.', pic: 'primary', from: 'Sales invoices and credit notes', calc: 'Sales − Expiry − Sales return', eg: '₹10 L − ₹40K − ₹60K = ₹9 L', note: 'Same as Inc. Primary on the Primary page. Expiry = expired stock taken back. Sales return = stock sent back.' },
     ],
   },
   {
     id: 'target', label: 'Target', words: [
-      ['%', 'How much of the target the secondary reached.', 'pct', 'Sales ÷ Target'],
-      ['To go', 'Target still not reached.', 'togo', 'Target − Sales'],
-      ['Dots', 'Target met or short for the month.', 'dots', null],
+      { k: '%', what: 'How much of the month\'s target the stockists sold.', pic: 'pct', from: 'Target: the month\'s target set for the HQ', calc: 'Sales ÷ Target × 100', eg: '₹9 L ÷ ₹12 L × 100 = 75%' },
+      { k: 'To go', what: 'How much more to sell to reach target.', pic: 'togo', calc: 'Target − Sales', eg: '₹12 L − ₹9 L = ₹3 L' },
+      { k: 'Dots', what: 'Target met or not for the month.', pic: 'dots', calc: 'Met: Sales at or above Target · Short: below Target' },
     ],
   },
   {
     id: 'signs', label: 'Signs', words: [
-      ['Chart', 'Six months to the month picked.', 'chart', 'Green Sales inside grey Target · blue Primary · purple Closing'],
-      ['Target', 'The grey bar behind Sales: the month\'s target.', 'target', null],
-      ['▲ ▼ %', 'Up or down on last month.', 'growth', 'Sales now ÷ Sales last month'],
-      ['Mine / HQ', 'For a BE: your stockist, or another of your HQ.', 'mine', null],
+      { k: 'Chart', what: 'The last six months, up to the month picked.', pic: 'chart', note: 'Green = Sales · grey = Target · blue = Primary · purple line = Closing' },
+      { k: 'Target', what: 'The month\'s target: the grey bar behind Sales.', pic: 'target', from: 'The month\'s target set for the HQ', note: 'The same target as the Primary page.' },
+      { k: '▲ ▼ %', what: 'Up or down against last month.', pic: 'growth', calc: '(This month − Last month) ÷ Last month × 100', eg: '(₹9 L − ₹8 L) ÷ ₹8 L × 100 = ▲ 12.5%', note: 'Secondary Sales, whole months.' },
+      { k: 'Mine / HQ', what: 'For a BE, which stockist it is.', pic: 'mine', note: 'Mine = your own stockist · HQ = another stockist in your HQ.' },
     ],
   },
 ];
+
+/* A rule of several parts ("Ahead: … · Behind: …") reads one part a line. */
+const lines = (t) => t.split(' · ').map((x, i) => <span key={i} className={sty.wordLine}>{x}</span>);
 
 /* `tabs` / `pics`: another page's words (Secondary). */
 export function Glossary({ tabs = HELP_TABS, pics = PICS }) {
@@ -982,12 +990,19 @@ export function Glossary({ tabs = HELP_TABS, pics = PICS }) {
           ))}
         </div>
         <div className={sty.words} role="tabpanel" aria-label={cur.label}>
-          {cur.words.map(([k, v, pic, how]) => (
+          {cur.words.map(({ k, what, pic, from, calc, eg, note }) => (
             <section key={k} className={sty.word}>
               <h3>{k}</h3>
               <svg className={sty.wordPic} viewBox="0 0 120 52" role="img" aria-label={`Where ${k} shows`}>{pics[pic]}</svg>
-              <p>{v}</p>
-              {how && <p className={sty.wordHow}><b>How</b>{how}</p>}
+              <p>{what}</p>
+              {(from || calc || eg) && (
+                <dl className={sty.wordCalc}>
+                  {from && <><dt>From</dt><dd>{from}</dd></>}
+                  {calc && <><dt>Formula</dt><dd className={sty.wordF}>{lines(/[:=]/.test(calc) ? calc : `${k} = ${calc}`)}</dd></>}
+                  {eg && <><dt>e.g.</dt><dd>{lines(eg)}</dd></>}
+                </dl>
+              )}
+              {note && <p className={sty.wordNote}>{note}</p>}
             </section>
           ))}
         </div>
