@@ -80,6 +80,8 @@ import Tiptap from "@calendar/components/calendar/module/todo/components/TodoWys
 import { mapDoctorVisitToQuotation } from "@calendar/components/calendar/module/event/mappers/quotation-to-erp";
 import { calculateDistanceKm, findOverlappingHqEvent, getDisabledHqDates } from "@calendar/components/calendar/helpers";
 import { useDoctorResolvers } from "@calendar/lib/doctorResolver";
+import { nearestPlace, toPoint } from "@calendar/lib/calendar/doctorPlaces";
+import { fetchDoctorPlaces } from "@calendar/components/calendar/module/event/services/doctor-places.service";
 import { DoctorNotesSection } from "../module/event/components/DoctorNotesSection";
 import TodoComments from "@calendar/components/calendar/module/todo/components/TodoCommentsSection";
 import { ErrorBoundary } from "@calendar/components/ui/error-boundary";
@@ -206,6 +208,8 @@ export function AddEditEventDialog({
 	// Location tries since the form opened; labels the Sentry report.
 	const locationAttemptRef = useRef(0);
 	const [distanceKm, setDistanceKm] = useState(null);
+	// The doctor's mapped clinics and hospitals; null while they are being read.
+	const [doctorPlaces, setDoctorPlaces] = useState([]);
 	const endDateTouchedRef = useRef(false); // existing
 	const pobRowsEndRef = useRef(null);
 	// Files picked or removed on the POB; written after the Quotation is saved.
@@ -336,6 +340,37 @@ export function AddEditEventDialog({
 		});
 		toast.error("All-day meetings cannot have Google Meet enabled.");
 	}, [allDay, enableGoogleMeet, form, selectedTag]);
+	const visitDoctorId = Array.isArray(event?.doctor)
+		? event.doctor[0]
+		: event?.doctor;
+	const needsDoctorPlaces =
+		isOpen &&
+		isEditing &&
+		selectedTag === TAG_IDS.DOCTOR_VISIT_PLAN &&
+		!isVisitAlreadyRecorded &&
+		Boolean(visitDoctorId) &&
+		isVisitDay(event?.startDate) &&
+		!isBackdatedVisit(event?.startDate);
+	useEffect(() => {
+		if (!needsDoctorPlaces) {
+			setDoctorPlaces([]);
+			return;
+		}
+		let stale = false;
+		setDoctorPlaces(null);
+		fetchDoctorPlaces(visitDoctorId)
+			.catch((error) => {
+				// Measured to the doctor's own point instead.
+				console.warn("Doctor addresses could not be read", error);
+				return [];
+			})
+			.then((places) => {
+				if (!stale) setDoctorPlaces(places);
+			});
+		return () => {
+			stale = true;
+		};
+	}, [needsDoctorPlaces, visitDoctorId]);
 	useEffect(() => {
 		if (!isEditing) return;
 		// Distance and force-visit belong to the moment the visit was marked.
@@ -354,54 +389,36 @@ export function AddEditEventDialog({
 			: event?.doctor;
 		if (!doctorId) return;
 
-		if (!currentLatitude || !currentLongitude) {
+		// Not judged until the doctor's addresses are in: measured to the wrong
+		// point first, a normal visit would be called a force visit.
+		const visitPoint = toPoint(currentLatitude, currentLongitude);
+		if (!visitPoint || doctorPlaces === null) {
 			setDistanceKm(null);
 			setShowReason(false);
 			return;
 		}
 
-		const doctor = {
-			custom_latitude:
-				event?.doctorLatitude ??
-				doctorResolvers.getDoctorFieldById(
-					doctorId,
-					"custom_latitude"
-				),
-			custom_longitude:
-				event?.doctorLongitude ??
-				doctorResolvers.getDoctorFieldById(
-					doctorId,
-					"custom_longitude"
-				),
-		};
+		// Mapped clinics / hospitals first; the doctor's own point only when
+		// there are none. A doctor without one is saved on the visit as "0".
+		const doctorPoint =
+			nearestPlace(doctorPlaces, visitPoint) ??
+			toPoint(event?.doctorLatitude, event?.doctorLongitude) ??
+			toPoint(
+				doctorResolvers.getDoctorFieldById(doctorId, "custom_latitude"),
+				doctorResolvers.getDoctorFieldById(doctorId, "custom_longitude")
+			);
 
-		if (!doctor?.custom_latitude || !doctor?.custom_longitude) {
-			setDistanceKm(null);
-			setShowReason(false);
-			return;
-		}
-
-		const doctorLat = parseFloat(doctor.custom_latitude);
-		const doctorLng = parseFloat(doctor.custom_longitude);
-		const visitLat = parseFloat(currentLatitude);
-		const visitLng = parseFloat(currentLongitude);
-
-		if (
-			isNaN(doctorLat) ||
-			isNaN(doctorLng) ||
-			isNaN(visitLat) ||
-			isNaN(visitLng)
-		) {
+		if (!doctorPoint) {
 			setDistanceKm(null);
 			setShowReason(false);
 			return;
 		}
 
 		const dist = calculateDistanceKm(
-			doctorLat,
-			doctorLng,
-			visitLat,
-			visitLng
+			doctorPoint.lat,
+			doctorPoint.lng,
+			visitPoint.lat,
+			visitPoint.lng
 		);
 
 		setDistanceKm(dist);
@@ -426,7 +443,7 @@ export function AddEditEventDialog({
 			);
 		}
 
-	}, [currentLatitude, currentLongitude, doctorResolvers, event?.doctor, isEditing, isVisitAlreadyRecorded, backdateVersion]);
+	}, [currentLatitude, currentLongitude, doctorResolvers, event?.doctor, event?.doctorLatitude, event?.doctorLongitude, doctorPlaces, isEditing, isVisitAlreadyRecorded, backdateVersion]);
 	const hasValidLocation =
 		Number(currentLatitude) !== 0 &&
 		Number(currentLongitude) !== 0 &&
@@ -2828,6 +2845,11 @@ export function AddEditEventDialog({
 			);
 			return;
 		}
+		// The distance isn't known until the doctor's addresses are in (8 s at most).
+		if (needsDoctorPlaces && hasValidLocation && doctorPlaces === null) {
+			toast.info("Checking the doctor's locations. Please press Update again in a moment.");
+			return;
+		}
 		// NO SAVE WITH INCOMPLETE TEAM DATA. An event is shared with the owner's
 		// managers from the employee list and role hierarchy; if either failed to
 		// load, saving now would reach no manager and say nothing (Dharun Raj R,
@@ -3924,7 +3946,9 @@ export function AddEditEventDialog({
 								<p className="text-sm text-muted-foreground">
 									{distanceKm !== null
 										? distanceKm.toFixed(3) + " km"
-										: "Capture location to calculate distance"}
+										: hasValidLocation && doctorPlaces === null
+											? "Checking the doctor's locations..."
+											: "Capture location to calculate distance"}
 								</p>
 
 								{distanceKm !== null && distanceKm <= 0.5 && (
