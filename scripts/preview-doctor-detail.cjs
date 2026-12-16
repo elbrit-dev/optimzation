@@ -57,6 +57,7 @@ async function main() {
     'components/DoctorDetail/lib/erp.js',
     'components/DoctorDetail/lib/queries.js',
     'components/DoctorDetail/lib/derive.js',
+    'components/doctorRoi.js',
     'components/DoctorDetail/lib/analytics.js',
     'components/DoctorDetail/lib/grade.js',
     'components/DoctorDetail/lib/scope.js',

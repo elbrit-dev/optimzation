@@ -2,7 +2,8 @@ import React from "react";
 import VerifiedTick from "./VerifiedTick";
 import { Check } from "lucide-react";
 import { specialityLabel } from "./doctorRow";
-import { ROI_TARGET, ago } from "./doctorCardMetrics";
+import { ago } from "./doctorCardMetrics";
+import { ROI_LOW, ROI_TARGET, roiText } from "./doctorRoi";
 
 // Need and Since are hidden on the card and the popup (the user, 2026-12-16).
 const SHOW_NEED_SINCE = false;
@@ -30,7 +31,7 @@ const TONES = {
   low: { ink: "#b42318", bar: "#e0443a", bg: "#fef3f2" },
   none: { ink: "#667085", bar: "#d0d5dd", bg: "#f2f4f7" },
 };
-const toneOf = (roi) => (roi == null ? TONES.none : roi >= ROI_TARGET ? TONES.good : roi >= 1.5 ? TONES.mid : TONES.low);
+const toneOf = (roi) => (roi == null ? TONES.none : roi >= ROI_TARGET ? TONES.good : roi >= ROI_LOW ? TONES.mid : TONES.low);
 const ISSUE = {
   roi: { bg: "#fef3f2", ink: "#b42318" },
   visit: { bg: "#fffaeb", ink: "#93370d" },
@@ -82,7 +83,7 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
   const roi = m?.roi ?? null;
   const tone = toneOf(roi);
   const spec = specialityLabel(info.speciality);
-  const pct = roi == null ? null : Math.round((roi / ROI_TARGET) * 100);
+  const roiTitle = roi == null ? "ROI not known" : `ROI ${roiText(roi)} against the ${ROI_TARGET}x target`;
   const clinics = m?.clinics ?? [];
   const issues = m?.issues ?? (m?.issue ? [m.issue] : []);
   // A manager's tags (DoctorTagAsk.jsx), before the issues in the same row.
@@ -143,9 +144,9 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
             <>
               <b
                 style={{ ...P.roiPill, background: tone.bg, color: tone.ink }}
-                title={pct == null ? "ROI not known" : `${pct}% of the ${ROI_TARGET}x target`}
+                title={roiTitle}
               >
-                ROI {roi == null ? "—" : `${roi.toFixed(1)}x`}
+                ROI {roiText(roi)}
               </b>
               {SHOW_NEED_SINCE ? (
                 <>
@@ -209,10 +210,10 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
         ) : (
           <b
             style={{ ...P.roi, ...(big ? { fontSize: 16 } : null), color: tone.ink }}
-            title={pct == null ? "ROI not known" : `${pct}% of the ${ROI_TARGET}x target`}
-            aria-label={roi == null ? "ROI not known" : `ROI ${roi.toFixed(1)}x against ${ROI_TARGET}x`}
+            title={roiTitle}
+            aria-label={roiTitle}
           >
-            {roi == null ? "—" : `${roi.toFixed(1)}x`}
+            {roiText(roi)}
           </b>
         )}
         {corner}

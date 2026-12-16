@@ -83,6 +83,7 @@ async function main() {
     'components/DoctorDetail/lib/erp.js',
     'components/DoctorDetail/lib/queries.js',
     'components/DoctorDetail/lib/derive.js',
+    'components/doctorRoi.js',
     'components/DoctorDetail/lib/analytics.js',
     'components/DoctorDetail/lib/grade.js',
     'components/DoctorDetail/lib/scope.js',
@@ -464,14 +465,14 @@ async function main() {
     ];
     const service = [{ t: new Date(2026, 5, 15).getTime(), d: '2026-06-15', amt: 50 }];
     const roi = an.computeRoi(support, service);
-    assert.equal(roi.tillDate, 1000 / 50, 'till date is every rupee over every rupee');
-    assert.equal(roi.latest, 100 / 50, 'latest only counts support from that service on');
+    assert.equal(roi.supTotal, 1000);
+    assert.equal(roi.latest, (100 - 50) / 50, 'latest only counts support from that service on');
   });
 
   check('no service means no ROI, not a division by zero', () => {
     const roi = an.computeRoi([{ t: 1, amt: 500 }], []);
-    assert.equal(roi.tillDate, null);
-    assert.equal(fmt.roiText(roi.tillDate), '—');
+    assert.equal(roi.latest, null);
+    assert.equal(fmt.roiText(roi.latest), '—');
   });
 
   check('support follows the department pager like every other series', () => {

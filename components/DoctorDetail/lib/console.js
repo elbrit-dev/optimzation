@@ -29,6 +29,7 @@ import {
   monthSeries, monthWindow, resolveRange, sum,
 } from "./analytics";
 import { TONE } from "../ui/parts";
+import { roiRound } from "../../doctorRoi";
 
 /**
  * The clock time a note was written, for the line under it.
@@ -217,6 +218,11 @@ export function buildConsole(data, ui, on) {
   /* ----------------------------------------------------------------- ROI */
 
   const roi = computeRoi(support, service);
+  // The round the doctor is in now: worked from every month, whatever period
+  // the filter shows, so it is the same ROI as the Doctor page's card.
+  const monthly = (rows) => rows.map((r) => ({ month: String(r.d ?? "").slice(0, 7), amt: r.amt }));
+  const round = roiRound(monthly(supportAll), monthly(serviceAll));
+  const roundText = roiText(round.roi);
   const latestSub = roi.latestService
     ? fdate(roi.latestService.d) + " · " + plural(monthsSince(roi.latestService.t), "mo", "mo")
     : "No service in this view";
@@ -231,9 +237,9 @@ export function buildConsole(data, ui, on) {
    * gate it; it was only ever gated by being in the same array as the numbers
    * that are.
    *
-   * ROI STAYS GATED, and not out of caution: roi = support / service, so a
-   * reader who can see ROI and support can divide one by the other and recover
-   * the service figure exactly. Showing "ROI but not service" would hand out
+   * ROI STAYS GATED, and not out of caution: roi = (support - service) /
+   * service, so a reader who can see ROI and support can work back to the
+   * service figure exactly. Showing "ROI but not service" would hand out
    * the very number the SM-and-above gate exists to withhold.
    */
   const supportStat = {
@@ -247,9 +253,9 @@ export function buildConsole(data, ui, on) {
 
   const stats = !canSeeService ? [supportStat] : [
     {
-      l: "ROI till date",
-      v: roiText(roi.tillDate),
-      s: roi.svcTotal ? money(roi.supTotal) + " on " + money(roi.svcTotal) : "no service yet",
+      l: "ROI this round",
+      v: roundText,
+      s: round.state === "running" ? money(round.support) + " on " + money(round.service) : round.state === "reached" ? "starts again with the next service" : "no service yet",
       accent: true,
     },
     { l: "Latest ROI", v: roiText(roi.latest), s: latestSub, accent: true },
@@ -620,7 +626,7 @@ export function buildConsole(data, ui, on) {
 
   const heroSince = firstT ? monthLabel(new Date(firstT).getFullYear(), new Date(firstT).getMonth()) : null;
   const heroAge = firstT ? span(monthsSince(firstT)) : null;
-  const heroRoiTill = roiText(roi.tillDate);
+  const heroRoiTill = roundText;
   const coverageNote = activeRoles + " of " + coverageRows.length + " roles active · "
     + plural(visits.length, "visit", "visits");
 

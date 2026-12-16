@@ -1,40 +1,43 @@
 /**
- * The numbers on the Doctor page's cards: ROI against the 3x target, support
+ * The numbers on the Doctor page's cards: ROI against its target, support
  * needed, first support, the one issue to act on, and the last 3 visits with
  * their POB. Read only, in bulk: one request per doctype for a page of doctors
  * (`doctor IN [...]`, checked on production 14 Dec 2026), cached per doctor.
  *
- * Same rules as the doctor detail page (DoctorDetail/lib/analytics.js
- * computeRoi, derive.js): support is each month's custom_total_amount, service
- * every Doctor Service row's service_amount, ROI till date = support / service.
+ * Same rules as the doctor detail page: support is each month's
+ * custom_total_amount, service every Doctor Service row's service_amount, and
+ * ROI is the round the doctor is in now (doctorRoi.js).
  * The detail page also narrows rows to the reader's own part of the tree; the
  * card shows what ERP returns to the reader's login.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cached, gql, makeConn } from "./features/support-report/data/erpClient";
+import { cached, makeConn } from "./features/support-report/data/erpClient";
+import { askChecked } from "./erpChecked";
+import { ROI_LOW, roiRound, roiText } from "./doctorRoi";
 import { initialsOf } from "./doctorRow";
 import { PLACE_TYPES, clinicFromAddress } from "./doctorLocations";
 
-export const ROI_TARGET = 3;
 const CHUNK = 40;
 const DAY = 24 * 60 * 60 * 1000;
 
+// Each list asks for ERP's own count and the rows' names: askChecked needs them
+// to see that an answer came back with rows missing (see rows() below).
 const SUPPORT_Q = `query CardSupport($f: [DBFilterInput], $first: Int) {
-  DoctorSupports(filter: $f, first: $first) { edges { node { doctor__name date custom_total_amount } } }
+  DoctorSupports(filter: $f, first: $first) { totalCount edges { node { name doctor__name date custom_total_amount } } }
 }`;
 const SERVICE_Q = `query CardService($f: [DBFilterInput], $first: Int) {
-  DoctorServices(filter: $f, first: $first) { edges { node { doctor__name service_amount service_date date } } }
+  DoctorServices(filter: $f, first: $first) { totalCount edges { node { name doctor__name service_amount service_date date } } }
 }`;
 const VISIT_Q = `query CardVisits($f: [DBFilterInput], $first: Int) {
-  Events(filter: $f, first: $first) { edges { node {
+  Events(filter: $f, first: $first) { totalCount edges { node {
     name starts_on status custom_doctor__name
     custom_employee_id { employee_name }
     event_participants { reference_doctype__name reference_docname__name attending custom_visit_time }
   } } }
 }`;
 const POB_Q = `query CardPobs($f: [DBFilterInput], $first: Int) {
-  Quotations(filter: $f, first: $first) { edges { node { custom_doctorvisit__name custom_event__name grand_total transaction_date } } }
+  Quotations(filter: $f, first: $first) { totalCount edges { node { name custom_doctorvisit__name custom_event__name grand_total transaction_date } } }
 }`;
 
 // The doctor's geo-tagged clinics and hospitals, for a page of doctors at
@@ -81,10 +84,18 @@ const time = (d) => {
 const isoDaysAgo = (days) => new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
 const IN = (fieldname, values) => ({ fieldname, operator: "IN", values });
 
+/**
+ * One list, checked as the doctor popup's reads are (erpChecked.js): ERP now
+ * and then answers with rows missing and no error, and a card then showed a
+ * wrong ROI (2 of 40 support reads on production, 17 Dec 2026). A short
+ * answer is asked again.
+ */
 async function rows(conn, query, filter, pick) {
-  const data = await gql(conn, query, { f: filter, first: 5000 });
+  const data = await askChecked(conn, query, { f: filter, first: 5000 });
   return (pick(data)?.edges ?? []).map((e) => e.node);
 }
+
+const monthOf = (d) => String(d ?? "").slice(0, 7);
 
 /** A visit that happened: completed, or an employee stamped as attending. */
 function made(ev) {
@@ -118,8 +129,12 @@ export function ago(t, now = Date.now()) {
 export function metricsOf({ support = [], service = [], visits = [], pobs = [] }, now = Date.now()) {
   const supTotal = support.reduce((a, r) => a + num(r.custom_total_amount), 0);
   const svcTotal = service.reduce((a, r) => a + num(r.service_amount), 0);
-  const roi = svcTotal > 0 ? supTotal / svcTotal : null;
-  const need = svcTotal > 0 ? Math.max(0, ROI_TARGET * svcTotal - supTotal) : 0;
+  const round = roiRound(
+    support.map((r) => ({ month: monthOf(r.date), amt: r.custom_total_amount })),
+    service.map((r) => ({ month: monthOf(r.service_date ?? r.date), amt: r.service_amount })),
+  );
+  const { roi, need } = round;
+  const reached = round.state === "reached";
   const firstT = support.map((r) => time(r.date)).filter((t) => t != null).sort((a, b) => a - b)[0] ?? null;
 
   const pobByEvent = new Map();
@@ -144,11 +159,12 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
   // Every issue that applies, most urgent first (the card's tags scroll).
   const issues = [];
   const months = lastT == null ? null : Math.floor((now - lastT) / (30 * DAY));
-  if (roi != null && roi < 1.5) issues.push({ kind: "roi", text: `Low ROI · ${roi.toFixed(1)}x` });
+  const low = roi != null && roi < ROI_LOW;
+  if (low) issues.push({ kind: "roi", text: `Low ROI · ${roiText(roi)}` });
   if (lastT == null) issues.push({ kind: "visit", text: "No visit yet" });
   else if (months >= 4) issues.push({ kind: "visit", text: `No visit for ${months} months` });
   if (last3.length && last3.every((v) => !v.pob)) issues.push({ kind: "pob", text: "No POB lately" });
-  if (need > 0 && !(roi != null && roi < 1.5)) issues.push({ kind: "below", text: "Below target ROI" });
+  if (roi != null && !low && !reached) issues.push({ kind: "below", text: "Below target ROI" });
   const issue = issues[0] ?? null;
 
   return { roi, need, supTotal, svcTotal, firstT, last3, recent, lastT, issue, issues };
@@ -158,7 +174,7 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
 export function readCardMetrics({ erpUrl, authToken, codes }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const list = [...new Set(codes.filter(Boolean))].sort();
-  return cached(conn, `doctor-card-metrics-5|${list.join(",")}`, async () => {
+  return cached(conn, `doctor-card-metrics-6|${list.join(",")}`, async () => {
     const since = isoDaysAgo(730);
     const [support, service, visits, pobs, addresses] = await Promise.all([
       rows(conn, SUPPORT_Q, [IN("doctor", list)], (d) => d.DoctorSupports),
