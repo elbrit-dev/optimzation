@@ -240,7 +240,8 @@ export function useDrill({
       out.push({ key: to.join('|') || '/', label: nm, onClick: () => go(to) });
     }
     return out;
-  }, [startPath, path, levels, rootLabel, go]);
+    // The page's data too: a level's name() may learn names from it.
+  }, [startPath, path, levels, rootLabel, go, entry?.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- the list: chip → search → sort ---- */
   const kids = data?.kids || NONE;

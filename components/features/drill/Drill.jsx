@@ -103,12 +103,19 @@ function RailToggle() {
   );
 }
 
-/* `after`: something right after the last crumb (Primary's "?"). */
-function Crumbs({ after = null }) {
+/* `after`: something right after the last crumb. `lead(root)`: draw the
+   first place your way (Primary's "All teams ▾" switch) -- given the top
+   crumb when the path shows it, else null, and drawn before the rest. */
+function Crumbs({ after = null, lead = null }) {
   const d = useDrillContext();
+  const top = d.crumbs[0]?.key === '/' ? d.crumbs[0] : null;
+  const list = lead && top ? d.crumbs.slice(1) : d.crumbs;
+  const here = top && list.length === 0;
   return (
     <nav className={ui.crumbs} aria-label="Path">
-      {d.crumbs.map((c, i) => (i < d.crumbs.length - 1
+      {lead && lead(top, here)}
+      {lead && top && list.length > 0 && <span className={ui.crumbSep} aria-hidden="true"><Arrow /></span>}
+      {list.map((c, i) => (i < list.length - 1
         ? <button type="button" key={c.key} className={ui.crumb} onClick={c.onClick}>{c.label}<Arrow /></button>
         : <span key={c.key} className={ui.crumbHere} aria-current="page">{c.label}</span>))}
       {after}

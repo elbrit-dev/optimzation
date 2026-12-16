@@ -23,12 +23,13 @@ export const Arrow = () => (
 );
 
 /* `value` 0..1 (a share; below 0 turns red), `mark` 0..1 or null. */
-export function Progress({ value, mark = null, markTitle = 'Where it should be today', thin = false }) {
+/* `hit`: the bar has passed the mark -- drawn lit (Primary, 16 Dec 2026). */
+export function Progress({ value, mark = null, markTitle = 'Where it should be today', thin = false, hit = false }) {
   const w = value == null ? 0 : Math.max(0, Math.min(1, value)) * 100;
   return (
     <span className={thin ? `${ui.track} ${ui.trackThin}` : ui.track}>
       <span className={ui.fill} style={{ width: `${w}%`, background: value != null && value < 0 ? RED : GREEN }} />
-      {mark != null && <span className={ui.paceMark} style={{ left: `${mark * 100}%` }} title={markTitle} />}
+      {mark != null && <span className={hit ? `${ui.paceMark} ${ui.paceHit}` : ui.paceMark} style={{ left: `${mark * 100}%` }} title={markTitle} />}
     </span>
   );
 }

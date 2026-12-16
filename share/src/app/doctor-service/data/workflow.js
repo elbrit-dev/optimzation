@@ -201,7 +201,10 @@ export function normalize(row) {
     hq: row.hq || '',
     enteredBy: row.entered_by_name || row.owner || '',
     // An ABM / RBM / SM's own entry (sales entry): entered by the person it is for.
-    selfEntered: !!row.custom_entered_by && row.custom_entered_by === row.by,
+    // Without custom_entered_by (prod has no such field) the list names the
+    // saving user's employee instead: the same person as `by` = their own.
+    selfEntered: row.custom_entered_by ? row.custom_entered_by === row.by
+      : !!row.entered_by_name && String(row.entered_by_name).trim() === String(row.by_name || '').trim(),
     created: row.creation,
     modified: row.modified,
     reason: String(row.reason || '').replace(/^Revisit \(from [^)]*\):\s*/, ''),

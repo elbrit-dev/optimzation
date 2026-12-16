@@ -2,7 +2,7 @@
    parts. A card opens one level in place; a row in it opens a peek with a
    button to that row's page. The side bar also moves between pages. */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Callout, Card, Chevron, Dot, Fold, FoldList, Muted, Notice, Peek, Progress, Retry, Skeleton, Stats, Status, SummaryPanel, useAsync, useDrillContext, useSubPage } from '../drill';
 import { MixBars, SalesBars, fullDay } from './charts';
 import { fetchBillItems, fetchDay, fetchProducts, scopeOf } from './data';
@@ -13,7 +13,18 @@ export const RED = '#dc2626';
 export const GREEN = '#16a34a';
 export const ratio = (f) => (f.target ? f.inc / f.target : null);
 export const hqLabel = (s) => String(s || '').replace(/^HQ[-\s]+/i, '');
-const mark = (pace) => (pace?.live ? pace.frac : null);
+/* Where the period should be today: drawn only once the bar has passed it,
+   and then lit (the user, 16 Dec 2026); short of it, nothing. */
+const markOf = (pace, r) => (pace?.live && r != null && r >= pace.frac ? pace.frac : null);
+const Bar = ({ r, pace, thin }) => {
+  const m = markOf(pace, r);
+  return <Progress value={r} mark={m} hit={m != null} thin={thin} markTitle="Past where it should be today" />;
+};
+
+/* The page's path → the report scope its own reads use (summary products,
+   today's bills, a bill's items). The people view has its own (PrimaryRail). */
+export const ScopeCtx = createContext(null);
+const useToScope = () => useContext(ScopeCtx) || scopeOf;
 const neg = (v) => (v < 0 ? RED : undefined);
 
 /* ---- small pieces ---- */
@@ -74,10 +85,12 @@ export function notBilledLine(kid) {
 const TOP_BY = [['BRAND', 'Products'], ['CUSTOMER', 'Customers']];
 function Products({ range, path, limit = 5 }) {
   const [all, setAll] = useState(false);
-  const canCust = !path[2];
+  const toScope = useToScope();
+  const scope = toScope(path);
+  const canCust = !scope.customer;
   const [by, setBy] = useState('BRAND');
   const pick = canCust ? by : 'BRAND';
-  const load = useCallback(() => fetchProducts({ from: range[0], to: range[1], scope: scopeOf(path), by: pick }), [range, path, pick]);
+  const load = useCallback(() => fetchProducts({ from: range[0], to: range[1], scope: toScope(path), by: pick }), [range, path, pick, toScope]);
   const st = useAsync(load);
   const rowsAll = st.data || [];
   const max = Math.max(1, ...rowsAll.map((r) => Math.max(r.f.gross, Math.abs(Math.min(0, r.f.ret)))));
@@ -191,7 +204,7 @@ export const SalesSummary = memo(function SalesSummary({ page, pace, levelId, ti
       amountColor={neg(f.inc)}
       of={hasTarget ? `of ${short(f.target)}` : null}
       status={hasTarget ? statusOf(f, pace) : null}
-      progress={hasTarget ? <Progress value={r} mark={mark(pace)} markTitle="Where the period should be today" /> : null}
+      progress={hasTarget ? <Bar r={r} pace={pace} /> : null}
       line={hasTarget ? <span><b>{pctText(r)}</b>{pace.live ? ` · pace ${pctText(pace.frac)} · ${pace.left}d left` : ' achieved'}</span> : <span>Inc. Primary</span>}
       aside={<Growth g={g} label={page.cmp?.label} />}
       stats={stats}
@@ -250,7 +263,7 @@ function PeekFigures({ f, days, pace, target = true, extra = [] }) {
   const t = pace.live ? (days || []).find((d) => d.date === todayISO()) : null;
   return (
     <>
-      {has && <Progress value={r} mark={mark(pace)} markTitle="Where the period should be today" />}
+      {has && <Bar r={r} pace={pace} />}
       {has && <span className={sty.peekLine}><span><b>{pctText(r)}</b>{pace.live ? ` · pace ${pctText(pace.frac)} · ${pace.left}d left` : ' achieved'}</span></span>}
       <Stats items={[
         { k: 'Inc.', v: short(f.inc), c: neg(f.inc) },
@@ -307,7 +320,7 @@ export function UnitCard({ kid, ctx }) {
       tags={<><Growth g={g} /><Dot s={s} /></>}
       value={f.target ? pctText(r) : short(f.inc)}
       valueColor={r != null && r < 0 ? RED : undefined}
-      below={<>{f.target > 0 && <Progress value={r} mark={mark(pace)} thin />}<MiniFigs f={f} inc /><CardMonths days={kid.days} /></>}
+      below={<>{f.target > 0 && <Bar r={r} pace={pace} thin />}<MiniFigs f={f} inc /><CardMonths days={kid.days} /></>}
       body={levelId === 'teams' ? (
         kid.subs.length ? (
           <FoldList>
@@ -335,7 +348,7 @@ function HqRow({ h, g, team, ctx }) {
         badge={<SubGrowth g={g} />}
         value={h.f.target ? pctText(hr) : short(h.f.inc)}
         valueColor={hr != null && hr < 0 ? RED : undefined}
-        below={<>{h.f.target > 0 && <Progress value={hr} mark={mark(pace)} thin />}<MiniFigs f={h.f} /></>}
+        below={<>{h.f.target > 0 && <Bar r={hr} pace={pace} thin />}<MiniFigs f={h.f} /></>}
         chevron="more"
         onToggle={() => setOpen(true)}
       />
@@ -364,6 +377,85 @@ function HqPeekBody({ f, team, hq, ctx }) {
       <PeekSection title="Customers" count={entry?.data?.kids?.length}>
         <CustomerRows entry={entry} onRetry={() => ctx.need(hqPath, true)} />
       </PeekSection>
+    </>
+  );
+}
+
+/* ---- By employee (16 Dec 2026) ----
+   A person's card opens to the people right under them (an SM's RBMs...), a
+   BE's to their customers; a row opens that person's peek. */
+
+function PersonMeta({ k }) {
+  const place = k.level === 3 && k.hq
+    ? `${hqLabel(k.hq)} · ${shortTeam(k.dept)}`
+    : `${k.teams.length === 1 ? shortTeam(k.teams[0]) : `${k.teams.length} teams`} · ${k.hqs} HQ${k.hqs === 1 ? '' : 's'}`;
+  return (
+    <span className={sty.personMeta}>
+      {k.grade && <i>{k.grade}</i>}
+      <span>{place}</span>
+      {k.shared && <em title="Other BEs work this HQ too: the HQ's whole figure">Shared HQ</em>}
+    </span>
+  );
+}
+
+export function PersonCard({ kid, ctx }) {
+  const { pace } = ctx.env;
+  const f = kid.f, r = ratio(f), s = statusOf(f, pace);
+  const g = growthOf(f.inc, ctx.data?.cmp?.by?.[kid.name]);
+  const isBe = ctx.level.id === 'bes';
+  const bePath = useMemo(() => (isBe ? [...ctx.path, kid.name] : null), [isBe, ctx.path, kid.name]);
+  const bePage = useSubPage(ctx, ctx.open ? bePath : null);
+  const subs = kid.subs || [];
+  return (
+    <Card
+      open={ctx.open}
+      onToggle={ctx.toggle}
+      title={kid.label}
+      extra={!isBe && subs.length > 0 ? <small className={sty.count}>{subs.length} {['RBM', 'ABM', 'BE'][kid.level] || ''}{subs.length === 1 ? '' : 's'}</small> : null}
+      tags={<><Growth g={g} /><Dot s={s} /></>}
+      value={f.target ? pctText(r) : short(f.inc)}
+      valueColor={r != null && r < 0 ? RED : undefined}
+      below={<><PersonMeta k={kid} />{f.target > 0 && <Bar r={r} pace={pace} thin />}<MiniFigs f={f} inc /><CardMonths days={kid.days} /></>}
+      body={isBe ? (
+        <CustomerRows entry={bePage} onRetry={() => ctx.need(bePath, true)} ctx={ctx} at={bePath} />
+      ) : subs.length ? (
+        <FoldList>
+          {subs.slice().sort((a, b) => (ratio(a.f) ?? -9) - (ratio(b.f) ?? -9)).map((p) => (
+            <PersonRow key={p.name} p={p} g={growthOf(p.f.inc, p.cmp)} ctx={ctx} to={[...ctx.path, kid.name, p.name]} />
+          ))}
+        </FoldList>
+      ) : <Muted>Nobody under</Muted>}
+    />
+  );
+}
+
+function PersonRow({ p, g, ctx, to }) {
+  const { pace } = ctx.env;
+  const [open, setOpen] = useState(false);
+  const pr = ratio(p.f), s = statusOf(p.f, pace);
+  return (
+    <>
+      <Fold
+        title={p.label}
+        badge={<SubGrowth g={g} />}
+        value={p.f.target ? pctText(pr) : short(p.f.inc)}
+        valueColor={pr != null && pr < 0 ? RED : undefined}
+        below={<><PersonMeta k={p} />{p.f.target > 0 && <Bar r={pr} pace={pace} thin />}<MiniFigs f={p.f} /></>}
+        chevron="more"
+        onToggle={() => setOpen(true)}
+      />
+      <Peek
+        open={open}
+        onClose={() => setOpen(false)}
+        kicker={p.grade || 'Team'}
+        title={p.label}
+        tint={s?.c}
+        pills={<><b className={sty.peekAmt} style={{ color: neg(p.f.inc) }}>{p.f.target ? pctText(pr) : short(p.f.inc)}</b>{p.f.target > 0 && <span className={sty.peekOf}>{short(p.f.inc)} of {short(p.f.target)}</span>}<Status s={s} /><Growth g={g} label={ctx.data?.cmp?.label} /></>}
+        action={{ label: 'Open page', onClick: () => ctx.go(to) }}
+      >
+        <PersonMeta k={p} />
+        <PeekFigures f={p.f} days={p.days} pace={pace} />
+      </Peek>
     </>
   );
 }
@@ -523,7 +615,8 @@ export function BillRow({ bill, date, range, path, customer, sub, flat = false, 
   const open = onToggle ? !!openIn : openOwn;
   const toggle = onToggle || (() => setOpenOwn((x) => !x));
   const cn = bill.f.inc < 0 || /^CN-/i.test(bill.id);
-  const load = useCallback(() => fetchBillItems({ from: range[0], to: range[1], scope: scopeOf(path), bill: bill.id }), [range, path, bill.id]);
+  const toScope = useToScope();
+  const load = useCallback(() => fetchBillItems({ from: range[0], to: range[1], scope: toScope(path), bill: bill.id }), [range, path, bill.id, toScope]);
   const d = date && String(date).length === 10 ? new Date(`${date}T00:00:00`) : null;
   const Tag = flat ? 'div' : 'button';
   return (
@@ -562,47 +655,208 @@ export function BillRow({ bill, date, range, path, customer, sub, flat = false, 
   );
 }
 
-/* ---- "?" next to the path: what each word means (the user, 15 Dec 2026) --
-   One plain line each, for the sales team. */
+/* ---- "?" by the page title: what each word means (the user, 15–16 Dec
+   2026) ----
+   One plain line each, for the sales team, beside a small picture of where
+   it shows on the screen, an arrow on the part it means. */
 
-const WORDS = [
-  ['Inc. Primary', 'Sales minus returns. This is what counts towards target.'],
-  ['Sales', 'Value of all invoices billed.'],
-  ['Returns', 'Stock taken back: expiry, breakage and sales returns.'],
-  ['Offers', 'Free goods, price offers and claims given on bills.'],
-  ['%', 'How much of the target Inc. Primary has reached.'],
-  ['To bill', 'Target still left to bill.'],
-  ['Need / day', 'To bill, split over the days left.'],
-  ['Month-end', 'Where the month ends if billing keeps this speed.'],
-  ['Today', "What was billed today."],
-  ['▲ ▼ %', 'Up or down on the same days last month.'],
-  ['dots', 'Where you stand against where you should be today.', [['#067647', 'Ahead'], ['#b54708', 'Behind'], ['#b42318', 'Far behind']]],
-  ['bar mark', 'The black line on a bar is where it should be today.'],
-  ['Not billed', 'Bought in the last 3 months, nothing this month.'],
-  ['Big gap', 'The teams holding the most money still to bill.'],
+const G = '#16a34a', GREY = '#cbd2dc', ORANGE = '#f59e0b', BLUE = '#2563eb', INKC = '#344054';
+/* A pointing arrow: from (x1, y1) to (x2, y2), head at the end. */
+function Pointer({ x1, y1, x2, y2 }) {
+  const a = Math.atan2(y2 - y1, x2 - x1), h = 5;
+  const p = (t) => `${x2 - h * Math.cos(a + t)},${y2 - h * Math.sin(a + t)}`;
+  return (
+    <g stroke={BLUE} strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={`M${x1} ${y1} L${x2} ${y2}`} />
+      <path d={`M${p(0.5)} L${x2} ${y2} L${p(-0.5)}`} />
+    </g>
+  );
+}
+const Note = ({ x, y, children, anchor = 'start', c = BLUE }) => <text x={x} y={y} fontSize="8.5" fontWeight="700" fill={c} textAnchor={anchor}>{children}</text>;
+/* The month's bars, as on the summary: grey sales, green inc. inside,
+   orange offers, the red returns line. */
+function Columns({ ret = true, faint = false }) {
+  const cols = [[30, 22], [40, 30], [24, 16], [36, 27]];
+  return (
+    <g opacity={faint ? 0.45 : 1}>
+      <line x1="4" x2="116" y1="46" y2="46" stroke="#eaedf1" />
+      {cols.map(([sv, iv], i) => {
+        const x = 12 + i * 26;
+        return (
+          <g key={x}>
+            <rect x={x} y={46 - sv} width="11" height={sv} rx="2" fill={GREY} />
+            <rect x={x + 2} y={46 - iv} width="7" height={iv} rx="1.5" fill={G} />
+            <rect x={x + 13} y={46 - [8, 12, 5, 9][i]} width="4" height={[8, 12, 5, 9][i]} rx="1" fill={ORANGE} />
+          </g>
+        );
+      })}
+      {ret && (
+        <g>
+          <path d="M17 40 C 30 36, 36 30, 43 33 S 62 41, 69 38 S 88 31, 95 35" stroke="#dc2626" strokeWidth="1.6" fill="none" />
+          {[[17, 40], [43, 33], [69, 38], [95, 35]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2" fill="#fff" stroke="#dc2626" strokeWidth="1.3" />)}
+        </g>
+      )}
+    </g>
+  );
+}
+/* A card's head: name, %, bar. */
+function MiniCard({ pct = '62%', fill = 0.62, mark = null, children }) {
+  return (
+    <g>
+      <rect x="2" y="4" width="116" height="44" rx="7" fill="#fff" stroke="#e4e7ec" />
+      <rect x="9" y="11" width="38" height="6" rx="3" fill="#d0d5dd" />
+      <text x="111" y="18" fontSize="10" fontWeight="800" fill={INKC} textAnchor="end">{pct}</text>
+      <rect x="9" y="25" width="102" height="5" rx="2.5" fill="#eceff3" />
+      <rect x="9" y="25" width={102 * fill} height="5" rx="2.5" fill={G} />
+      {mark != null && <rect x={9 + 102 * mark - 1.5} y="22" width="3" height="11" rx="1" fill="#fff" stroke={G} strokeWidth="1.2" />}
+      {children}
+    </g>
+  );
+}
+const Box = ({ k, v, sub }) => (
+  <g>
+    <rect x="22" y="8" width="76" height="38" rx="7" fill="#f5f7fa" />
+    <text x="30" y="21" fontSize="8.5" fill="#667085">{k}</text>
+    <text x="30" y="35" fontSize="12" fontWeight="800" fill={INKC}>{v}</text>
+    {sub && <text x="92" y="35" fontSize="8.5" fontWeight="700" fill={G} textAnchor="end">{sub}</text>}
+  </g>
+);
+
+const PICS = {
+  inc: <><Columns ret={false} /><Pointer x1="96" y1="8" x2="58" y2="24" /><Note x="98" y="10">Inc.</Note></>,
+  sales: <><Columns ret={false} /><Pointer x1="90" y1="7" x2="60" y2="12" /><Note x="117" y="10" anchor="end">Sales</Note></>,
+  ret: <><Columns /><Pointer x1="104" y1="10" x2="96" y2="31" /><Note x="70" y="9" c="#dc2626">Returns</Note></>,
+  offers: <><Columns ret={false} /><Pointer x1="104" y1="8" x2="80" y2="30" /><Note x="70" y="8" c="#b54708">Offers</Note></>,
+  pct: <MiniCard><Pointer x1="62" y1="41" x2="96" y2="20" /><Note x="9" y="43">% of target</Note></MiniCard>,
+  tobill: (
+    <MiniCard>
+      <path d="M73 32 v3 h38 v-3" stroke={BLUE} strokeWidth="1.3" fill="none" />
+      <Note x="92" y="44" anchor="middle">To bill</Note>
+    </MiniCard>
+  ),
+  need: <Box k="Need / day" v="₹1.2 L" />,
+  monthEnd: (
+    <g>
+      <path d="M8 44 L40 34 L64 27" stroke={G} strokeWidth="2" fill="none" />
+      <path d="M64 27 L104 14" stroke={G} strokeWidth="2" strokeDasharray="3 3" fill="none" />
+      <circle cx="104" cy="14" r="3" fill="#fff" stroke={G} strokeWidth="1.6" />
+      <line x1="64" x2="64" y1="8" y2="46" stroke="#d0d5dd" strokeDasharray="2 2" />
+      <Note x="60" y="44" anchor="end" c="#667085">today</Note>
+      <Note x="96" y="10" anchor="end">month-end</Note>
+    </g>
+  ),
+  today: (
+    <g>
+      <rect x="2" y="6" width="116" height="40" rx="7" fill="#fff" stroke="#e4e7ec" />
+      <text x="9" y="19" fontSize="9" fontWeight="800" fill={INKC}>Today</text>
+      <text x="9" y="36" fontSize="11" fontWeight="800" fill={G}>₹3.19 L</text>
+      {[60, 88].map((x) => <rect key={x} x={x} y="24" width="24" height="16" rx="4" fill="#f5f7fa" stroke="#eaedf1" />)}
+    </g>
+  ),
+  growth: (
+    <g>
+      <text x="14" y="22" fontSize="11" fontWeight="800" fill={G}>▲ 12%</text>
+      <text x="14" y="40" fontSize="11" fontWeight="800" fill="#dc2626">▼ 8%</text>
+      <Note x="66" y="22" c="#667085">up</Note>
+      <Note x="66" y="40" c="#667085">down</Note>
+    </g>
+  ),
+  dots: (
+    <g>
+      {[['#067647', 'Ahead'], ['#b54708', 'Behind'], ['#b42318', 'Far behind']].map(([c, t], i) => (
+        <g key={t}><circle cx="12" cy={12 + i * 14} r="4" fill={c} /><text x="22" y={15 + i * 14} fontSize="9" fontWeight="700" fill={c}>{t}</text></g>
+      ))}
+    </g>
+  ),
+  mark: (
+    <g>
+      <rect x="6" y="12" width="104" height="6" rx="3" fill="#eceff3" />
+      <rect x="6" y="12" width="76" height="6" rx="3" fill={G} />
+      <rect x={6 + 104 * 0.55 - 1.5} y="8" width="3" height="14" rx="1" fill="#fff" stroke={G} strokeWidth="1.2" />
+      <Pointer x1="40" y1="36" x2="62" y2="24" />
+      <Note x="6" y="44">crossed: lit</Note>
+      <rect x="66" y="36" width="44" height="5" rx="2.5" fill="#eceff3" />
+      <rect x="66" y="36" width="16" height="5" rx="2.5" fill={G} />
+      <Note x="110" y="50" anchor="end" c="#98a2b3">not yet: none</Note>
+    </g>
+  ),
+  notBilled: (
+    <g>
+      <rect x="2" y="12" width="116" height="28" rx="7" fill="#fffaf5" stroke="#fedf89" />
+      <rect x="9" y="22" width="40" height="6" rx="3" fill="#d0d5dd" />
+      <text x="111" y="29" fontSize="9.5" fontWeight="800" fill="#dc2626" textAnchor="end">Not billed</text>
+    </g>
+  ),
+  gap: (
+    <g>
+      {[['All', 6, 22, false], ['Big gap', 32, 40, true], ['Behind', 76, 34, false]].map(([t, x, w, on]) => (
+        <g key={t}>
+          <rect x={x} y="16" width={w} height="18" rx="9" fill={on ? '#101828' : '#fff'} stroke={on ? '#101828' : '#d0d5dd'} />
+          <text x={x + w / 2} y="28" fontSize="8.5" fontWeight="700" fill={on ? '#fff' : INKC} textAnchor="middle">{t}</text>
+        </g>
+      ))}
+    </g>
+  ),
+};
+
+/* In tabs (the user, 16 Dec 2026): each word its heading, the picture the
+   full width, the line, and how it is worked out. */
+const HELP_TABS = [
+  {
+    id: 'figs', label: 'Figures', words: [
+      ['Inc. Primary', 'What counts towards target.', 'inc', 'Sales − Returns'],
+      ['Sales', 'Value of all invoices billed.', 'sales', 'Every bill added up'],
+      ['Returns', 'Stock taken back: expiry, breakage and sales returns.', 'ret', 'Credit notes added up'],
+      ['Offers', 'Free goods, price offers and claims given on bills.', 'offers', 'Shown only, not taken off Inc.'],
+    ],
+  },
+  {
+    id: 'target', label: 'Target', words: [
+      ['%', 'How much of the target is reached.', 'pct', 'Inc. ÷ Target'],
+      ['To bill', 'Target still left to bill.', 'tobill', 'Target − Inc.'],
+      ['Need / day', 'What to bill each day from here.', 'need', 'To bill ÷ days left'],
+      ['Month-end', 'Where the month ends at this speed.', 'monthEnd', 'Inc. + (daily speed × days left)'],
+    ],
+  },
+  {
+    id: 'signs', label: 'Signs', words: [
+      ['Dots', 'Where you stand against where you should be today.', 'dots', 'Ahead: % at or past pace · Behind: over half of pace · Far behind: under half'],
+      ['Bar mark', 'Shows, lit, once you pass where you should be today.', 'mark', 'Pace = days gone ÷ days in month'],
+      ['▲ ▼ %', 'Up or down on the same days last month.', 'growth', 'Inc. now ÷ Inc. same days last month'],
+      ['Today', 'What was billed today. Tap it for the bills.', 'today', null],
+    ],
+  },
+  {
+    id: 'lists', label: 'Lists', words: [
+      ['Not billed', 'A customer we billed in the last 3 months, but not yet this month.', 'notBilled', null],
+      ['Big gap', 'The few holding the most money still to bill.', 'gap', 'Biggest To bill first, until half of all To bill (5 at most)'],
+    ],
+  },
 ];
 
 export function Glossary() {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(HELP_TABS[0].id);
+  const cur = HELP_TABS.find((t) => t.id === tab) || HELP_TABS[0];
   return (
     <>
       <button type="button" className={sty.helpBtn} aria-label="What the words mean" aria-haspopup="dialog" onClick={() => setOpen(true)}>?</button>
       <Peek open={open} onClose={() => setOpen(false)} kicker="Help" title="What the words mean" tint="#2563eb">
-        <dl className={sty.words}>
-          {WORDS.map(([k, v, dots]) => (
-            <div key={k} className={sty.word}>
-              <dt>
-                {k === 'dots' ? <span className={sty.wordDots}>{dots.map(([c, t]) => <i key={t} style={{ background: c }} title={t} />)}</span>
-                  : k === 'bar mark' ? <span className={sty.wordBar}><i /><b /></span>
-                    : k}
-              </dt>
-              <dd>
-                {v}
-                {dots && <small>{dots.map(([c, t]) => <span key={t} style={{ color: c }}>{t}</span>)}</small>}
-              </dd>
-            </div>
+        <div className={sty.helpTabs} role="tablist" aria-label="Help">
+          {HELP_TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)}>{t.label}</button>
           ))}
-        </dl>
+        </div>
+        <div className={sty.words} role="tabpanel" aria-label={cur.label}>
+          {cur.words.map(([k, v, pic, how]) => (
+            <section key={k} className={sty.word}>
+              <h3>{k}</h3>
+              <svg className={sty.wordPic} viewBox="0 0 120 52" role="img" aria-label={`Where ${k} shows`}>{PICS[pic]}</svg>
+              <p>{v}</p>
+              {how && <p className={sty.wordHow}><b>How</b>{how}</p>}
+            </section>
+          ))}
+        </div>
       </Peek>
     </>
   );
@@ -612,7 +866,8 @@ export function Glossary() {
    Between the chips and the search: what the picked chip adds up to, e.g.
    "5 teams = 37.6% of ₹6.08 Cr to bill". Nothing for All. */
 
-const NOUN = { teams: ['team', 'teams'], hqs: ['HQ', 'HQs'], customers: ['customer', 'customers'], bills: ['bill', 'bills'] };
+const NOUN = { teams: ['team', 'teams'], hqs: ['HQ', 'HQs'], customers: ['customer', 'customers'], bills: ['bill', 'bills'], sms: ['SM', 'SMs'], rbms: ['RBM', 'RBMs'], abms: ['ABM', 'ABMs'], bes: ['BE', 'BEs'] };
+const UNIT = new Set(['teams', 'hqs', 'sms', 'rbms', 'abms', 'bes']);
 export function ChipNote() {
   const dr = useDrillContext();
   const data = dr.ctx?.data;
@@ -625,7 +880,7 @@ export function ChipNote() {
   const sum = (fn) => list.reduce((a, k) => a + (fn(k) || 0), 0);
   const inc = sum((k) => k.f.inc);
   let title, sub = null;
-  if (levelId === 'teams' || levelId === 'hqs') {
+  if (UNIT.has(levelId)) {
     const left = sum((k) => Math.max(0, (k.f.target || 0) - k.f.inc));
     const all = (data.kids || []).reduce((a, k) => a + Math.max(0, (k.f.target || 0) - k.f.inc), 0);
     title = left > 0 && all > 0
@@ -657,10 +912,9 @@ export function ChipNote() {
    a peek with the day's bills; a small card opens it on that one. The card
    reads the page's own day-wise split; the peek reads the day. */
 
-const DAY_NOUN = { teams: ['team', 'teams'], hqs: ['HQ', 'HQs'], customers: ['customer', 'customers'], bills: ['bill', 'bills'] };
+const DAY_NOUN = NOUN;
 const hit = (x) => !!(x && (x.inc || x.gross || x.ret));
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
-const nameAt = (path) => path[2] || path[1] || (path[0] ? shortTeam(path[0]) : 'All teams');
 
 export function DailyCard() {
   const dr = useDrillContext();
@@ -675,13 +929,13 @@ export function DailyCard() {
   const day = useMemo(() => {
     if (!live || !data || isMonthly(data.days)) return null;
     const t = (data.days || []).find((x) => x.date === date) || { inc: 0, gross: 0, ret: 0, offers: 0 };
-    const kids = (data.kids || []).map((k) => ({ name: k.name, v: (k.days || []).find((y) => y.date === date) }))
+    const kids = (data.kids || []).map((k) => ({ name: k.name, label: k.label, v: (k.days || []).find((y) => y.date === date) }))
       .filter((k) => hit(k.v)).sort((x, y) => y.v.inc - x.v.inc);
     return { ...t, kids, n: kids.length };
   }, [live, date, data]);
   if (dr.status !== 'ready' || !day) return null;
   const [one, many] = DAY_NOUN[levelId] || ['row', 'rows'];
-  const label = (nm) => (levelId === 'teams' ? shortTeam(nm) : levelId === 'hqs' ? hqLabel(nm) : nm);
+  const label = (k) => k.label || (levelId === 'teams' ? shortTeam(k.name) : levelId === 'hqs' ? hqLabel(k.name) : k.name);
   const d = new Date(`${date}T00:00:00`);
   const when = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   const any = hit(day);
@@ -699,7 +953,7 @@ export function DailyCard() {
         <div className={sty.dayStrip} role="list">
           {day.kids.map((k) => (
             <button key={k.name} type="button" role="listitem" className={sty.dayChip} onClick={() => setOpen(k.name)} title={k.name}>
-              <span className={sty.dayChipName}>{label(k.name)}</span>
+              <span className={sty.dayChipName}>{label(k)}</span>
               <b style={{ color: neg(k.v.inc) }}>{short(k.v.inc)}</b>
               <small>{k.v.ret ? <>Ret. <span style={{ color: RED }}>{short(k.v.ret)}</span></> : `Sales ${short(k.v.gross)}`}</small>
             </button>
@@ -711,7 +965,7 @@ export function DailyCard() {
           open={open != null}
           onClose={() => setOpen(null)}
           kicker={`Today · ${when}`}
-          title={nameAt(dr.path)}
+          title={dr.crumbs[dr.crumbs.length - 1]?.label || ''}
           tint={day.inc < 0 ? RED : GREEN}
           pills={<><b className={sty.peekAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</b><span className={sty.peekOf}>{day.n} {day.n === 1 ? one : many} billed</span></>}
         >
@@ -757,7 +1011,8 @@ function DayNode({ node, date, focus }) {
    bills, an HQ Customer > bills -- a customer's own bills as they are.
    `focus`: the strip's card that was tapped, opened and scrolled to. */
 function DayBills({ date, path, day, focus }) {
-  const load = useCallback(() => fetchDay({ date, scope: scopeOf(path) }), [date, path]);
+  const toScope = useToScope();
+  const load = useCallback(() => fetchDay({ date, scope: toScope(path) }), [date, path, toScope]);
   const st = useAsync(load);
   const root = st.data;
   const top = root?.kids?.[0]?.dim;

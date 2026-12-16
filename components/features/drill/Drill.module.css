@@ -71,6 +71,7 @@
   white-space: nowrap;
 }
 .crumb svg { color: #98a2b3; }
+.crumbSep { display: inline-flex; flex: none; color: #98a2b3; }
 .crumbHere {
   flex: none;
   max-width: 62cqw;
@@ -250,6 +251,7 @@
 .trackThin { height: 4px; }
 .fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
 .paceMark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.paceHit { width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1.5px #16a34a, 0 0 6px 1px rgba(22, 163, 74, .55); }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 4px; }
 .stat {

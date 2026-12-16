@@ -67,6 +67,56 @@ const filters = (scope) => [
   scope.customer && { dimension: 'CUSTOMER', operator: 'IN', values: [scope.customer] },
 ].filter(Boolean);
 
+/* A manager's scope in the people view is a set of (department, HQ) pairs
+   (people.js). The report can't take pairs, and crossing departments with
+   HQs would add HQs nobody there works, so: departments the pairs cover
+   whole in one read, each part-covered department in its own read with its
+   HQs; the reads are put back together (runScoped). */
+function filterSets(scope) {
+  if (!scope.pairs) {
+    const f = filters(scope);
+    return [f];
+  }
+  const cust = scope.customer ? [{ dimension: 'CUSTOMER', operator: 'IN', values: [scope.customer] }] : [];
+  const byDept = new Map();
+  for (const [d, h] of scope.pairs) { if (!byDept.has(d)) byDept.set(d, []); byDept.get(d).push(h); }
+  const whole = new Set(scope.whole || []);
+  const sets = [];
+  const all = [...byDept.keys()].filter((d) => whole.has(d));
+  if (all.length) sets.push([{ dimension: 'DEPARTMENT', operator: 'IN', values: all }, ...cust]);
+  for (const [d, hqs] of byDept) {
+    if (!whole.has(d)) sets.push([{ dimension: 'DEPARTMENT', operator: 'IN', values: [d] }, { dimension: 'HQ', operator: 'IN', values: hqs }, ...cust]);
+  }
+  return sets.length ? sets : [[{ dimension: 'DEPARTMENT', operator: 'IN', values: ['-'] }]];
+}
+const addUp = (objs) => {
+  const out = {};
+  for (const o of objs) for (const [k, v] of Object.entries(o || {})) if (typeof v === 'number' || (v && typeof v === 'object' && 'value' in v)) out[k] = (out[k] || 0) + val(v);
+  return out;
+};
+async function runScoped(input, scope) {
+  const sets = filterSets(scope);
+  const one = (f) => run({ ...input, ...(f.length ? { dimension_filters: [...f, ...(input.dimension_filters || [])] } : {}) });
+  if (sets.length === 1) return one(sets[0]);
+  const rs = await Promise.all(sets.map(one));
+  const per = new Map();
+  for (const r of rs) {
+    for (const p of r.period) {
+      const k = String(p.period || '');
+      const a = per.get(k) || { period: k, breakdown: [], parts: [] };
+      a.parts.push(p);
+      a.breakdown.push(...(p.breakdown || []));
+      per.set(k, a);
+    }
+  }
+  return {
+    rows: rs.flatMap((r) => r.rows),
+    totals: addUp(rs.map((r) => r.totals)),
+    today: addUp(rs.map((r) => r.today)),
+    period: [...per.values()].sort((a, b) => a.period.localeCompare(b.period)).map(({ parts, ...p }) => ({ ...addUp(parts), ...p })),
+  };
+}
+
 const levelOf = (scope) => (scope.customer ? 'bills' : scope.hq ? 'customers' : scope.team ? 'hqs' : 'teams');
 
 /* The drill path ([team, hq, customer] so far) as the report's scope. */
@@ -236,13 +286,12 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
    under two teams, so on all teams it is read team first.
    → { f, bills, kids: [{ name, dim, f, bills, kids }] } */
 export async function fetchDay({ date, scope }) {
-  const dimension_filters = filters(scope);
+  // A manager's pairs (people view) read team first, like all teams.
   const dims = scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : scope.team ? ['HQ', 'CUSTOMER', 'INVOICE'] : ['DEPARTMENT', 'HQ', 'CUSTOMER', 'INVOICE'];
-  const r = await run({
+  const r = await runScoped({
     date_range: { from_date: date, to_date: date },
-    ...(dimension_filters.length ? { dimension_filters } : {}),
     group_by: dims, metrics: METRICS, options: { include_today_totals: false },
-  });
+  }, scope);
   // A level the peek folds by: everything but the invoice, and the customer
   // only when it is the first level (on an HQ).
   const folds = (d) => dims[d] !== 'INVOICE' && !(dims[d] === 'CUSTOMER' && d > 0);
@@ -275,15 +324,20 @@ export async function fetchDay({ date, scope }) {
 /* What sold: brands (or, with by 'CUSTOMER', customers) for a scope, read
    when the summary's details open. */
 export async function fetchProducts({ from, to, scope, by = 'BRAND' }) {
-  const dimension_filters = filters(scope);
-  const r = await run({
+  const r = await runScoped({
     date_range: { from_date: from, to_date: to },
-    ...(dimension_filters.length ? { dimension_filters } : {}),
     group_by: [by], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
     options: { include_today_totals: false },
-  });
-  return r.rows.filter((n) => known(text(n.label))).map((n) => ({ name: text(n.label), f: figs(n) }))
-    .sort((a, b) => b.f.gross - a.f.gross);
+  }, scope);
+  // Several reads (a manager's pairs) can name one brand twice: add them up.
+  const by2 = new Map();
+  for (const n of r.rows) {
+    const name = text(n.label);
+    if (!known(name)) continue;
+    const f = figs(n), a = by2.get(name);
+    if (a) for (const k of Object.keys(f)) a.f[k] += f[k]; else by2.set(name, { name, f });
+  }
+  return [...by2.values()].sort((a, b) => b.f.gross - a.f.gross);
 }
 
 /* The products on one bill, read when its card opens: each item with its
@@ -292,7 +346,7 @@ export async function fetchProducts({ from, to, scope, by = 'BRAND' }) {
 export async function fetchBillItems({ from, to, scope, bill }) {
   const r = await run({
     date_range: { from_date: from, to_date: to },
-    dimension_filters: [...filters(scope), { dimension: 'INVOICE', operator: 'IN', values: [bill] }],
+    dimension_filters: [...(scope.pairs ? [] : filters(scope)), { dimension: 'INVOICE', operator: 'IN', values: [bill] }],
     group_by: ['ITEM', 'BATCH_NO'], metrics: [...METRICS, 'QTY'],
     options: { include_today_totals: false },
   });

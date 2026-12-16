@@ -6,7 +6,8 @@
    their identity between renders. */
 
 import { fetchLevel, scopeOf } from './data';
-import { BillRow, CustomerCard, GapCallout, NotBilledNote, RED, SalesSummary, UnitCard, hqLabel, ratio } from './cards';
+import { fetchPeopleCustomers, fetchPeopleLevel, personName, registerPeople } from './people';
+import { BillRow, CustomerCard, GapCallout, NotBilledNote, PersonCard, RED, SalesSummary, UnitCard, hqLabel, ratio } from './cards';
 import { forecastOf, gapSet, initials, pctText, short, shortTeam, statusOf } from './format';
 
 const AV = { ahead: ['#dcfce7', '#067647'], behind: ['#fef0c7', '#b54708'], far: ['#fee4e2', '#b42318'], none: ['#eef2f6', '#344054'] };
@@ -49,16 +50,19 @@ function topOf(label, { data, env: { pace } }) {
   return { label, value: t.target ? pctText(ratio(t)) : short(t.inc), color: statusOf(t, pace)?.c || INK };
 }
 /* Where you are, in a few words: the customer, the HQ, the team or all. */
-const nameOf = (path) => path[2] || path[1] || (path[0] ? shortTeam(path[0]) : 'All teams');
+const nameOf = (path, env) => (env?.people
+  ? (path[4] || (path.length ? personName(path[path.length - 1]) : 'All employees'))
+  : (path[2] || path[1] || (path[0] ? shortTeam(path[0]) : 'All teams')));
 const summary = (ctx) => (
-  <SalesSummary page={ctx.data} pace={ctx.env.pace} levelId={ctx.level.id} title={nameOf(ctx.path)} range={ctx.env.range} path={ctx.path} />
+  <SalesSummary page={ctx.data} pace={ctx.env.pace} levelId={ctx.level.id} title={nameOf(ctx.path, ctx.env)} range={ctx.env.range} path={ctx.path} />
 );
-function mini({ data, env: { pace }, level, path }) {
+function mini({ data, env, level, path }) {
+  const { pace } = env;
   const f = data.total, r = ratio(f), s = statusOf(f, pace);
   const hasTarget = f.target > 0 && level.id !== 'bills';
   const fc = hasTarget ? forecastOf(f.inc, data.days, pace) : null;
   return {
-    name: nameOf(path), value: short(f.inc), valueColor: f.inc < 0 ? RED : undefined,
+    name: nameOf(path, env), value: short(f.inc), valueColor: f.inc < 0 ? RED : undefined,
     pct: hasTarget ? pctText(r) : null, pctColor: s?.c,
     extra: fc ? `→ ${pctText(fc.end / f.target)}` : null,
   };
@@ -151,6 +155,44 @@ export const LEVELS = [
   },
 ];
 
+/* ---- By employee (16 Dec 2026): SM › RBM › ABM › BE › Customer › Bill ----
+   people.js works the people pages out; from a BE down they are the team
+   view's own customers and bills pages on that BE's HQ. */
+
+const P_NOUN = [['SMs', 'SM'], ['RBMs', 'RBM'], ['ABMs', 'ABM'], ['BEs', 'BE']];
+const personLevel = (i) => ({
+  id: ['sms', 'rbms', 'abms', 'bes'][i], railLabel: P_NOUN[i][0], name: personName,
+  fetch: fetchPeopleLevel,
+  title: () => P_NOUN[i][0],
+  railTop: (ctx) => topOf(i ? personName(ctx.path[i - 1]) : 'All employees', ctx),
+  rail: (kid, ctx) => ({ ...unitRail(kid, ctx, kid.label), initials: initials(kid.label) }),
+  searchText: (kid) => `${kid.label} ${kid.seat} ${kid.hq}`,
+  prep: (data, ctx) => { registerPeople(data, ctx.env); return { gap: gapSet(data.kids) }; },
+  summary, mini,
+  chips: unitChips, sorts: unitSorts,
+  card: (kid, ctx) => <PersonCard kid={kid} ctx={ctx} />,
+  empty: NO_SALES,
+});
+const custLevel = LEVELS.find((l) => l.id === 'customers');
+const billLevel = LEVELS.find((l) => l.id === 'bills');
+export const PEOPLE_LEVELS = [
+  personLevel(0), personLevel(1), personLevel(2), personLevel(3),
+  {
+    ...custLevel,
+    fetch: fetchPeopleCustomers,
+    title: ({ path }) => `${personName(path[3])} · customers`,
+    railTop: (ctx) => topOf(personName(ctx.path[3]), ctx),
+    patch: undefined,
+    prep: (data, ctx) => { registerPeople(data, ctx.env); return null; },
+  },
+  {
+    ...billLevel,
+    fetch: fetchPeopleCustomers,
+    prep: (data, ctx) => { registerPeople(data, ctx.env); return null; },
+    title: ({ path }) => path[4],
+  },
+];
+
 const isCN = (k) => k.f.inc < 0 || /^CN-/i.test(k.name);
-const pickedNotBilled = ({ parent, path }) => (parent?.kids || []).find((k) => k.name === path[2] && k.notBilled) || null;
+const pickedNotBilled = ({ parent, path }) => (parent?.kids || []).find((k) => k.name === path[path.length - 1] && k.notBilled) || null;
 

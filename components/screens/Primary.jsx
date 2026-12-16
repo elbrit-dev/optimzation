@@ -6,7 +6,7 @@
    sit in the page header (ReportScreen). */
 
 import { ReportScreen } from '../features/report-screen';
-import { PrimaryRail } from '../features/primary-rail';
+import { Glossary, PrimaryRail } from '../features/primary-rail';
 import { PrimaryTable } from '../features/primary-table';
 import LoginHelpForm from '../LoginHelpForm';
 
@@ -28,5 +28,6 @@ const HELP = (
 );
 
 export default function PrimaryScreen() {
-  return <ReportScreen title="Primary" views={VIEWS} help={HELP} compactOnScroll />;
+  // The "?" (what the words mean) sits by the title (the user, 16 Dec 2026).
+  return <ReportScreen title={<span style={{ display: 'inline-flex', alignItems: 'center' }}>Primary<Glossary /></span>} views={VIEWS} help={HELP} compactOnScroll />;
 }

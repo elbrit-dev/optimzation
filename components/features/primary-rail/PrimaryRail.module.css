@@ -256,14 +256,47 @@ button.dayHead:disabled { cursor: default; }
 /* "?" next to the path and its word list (15 Dec 2026) */
 .helpBtn { all: unset; box-sizing: border-box; flex: none; width: 22px; height: 22px; margin-left: 6px; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid #98a2b3; color: #475467; font-size: 12px; font-weight: 800; line-height: 1; cursor: pointer; align-self: center; }
 .helpBtn:active { background: #f2f4f7; }
-.words { margin: 0; display: flex; flex-direction: column; }
-.word { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 9px 0; border-bottom: 1px dashed #eaedf1; }
+.helpTabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; padding: 3px; margin-bottom: 2px; border-radius: 10px; background: #f2f4f7; }
+.helpTabs button { all: unset; box-sizing: border-box; flex: 1 1 0; text-align: center; padding: 5px 4px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted, #5b6576); cursor: pointer; }
+.helpTabs button[aria-selected='true'] { background: #fff; color: var(--ink, #0b1220); box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
+.words { display: flex; flex-direction: column; }
+.word { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; border-bottom: 1px dashed #eaedf1; }
 .word:last-child { border-bottom: 0; }
-.word dt { font-size: 13px; font-weight: 700; color: var(--ink, #0b1220); }
-.word dd { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted, #5b6576); display: flex; flex-direction: column; gap: 2px; }
-.word dd small { display: flex; gap: 10px; font-size: 11.5px; font-weight: 600; }
-.wordDots { display: inline-flex; gap: 5px; }
-.wordDots i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.wordBar { position: relative; display: inline-block; width: 70px; height: 6px; border-radius: 999px; background: #eceff3; vertical-align: middle; }
-.wordBar i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: #16a34a; }
-.wordBar b { position: absolute; left: 55%; top: -4px; width: 2px; height: 14px; background: #0b1220; border-radius: 1px; }
+.word h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink, #0b1220); }
+.wordPic { width: 100%; height: 70px; display: block; border-radius: 8px; background: #f8fafc; border: 1px solid #eef1f5; padding: 2px 0; box-sizing: border-box; }
+.word p { margin: 0; font-size: 13px; line-height: 17px; color: var(--muted, #5b6576); }
+.wordHow { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px !important; color: var(--ink, #0b1220) !important; }
+.wordHow b { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #2563eb; background: #eff4ff; border-radius: 4px; padding: 1px 5px; }
+
+/* ---- "All teams ▾": By team / By employee (16 Dec 2026) ---- */
+.byPick { flex: none; display: inline-flex; }
+.byBtn {
+  display: inline-flex; align-items: center; gap: 3px;
+  min-height: 26px; margin: 4px 2px; padding: 0 8px 0 10px;
+  border: 1px solid #d0d5dd; border-radius: 999px; background: #fff;
+  font-size: 12.5px; font-weight: 600; color: var(--blue); white-space: nowrap; cursor: pointer;
+}
+.byBtn[data-here='1'] { color: var(--ink); font-weight: 700; }
+.byBtn[aria-expanded='true'] { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.byBtn svg { color: #667085; }
+.byMenu {
+  position: fixed; z-index: 60; width: 240px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+}
+.byMenu button {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px;
+  padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer;
+}
+.byMenu button:hover { background: #f5f7fa; }
+.byMenu button[aria-checked='true'] { background: #eff4ff; }
+.byMenu button span { font-size: 13px; font-weight: 600; color: var(--ink); }
+.byMenu button small { grid-column: 1; font-size: 11px; color: var(--faint); }
+.byMenu button svg { grid-row: 1 / span 2; grid-column: 2; color: var(--blue); }
+
+/* ---- a person's role and place on their card / row ---- */
+.personMeta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; line-height: 15px; color: var(--muted); }
+.personMeta i { flex: none; font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .02em; color: #344054; background: #f2f4f7; border-radius: 4px; padding: 0 4px; }
+.personMeta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personMeta em { flex: none; font-style: normal; font-size: 9.5px; font-weight: 700; color: #b54708; background: #fef0c7; border-radius: 999px; padding: 0 6px; }
