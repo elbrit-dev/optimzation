@@ -1631,9 +1631,12 @@ export default function DoctorList({
   const scope = useDoctorScope();
   // On a BE's seat the side panel picks Prescriber / Non Prescriber (support
   // in the last 3 months, doctorPrescriber.js; the user, 2026-12-16).
-  const beSeat = scope?.seat && roleOfSeat(scope.seat) === "BE" ? scope.seat : null;
+  // The side panel says which BE seat it is on (a BE's own seat has no scope).
+  const [railBe, setRailBe] = useState(null);
+  const beSeat = railBe || (scope?.seat && roleOfSeat(scope.seat) === "BE" ? scope.seat : null);
+  const beSeats = useMemo(() => (beSeat ? [beSeat] : null), [beSeat]);
   const [rxPick, setRxPick] = useState("");
-  const rxCodes = usePrescriberCodes({ erpUrl, authToken, seats: scope?.seats, enabled: Boolean(beSeat) });
+  const rxCodes = usePrescriberCodes({ erpUrl, authToken, seats: beSeats, enabled: Boolean(beSeat) });
   const rxC = useMemo(() => (beSeat ? prescriberClause(rxPick, rxCodes) : null), [beSeat, rxPick, rxCodes]);
   const scopedValues = useMemo(() => {
     if (!scope?.seats?.length) return filterValues;
@@ -2732,6 +2735,7 @@ export default function DoctorList({
         specsSub={`Support in last ${RX_MONTHS} months`}
         specOn={rxPick}
         onSpec={(v) => setRxPick(v || "")}
+        onBeSeat={setRailBe}
       >
       {mapOn ? (
         <div style={{ margin: "0 5px" }}>

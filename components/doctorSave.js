@@ -29,6 +29,7 @@
  * create one: on production ERP refuses and the reader is told so.
  */
 
+import { ATTACHED_ID, attachedPharmacy } from "./doctorPharmacies";
 import { makeConn } from "./features/support-report/data/erpClient";
 // Reads are checked and asked again when ERP answers wrongly (erpChecked.js); saves are sent once.
 import { askChecked } from "./erpChecked";
@@ -369,7 +370,13 @@ export async function saveClinicToErp(creds, { code, draft, address = "", pharma
     longitude: num(ll[1]),
     google_place_id: String(pl.placeId ?? "").trim(),
   });
-  const pharmacies = (Array.isArray(d.pharmacies) ? d.pharmacies : []).map((ph) => pharmacyRow(ph, ""));
+  // An attached pharmacy (inside the clinic) takes the clinic's own place.
+  let pharmacies;
+  try {
+    pharmacies = (Array.isArray(d.pharmacies) ? d.pharmacies : []).map((ph) => pharmacyRow(ph.placeId === ATTACHED_ID ? attachedPharmacy(ph, d) : ph, ""));
+  } catch (e) {
+    throw new SaveError(e?.message || "Check the pharmacies.");
+  }
   const json = await rest(
     connOf(creds),
     "/api/method/save_doctor_clinic",

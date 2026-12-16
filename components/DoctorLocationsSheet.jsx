@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { doctorDataChanged } from "./doctorAzList";
 import { Drawer } from "@/design-system";
 import { REQUEST_DOCTYPE, saveClinicToErp, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
-import { PHARMACY_RADIUS_M, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
+import { ATTACHED_ID, PHARMACY_RADIUS_M, attachedPharmacy, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
 import PharmacyPicker from "./PharmacyPicker";
 import ClinicDrawer from "./ClinicDrawer";
 import { doctorHome } from "./doctorHome";
@@ -387,7 +387,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         // Same row as the Add doctor wizard: the map pick's full row (point,
         // plus code, city, state, PIN), else as typed; never fails on no city.
         rows.push(locationRow(d, key, { code, action, erpAddress }));
-        d.pharmacies.forEach((ph) => phRows.push(pharmacyRow(ph, key)));
+        d.pharmacies.forEach((ph) => phRows.push(pharmacyRow(ph.placeId === ATTACHED_ID ? attachedPharmacy(ph, d) : ph, key)));
       });
     } catch (e) {
       setError(e?.message || "It can't be sent.");

@@ -54,10 +54,13 @@ const shortSpec = (label) => {
  *           seat the panel lists them instead of people (the user, 16 Dec 2026)
  *           -- now Prescriber / Non Prescriber: { value, label, short?, n? }
  *           (the user, 2026-12-16); specsSub the All row's small line
+ * onBeSeat  (seat | null): the BE seat the panel is on, own seat included
+ *           (the root of a BE's own tree has no scope), so the page can read
+ *           that seat's lists
  * specOn    the one picked ("" = All); onSpec(value | "") picks it, as the
  *           Filters panel's Speciality tab does, so it works with the buttons below.
  */
-export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, specs = null, specsSub = "", specOn = "", onSpec = null, children }) {
+export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, specs = null, specsSub = "", specOn = "", onSpec = null, onBeSeat = null, children }) {
   const bodyRef = useRef(null);
   // The panel can be hidden: the ☰ button, or a swipe (left to right from the
   // left edge opens it; right to left on the panel closes it). Remembered.
@@ -178,6 +181,13 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
 
   const kids = useMemo(() => (team && node != null ? team.children.get(node) ?? [] : []), [team, node]);
   // Leaving a BE's seat (a manager going back up): its speciality pick goes too.
+  const beRef = useRef(onBeSeat);
+  beRef.current = onBeSeat;
+  const beNode = team && node && team.isBe(node) && !(team.children.get(node) ?? []).length ? node : null;
+  useEffect(() => {
+    beRef.current?.(beNode);
+  }, [beNode]);
+  useEffect(() => () => beRef.current?.(null), []);
   const wasBe = useRef(false);
   useEffect(() => {
     const be = Boolean(team && node && team.isBe(node));

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Minus, Plus, Search, X } from "lucide-react";
+import { Minus, Plus, Search, Store, X } from "lucide-react";
 import { locateMe } from "./doctorLocations";
 import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
-import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
+import { ATTACHED_ID, PHARMACY_RADIUS_M, isAttachedPharmacy, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
 
 /**
  * PharmacyPicker — "Pharmacies nearby": a small street map centred on a
@@ -74,6 +74,9 @@ const CSS = `
 
 .pkp-btn{position:absolute;top:6px;right:6px;width:22px;height:22px;box-sizing:border-box;display:grid;place-items:center;border:1px solid #d0d5dd;border-radius:7px;color:#1e2a5a;background:#fff}
 .pkp-card.on .pkp-btn{background:#fff;border-color:#12805c;color:#12805c}
+.pkp-att .pkp-n{border-style:dashed}
+.pkp-attname{display:flex;align-items:center;gap:8px;margin:0 2px 8px;padding:8px 10px;border:1px solid #12805c;border-radius:10px;background:#f3faf6}
+.pkp-attname input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:14px;color:#1e2a5a}
 .pkp-nm{font-size:13px;font-weight:600;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pkp-ad{font-size:11px;color:#667085;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
@@ -148,6 +151,17 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   }, [lat, lng]);
 
   const isOn = (ph) => picked.some((p) => p.placeId === ph.placeId);
+  // The first card: a pharmacy inside the clinic / hospital itself. Ticked, it
+  // asks for its name and takes the clinic's own location (the user, 2026-12-16).
+  const attached = readOnly ? null : picked.find((p) => isAttachedPharmacy(p, center)) ?? null;
+  const toggleAttached = () => {
+    const cur = pickedRef.current;
+    if (attached) changeRef.current?.(cur.filter((p) => p !== attached));
+    else changeRef.current?.([{ placeId: ATTACHED_ID, attached: true, name: "", ll: center }, ...cur]);
+  };
+  const nameAttached = (v) => {
+    changeRef.current?.(pickedRef.current.map((p) => (p.placeId === ATTACHED_ID ? { ...p, name: v } : p)));
+  };
   const toggle = (ph) => {
     if (readOnly) return;
     const cur = pickedRef.current;
@@ -162,7 +176,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   // Read only (the clinic's view): only the clinic's own pharmacies, no
   // others around it (the user, 2026-12-16).
   const shown = readOnly ? [] : [...found.list];
-  for (const p of [...picked, ...extra]) if (!shown.some((s) => s.placeId === p.placeId)) shown.push(p);
+  for (const p of [...picked, ...extra]) if (!isAttachedPharmacy(p, center) && !shown.some((s) => s.placeId === p.placeId)) shown.push(p);
   const numberOf = new Map(shown.map((p, i) => [p.placeId, i + 1]));
   // The cards keep one order (by distance, as numbered on the map), so a
   // tick never moves them; the ticked ones show as tags above instead.
@@ -419,8 +433,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
             <span className="k" style={{ color: picked.length ? "#12805c" : "#98a2b3" }}>{heading && q.trim().length < 3 ? "" : "· "}{picked.length} ADDED</span>
             {!picked.length ? <span style={{ fontSize: 11, color: "#98a2b3", whiteSpace: "nowrap" }}>Tap + on a pharmacy to add it</span> : null}
             {picked.map((p) => (
-              <button key={p.placeId} type="button" className="pkp-chip" title={`Remove ${p.name}`} onClick={() => toggle(p)}>
-                <span>{p.name}</span>
+              <button key={p.placeId} type="button" className="pkp-chip" title={`Remove ${p.name || "Attached pharmacy"}`} onClick={() => (p === attached ? toggleAttached() : toggle(p))}>
+                <span>{p.name || "Attached pharmacy"}</span>
                 <i aria-hidden="true">
                   <X size={10} strokeWidth={3} />
                 </i>
@@ -456,7 +470,34 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           </div>
         </>
       ) : (
+      <>
+      {attached?.placeId === ATTACHED_ID ? (
+        <label className="pkp-attname">
+          <Store size={16} color="#12805c" aria-hidden="true" style={{ flex: "none" }} />
+          <input
+            autoFocus
+            value={attached.name}
+            onChange={(e) => nameAttached(e.target.value)}
+            placeholder="Attached pharmacy's name"
+            aria-label="Attached pharmacy's name"
+            maxLength={140}
+          />
+        </label>
+      ) : null}
       <div ref={cardsRef} role="group" aria-label="Pharmacies" className="pkp-cards">
+        {!readOnly && center ? (
+          <button type="button" className={"pkp-card pkp-att" + (attached ? " on" : "")} aria-pressed={Boolean(attached)} onClick={toggleAttached}>
+            <span className="pkp-btn" aria-hidden="true">
+              {attached ? <Minus size={13} strokeWidth={2.6} /> : <Plus size={13} strokeWidth={2.6} />}
+            </span>
+            <span className="pkp-top">
+              <span className="pkp-n"><Store size={11} aria-hidden="true" /></span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>0 m</span>
+            </span>
+            <span className="pkp-nm">Attached pharmacy</span>
+            <span className="pkp-ad">{attached?.name ? attached.name : `Inside ${name || "this clinic"}`}</span>
+          </button>
+        ) : null}
         {cardsOrder.map((ph) => {
           const on = isOn(ph);
           const n = numberOf.get(ph.placeId);
@@ -483,6 +524,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           );
         })}
       </div>
+      </>
       )}
     </div>
   );

@@ -165,6 +165,33 @@ export function pharmacyRow(ph, locationKey, action = "Add", erpAddress = "") {
   return row;
 }
 
+/** The picker's id for a new pharmacy inside the clinic (no Google place). */
+export const ATTACHED_ID = "attached";
+
+/**
+ * A pharmacy inside the clinic / hospital: one just added from the first card,
+ * or a saved one with no Google place on the clinic's own spot (within 15 m).
+ */
+export function isAttachedPharmacy(ph, center) {
+  if (!ph) return false;
+  if (ph.attached || ph.placeId === ATTACHED_ID) return true;
+  if (!String(ph.placeId ?? "").startsWith("erp:") || !Array.isArray(center) || !Array.isArray(ph.ll)) return false;
+  return metresBetween(center, ph.ll) <= 15;
+}
+
+/**
+ * A new attached pharmacy with the clinic's place: its point, address, city,
+ * state and PIN; no Google place id. Throws when it has no name yet.
+ */
+export function attachedPharmacy(ph, d) {
+  const name = String(ph?.name ?? "").trim();
+  if (!name) throw new Error("Type the attached pharmacy's name first.");
+  const pl = d?.pl || {};
+  const ll = Array.isArray(d?.ll) ? d.ll : Array.isArray(pl.ll) ? pl.ll : ph.ll;
+  const line1 = String(pl.line1 || pl.street || "").trim() || String(d?.addr ?? "").split(",")[0].trim();
+  return { name, ll, m: 0, line1, line2: pl.line2 || "", city: pl.city || "", state: pl.state || "", pin: pl.pin || "", placeId: "" };
+}
+
 /** A short key for a location of a request ("L1", "L2", …), shared by its address row and its pharmacy rows. */
 export function locationKey(i) {
   return `L${i + 1}`;
