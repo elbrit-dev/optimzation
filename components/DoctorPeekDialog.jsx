@@ -14,6 +14,7 @@ import {
 } from "./doctorRow";
 import { useToast } from "./doctorToast";
 import { DoctorHelpBar, DoctorHelpSheet } from "./DoctorHelp";
+import { markVerified } from "./doctorVerified";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
 import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Upload } from "lucide-react";
@@ -923,6 +924,7 @@ export default function DoctorPeekDialog({
         setVcRead(null);
         setVcSending(false);
         setVcCheck(null);
+        markVerified(code);
         if (r?.changed) setSpecNow(String(r.speciality || ""));
         flash(r?.changed ? `Card saved · speciality ${specialityLabel(r.old_speciality) || "none"} → ${specialityLabel(r.speciality)}` : "Visiting card saved");
       },

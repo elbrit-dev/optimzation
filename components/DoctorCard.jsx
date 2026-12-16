@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useDoctorVerified } from "./doctorVerified";
 import dynamic from "next/dynamic";
 import {
   DOCTOR_FONT,
@@ -320,6 +321,8 @@ export default function DoctorCard({
   );
   const self = useMemo(() => deriveDoctor(data, fields), [data, fields]);
   const { doctor, code, name, speciality, hq, city, tone, shownName, qualification } = self;
+  // A green tick after the name when the doctor has a saved visiting card.
+  const verified = useDoctorVerified({ erpUrl, authToken }, code);
 
   // Show Categories governs only the card; the popup shows the category either
   // way, as the design's sheet does.
@@ -451,6 +454,7 @@ export default function DoctorCard({
       {planCard ? (
       <DoctorPlanFace
         info={self}
+        verified={verified}
         metrics={metrics}
         be={typeof beOf === "function" ? beOf(self.seats) : null}
         ticked={selecting && pickable ? picked : undefined}
@@ -465,6 +469,7 @@ export default function DoctorCard({
       ) : (
       <DoctorCardFace
         info={self}
+        verified={verified}
         rows
         ticked={selecting && pickable ? picked : undefined}
         showCode={showCopyCode}
