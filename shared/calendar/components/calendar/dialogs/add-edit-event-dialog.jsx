@@ -211,8 +211,9 @@ export function AddEditEventDialog({
 	const [distanceKm, setDistanceKm] = useState(null);
 	// The doctor's mapped clinics and hospitals; null while they are being read.
 	const [doctorPlaces, setDoctorPlaces] = useState([]);
-	// The point the visit is being measured to; Update saves it on the Event.
-	const visitPlaceRef = useRef(null);
+	// The doctor's location the visit is being measured to; Update saves it on
+	// the Event. Only a mapped clinic / hospital has a name, and is shown.
+	const [measuredPlace, setMeasuredPlace] = useState(null);
 	const endDateTouchedRef = useRef(false); // existing
 	const pobRowsEndRef = useRef(null);
 	// Files picked or removed on the POB; written after the Quotation is saved.
@@ -375,7 +376,7 @@ export function AddEditEventDialog({
 		};
 	}, [needsDoctorPlaces, visitDoctorId]);
 	useEffect(() => {
-		visitPlaceRef.current = null;
+		setMeasuredPlace(null);
 		if (!isEditing) return;
 		// Distance and force-visit belong to the moment the visit was marked.
 		// Leave the recorded values alone on a later POB edit.
@@ -417,7 +418,7 @@ export function AddEditEventDialog({
 			setShowReason(false);
 			return;
 		}
-		visitPlaceRef.current = doctorPoint;
+		setMeasuredPlace(doctorPoint);
 
 		const dist = calculateDistanceKm(
 			doctorPoint.lat,
@@ -2208,7 +2209,7 @@ export function AddEditEventDialog({
 			);
 			visitPlace =
 				(alreadyMarked && toPoint(event.doctorLatitude, event.doctorLongitude)) ||
-				visitPlaceRef.current;
+				measuredPlace;
 		}
 		if (visitPlace) {
 			erpDoc[ERP_EVENT_FIELDS.doctorLatitudeWrite] = visitPlace.lat;
@@ -3965,6 +3966,19 @@ export function AddEditEventDialog({
 										: isResolvingLocation
 											? "Getting a GPS fix..."
 											: "Location not captured"}
+								</p>
+							</div>
+						)}
+						{measuredPlace?.name && (
+							<div>
+								<p className="text-sm font-medium">
+									Doctor Location
+								</p>
+								<p className="text-sm text-muted-foreground">
+									{measuredPlace.name} ({measuredPlace.type})
+								</p>
+								<p className="text-sm text-muted-foreground">
+									{measuredPlace.lat}, {measuredPlace.lng}
 								</p>
 							</div>
 						)}

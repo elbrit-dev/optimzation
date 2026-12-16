@@ -12,7 +12,7 @@ export async function fetchDoctorPlaces(doctorId) {
   if (!doctorId || !erpUrl || !authToken) return [];
   const base = erpUrl.replace(/(\/api(?:\/method)?\/graphql|\/graphql)\/?$/i, "").replace(/\/$/, "");
   const query = new URLSearchParams({
-    fields: JSON.stringify(["name", "custom_latitude", "custom_longitude"]),
+    fields: JSON.stringify(["name", "address_title", "address_type", "custom_latitude", "custom_longitude"]),
     filters: JSON.stringify([
       ["Dynamic Link", "link_doctype", "=", "Lead"],
       ["Dynamic Link", "link_name", "=", doctorId],
@@ -32,7 +32,10 @@ export async function fetchDoctorPlaces(doctorId) {
     if (!response.ok) throw new Error(`ERP addresses: HTTP ${response.status}`);
     const rows = (await response.json())?.data ?? [];
     return rows
-      .map((row) => toPoint(row.custom_latitude, row.custom_longitude))
+      .map((row) => {
+        const point = toPoint(row.custom_latitude, row.custom_longitude);
+        return point && { ...point, name: (row.address_title || row.name).trim(), type: row.address_type };
+      })
       .filter(Boolean);
   } finally {
     clearTimeout(timer);
