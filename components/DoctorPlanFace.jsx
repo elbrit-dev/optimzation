@@ -3,6 +3,9 @@ import VerifiedTick from "./VerifiedTick";
 import { Check } from "lucide-react";
 import { specialityLabel } from "./doctorRow";
 import { ROI_TARGET, ago } from "./doctorCardMetrics";
+
+// Need and Since are hidden on the card and the popup (the user, 2026-12-16).
+const SHOW_NEED_SINCE = false;
 import { openTag, tagsOf, useTagStore } from "./DoctorTagAsk";
 
 /**
@@ -144,14 +147,18 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
               >
                 ROI {roi == null ? "—" : `${roi.toFixed(1)}x`}
               </b>
-              <i aria-hidden="true" style={P.sep} />
-              <span title={needFull}>
-                Need <b style={P.subB}>{need}</b>
-              </span>
-              <i aria-hidden="true" style={P.sep} />
-              <span title={m?.firstT ? `First support ${ago(m.firstT)}` : undefined}>
-                Since <b style={P.subB}>{m?.firstT ? since(m.firstT) : "—"}</b>
-              </span>
+              {SHOW_NEED_SINCE ? (
+                <>
+                  <i aria-hidden="true" style={P.sep} />
+                  <span title={needFull}>
+                    Need <b style={P.subB}>{need}</b>
+                  </span>
+                  <i aria-hidden="true" style={P.sep} />
+                  <span title={m?.firstT ? `First support ${ago(m.firstT)}` : undefined}>
+                    Since <b style={P.subB}>{m?.firstT ? since(m.firstT) : "—"}</b>
+                  </span>
+                </>
+              ) : null}
             </>
           )}
         </div>
@@ -215,7 +222,7 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
       {/* Speciality and HQ give way first; Need and Since always show whole. */}
       <div style={P.sub}>
         <span style={P.subL}>{[spec, info.hq].filter(Boolean).join(" · ") || "—"}</span>
-        {compact ? null : (
+        {compact || !SHOW_NEED_SINCE ? null : (
         <>
         <span style={P.subR} title={needFull}>
           {" · Need "}

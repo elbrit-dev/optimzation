@@ -30,7 +30,8 @@ import { useVerifiedCodes } from "./doctorVerified";
 import { useToast } from "./doctorToast";
 import { useSelection } from "./DoctorInactivate";
 import DoctorTeamRail, { useTeamCrumb } from "./DoctorTeamRail";
-import { SEAT_FIELD, useDoctorScope } from "./doctorScope";
+import { SEAT_FIELD, roleOfSeat, useDoctorScope } from "./doctorScope";
+import { RX_MONTHS, prescriberClause, usePrescriberCodes } from "./doctorPrescriber";
 import { loadTeam } from "./doctorTeam";
 import { useCardMetrics } from "./doctorCardMetrics";
 import { setDoctorStatus, statusClause, useDoctorStatus } from "./doctorStatus";
@@ -1628,6 +1629,12 @@ export default function DoctorList({
   // The team side panel's pick (DoctorTeamRail.jsx): its seats narrow the
   // list, the map and the counts as one more filter on the doctor's seat.
   const scope = useDoctorScope();
+  // On a BE's seat the side panel picks Prescriber / Non Prescriber (support
+  // in the last 3 months, doctorPrescriber.js; the user, 2026-12-16).
+  const beSeat = scope?.seat && roleOfSeat(scope.seat) === "BE" ? scope.seat : null;
+  const [rxPick, setRxPick] = useState("");
+  const rxCodes = usePrescriberCodes({ erpUrl, authToken, seats: scope?.seats, enabled: Boolean(beSeat) });
+  const rxC = useMemo(() => (beSeat ? prescriberClause(rxPick, rxCodes) : null), [beSeat, rxPick, rxCodes]);
   const scopedValues = useMemo(() => {
     if (!scope?.seats?.length) return filterValues;
     return { ...(filterValues ?? {}), [SEAT_FIELD]: scope.seats };
@@ -1664,6 +1671,15 @@ export default function DoctorList({
     queryId,
     fieldname: toFilterFieldname(specKey),
     scopeClauses: countClauses,
+  });
+  const rxIn = useMemo(() => (beSeat && rxCodes ? [...(countClauses ?? []), prescriberClause("rx", rxCodes)] : null), [beSeat, rxCodes, countClauses]);
+  const rxCounts = useSpecialityCounts({
+    enabled: chipsOn && Boolean(rxIn),
+    erpUrl,
+    authToken,
+    queryId,
+    fieldname: toFilterFieldname(specKey),
+    scopeClauses: rxIn,
   });
   const allotment = useSpecialityPlan({ enabled: chipsOn, erpUrl, authToken, seat: scope?.seat ?? null });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
@@ -1789,7 +1805,8 @@ export default function DoctorList({
   // "No visiting card": doctors without a saved card (doctorVerified.js).
   const verifiedCodes = useVerifiedCodes({ erpUrl, authToken });
   const noCard = useMemo(() => clinicMissing(verifiedCodes), [verifiedCodes]);
-  const gapExtra = gapNow === "pl" ? noClinic : gapNow === "vc" ? noCard : undefined;
+  const gapOnly = gapNow === "pl" ? noClinic : gapNow === "vc" ? noCard : undefined;
+  const gapExtra = useMemo(() => (rxC ? [...(gapOnly ?? []), rxC] : gapOnly), [gapOnly, rxC]);
   const [toastNode, flash] = useToast();
 
   const az = useAzList({
@@ -2353,9 +2370,16 @@ export default function DoctorList({
   const tagLabel = (k) => allTags(tagStore).find((x) => x.key === k)?.label ?? k;
   const sortLabel = (k) => SORTS.find((x) => x.key === k)?.label ?? k;
   // The side panel on a BE's seat lists these specialities (one picked at a time).
-  const railSpecs = planChips
-    .filter((x) => (Number(x.count) || 0) > 0 || specPicked.includes(x.value))
-    .map((x) => ({ value: x.value, label: specOf(x.value) }));
+  // Now Prescriber / Non Prescriber instead of the specialities (the user, 2026-12-16).
+  const rxN = rxCounts.status === "ready" ? rxCounts.total : null;
+  const allN = counts.status === "ready" ? counts.total : null;
+  const railSpecs = beSeat
+    ? [
+        { value: "rx", label: "Prescriber", short: "Rx", n: rxN },
+        { value: "nrx", label: "Non Prescriber", short: "Non", n: rxN != null && allN != null ? Math.max(0, allN - rxN) : null },
+      ]
+    : null;
+  const rxLabel = rxPick === "rx" ? "Prescriber" : rxPick === "nrx" ? "Non Prescriber" : "";
   const setSpecs = (list) => {
     if (typeof applyFilterValues !== "function") return;
     const next = { ...(filterValues ?? {}) };
@@ -2376,6 +2400,7 @@ export default function DoctorList({
         ...specPicked.map((v) => ({ key: `sp:${v}`, label: specOf(v), onDrop: () => setSpecs(specPicked.filter((x) => x !== v)) })),
         ...(sortKey !== DEFAULT_SORT ? [{ key: "sort", label: sortLabel(sortKey), onDrop: () => setSortKey(DEFAULT_SORT) }] : []),
         // A Clinics / Visiting card tile tapped in the action bar.
+        ...(rxC ? [{ key: "rx", label: rxLabel, onDrop: () => setRxPick("") }] : []),
         ...(gapNow ? [{ key: `gap:${gapNow}`, label: gapNow === "pl" ? "No clinic" : "No visiting card", onDrop: () => setGap("") }] : []),
       ]
     : EMPTY;
@@ -2385,6 +2410,7 @@ export default function DoctorList({
     setTagsPicked([]);
     setSortKey(DEFAULT_SORT);
     setGap("");
+    setRxPick("");
     if (specPicked.length) setSpecs([]);
   };
   const readingNote =
@@ -2703,8 +2729,9 @@ export default function DoctorList({
         head={mapAllowed ? <ViewToggle view={mapOn ? "map" : "list"} onView={pickView} /> : null}
         toolbar={filterRow}
         specs={railSpecs}
-        specOn={specPicked.length === 1 ? String(specPicked[0]) : ""}
-        onSpec={(v) => setSpecs(v ? [v] : [])}
+        specsSub={`Support in last ${RX_MONTHS} months`}
+        specOn={rxPick}
+        onSpec={(v) => setRxPick(v || "")}
       >
       {mapOn ? (
         <div style={{ margin: "0 5px" }}>

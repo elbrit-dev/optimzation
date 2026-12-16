@@ -52,10 +52,12 @@ const shortSpec = (label) => {
 /*
  * specs     [{ value, label }]: the specialities of the doctors in view; on a BE's
  *           seat the panel lists them instead of people (the user, 16 Dec 2026)
+ *           -- now Prescriber / Non Prescriber: { value, label, short?, n? }
+ *           (the user, 2026-12-16); specsSub the All row's small line
  * specOn    the one picked ("" = All); onSpec(value | "") picks it, as the
  *           Filters panel's Speciality tab does, so it works with the buttons below.
  */
-export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, specs = null, specOn = "", onSpec = null, children }) {
+export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = false, head = null, toolbar = null, specs = null, specsSub = "", specOn = "", onSpec = null, children }) {
   const bodyRef = useRef(null);
   // The panel can be hidden: the ☰ button, or a swipe (left to right from the
   // left edge opens it; right to left on the panel closes it). Remembered.
@@ -351,23 +353,24 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
           <div className="dtr-people">
             {beSpecs ? (
               <>
-                <button type="button" aria-pressed={!specOn} onClick={() => onSpec("")} className={`dtr-it${specOn ? "" : " dtr-on"}`} aria-label={`All specialities${data ? `, ${data.toplan} to plan` : ""}`}>
+                <button type="button" aria-pressed={!specOn} onClick={() => onSpec("")} className={`dtr-it${specOn ? "" : " dtr-on"}`} aria-label={`All doctors${data ? `, ${data.toplan} to plan` : ""}`}>
                   <span className="dtr-av dtr-all" aria-hidden="true">
                     All
                     {badge(data?.toplan)}
                   </span>
                   <span className="dtr-tx">
                     <b>All</b>
-                    <small>{`${specs.length} specialit${specs.length === 1 ? "y" : "ies"}`}</small>
+                    <small>{specsSub || `${specs.length} specialit${specs.length === 1 ? "y" : "ies"}`}</small>
                   </span>
                 </button>
                 {specs.map((x) => {
                   const on = specOn === x.value;
                   return (
                     <button key={x.value} type="button" aria-pressed={on} title={x.label} onClick={() => onSpec(on ? "" : x.value)} className={`dtr-it${on ? " dtr-on" : ""}`}>
-                      <span className="dtr-av dtr-sp" aria-hidden="true">{shortSpec(x.label)}</span>
+                      <span className="dtr-av dtr-sp" aria-hidden="true">{x.short ?? shortSpec(x.label)}</span>
                       <span className="dtr-tx">
                         <b>{x.label}</b>
+                        {x.n != null ? <small>{`${x.n.toLocaleString("en-IN")} doctor${x.n === 1 ? "" : "s"}`}</small> : null}
                       </span>
                     </button>
                   );
