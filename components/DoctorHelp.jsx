@@ -2,15 +2,15 @@
 //
 // Help on the doctor page (the user, 16 Dec 2026): one chat per person, a
 // status per ticket (pages/api/doctors/help.js: a sub-task per ticket in ERP).
-// Typing continues the current ticket until "New ticket" is tapped: from a
-// doctor's card that doctor's newest one (none yet: a new ticket about them),
-// from the Doctors bar the newest of all. A comment the team writes in ERP shows as a reply tagged with its
+// One ticket per doctor: from a doctor's card, typing goes to that doctor's
+// ticket, and only a doctor without one starts a new ticket. From the Doctors
+// bar it goes to the newest of all. A comment the team writes in ERP shows as a reply tagged with its
 // ticket; Reply under it (or swiping a message towards the middle) sends to that ticket,
 // then the box is back on the current one. Open, In progress (Working), Resolved (Completed).
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileText, Paperclip, Plus, Reply, SendHorizontal, X } from "lucide-react";
+import { FileText, Paperclip, Reply, SendHorizontal, X } from "lucide-react";
 
 // One read per page for every card; refreshed after a send.
 let store = { data: null, at: 0, promise: null, token: "", sent: 0 };
@@ -113,7 +113,6 @@ const CSS = `
 .dhp-cur>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dhp-cur b{color:#1e2a5a}
 .dhp-who{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis}
-.dhp-new{flex:none;display:inline-flex;align-items:center;gap:4px;border:1px solid #d0d5dd;border-radius:99px;background:#fff;color:#1e2a5a;font:inherit;font-size:12px;font-weight:600;padding:5px 11px 5px 8px;cursor:pointer}
 .dhp-line{display:flex;align-items:flex-end;gap:8px;margin:0 14px 14px}
 .dhp-line textarea{flex:1;min-width:0;box-sizing:border-box;height:42px;max-height:120px;border:1px solid #d0d5dd;border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;line-height:20px;resize:none;outline:none}
 .dhp-line textarea:focus{border-color:#1e2a5a}
@@ -404,9 +403,9 @@ function Sheet({ data, authToken, doctor, code, onClose, draft = null }) {
   const about = [doctor, code].filter(Boolean).join(" · ");
   const ofDoctor = (t) => Boolean(code) && String(t.doctor).split(" · ").pop().trim() === String(code).trim();
   const current = (about ? tickets.filter(ofDoctor) : tickets).at(-1) ?? null;
-  // Where the box sends: "" the current ticket, "new", or the ticket replied to.
+  // Where the box sends: "" the current ticket, or the ticket replied to.
   const [to, setTo] = useState("");
-  const target = to === "new" ? null : byId.get(to) ?? current;
+  const target = byId.get(to) ?? current;
   // A reply on another doctor's ticket is not about the doctor on screen.
   const here = !target || ofDoctor(target);
   const c = useComposer({ authToken, ticket: target?.id, doctor: here ? doctor : "", code: here ? code : "", draft, onSent: (warn) => {
@@ -466,17 +465,13 @@ function Sheet({ data, authToken, doctor, code, onClose, draft = null }) {
               <div className={`dhp-cur${aimed ? " on" : ""}`} aria-live="polite">
                 <span>
                   {who ? <b className="dhp-who">{who}</b> : null}
-                  {target ? `${aimed ? "Replying to ticket" : "Ticket"} #${target.n} · ${target.title}` : "New ticket"}
+                  {target ? `${aimed ? "Replying to ticket" : "Ticket"} #${target.n} · ${target.title}` : null}
                 </span>
                 {aimed ? (
-                  <button type="button" className="dhp-x" aria-label={current ? `Back to ticket #${current.n}` : "Back to the new ticket"} onClick={() => aim("")}>
+                  <button type="button" className="dhp-x" aria-label="Stop replying to this ticket" onClick={() => aim("")}>
                     <X size={16} strokeWidth={2.2} aria-hidden="true" />
                   </button>
-                ) : !target ? null : (
-                  <button type="button" className="dhp-new" onClick={() => aim("new")}>
-                    <Plus size={14} strokeWidth={2.2} aria-hidden="true" /> New ticket
-                  </button>
-                )}
+                ) : null}
               </div>
               {c.err ? <div className="dhp-err">{c.err}</div> : null}
               {c.context ? (
