@@ -447,13 +447,14 @@ async function main() {
     assert.equal(b.calls.warn.length, 1);
   });
 
-  await test('with a key: a quota / key refusal turns Google off for the visit, one warning', async () => {
+  await test('with a key: a quota / key refusal turns Google SEARCH off for the visit, the map stays, one warning', async () => {
     const pl = placesLib(() => { throw new Error('RESOURCE_EXHAUSTED: Quota exceeded for quota metric'); });
     const b = boot({ env: KEY_ENV, google: { places: pl.lib }, fetch: photonFetch });
     const r = await b.loc.searchPlaces('apollo', null, {});
     assert.equal(r.results[0].name, 'Apollo Hospital');
-    assert.equal(b.gm.googleOn(), false);
-    assert.equal(b.gm.googleMapOn(), false);
+    assert.equal(b.gm.googleSearchOn(), false);
+    assert.equal(b.gm.googleOn(), true, 'the map may still load');
+    assert.equal(b.gm.googlePickerOn(), b.gm.googleMapOn(), 'picker map follows the map, not the search');
     await b.loc.searchPlaces('kauvery', null, {});
     assert.equal(pl.seen.length, 1, 'Google not asked again');
     assert.equal(b.calls.warn.length, 1);

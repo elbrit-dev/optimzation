@@ -18,7 +18,7 @@
  * "Pharmacy search needs Google Maps" and the doctor can still be saved.
  */
 
-import { googleFailed, googleLib, googleOn, googlePlace } from "./googleMaps";
+import { googleFailed, googleLib, googleSearchOn, googlePlace } from "./googleMaps";
 import { km, placeFromGoogle, plusCode, suggestionResult } from "./doctorLocations";
 
 /** How far around the clinic the pharmacies are looked for, in metres. */
@@ -61,7 +61,7 @@ function pharmacyOf(place, center, name) {
  */
 export async function nearbyPharmacies(ll, radius = PHARMACY_RADIUS_M) {
   if (!ll) return { failed: "nopin" };
-  if (!googleOn()) return { failed: "off" };
+  if (!googleSearchOn()) return { failed: "off" };
   try {
     const { Place, SearchNearbyRankPreference } = await googleLib("places");
     const { places } = await Place.searchNearby({
@@ -80,7 +80,7 @@ export async function nearbyPharmacies(ll, radius = PHARMACY_RADIUS_M) {
     return { results };
   } catch (e) {
     googleFailed(e, "Google pharmacy search");
-    return { failed: googleOn() ? "error" : "off" };
+    return { failed: googleSearchOn() ? "error" : "off" };
   }
 }
 
@@ -92,7 +92,7 @@ export async function nearbyPharmacies(ll, radius = PHARMACY_RADIUS_M) {
 export async function searchPharmacies(q, ll, session = {}) {
   const s = String(q ?? "").trim();
   if (s.length < 3) return { results: [] };
-  if (!googleOn()) return { failed: "off" };
+  if (!googleSearchOn()) return { failed: "off" };
   try {
     const { AutocompleteSuggestion, AutocompleteSessionToken } = await googleLib("places");
     if (!session.token) session.token = new AutocompleteSessionToken();
@@ -112,7 +112,7 @@ export async function searchPharmacies(q, ll, session = {}) {
     return { results };
   } catch (e) {
     googleFailed(e, "Google pharmacy name search");
-    return { failed: googleOn() ? "error" : "off" };
+    return { failed: googleSearchOn() ? "error" : "off" };
   }
 }
 

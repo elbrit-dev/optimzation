@@ -33,7 +33,7 @@
 
 import { fetchAddresses } from "./DoctorDetail/lib/source";
 import { makeConn } from "./features/support-report/data/erpClient";
-import { HEALTH_TYPES, googleFailed, googleLib, googleOn, googlePlace, googleSuggest } from "./googleMaps";
+import { HEALTH_TYPES, googleFailed, googleLib, googleSearchOn, googlePlace, googleSuggest } from "./googleMaps";
 
 const PHOTON = "https://photon.komoot.io/api/";
 const PHOTON_REVERSE = "https://photon.komoot.io/reverse";
@@ -322,7 +322,7 @@ export function placeFromGoogle(place, name) {
  */
 export async function nearbyClinics(ll, radius = 500) {
   if (!ll) return { results: [] };
-  if (!googleOn()) return { failed: "off" };
+  if (!googleSearchOn()) return { failed: "off" };
   try {
     const { Place, SearchNearbyRankPreference } = await googleLib("places");
     const { places } = await Place.searchNearby({
@@ -346,7 +346,7 @@ export async function nearbyClinics(ll, radius = 500) {
     return { results };
   } catch (e) {
     googleFailed(e, "Google nearby clinics");
-    return { failed: googleOn() ? "error" : "off" };
+    return { failed: googleSearchOn() ? "error" : "off" };
   }
 }
 
@@ -375,7 +375,7 @@ async function photonSearch(s, here) {
 export async function searchPlaces(q, here, session = {}) {
   const s = String(q ?? "").trim();
   if (s.length < 3) return { results: [] };
-  if (googleOn()) {
+  if (googleSearchOn()) {
     try {
       const preds = await googleSuggest(s, here, session);
       return { results: preds.map(suggestionResult).filter((r) => r.name && r.placeId), google: true };

@@ -1945,6 +1945,34 @@ export default function DoctorList({
   // --- Plan visit (DoctorPlanVisit.jsx) ---
   const planOn = Boolean(showPlanVisit && me?.employee);
   const [planFor, setPlanFor] = useState(null); // [{ code, name, speciality }] while open
+  // Warm the planner quietly a few seconds after the page opens (the user,
+  // 16 Dec 2026): the Plan visit sheet loads the team, this month's events
+  // and leaves the first time, and those are cached, so the sheet is usually
+  // ready by the time it is opened. Same planner code, only earlier.
+  useEffect(() => {
+    if (!erpUrl || !authToken || !me?.employee) return undefined;
+    let done = false;
+    const warm = () => {
+      if (done) return;
+      done = true;
+      import("./DoctorPlanVisit").catch(() => null);
+      import("./doctorPlanVisit")
+        .then((m) => {
+          if (!m.bindPlanner({ erpUrl, authToken, me })) return;
+          Promise.resolve(m.loadTeam()).catch(() => null);
+          m.loadMonth().catch(() => null);
+        })
+        .catch(() => null);
+    };
+    const t = setTimeout(() => {
+      if (typeof window !== "undefined" && window.requestIdleCallback) window.requestIdleCallback(warm, { timeout: 3000 });
+      else warm();
+    }, 3000);
+    return () => {
+      done = true;
+      clearTimeout(t);
+    };
+  }, [erpUrl, authToken, me]);
   const [planned, setPlanned] = useState(() => new Map()); // code -> "Fri 12"
   const planRow = useCallback(
     (row) => {

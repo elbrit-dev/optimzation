@@ -51,9 +51,21 @@ let warned = false;
 let started = false;
 const whenDown = new Set();
 
-/** True when Google's search may be used now (a key is set and Google has not failed on this visit). */
+/** True when Google may be used now (a key is set and Google has not failed on this visit). */
 export function googleOn() {
   return KEY !== "" && !down;
+}
+
+let searchDown = false; // only Google's place SEARCH was refused: the free search (Photon), the map still Google
+
+/**
+ * True when Google's place search may be used now. A refused search (quota,
+ * an API not enabled) turns off only the search for the visit, not the maps,
+ * which load and draw on their own (the user, 16 Dec 2026: the clinic map
+ * vanished on the second open after one refused search).
+ */
+export function googleSearchOn() {
+  return googleOn() && !searchDown;
 }
 
 /** True when the Map view may draw Google's map now (also needs the map id). */
@@ -132,8 +144,10 @@ const FOR_GOOD = /quota|OVER_QUERY_LIMIT|RESOURCE_EXHAUSTED|REQUEST_DENIED|PERMI
  */
 export function googleFailed(e, what) {
   const t = textOf(e);
-  if (FOR_GOOD.test(t)) googleDown(`${what}: ${t}`);
-  else say(`${what} failed once (${t})`);
+  if (FOR_GOOD.test(t)) {
+    if (!searchDown) console.warn(`[GoogleMaps] ${what} refused (${t}). Using the free search (Photon); the Google map stays.`);
+    searchDown = true;
+  } else say(`${what} failed once (${t})`);
 }
 
 /* ---------------------------------------------------------------- loading */

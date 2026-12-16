@@ -90,11 +90,28 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           const ll = e?.latLng;
           if (ll && pinRef.current) pinRef.current([+ll.lat().toFixed(6), +ll.lng().toFixed(6)]);
         });
-        // The newest pick in the middle; else the doctor's spot; else the phone's; else India.
+        // The newest pick in the middle; else all the doctor's visits in view;
+        // else the doctor's spot; else the phone's; else India.
         const last = pts[pts.length - 1];
+        const vll = (visits ?? []).map((v) => v?.ll).filter((ll) => Array.isArray(ll) && Number.isFinite(ll[0]) && Number.isFinite(ll[1]));
         if (last) {
           g.map.setCenter({ lat: last.ll[0], lng: last.ll[1] });
           g.map.setZoom(16);
+        } else if (vll.length) {
+          const lats = vll.map((l) => l[0]);
+          const lngs = vll.map((l) => l[1]);
+          const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs));
+          if (vll.length === 1 || span < 0.0015) {
+            g.map.setCenter({ lat: (Math.max(...lats) + Math.min(...lats)) / 2, lng: (Math.max(...lngs) + Math.min(...lngs)) / 2 });
+            g.map.setZoom(16);
+          } else {
+            const b = new window.google.maps.LatLngBounds();
+            vll.forEach((l) => b.extend({ lat: l[0], lng: l[1] }));
+            g.map.fitBounds(b, 40);
+            window.google.maps.event.addListenerOnce(g.map, "idle", () => {
+              if (g.map.getZoom() > 17) g.map.setZoom(17);
+            });
+          }
         } else if (focus) {
           g.map.setCenter({ lat: focus[0], lng: focus[1] });
           g.map.setZoom(16);
