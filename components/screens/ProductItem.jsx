@@ -1,5 +1,5 @@
 /* /product_item/[slug] — was the Plasmic page "Product item" (v100.0.1);
-   remade 11 Dec 2026 as ProductDetail/ProductPage (the product list's Elbrit blue,
+   remade 11 Dec 2026 as ProductDetail/ProductPage (the product list's logo navy,
    the doctor detail page's compact layout). The slug is the item name. */
 
 import AppShell from '../shell/AppShell';

@@ -2,7 +2,7 @@
 
    Items catalogue (DataProviderViews, preset "Items", its header hidden):
    ProductList draws the top bar, stock chips, Cards | Table switch and the
-   brand cards (the Doctor list's layout in the Elbrit blue). A card opens
+   brand cards (the Doctor list's layout in the Elbrit logo's navy). A card opens
    ProductPeek (the popup); its button goes on to the product page. */
 
 import { useState } from 'react';

@@ -8,7 +8,7 @@ import ProductMark from "./ProductMark";
  * 480px dialog from 768px. Built like the doctor popup (DoctorPeekDialog):
  * a header fading down from the brand's colour, its initials tile, the name
  * over its pills, a one-row figure strip, the details, and one full-width
- * action. In the product list's Elbrit blue (ProductList.jsx).
+ * action. In the product list's logo navy (ProductList.jsx).
  *
  * It is handed the brand as ProductList sends it: { brand, variant, row,
  * variants } plus the card's tone and initials. The variant can be changed
@@ -63,7 +63,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
   const wide = useWide();
   const titleId = useId();
   const panelRef = useRef(null);
-  const { brand = "", tone = { bg: "#e6f0fe", fg: "#0a4cbd" }, init = "", list = [], therapy = "" } = product ?? {};
+  const { brand = "", tone = { bg: "#e7ebf6", fg: "#24366f" }, init = "", list = [], therapy = "" } = product ?? {};
   const [idx, setIdx] = useState(0);
   const [opening, setOpening] = useState(false);
 
@@ -231,7 +231,7 @@ export default function ProductPeek({ open, onOpenChange, product, onOpenDetail,
 }
 
 const CSS = `
-.pp{--pp-p:var(--brand-fill,#0958d9);--pp-pd:var(--brand-fill-hover,#0a4cbd);--pp-ink:var(--brand-wordmark,#172554);--pp-mut:#64748b;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pp-ink);-webkit-font-smoothing:antialiased}
+.pp{--pp-p:var(--elbrit-navy,#172554);--pp-pd:#24366f;--pp-ink:var(--elbrit-navy,#172554);--pp-mut:#64748b;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pp-ink);-webkit-font-smoothing:antialiased}
 .pp *,.pp *::before,.pp *::after{box-sizing:border-box}
 :where(.pp) button{font:inherit}
 .pp-grab{flex:none;display:flex;justify-content:center;padding-top:8px;border-radius:20px 20px 0 0}
@@ -247,7 +247,7 @@ const CSS = `
 .pp-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 9px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px rgba(23,37,84,.08);font-size:11.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .pp-pill>i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .pp-grey{background:#f1f4f6;color:#364153;box-shadow:none}
-.pp-type{background:#eff6ff;color:#0a4cbd;box-shadow:inset 0 0 0 1px #c9defc;letter-spacing:.02em}
+.pp-type{background:#f0f3fa;color:#24366f;box-shadow:inset 0 0 0 1px #cbd3e9;letter-spacing:.02em}
 .pp-tags{display:flex;flex-wrap:wrap;gap:6px}
 .pp-tag{display:inline-flex;align-items:center;min-height:26px;padding:3px 10px;border-radius:7px;background:#f6f8fa;border:1px solid #e6eaee;color:#364153;font-size:12.5px;font-weight:600;line-height:1.3}
 .pp-st--ok{color:#364153;background:#f1f4f6;box-shadow:none}
@@ -262,10 +262,10 @@ const CSS = `
 .pp-vars{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .pp-var{display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:999px;border:1px solid #dfe5ea;background:#fff;color:#364153;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s,border-color .16s,color .16s}
 .pp-var--out{color:#9aa3af;text-decoration:line-through;text-decoration-color:rgba(185,28,28,.5)}
-.pp-var[aria-pressed="true"]{background:#eff6ff;border-color:var(--pp-p);color:var(--pp-pd);box-shadow:inset 0 0 0 1px var(--pp-p)}
-.pp-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;border:1px solid #e6edf8;background:#f6f9fe}
+.pp-var[aria-pressed="true"]{background:#f0f3fa;border-color:var(--pp-p);color:var(--pp-pd);box-shadow:inset 0 0 0 1px var(--pp-p)}
+.pp-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;border:1px solid #e8ecf5;background:#f6f8fc}
 .pp-strip>div{min-width:0;display:flex;flex-direction:column;gap:3px;padding:9px 12px}
-.pp-strip>div+div{border-left:1px solid #e6edf8}
+.pp-strip>div+div{border-left:1px solid #e8ecf5}
 .pp-strip span{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#99a1af}
 .pp-strip b{font-size:15px;font-weight:800;color:var(--pp-ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-sec{margin-top:16px}
@@ -273,14 +273,14 @@ const CSS = `
 .pp-h>svg{color:var(--pp-p)}
 .pp-hn{margin-left:auto;font-size:11.5px;font-weight:700;color:#99a1af;letter-spacing:0}
 .pp-comp{margin:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--pp-ink)}
-@media (hover:hover){.pp-whb:not(:disabled):hover{background:#f7faff}}
+@media (hover:hover){.pp-whb:not(:disabled):hover{background:#f8f9fd}}
 .pp-qty--out{color:#b91c1c}
 .pp-fade{position:sticky;bottom:0;z-index:2;height:16px;margin-top:4px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff);pointer-events:none}
 .pp-foot{flex:none;display:flex;align-items:center;gap:12px;padding:12px 20px max(16px,env(safe-area-inset-bottom));border-top:1px solid #f1f2f6;background:#fff}
 .pp-total{flex:none;display:flex;flex-direction:column;gap:1px}
 .pp-total>span{font-size:11px;font-weight:600;color:var(--pp-mut)}
 .pp-total>b{font-size:19px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
-.pp-cta{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--pp-p);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 20px -12px rgba(9,88,217,.8);transition:background .18s,transform .12s}
+.pp-cta{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 14px;border:0;border-radius:12px;background:var(--pp-p);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 20px -12px rgba(23,37,84,.8);transition:background .18s,transform .12s}
 .pp-cta:hover{background:var(--pp-pd)}
 .pp-cta:active{transform:scale(.98)}
 .pp-cta:disabled{cursor:wait;opacity:.75}

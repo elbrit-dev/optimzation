@@ -8,8 +8,8 @@ import ProductMark from "./ProductMark";
 
 /**
  * ProductList — the Product page's catalogue, drawn like the Doctor list
- * (top bar, count chips, A to Z letters, compact cards) in the Elbrit
- * blue of the app's own buttons and menu.
+ * (top bar, count chips, A to Z letters, compact cards) in the navy
+ * of the Elbrit logo.
  *
  * WHERE IT GOES: straight inside the Items "DataProvider (Views)" (header
  * hidden), BEFORE its views. It draws:
@@ -24,7 +24,7 @@ import ProductMark from "./ProductMark";
  *     variant pills, stock and the MRP / PTR / PTS strip.
  *     On a phone the brands sit under sticky letters with an A to Z rail.
  *
- * Colour: the Elbrit blue (design-system tokens) for everything that is the
+ * Colour: the Elbrit logo's navy (--elbrit-navy) for everything that is the
  * product's own (tile, area) or picked (chip, pill, view), greys for the rest; green / amber / red only say stock.
  *
  * The rows are the provider's raw rows (all products load at once, ~400 at
@@ -40,7 +40,7 @@ const PHONE = "(max-width: 767px)";
 
 /* One tone for every brand (was six hashed hues): the tile, the popup and the
    product page's header all draw from it. */
-const TONE = { bg: "#e6f0fe", fg: "#0a4cbd" };
+const TONE = { bg: "#e7ebf6", fg: "#24366f" };
 
 const toList = (v) => (Array.isArray(v) ? v : v == null ? [] : typeof v === "object" ? Object.values(v) : []);
 
@@ -185,7 +185,7 @@ function BrandCard({ b, onOpen, extras }) {
       startIdx: Math.max(0, b.allV.findIndex((x) => x.row === active)),
       tone: b.tone,
       init: b.init,
-      therapy: b.therapy,
+      therapy: extras ? b.therapy : "",
     });
   const st = active?._stock ?? "ok";
   const tags = active?._tags?.length ? active._tags : b.tags;
@@ -225,7 +225,7 @@ function BrandCard({ b, onOpen, extras }) {
             {strip ? <span className="pl-strip" title={`${strip.slice(2)} per strip`}>{strip}</span> : null}
           </div>
           <p className="pl-meta">
-            <span className="pl-type">{b.therapy}</span>
+            {extras ? <span className="pl-type">{b.therapy}</span> : <span className="pl-sk" style={{ width: 72, height: 20, borderRadius: 6 }} aria-hidden="true" />}
             {b.all.length > 1 ? <span>{b.all.length} variants</span> : null}
           </p>
         </div>
@@ -631,15 +631,15 @@ export default function ProductList({ onOpen, className }) {
   );
 }
 
-/* Elbrit blue: --brand-fill primary, --brand-fill-hover deep, navy ink, #eff6ff / #dbeafe tints. */
+/* The logo's navy: --elbrit-navy fill and ink, #24366f hover and text on a tint, #f0f3fa / #dde3f2 tints. */
 const CSS = `
-.pl{--pl-p:var(--brand-fill,#0958d9);--pl-pd:var(--brand-fill-hover,#0a4cbd);--pl-ink:var(--brand-wordmark,#172554);--pl-mut:#64748b;--pl-t1:#eff6ff;--pl-t2:#dbeafe;--pl-bd:#e6ebf0;box-sizing:border-box;padding:0 16px 96px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pl-ink);-webkit-font-smoothing:antialiased}
+.pl{--pl-p:var(--elbrit-navy,#172554);--pl-pd:#24366f;--pl-ink:var(--elbrit-navy,#172554);--pl-mut:#64748b;--pl-t1:#f0f3fa;--pl-t2:#dde3f2;--pl-bd:#e6ebf0;box-sizing:border-box;padding:0 16px 96px;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--pl-ink);-webkit-font-smoothing:antialiased}
 .pl *,.pl *::before,.pl *::after{box-sizing:border-box}
 :where(.pl) button{font:inherit}
 .pl-head{margin:0 -16px;padding:14px 16px 12px;background:#fff;border-bottom:1px solid #eef0f3}
 .pl-row{display:flex;align-items:center;gap:8px}
 .pl-box{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:42px;padding:0 6px 0 14px;border-radius:11px;background:#f3f5f7;border:1px solid transparent;cursor:text;transition:background .18s,border-color .18s,box-shadow .18s}
-.pl-box:focus-within{background:#fff;border-color:#60a5fa;box-shadow:0 0 0 3px rgba(15,135,249,.15)}
+.pl-box:focus-within{background:#fff;border-color:#7384b5;box-shadow:0 0 0 3px rgba(23,37,84,.15)}
 .pl-box>svg{flex:none}
 .pl-in{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;background:transparent;outline:none;font:inherit;font-size:14px;color:var(--pl-ink)}
 .pl-in::placeholder{color:#99a1af;opacity:1}
@@ -647,13 +647,13 @@ const CSS = `
 .pl-clr{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:#6a7282;cursor:pointer}
 .pl-clr:hover{background:#e5e7eb}
 .pl-fbtn{flex:none;display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid #e5e7eb;border-radius:11px;background:#fff;color:var(--pl-ink);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.06)}
-.pl-fbtn:hover{border-color:#93c5fd;background:var(--pl-t1)}
+.pl-fbtn:hover{border-color:#aab5d6;background:var(--pl-t1)}
 .pl-chips{display:flex;gap:6px;margin-top:12px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pl-chips::-webkit-scrollbar{display:none}
 .pl-chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid #e5e7eb;background:#fff;color:#364153;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .18s,border-color .18s,color .18s,transform .12s}
 .pl-chip>b{font-weight:600;color:var(--pl-mut);font-variant-numeric:tabular-nums}
 .pl-chip:active{transform:scale(.97)}
-.pl-chip[aria-pressed="true"]{background:var(--pl-p);border-color:var(--pl-p);color:#fff;box-shadow:0 6px 14px -8px rgba(9,88,217,.7)}
+.pl-chip[aria-pressed="true"]{background:var(--pl-p);border-color:var(--pl-p);color:#fff;box-shadow:0 6px 14px -8px rgba(23,37,84,.7)}
 .pl-chip[aria-pressed="true"]>b{color:rgba(255,255,255,.85)}
 .pl-chip--sk{height:28px;padding:0;border:0;border-radius:999px}
 .pl-chip:focus-visible,.pl-seg button:focus-visible,.pl-card:focus-visible,.pl-var:focus-visible,.pl-fbtn:focus-visible{outline:2px solid var(--pl-p);outline-offset:2px}
@@ -663,8 +663,8 @@ const CSS = `
 .pl-sel--ok>i{background:#16a34a}.pl-sel--low>i{background:#f59e0b}.pl-sel--out>i{background:#dc2626}
 .pl-sel>select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}
 .pl-sel>select:disabled{cursor:default}
-.pl-sel:focus-within{border-color:var(--pl-p);box-shadow:0 0 0 2px rgba(9,88,217,.18)}
-@media (hover:hover){.pl-sel:hover{border-color:#a9cdfb}}
+.pl-sel:focus-within{border-color:var(--pl-p);box-shadow:0 0 0 2px rgba(23,37,84,.18)}
+@media (hover:hover){.pl-sel:hover{border-color:#b4bfdd}}
 .pl-vrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 10px;min-height:30px}
 .pl-note{display:flex;align-items:center;gap:6px;min-width:0;margin:0;font-size:12.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-note>svg{flex:none;color:var(--pl-p)}
@@ -677,11 +677,11 @@ const CSS = `
 .pl-sec{display:flex;flex-direction:column;gap:10px;scroll-margin-top:8px}
 .pl-lh{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;height:32px;margin:0 -4px -2px;padding:0 6px;border-radius:0 0 12px 12px;background:rgba(243,244,246,.94);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px)}
 .pl-ll{min-width:14px;font-size:17px;font-weight:800;line-height:1;letter-spacing:-.02em;color:var(--pl-p)}
-.pl-line{flex:1;height:1px;background:linear-gradient(90deg,#c9defc,rgba(201,222,252,0))}
+.pl-line{flex:1;height:1px;background:linear-gradient(90deg,#cbd3e9,rgba(203,211,233,0))}
 .pl-ln{flex:none;font-size:11.5px;font-weight:600;color:#6a7282;font-variant-numeric:tabular-nums}
 .pl-card{position:relative;display:flex;flex-direction:column;gap:11px;min-width:0;padding:13px 14px 11px;border-radius:16px;border:1px solid #edf0f5;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 18px -12px rgba(23,37,84,.26);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .2s,border-color .2s}
 .pl-card:active{transform:scale(.985)}
-@media (hover:hover) and (min-width:768px){.pl-card:hover{transform:translateY(-2px);border-color:#93c5fd;box-shadow:0 2px 4px rgba(16,24,40,.04),0 16px 28px -14px rgba(9,88,217,.35)}.pl-card:hover .pl-go{color:var(--pl-p);transform:translateX(2px)}}
+@media (hover:hover) and (min-width:768px){.pl-card:hover{transform:translateY(-2px);border-color:#aab5d6;box-shadow:0 2px 4px rgba(16,24,40,.04),0 16px 28px -14px rgba(23,37,84,.35)}.pl-card:hover .pl-go{color:var(--pl-p);transform:translateX(2px)}}
 .pl-top{display:flex;flex-direction:column;gap:9px;min-width:0}
 .pl-top-row{display:flex;align-items:center;justify-content:space-between;gap:11px;min-width:0;height:40px}
 .pl-av{flex:none;display:grid;place-items:center;width:96px;height:40px;border-radius:12px;font-size:14px;font-weight:800;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(23,37,84,.05)}
@@ -693,7 +693,7 @@ const CSS = `
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .pl-meta{display:flex;align-items:center;gap:8px;min-width:0;margin:4px 0 0;font-size:11.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap}
-.pl-type{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #c9defc;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
+.pl-type{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cbd3e9;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
 .pl-stock>span>i{width:6px;height:6px;border-radius:50%}
@@ -709,7 +709,7 @@ const CSS = `
 .pl-var{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;border:1px solid #dfe5ea;background:#fff;color:#364153;font-size:12.5px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s,border-color .16s,color .16s}
 .pl-var--out{color:#9aa3af;text-decoration:line-through;text-decoration-color:rgba(185,28,28,.5)}
 .pl-var[aria-pressed="true"]{background:var(--pl-t1);border-color:var(--pl-p);color:var(--pl-pd);box-shadow:inset 0 0 0 1px var(--pl-p)}
-@media (hover:hover){.pl-var:hover{border-color:#93c5fd}}
+@media (hover:hover){.pl-var:hover{border-color:#aab5d6}}
 .pl-rule{display:block;height:0;margin-top:auto;border-top:1px dashed #e0e4ec}
 .pl-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 16px;align-items:center;gap:6px}
 .pl-prices>div{min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -722,7 +722,7 @@ const CSS = `
 @keyframes plSk{to{background-position:-200% 0}}
 .pl-empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:48px 16px;text-align:center}
 .pl-empty-t{margin:0;font-size:15px;font-weight:600;color:var(--pl-ink)}
-.pl-empty-b{height:34px;padding:0 14px;border-radius:999px;border:1px solid #93c5fd;background:var(--pl-t1);color:var(--pl-pd);font-size:13px;font-weight:600;cursor:pointer}
+.pl-empty-b{height:34px;padding:0 14px;border-radius:999px;border:1px solid #aab5d6;background:var(--pl-t1);color:var(--pl-pd);font-size:13px;font-weight:600;cursor:pointer}
 .pl-rail{position:fixed;right:3px;z-index:15;display:flex;flex-direction:column;width:22px;padding:8px 0;border-radius:999px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 2px 10px -4px rgba(23,37,84,.25);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
 .pl-rl{position:relative;z-index:0;flex:1 1 0;min-height:0;display:grid;place-items:center;font-size:10.5px;font-weight:700;line-height:1;color:#475569}
 .pl-rl--off{color:#d1d5db}

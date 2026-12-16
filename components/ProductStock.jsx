@@ -146,13 +146,9 @@ export function warehousesFrom(levels, scope) {
 
 /* ---------- strip size + batch prices ---------- */
 
-/* Therapy area: Item.custom_therapy_area (a Select, added 14 Dec 2026) when
-   it is set; otherwise worked out from the ERP texts (productTherapy.js).
-   Where GraphQL does not know the field yet (not created on that ERP, or its
-   schema cache not cleared), the query is asked again without it. */
-const extrasQuery = (withArea) => `query ProductExtras {
+const EXTRAS_QUERY = `query ProductExtras {
   Items(first: 500, filter: [{fieldname: "item_group", operator: EQ, value: "Products"}, {fieldname: "disabled", operator: EQ, value: "0"}]) {
-    edges { node { item_name image fsl_box fsl_packing${withArea ? " custom_therapy_area" : ""} custom_therapeutic_class kly_target_doc whg_composition custom_price_table { batch__name pts ptr mrp month } } }
+    edges { node { item_name image fsl_box fsl_packing custom_therapeutic_class kly_target_doc whg_composition custom_price_table { batch__name pts ptr mrp month } } }
   }
 }`;
 /* Item.image: the logo set on the item in ERP, a public "/files/…" path on
@@ -164,15 +160,34 @@ function fileUrl(path) {
   try { return new URL(p, ERP_ORIGIN).href; } catch { return null; }
 }
 const keyOf = (name) => String(name ?? "").trim().toUpperCase();
+/* Therapy area: Item.custom_therapy_area, the product team's own list (a
+   Select, filled for every product on 15 Dec 2026), read over REST: ERP's
+   GraphQL does not have the field and refuses a query that names it. Until
+   16 Dec the app then worked the area out from the composition instead, and 31
+   of 213 products (Folbrit, Pregabrit, Bisobrit…) showed another area than
+   ERP. productTherapy.js still answers for a product whose field is empty. */
+async function loadAreas(attempt = 1) {
+  const params = new URLSearchParams({
+    fields: JSON.stringify(["item_name", "custom_therapy_area"]),
+    filters: JSON.stringify([["item_group", "=", "Products"], ["disabled", "=", 0]]),
+    limit_page_length: "0",
+  });
+  try {
+    const res = await fetch(`${ERP_ORIGIN}/api/resource/Item?${params}`, { headers: { Accept: "application/json", Authorization: getToken() ?? "" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { data } = await res.json();
+    return new Map((data ?? []).map((r) => [keyOf(r.item_name), areaName(r.custom_therapy_area)]));
+  } catch (err) {
+    if (attempt < 3) return new Promise((r) => setTimeout(r, 800 * attempt)).then(() => loadAreas(attempt + 1));
+    console.error("Therapy areas not read from ERP, worked out instead:", err);
+    return new Map();
+  }
+}
 let extrasLoad = null;
 function loadExtras() {
   if (!extrasLoad) {
-    extrasLoad = erpGql(extrasQuery(true))
-      .catch((err) => {
-        if (/custom_therapy_area/.test(String(err?.message ?? err))) return erpGql(extrasQuery(false));
-        throw err;
-      })
-      .then((d) => {
+    extrasLoad = Promise.all([erpGql(EXTRAS_QUERY), loadAreas()])
+      .then(([d, areas]) => {
         const m = new Map();
         for (const e of d?.Items?.edges ?? []) {
           const n = e?.node;
@@ -183,7 +198,7 @@ function loadExtras() {
               prices: n.custom_price_table ?? [],
               image: fileUrl(n.image),
               therapy:
-                areaName(n.custom_therapy_area) ??
+                areas.get(keyOf(n.item_name)) ??
                 therapyOf({ cls: n.custom_therapeutic_class, comp: n.whg_composition, targets: n.kly_target_doc }),
             });
         }
@@ -362,11 +377,11 @@ const CSS = `
 .ps-wh+.ps-wh{border-top:1px solid #f0f2f5}
 .ps-whb{display:grid;grid-template-columns:38px minmax(0,1fr) 72px auto 16px;align-items:center;gap:10px;width:100%;margin:0;padding:9px 12px;border:0;background:#fff;font:inherit;text-align:left;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .16s}
 .ps-whb:disabled{cursor:default}
-.ps-whb:focus-visible{outline:2px solid #0958d9;outline-offset:-2px}
-@media (hover:hover){.ps-whb:not(:disabled):hover{background:#f7faff}}
-.ps-wh--open .ps-whb{background:#f7faff}
+.ps-whb:focus-visible{outline:2px solid #172554;outline-offset:-2px}
+@media (hover:hover){.ps-whb:not(:disabled):hover{background:#f8f9fd}}
+.ps-wh--open .ps-whb{background:#f8f9fd}
 .ps-code{display:grid;place-items:center;height:28px;border-radius:8px;font-size:10.5px;font-weight:800;letter-spacing:.04em}
-.ps-code--ok{background:#dbeafe;color:#0958d9}
+.ps-code--ok{background:#dde3f2;color:#172554}
 .ps-code--low{background:#fef3c7;color:#b45309}
 .ps-code--out{background:#fee2e2;color:#b91c1c}
 .ps-whn{min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -374,29 +389,29 @@ const CSS = `
 .ps-whn>span{font-size:11.5px;font-weight:500;color:#64748b}
 .ps-bar{height:6px;border-radius:999px;background:#eef1f4;overflow:hidden}
 .ps-bar>i{display:block;height:100%;border-radius:999px;transition:width .5s cubic-bezier(.22,1,.36,1)}
-.ps-bar--ok{background:linear-gradient(90deg,#0f87f9,#0958d9)}
+.ps-bar--ok{background:linear-gradient(90deg,#4a5f9e,#172554)}
 .ps-bar--low{background:#f59e0b}
 .ps-bar--out{background:#fca5a5}
 .ps-qty{min-width:44px;text-align:right;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
 .ps-qty--out{color:#b91c1c}
 .ps-chev{display:grid;place-items:center;color:#99a1af;transition:transform .2s}
-.ps-wh--open .ps-chev{transform:rotate(180deg);color:#0958d9}
-.ps-batches{list-style:none;margin:0;padding:2px 12px 10px 60px;background:#f7faff;animation:psIn .2s cubic-bezier(.2,0,0,1) both}
+.ps-wh--open .ps-chev{transform:rotate(180deg);color:#172554}
+.ps-batches{list-style:none;margin:0;padding:2px 12px 10px 60px;background:#f8f9fd;animation:psIn .2s cubic-bezier(.2,0,0,1) both}
 .ps-batch{display:grid;grid-template-columns:minmax(0,1fr) auto 56px;align-items:center;gap:10px;padding:6px 0;font-size:12.5px}
-.ps-batch+.ps-batch{border-top:1px dashed #dbe4f0}
+.ps-batch+.ps-batch{border-top:1px dashed #dde2ee}
 .ps-bno{font-weight:600;color:#364153;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .ps-batch>b{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 .ps-exp{height:20px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
-.ps-exp--ok{background:#e6f0fe;color:#0958d9}
+.ps-exp--ok{background:#e7ebf6;color:#172554}
 .ps-exp--warn{background:#fef3c7;color:#b45309}
 .ps-exp--bad{background:#fee2e2;color:#b91c1c}
-.ps-none{margin:0;padding:14px;border-radius:14px;background:#f6f9fe;font-size:13px;color:#64748b}
+.ps-none{margin:0;padding:14px;border-radius:14px;background:#f6f8fc;font-size:13px;color:#64748b}
 .ps-pt{border:1px solid #eef1f4;border-radius:14px;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#172554}
 .ps-ptr{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(62px,auto));align-items:center;column-gap:12px;padding:8px 12px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .ps-ptr>span{text-align:right;white-space:nowrap}
 .ps-ptr>span:first-child{text-align:left;white-space:normal}
 .ps-ptr+.ps-ptr{border-top:1px solid #f0f2f5}
-.ps-pth{padding-top:7px;padding-bottom:7px;background:#f6f9fe;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#99a1af}
+.ps-pth{padding-top:7px;padding-bottom:7px;background:#f6f8fc;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#99a1af}
 .ps-ptb{min-width:0;display:flex;flex-direction:column;gap:1px}
 .ps-ptb>b{font-size:13px;font-weight:700;color:#364153;overflow-wrap:anywhere}
 .ps-ptb>em{font-style:normal;font-size:11.5px;font-weight:500;color:#64748b}
