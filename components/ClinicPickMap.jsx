@@ -17,7 +17,10 @@ import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
  *   picks   [{ name, ll: [lat, lng] }]   picked places with a map point
  *   height  px (default 170)
  */
-export default function ClinicPickMap({ me, home = null, visits = null, focus = null, picks, height = 240, onPin = null }) {
+export default function ClinicPickMap({ me, home = null, visits = null, focus = null, spots = null, onSpot = null, picks, height = 240, onPin = null }) {
+  // spots: suggested clinics, red pins with their names; tapping one calls onSpot(i).
+  const spotRef = useRef(onSpot);
+  spotRef.current = onSpot;
   const boxRef = useRef(null);
   // A tap on the map drops the clinic there (onPin([lat, lng])).
   const pinRef = useRef(onPin);
@@ -30,7 +33,7 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
   const meKey = me ? `${me[0]},${me[1]}` : "";
   const homeKey = home?.ll ? `${home.ll[0]},${home.ll[1]}|${home.label || ""}` : "";
   const pickKey = (picks ?? []).map((p) => `${p.name}@${p.ll?.[0]},${p.ll?.[1]}`).join("|");
-  const visitKey = (visits ?? []).map((v) => `${v.ll?.[0]},${v.ll?.[1]}`).join("|") + (focus ? `@${focus[0]},${focus[1]}` : "");
+  const visitKey = (visits ?? []).map((v) => `${v.ll?.[0]},${v.ll?.[1]}`).join("|") + (focus ? `@${focus[0]},${focus[1]}` : "") + "#" + (spots ?? []).map((p) => `${p.name}@${p.ll?.[0]}`).join("|");
 
   useEffect(() => {
     if (!boxRef.current || !googlePickerOn()) return undefined;
@@ -62,6 +65,17 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           el.className = "cpm-visit";
           el.textContent = String(i + 1);
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: v.ll[0], lng: v.ll[1] }, content: el, title: v.date ? `Visit ${i + 1} · ${v.date}` : `Visit ${i + 1}`, zIndex: 800 - i }));
+        });
+        (spots ?? []).forEach((p, i) => {
+          if (!Array.isArray(p.ll)) return;
+          const el = document.createElement("div");
+          el.className = "cpm-pin cpm-spot";
+          el.innerHTML = `<span>${esc(p.name)}</span>${PIN_SVG}`;
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            spotRef.current?.(i);
+          });
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 850 + i }));
         });
         const pts = (picks ?? []).filter((p) => Array.isArray(p.ll));
         pts.forEach((p, i) => {
@@ -140,7 +154,7 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
       ) : null}
       {onPin && state === "ready" ? (
         <div style={{ position: "absolute", left: "50%", top: 6, transform: "translateX(-50%)", padding: "2px 8px", borderRadius: 6, background: "rgba(255,255,255,.94)", border: "1px solid #e4e7ec", fontSize: 11, fontWeight: 600, color: "#475467", whiteSpace: "nowrap", pointerEvents: "none" }}>
-          Tap the map to pin the clinic
+          {(spots ?? []).length ? "Tap a pin, or tap the map to pin the clinic" : "Tap the map to pin the clinic"}
         </div>
       ) : null}
       {!me && !home?.ll && !(visits ?? []).length && !(picks ?? []).length && state === "ready" ? (
@@ -174,6 +188,8 @@ const CSS = `
 .cpm-me{width:14px;height:14px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.22),0 1px 3px rgba(0,0,0,.3)}
 .cpm-pin{display:flex;flex-direction:column;align-items:center;transform:translateY(4px)}
 .cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cpm-pin:not(.last):not(.cpm-home){opacity:.75}
+.cpm-pin:not(.last):not(.cpm-home):not(.cpm-spot){opacity:.75}
+.cpm-spot{cursor:pointer}
+.cpm-spot span{max-width:120px;font-size:10px}
 .cpm-visit{width:20px;height:20px;border-radius:50%;background:#1e2a5a;color:#fff;font:700 10.5px/20px Inter,system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)}
 `;

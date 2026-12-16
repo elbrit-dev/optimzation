@@ -7,6 +7,7 @@ import ClinicDrawer from "./ClinicDrawer";
 import { doctorHome } from "./doctorHome";
 import { gpsPlace, locateMe, mapsLink, pickPlace, readClinics, rememberClinics, reverseTown, searchPlaces } from "./doctorLocations";
 import { preloadGoogle } from "./googleMaps";
+import { Check } from "lucide-react";
 
 /**
  * DoctorLocationsSheet -- the doctor popup's "Clinic" section and its "Add
@@ -693,7 +694,13 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
               <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: "#667085" }}>
                 FROM THE VISITING CARD
                 <span style={{ marginLeft: "auto", padding: "1px 7px", borderRadius: 999, background: cardRead.status === "sent" ? "#ecfdf3" : "#eef2ff", color: cardRead.status === "sent" ? "#067647" : "#1e2a5a", fontSize: 10.5 }}>
-                  {cardRead.status === "sent" ? "✓ Verified" : "Check and save"}
+                  {cardRead.status === "sent" ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <Check size={11} strokeWidth={3} aria-hidden="true" /> Verified
+                    </span>
+                  ) : (
+                    "Check and save"
+                  )}
                 </span>
               </span>
               <span style={{ fontSize: 14, fontWeight: 700, color: "#1e2a5a" }}>

@@ -9,6 +9,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Paperclip, X } from "lucide-react";
 
 // One read per page for every card; refreshed after a send.
 let store = { data: null, at: 0, promise: null, token: "" };
@@ -148,7 +149,8 @@ function Composer({ authToken, doctor, code, onSent }) {
       {err ? <div className="dhp-err" style={{ marginTop: 8 }}>{err}</div> : null}
       <div className="dhp-row">
         <button type="button" className="dhp-up" onClick={() => pick.current?.click()}>
-          {file ? `📎 ${file.name}` : "Attach file"}
+          <Paperclip size={14} strokeWidth={2} aria-hidden="true" style={{ flex: "none" }} />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file ? file.name : "Attach file"}</span>
         </button>
         <button type="button" className="dhp-send" disabled={busy || !text.trim()} onClick={send}>
           {busy ? "Sending…" : "Send"}
@@ -183,7 +185,7 @@ function Sheet({ data, authToken, doctor, code, onClose }) {
           <b>Help</b>
           {state ? <span className="dhp-st" style={{ color: STATE_COLOR[state] }}>{state}</span> : null}
           <button type="button" className="dhp-x" aria-label="Close" onClick={onClose}>
-            ✕
+            <X size={18} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
         {first ? (
@@ -200,7 +202,11 @@ function Sheet({ data, authToken, doctor, code, onClose }) {
                     </>
                   ) : null}
                   {m.text}
-                  {m.file ? <div className="dhp-att">📎 {m.file}</div> : null}
+                  {m.file ? (
+                  <div className="dhp-att" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <Paperclip size={12} strokeWidth={2} aria-hidden="true" /> {m.file}
+                  </div>
+                ) : null}
                   <small>
                     {m.mine ? "You" : m.by} · {fmt(m.at)}
                   </small>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
+import { locateMe } from "./doctorLocations";
 import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
 import { PHARMACY_RADIUS_M, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
 
@@ -55,6 +56,10 @@ const CSS = `
 .pkp-card.on .pkp-n{background:#12805c;border-color:#12805c;color:#fff}
 .pkp-card.on .pkp-ck{background:#12805c;border-color:#12805c}
 .pkp-card:focus-visible{outline:2px solid #1e2a5a;outline-offset:1px}
+.pkp-sel{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:700;letter-spacing:.02em;color:#12805c;background:#dcf3e6;border-radius:5px;padding:1px 6px}
+.pkp-ft{display:flex;align-items:center;gap:6px;margin-top:4px;min-height:24px}
+.pkp-btn{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;border:1px solid #d0d5dd;border-radius:8px;padding:3px 9px;color:#1e2a5a;background:#fff;white-space:nowrap}
+.pkp-card.on .pkp-btn{background:#12805c;border-color:#12805c;color:#fff}
 .pkp-nm{font-size:13px;font-weight:600;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pkp-ad{font-size:11px;color:#667085;line-height:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 `;
@@ -80,6 +85,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const boxRef = useRef(null);
   const mapRef = useRef(null); // { L, map, layer }
   const session = useRef({ token: null });
+  const meRef = useRef(undefined);
   const seq = useRef(0);
   const timer = useRef(null);
   const live = useRef(true);
@@ -134,8 +140,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   const numberOf = new Map(shown.map((p, i) => [p.placeId, i + 1]));
   // The cards keep one order (by distance, as numbered on the map), so a
   // tick never moves them; the ticked ones show as tags above instead.
-  const cardsOrder = shown;
-  const pickedShown = picked.map((p) => shown.find((s) => s.placeId === p.placeId) || p);
+  // Added ones first, then the rest by distance (as numbered on the map).
+  const cardsOrder = [...shown.filter((p) => isOn(p)), ...shown.filter((p) => !isOn(p))];
 
   // The map: Google's, borrowed once the clinic is known, redrawn with every change.
   const [mapState, setMapState] = useState(googlePickerOn() ? "loading" : "off");
@@ -189,6 +195,14 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           });
           drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: ph.ll[0], lng: ph.ll[1] }, content: el, title: ph.name }));
         });
+        // A pharmacy added from far away (name search): zoom out to show it too.
+        const far = shown.filter((p) => p.ll && metresBetween([lat, lng], p.ll) > PHARMACY_RADIUS_M);
+        if (far.length && window.google?.maps?.LatLngBounds) {
+          const b = new window.google.maps.LatLngBounds();
+          b.extend({ lat, lng });
+          far.forEach((p) => b.extend({ lat: p.ll[0], lng: p.ll[1] }));
+          g.map.fitBounds(b, 40);
+        }
         mapRef.current = { drawn, at: lat + "," + lng, key: drawKey, pins };
       },
       () => !dead && setMapState("off"),
@@ -224,7 +238,9 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
     }
     setSr((x) => ({ ...x, busy: true }));
     timer.current = setTimeout(async () => {
-      const r = await searchPharmacies(s, center, session.current);
+      // Nearest to the person first (their phone's location), else to the clinic.
+      if (meRef.current === undefined) meRef.current = (await locateMe().catch(() => null)) || null;
+      const r = await searchPharmacies(s, meRef.current || center, session.current);
       if (!live.current || mine !== seq.current) return;
       setSr({ busy: false, results: r.failed ? null : r.results, failed: !!r.failed });
     }, 350);
@@ -258,6 +274,27 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
   return (
     <div>
       <style>{CSS}</style>
+      {/* One search box, above the map: typing searches Google for a pharmacy by
+          name anywhere (nearest to you first); the matches take the cards' place. */}
+      {!readOnly && (
+        <div style={{ position: "relative", marginBottom: 8 }}>
+          <Search size={16} aria-hidden="true" style={{ position: "absolute", left: 11, top: 12, color: "#667085" }} />
+          <input
+            className="pkp-in"
+            style={{ paddingLeft: 34, paddingRight: q ? 36 : 12, ...(found.status === "off" ? { background: "#f2f4f7", color: "#98a2b3" } : null) }}
+            value={q}
+            disabled={found.status === "off"}
+            onChange={(e) => runSearch(e.target.value)}
+            placeholder={found.status === "off" ? "Pharmacy search is off (Google Maps unavailable)" : "Search a pharmacy by name"}
+            aria-label="Search a pharmacy by name"
+          />
+          {q ? (
+            <button type="button" aria-label="Clear the search" onClick={() => runSearch("")} style={{ position: "absolute", right: 3, top: 3, width: 34, height: 34, border: 0, background: "none", color: "#98a2b3", cursor: "pointer", display: "grid", placeItems: "center" }}>
+              <X size={16} />
+            </button>
+          ) : null}
+        </div>
+      )}
       {center ? (
         <div style={{ position: "relative", height: mapH, borderRadius: 12, overflow: "hidden", background: "#eef0ec" }}>
           <div ref={boxRef} style={{ position: "absolute", inset: 0 }} aria-label={`Google map of pharmacies within ${PHARMACY_RADIUS_M} m of ${name || "the clinic"}`} role="img" />
@@ -276,67 +313,34 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
         </div>
       )}
 
-      {/* Always shown (not read-only); greyed out when Google search is off on this page. */}
-      {!readOnly && (
-        <div style={{ paddingTop: 8 }}>
-          <div style={{ position: "relative" }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667085" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ position: "absolute", left: 11, top: 12 }}>
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <input
-              className="pkp-in"
-              style={{ paddingLeft: 34, ...(found.status === "off" ? { background: "#f2f4f7", color: "#98a2b3" } : null) }}
-              value={q}
-              disabled={found.status === "off"}
-              onChange={(e) => runSearch(e.target.value)}
-              placeholder={found.status === "off" ? "Pharmacy search is off (Google Maps unavailable)" : "Search a pharmacy by name"}
-              aria-label="Search a pharmacy by name"
-            />
-          </div>
-          {sr.busy ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>Searching…</div> : null}
-          {sr.failed ? <div style={{ fontSize: 12, color: "#b42318", padding: "8px 2px" }}>Couldn&apos;t search. Try again.</div> : null}
-          {q && sr.results && !sr.results.length ? <div style={{ fontSize: 12, color: "#667085", padding: "8px 2px" }}>No pharmacy found by that name.</div> : null}
-          {q
-            ? (sr.results ?? []).map((r) => (
-                <button key={r.placeId} type="button" className="pkp-row" onClick={() => pickSearched(r)}>
-                  <span className="pkp-n" style={{ borderStyle: "dashed" }}>+</span>
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>{r.name}</span>
-                    <span style={{ display: "block", fontSize: 11, color: "#667085", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.dist, r.addr].filter(Boolean).join(" · ")}</span>
-                  </span>
-                </button>
-              ))
-            : null}
-        </div>
-      )}
-
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "10px 2px 6px", fontSize: 10.5, fontWeight: 700, color: "#667085", letterSpacing: ".04em" }}>
-        <span>{found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>
-        <span style={{ letterSpacing: 0, fontWeight: 600 }}>{picked.length ? `${picked.length} ticked` : ""}</span>
+        <span>{q.trim().length >= 3 ? (sr.busy ? "SEARCHING…" : `${(sr.results ?? []).length} MATCH${(sr.results ?? []).length === 1 ? "" : "ES"}`) : found.status === "loading" ? "FINDING PHARMACIES…" : found.status === "ready" ? `${within} WITHIN ${PHARMACY_RADIUS_M} M` : "PHARMACIES"}</span>
+        <span style={{ letterSpacing: 0, fontWeight: 600 }}>{picked.length ? `${picked.length} added` : ""}</span>
       </div>
-
-      {pickedShown.length && !readOnly ? (
-        <div role="list" aria-label="Ticked pharmacies" className="pkp-tags">
-          {pickedShown.map((ph) => (
-            <span key={ph.placeId} role="listitem" className="pkp-chip">
-              {numberOf.get(ph.placeId) ? <b>{numberOf.get(ph.placeId)}</b> : null}
-              <span className="pkp-chipnm">{ph.name}</span>
-              {readOnly ? null : (
-                <button type="button" aria-label={`Untick ${ph.name}`} onClick={() => toggle(ph)}>
-                  <X size={13} aria-hidden="true" />
-                </button>
-              )}
-            </span>
-          ))}
-        </div>
-      ) : null}
 
       {note ? <div style={{ background: "#f5f7fb", borderRadius: 10, padding: "9px 11px", fontSize: 12, color: "#475467", marginBottom: 6 }}>{note}</div> : null}
       {found.status === "ready" && !found.list.length ? (
         <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 8px" }}>Google lists no pharmacy within {PHARMACY_RADIUS_M} m. Search one by name above.</div>
       ) : null}
 
+      {q.trim().length >= 3 ? (
+        <>
+          {sr.failed ? <div style={{ fontSize: 12, color: "#b42318", padding: "4px 2px" }}>Couldn&apos;t search. Try again.</div> : null}
+          {sr.results && !sr.results.length ? <div style={{ fontSize: 12, color: "#667085", padding: "4px 2px" }}>No pharmacy found by that name.</div> : null}
+          <div role="group" aria-label="Pharmacies found" className="pkp-cards">
+            {(sr.results ?? []).map((r) => (
+              <button key={r.placeId} type="button" className="pkp-card" onClick={() => pickSearched(r)}>
+                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span className="pkp-n" style={{ borderStyle: "dashed" }}><Plus size={12} aria-hidden="true" /></span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>{r.dist || ""}</span>
+                </span>
+                <span className="pkp-nm">{r.name}</span>
+                <span className="pkp-ad">{r.addr}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
       <div ref={cardsRef} role="group" aria-label="Pharmacies" className="pkp-cards">
         {cardsOrder.map((ph) => {
           const on = isOn(ph);
@@ -344,18 +348,29 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           const m = Number.isFinite(ph.m) ? ph.m : metresBetween(center, ph.ll);
           return (
             <button key={ph.placeId} type="button" className={"pkp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggle(ph)}>
+              {on ? (
+                <span className="pkp-sel">
+                  <Tick /> Selected
+                </span>
+              ) : null}
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span className="pkp-n">{n}</span>
                 <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>{metresText(m)}</span>
-                <span className="pkp-ck">{on ? <Tick /> : null}</span>
               </span>
               <span className="pkp-nm">{ph.name}</span>
               <span className="pkp-ad">{ph.line1 || ph.street || ph.addr}</span>
-              {linked?.has?.(ph.placeId) ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Linked</span> : null}
+              <span className="pkp-ft">
+                {linked?.has?.(ph.placeId) ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Linked</span> : Number.isFinite(m) && m > PHARMACY_RADIUS_M ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Outside {PHARMACY_RADIUS_M} m</span> : null}
+                <span className="pkp-btn">
+                  {on ? <Tick /> : <Plus size={12} strokeWidth={2.4} aria-hidden="true" />}
+                  {on ? "Added" : "Add"}
+                </span>
+              </span>
             </button>
           );
         })}
       </div>
+      )}
     </div>
   );
 }

@@ -50,8 +50,16 @@ const CSS = `
 @keyframes cdrIn{from{transform:translateY(100%)}to{transform:none}}
 @keyframes cdrFade{from{opacity:0}to{opacity:1}}
 .cdr-shade{position:fixed;inset:0;z-index:1400;background:rgba(15,23,42,.38);animation:cdrFade .2s ease both}
-.cdr{position:fixed;left:0;right:0;bottom:0;z-index:1401;max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(15,23,42,.18);color:#1e2a5a;font-family:inherit;animation:cdrIn .28s cubic-bezier(.22,1,.36,1) both;padding-bottom:env(safe-area-inset-bottom)}
-@media (min-width:768px){.cdr{left:50%;right:auto;width:520px;transform:translateX(-50%);animation:cdrFade .2s ease both}}
+.cdr{position:fixed;left:0;right:0;bottom:0;z-index:1401;height:calc(100dvh - 8px);display:flex;flex-direction:column;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(15,23,42,.18);color:#1e2a5a;font-family:inherit;animation:cdrIn .28s cubic-bezier(.22,1,.36,1) both;padding-bottom:env(safe-area-inset-bottom)}
+@media (min-width:768px){.cdr{left:50%;right:auto;width:520px;height:92vh;transform:translateX(-50%);animation:cdrFade .2s ease both}}
+.cdr-strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 6px;margin:0 -16px;padding-left:16px;padding-right:16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cdr-strip::-webkit-scrollbar{display:none}
+.cdr-card{flex:none;width:200px;scroll-snap-align:start;box-sizing:border-box;border:1px solid #eaecf0;border-radius:12px;padding:9px 10px;background:#fff;text-align:left;font:inherit;color:#1e2a5a;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.cdr-card.lead{border-color:#1e2a5a;background:#f5f7fb}
+.cdr-card b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdr-card small{font-size:11px;color:#667085;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdr-card .m{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:11px;color:#667085}
+.cdr-card .m u{text-decoration:none;font-weight:700;color:#1e2a5a;border:1px solid #d0d5dd;border-radius:8px;padding:3px 10px;font-size:11.5px}
 .cdr-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 8px}
 .cdr-steps{display:flex;gap:6px;padding:0 16px 10px}
 .cdr-steps div{flex:1;font-size:10.5px;font-weight:600;color:#98a2b3;border-top:3px solid #e4e7ec;padding-top:5px}
@@ -342,15 +350,6 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const nPh = drafts.reduce((n, d) => n + d.pharmacies.length, 0);
   const shownErr = err || error;
   // Patients a day (OPD) is required for every place.
-  const noOpd = drafts.find((d) => !d.opd);
-
-  const steps = (
-    <div className="cdr-steps">
-      <div className={step === 1 ? "on" : "ok"}>{step === 1 ? "1 · Clinic" : <><Check size={11} strokeWidth={3} aria-hidden="true" style={{ verticalAlign: "-1px" }} /> Clinic</>}</div>
-      <div className={step === 2 ? "on" : ""}>2 · Pharmacies nearby</div>
-    </div>
-  );
-
   const row = (r, i, tag = "", far = "") => (
     <button key={(r.placeId || r.name) + i} type="button" className="cdr-res" disabled={!!working} onClick={() => pick(r)} style={tag ? { border: "1px solid #1e2a5a", borderRadius: 12, padding: "10px 10px", background: "#f5f7fb", marginBottom: 6 } : undefined}>
       <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, background: tag ? "#e6eaf7" : "#f2f4f7", display: "grid", placeItems: "center", flex: "none", color: tag ? "#1e2a5a" : "#667085" }}><MapPin size={15} /></span>
@@ -366,7 +365,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   );
 
   const recent = Array.isArray(home?.recent) ? home.recent : [];
-  const picked = drafts[0] && step === 1 ? drafts[0] : null;
+  const picked = drafts[0] || null;
   const nearList = (near.list ?? []).filter((r) => !lead || lc(r.name) !== lc(lead.name));
   const nearTitle = editing ? "CLINICS NEAR THIS CLINIC" : card.place ? "CLINICS NEAR THIS ADDRESS" : home?.ll ? "CLINICS NEAR THE VISITS" : "CLINICS NEAR YOU";
   const dShort = (d) => {
@@ -377,8 +376,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const stepOne = picked ? (
     // Picked: the place as one card with Change, then its type and OPD.
     <>
-      <ClinicPickMap me={null} visits={null} picks={[picked].filter((d) => d.ll)} onPin={pinAt} height={150} />
-      <div className="cdr-lbl">PICKED</div>
+      <div className="cdr-lbl" style={{ marginTop: 4 }}>PICKED</div>
       <div style={{ border: "1px solid #edf0f5", borderRadius: 12, padding: "10px 11px", display: "flex", gap: 9, alignItems: "center" }}>
         <MapPin size={16} aria-hidden="true" style={{ color: "#d92d20", flex: "none" }} />
         <span style={{ minWidth: 0, flex: 1 }}>
@@ -394,26 +392,15 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
           Change
         </button>
       </div>
-      <div className="cdr-lbl">
-        CLINIC OR HOSPITAL <span style={{ color: "#b42318" }}>*</span>
-      </div>
-      <div role="radiogroup" aria-label={`${picked.name} is a`} style={{ display: "flex", gap: 6 }}>
+      <div role="radiogroup" aria-label={`${picked.name} is a`} style={{ display: "flex", gap: 6, marginTop: 8 }}>
         {["Clinic", "Hospital"].map((k) => (
           <button key={k} type="button" role="radio" aria-checked={picked.kind === k} className={"cdr-chip" + (picked.kind === k ? " on" : "")} onClick={() => upd(0, { kind: k, pl: { ...picked.pl, kind: k } })}>
             {k}
           </button>
         ))}
       </div>
-      <div className="cdr-lbl">
-        PATIENTS A DAY (OPD) <span style={{ color: "#b42318" }}>*</span>
-      </div>
-      <div role="radiogroup" aria-label={`Patients a day at ${picked.name}`} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {OPD_CHOICES.map(([v, l]) => (
-          <button key={v} type="button" role="radio" aria-checked={picked.opd === v} className={"cdr-chip" + (picked.opd === v ? " on" : "")} onClick={() => upd(0, { opd: v })}>
-            {l}
-          </button>
-        ))}
-      </div>
+      <div className="cdr-lbl">PHARMACIES NEARBY · 500 M <span style={{ fontWeight: 600, letterSpacing: 0, color: "#98a2b3" }}>(optional)</span></div>
+      <PharmacyPicker key={picked.ll ? picked.ll.join(",") : "none"} center={picked.ll} name={picked.name} picked={picked.pharmacies} linked={linked} mapH={300} onChange={(ph) => upd(0, { pharmacies: ph })} />
     </>
   ) : (
     <>
@@ -441,8 +428,14 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         me={known ? null : meLL}
         visits={recent}
         focus={known}
-        picks={lead && Array.isArray(lead.ll) ? [{ name: lead.tag, ll: lead.ll }] : []}
+        picks={[]}
+        spots={[lead, ...nearList].filter((r) => r && Array.isArray(r.ll)).map((r) => ({ name: r.tag ? `${r.name} · ${r.tag}` : r.name, ll: r.ll, r }))}
+        onSpot={(i) => {
+          const list = [lead, ...nearList].filter((r) => r && Array.isArray(r.ll));
+          if (list[i]) pick(list[i]);
+        }}
         onPin={pinAt}
+        height={300}
       />
       {waiting && !centre ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding where the doctor is…</div> : null}
       {recent.length ? (
@@ -470,85 +463,40 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
       ) : centre ? (
         <>
           <div className="cdr-lbl">{nearTitle}</div>
-          {lead ? row(lead, "lead", lead.tag, editing ? "here" : "") : null}
+          <div className="cdr-strip" role="group" aria-label="Clinics nearby">
+            {[lead, ...nearList].filter(Boolean).map((r, i) => (
+              <button key={(r.placeId || r.name) + i} type="button" className={"cdr-card" + (r.tag ? " lead" : "")} disabled={!!working} onClick={() => pick(r)}>
+                <b>
+                  {r.name}
+                  {r.tag ? <span style={{ marginLeft: 5, fontSize: 9.5, fontWeight: 700, background: "#e6eaf7", borderRadius: 4, padding: "1px 5px" }}>{r.tag}</span> : null}
+                </b>
+                <small>{[r.kind || "Clinic", r.addr].filter(Boolean).join(" · ")}</small>
+                <span className="m">
+                  <span>{r.tag === "Editing" ? "here" : r.dist || ""}</span>
+                  <u>Pick</u>
+                </span>
+              </button>
+            ))}
+          </div>
           {near.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding clinics within 500 m…</div> : null}
           {!near.busy && !lead && (near.failed || (near.list && !nearList.length)) ? (
             <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>No clinic or hospital on Google within 500 m. Search by name, or tap the map where the clinic is.</div>
           ) : null}
-          {nearList.map((r, i) => row(r, i))}
         </>
       ) : null}
     </>
   );
 
-  const stepTwo = cur ? (
+  const footer = (
     <>
-      {drafts.length > 1 ? (
-        <div style={{ display: "flex", gap: 4, overflowX: "auto", paddingBottom: 8 }} role="tablist">
-          {drafts.map((d, i) => (
-            <button key={d.name + i} type="button" role="tab" aria-selected={i === curIx} className={"cdr-tab" + (i === curIx ? " on" : "")} onClick={() => setTab(i)}>
-              {i + 1} · {d.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div style={{ border: "1px solid #edf0f5", borderRadius: 12, padding: "9px 11px", display: "flex", gap: 9, alignItems: "center" }}>
-        <MapPin size={16} aria-hidden="true" style={{ color: "#d92d20", flex: "none" }} />
-        <span style={{ minWidth: 0, flex: 1 }}>
-          <span style={{ display: "block", fontSize: 13.5, fontWeight: 700 }}>{cur.name}</span>
-          <span style={{ display: "block", fontSize: 11.5, color: "#667085" }}>
-            {cur.kind} · {cur.addr}
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={unpick}
-          style={{ border: 0, background: "none", fontSize: 12, fontWeight: 600, color: "#475467", textDecoration: "underline", cursor: "pointer" }}
-        >
-          Change
-        </button>
-      </div>
-
-      <div className="cdr-lbl">PHARMACY SET-UP</div>
-      {cur.kind === "Hospital" ? (
-        <div style={{ fontSize: 12.5, color: "#475467" }}>Pharmacy is attached at the hospital</div>
-      ) : (
-        <div role="radiogroup" aria-label="Pharmacy set-up" style={{ display: "flex", gap: 6 }}>
-          {/* One or the other, not both. */}
-          <button type="button" role="radio" aria-checked={!!cur.att && !cur.out} className={"cdr-chip" + (cur.att && !cur.out ? " on" : "")} onClick={() => upd(curIx, { att: true, out: false })}>
-            Attached
-          </button>
-          <button type="button" role="radio" aria-checked={!!cur.out && !cur.att} className={"cdr-chip" + (cur.out && !cur.att ? " on" : "")} onClick={() => upd(curIx, { att: false, out: true })}>
-            Outside
-          </button>
-        </div>
-      )}
-
-      <div className="cdr-lbl">PHARMACIES NEARBY (OPTIONAL)</div>
-      <PharmacyPicker key={curIx + "|" + (cur.ll ? cur.ll.join(",") : "none")} center={cur.ll} name={cur.name} picked={cur.pharmacies} linked={linked} onChange={(ph) => upd(curIx, { pharmacies: ph })} />
+      <button type="button" className="cdr-btn g" onClick={onClose} disabled={busy}>
+        Cancel
+      </button>
+      <button type="button" className="cdr-btn p" disabled={busy || !picked} onClick={() => onDone?.(drafts)}>
+        {busy ? "Saving…" : !picked ? "Pick a clinic" : nPh ? `${saveLabel} · ${nPh} ${nPh === 1 ? "pharmacy" : "pharmacies"}` : saveLabel}
+      </button>
     </>
-  ) : null;
-
-  const footer =
-    step === 1 ? (
-      <>
-        <button type="button" className="cdr-btn g" onClick={replace >= 0 ? () => (setReplace(-1), setStep(2)) : onClose}>
-          {replace >= 0 ? "Back" : "Cancel"}
-        </button>
-        <button type="button" className="cdr-btn p" disabled={!drafts.length || replace >= 0 || !!noOpd} onClick={() => setStep(2)}>
-          {!drafts.length ? "Pick a clinic" : noOpd ? "Pick patients a day" : "Next · Pharmacies"}
-        </button>
-      </>
-    ) : (
-      <>
-        <button type="button" className="cdr-btn g" onClick={() => setStep(1)} disabled={busy}>
-          Back
-        </button>
-        <button type="button" className="cdr-btn p" disabled={busy || !drafts.length || !!noOpd} onClick={() => onDone?.(drafts)}>
-          {busy ? "Saving…" : noOpd ? (drafts.length > 1 ? `Pick patients a day · ${noOpd.name || "a place"}` : "Pick patients a day") : nPh ? `${saveLabel} · ${nPh} ${nPh === 1 ? "pharmacy" : "pharmacies"}` : saveLabel}
-        </button>
-      </>
-    );
+  );
 
   return createPortal(
     <>
@@ -558,13 +506,12 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         <div style={{ width: 40, height: 4, borderRadius: 3, background: "#d0d5dd", margin: "8px auto 6px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 16px 8px" }}>
           <b style={{ fontSize: 15.5, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</b>
-          <span style={{ marginLeft: "auto", flex: "none", whiteSpace: "nowrap", fontSize: 11, fontWeight: 600, color: "#667085" }}>Step {step} of 2</span>
+          <span style={{ marginLeft: "auto" }} />
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" style={{ border: 0, background: "none", color: "#475467", cursor: "pointer", marginLeft: 2, width: 36, height: 36, display: "grid", placeItems: "center" }}>
             <X size={20} />
           </button>
         </div>
-        {steps}
-        <div className="cdr-body">{step === 1 ? stepOne : stepTwo}</div>
+        <div className="cdr-body">{stepOne}</div>
         {shownErr ? <div style={{ padding: "6px 16px 0", fontSize: 12, color: "#b42318" }}>{shownErr}</div> : null}
         <div style={{ display: "flex", gap: 10, padding: "8px 16px 14px", borderTop: "1px solid #edf0f5" }}>{footer}</div>
       </div>
