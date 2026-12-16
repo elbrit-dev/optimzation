@@ -270,7 +270,7 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           : "";
 
   // No pin yet: one plain line, no empty map box.
-  if (!center) return <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 4px" }}>Pin the clinic address to see pharmacies nearby.</div>;
+  if (!center) return <div style={{ fontSize: 12.5, color: "#667085", padding: "2px 2px 4px" }}>Tap the map above on the clinic to see pharmacies nearby.</div>;
 
   return (
     <div>

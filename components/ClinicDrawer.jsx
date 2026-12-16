@@ -367,6 +367,10 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
   const recent = Array.isArray(home?.recent) ? home.recent : [];
   const picked = drafts[0] || null;
   const nearList = (near.list ?? []).filter((r) => !lead || lc(r.name) !== lc(lead.name));
+  // Suggestions only with a map point (the user, 16 Dec 2026): a clinic with
+  // no lat / long is left out; it can still be searched by name.
+  const hasLL = (r) => !!r && Array.isArray(r.ll) && Number.isFinite(+r.ll[0]) && Number.isFinite(+r.ll[1]);
+  const sugg = [lead, ...nearList].filter(hasLL);
   const nearTitle = editing ? "CLINICS NEAR THIS CLINIC" : card.place ? "CLINICS NEAR THIS ADDRESS" : home?.ll ? "CLINICS NEAR THE VISITS" : "CLINICS NEAR YOU";
   const dShort = (d) => {
     const t = new Date(`${d}T00:00:00`);
@@ -399,6 +403,22 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
           </button>
         ))}
       </div>
+      {!picked.ll ? (
+        // A saved clinic without lat / long (often one being edited): the
+        // same map as Add, framed on the visits, to pin where it is. Its name
+        // and address stay; the spot gives the lat, long and plus code.
+        <>
+          <div className="cdr-lbl">WHERE IS IT? · TAP THE MAP ON THE CLINIC</div>
+          <ClinicPickMap
+            me={known ? null : meLL}
+            visits={recent}
+            focus={known}
+            picks={[]}
+            onPin={(ll) => upd(0, { ll, pinned: true, pl: { ...picked.pl, ll } })}
+            height={280}
+          />
+        </>
+      ) : null}
       <div className="cdr-lbl">PHARMACIES NEARBY · 500 M <span style={{ fontWeight: 600, letterSpacing: 0, color: "#98a2b3" }}>(optional)</span></div>
       <PharmacyPicker key={picked.ll ? picked.ll.join(",") : "none"} center={picked.ll} name={picked.name} picked={picked.pharmacies} linked={linked} mapH={300} onChange={(ph) => upd(0, { pharmacies: ph })} />
     </>
@@ -464,7 +484,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
         <>
           <div className="cdr-lbl">{nearTitle}</div>
           <div className="cdr-strip" role="group" aria-label="Clinics nearby">
-            {[lead, ...nearList].filter(Boolean).map((r, i) => (
+            {sugg.map((r, i) => (
               <button key={(r.placeId || r.name) + i} type="button" className={"cdr-card" + (r.tag ? " lead" : "")} disabled={!!working} onClick={() => pick(r)}>
                 <b>
                   {r.name}
@@ -479,7 +499,7 @@ export default function ClinicDrawer({ open, title = "Add location", doctorName 
             ))}
           </div>
           {near.busy ? <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>Finding clinics within 500 m…</div> : null}
-          {!near.busy && !lead && (near.failed || (near.list && !nearList.length)) ? (
+          {!near.busy && !sugg.length && (near.failed || near.list) ? (
             <div style={{ fontSize: 12.5, color: "#667085", padding: "6px 2px" }}>No clinic or hospital on Google within 500 m. Search by name, or tap the map where the clinic is.</div>
           ) : null}
         </>
