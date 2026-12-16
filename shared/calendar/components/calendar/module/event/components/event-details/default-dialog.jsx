@@ -19,6 +19,8 @@ import {
   DetailFooter,
 } from "@calendar/components/calendar/dialogs/event-details/detail-ui";
 import { SharedToBlock } from "@calendar/components/calendar/dialogs/share-event-dialog";
+import { InterviewResult } from "@calendar/components/calendar/module/event/components/event-details/InterviewResult";
+import { interviewScheduleOf } from "@calendar/lib/calendar/interview-result";
 
 function formatEventRange(event, use24HourFormat) {
   const start = event.startDate ? parseISO(event.startDate) : null;
@@ -66,6 +68,7 @@ export function EventDefaultDialog({ event, setOpen }) {
   const canEdit = tagConfig.ui?.allowEdit?.(event) ?? true;
   const isFailedSync = event?.__syncStatus === "failed";
   const editAction = tagConfig.ui?.primaryEditAction;
+  const interviewSchedule = interviewScheduleOf(event);
 
   const enrichedParticipants = useMemo(
     () =>
@@ -109,6 +112,7 @@ export function EventDefaultDialog({ event, setOpen }) {
             use24HourFormat={use24HourFormat}
             skipKeys={["startDate", "endDate"]}
           />
+          {interviewSchedule ? <InterviewResult schedule={interviewSchedule} /> : null}
         </div>
       </div>
 
