@@ -1654,11 +1654,6 @@ export default function DoctorList({
     const c = [...(scope?.clauses ?? []), ...(stClause ? [stClause] : [])];
     return c.length ? c : null;
   }, [scope, stClause]);
-  // The top card (tiles and its % ring) always counts All, never the status picked.
-  const allClauses = useMemo(() => {
-    const c = [...(scope?.clauses ?? []), ...(hqC ? [hqC] : [])];
-    return c.length ? c : null;
-  }, [scope, hqC]);
   const applyFilterValues = list?.applyFilterValues;
   const queryId = typeof list?.dataSource === "string" ? list.dataSource : "";
   const chipsOn = showChips && fromList && typeof applyFilterValues === "function";
@@ -1670,15 +1665,6 @@ export default function DoctorList({
     fieldname: toFilterFieldname(specKey),
     scopeClauses: countClauses,
   });
-  const allCounts = useSpecialityCounts({
-    enabled: chipsOn && Boolean(stClause),
-    erpUrl,
-    authToken,
-    queryId,
-    fieldname: toFilterFieldname(specKey),
-    scopeClauses: allClauses,
-  });
-  const ringCounts = stClause ? allCounts : counts;
   const allotment = useSpecialityPlan({ enabled: chipsOn, erpUrl, authToken, seat: scope?.seat ?? null });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
   // One speciality picked: its chip is on. Several (picked in the panel): none is.
@@ -2329,7 +2315,17 @@ export default function DoctorList({
   // (no hook here: an early return sits above; the sum is cheap)
   const planChips = chipsOn ? chipsWithPlan(counts.items ?? EMPTY, allotment) : EMPTY;
   const flagCount = planChips.reduce((a, x) => a + (x.state === "flag" ? Number(x.count) || 0 : 0), 0);
-  const ring = chipsOn && ringCounts.status === "ready" && allotment?.total ? { have: ringCounts.total, n: allotment.total } : null;
+  // The % is the doctors' clinic + verified-profile progress, combined: each
+  // doctor has two things to finish (the user, 2026-12-16).
+  const tl = az.tiles;
+  const ring =
+    tilesOn && tl && tl.total > 0
+      ? {
+          have: (tl.clinics ?? 0) + (tl.verified ?? 0),
+          n: tl.total * 2,
+          label: `Clinics ${formatCount(tl.clinics ?? 0)} + verified ${formatCount(tl.verified ?? 0)} of ${formatCount(tl.total)} doctors`,
+        }
+      : null;
   const chipNow = chipSelected && chipSelected !== "\u0000" ? planChips.find((x) => x.value === chipSelected) : null;
   const activeNow = chipNow
     ? {

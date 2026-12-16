@@ -475,7 +475,7 @@ export function ProgressTiles({ rows, gap, onTap }) {
  * chips (`children`). Starts closed.
  *   rows     ProgressTiles' rows, or null (no Profile card)
  *   gap      the progress row tapped on ("" for none); onTapTile(row)
- *   ring     { have, n } or null
+ *   ring     { have, n, label? } or null
  *   flag     doctors outside the template (0: not shown; unused when plan is given)
  *   plan     { remove, add, fine } (planGroups below) or null; planOn the card
  *            filtering the list ("" none); onTapPlan(kind)
@@ -487,10 +487,10 @@ export function ActionBar({ rows, gap, onTapTile, ring, flag = 0, plan = null, p
   const toggle = () => setOpen((o) => !o);
   return (
     <div className={`dab${open ? " dab-open" : ""}`}>
-      {/* The whole bar fills (light) with doctors against the allotment; the % sits at the end. */}
+      {/* The whole bar fills (light) with the % (DoctorList: clinics + verified profiles); the % sits at the end. */}
       <div
         className="dab-bar"
-        title={pct != null ? `${formatNum(ring.have)} of ${formatNum(ring.n)} allotted` : undefined}
+        title={pct != null ? ring.label ?? `${formatNum(ring.have)} of ${formatNum(ring.n)} allotted` : undefined}
         style={pct != null ? { background: `linear-gradient(90deg,#e6eaf7 0 ${pct}%,#fff ${pct}% 100%)` } : undefined}
       >
         <button type="button" onClick={toggle} aria-expanded={open} aria-label={open ? "Hide doctor summary" : "Show doctor summary"} className="dab-main">
