@@ -3,6 +3,7 @@
  * screen (/survey/team) shows them as it shows a rep's page. Only the live ones.
  *
  *   what was sent      survey_my_list: the answers sent, a prescription each (as survey_team counts them: Submitted only)
+ *                      with the line written on it (rx_lines, 16 Dec 2026), as their managers read it
  *   not sent yet       the photos on this phone (rxLoad), without the ones Survey Center refused: those are leaving it */
 
 import { RX_Q, rxCounts, rxLoad, rxRefused } from "./rx";
@@ -41,7 +42,7 @@ export function ownSurveys(list, id, taken = new Set()) {
               r.subject?.code || "",
               r.response,
               r.submitted_on || "",
-              (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f?.url).map((f) => [Number(f.rx?.found) ? 1 : 0, f.rx?.qty ?? f.rx?.qty_ai ?? null, f.rx?.date || "", f.url, "", ""]),
+              (Array.isArray(r.answers?.[RX_Q]) ? r.answers[RX_Q] : []).filter((f) => f?.url).map((f) => [Number(f.rx?.found) ? 1 : 0, f.rx?.qty ?? f.rx?.qty_ai ?? null, f.rx?.date || "", f.url, ...(r.rx_lines?.[f.url] || ["", ""])]),
             ])
             .filter((r) => r[5].length)
         : s.rows

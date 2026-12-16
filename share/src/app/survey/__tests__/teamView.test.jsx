@@ -470,7 +470,7 @@ describe('the team view', () => {
     today: '2026-12-15',
     me: { user: 'rep@x', full_name: 'Rep Nine', designation: 'Business Executive' },
     surveys: [
-      { campaign: 'S7', title: 'Mine', response: 'A1', state: 'done', submitted_on: '2026-12-14 10:00', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L1', label: 'Dr One', code: 'D1' }, answers: { rx_photo: [photo(1), photo(2, { found: 0 })] }, questions: [] },
+      { campaign: 'S7', title: 'Mine', response: 'A1', state: 'done', submitted_on: '2026-12-14 10:00', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L1', label: 'Dr One', code: 'D1' }, answers: { rx_photo: [photo(1), photo(2, { found: 0 })] }, rx_lines: { '/private/files/1.jpg': ['Tab P once a week x 8', 'dose x days'] }, questions: [] },
       { campaign: 'S7', title: 'Mine', response: 'A2', state: 'todo', returned: { note: 'x' }, due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L2', label: 'Dr Two' }, answers: { rx_photo: [photo(3)] }, questions: [] },
       { campaign: 'S8', title: 'Clinic check', response: 'A3', state: 'todo', due_date: '2099-12-19', subject: { name: 'L1', label: 'Dr One', doctype: 'Lead' }, answers: {}, questions: [] },
       { campaign: 'S9', title: 'Over', response: 'A4', state: 'missed', due_date: '2020-01-01', answers: {}, questions: [] },
@@ -496,6 +496,7 @@ describe('the team view', () => {
     expect(stat().textContent).toContain('2of 10Prescriptions sent'); /* the one sent back is not sent */
     expect(within(stat()).getByRole('button', { name: '1 sent back to you' })).toBeTruthy();
     expect(uploads()).toEqual(['rx:A1:0', 'rx:A1:1']);
+    expect([...document.querySelectorAll('[data-peek]')].map((n) => n.textContent)).toEqual(['Tab P once a week x 88', 'No P on it–']); /* what is written on it, and the quantity */
     expect((await issues()).querySelector('[data-issue="T1"]').textContent).toMatch(/Not uploaded.*Duplicate\. Take a new photo\.$/);
     expect(rows()).toEqual(['T1']); /* their own only */
     open('data-peek', 'rx:A1:0'); /* their own answer is read as theirs */
