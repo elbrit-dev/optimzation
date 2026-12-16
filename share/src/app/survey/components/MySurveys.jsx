@@ -93,7 +93,7 @@ export function progressOf(items) {
     if (need) {
       goal += need;
       counted += it.kind === 'rx-team' ? it.counted : Math.min(need, it.found + it.nf);
-    } else open += 1;
+    } else if (it.kind !== 'form') open += 1; /* (a form survey has no target of its own: it doesn't hide theirs) */
     if (it.kind === 'rx' && it.c) {
       photos += it.c.photos;
       doctors += it.c.doctors;

@@ -1432,7 +1432,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     if (!c) return null;
     const open = () => (c.ticket ? setOpenTk(c.ticket) : null);
     if (c.status === 'open')
-      return line('claim', 'ai', 'clock', 'With Survey Center', 'You asked them to check it. Their answer shows here: send it, or remove / retake it.', c.ticket ? reportBtn(open, 'Open') : null);
+      return line('claim', 'ai', 'clock', 'With Survey Center', it.claim.type === 'notfound' ? 'You asked them to check it. If it’s on it, they send it for you.' : 'You asked them to check it. If they say yes, they send it for you. If not, it’s removed here.', c.ticket ? reportBtn(open, 'Open') : null);
     if (c.status === 'rejected' && c.type === 'notfound')
       return line('claim', 'warn', 'times-circle', 'Survey Center: tablet not on it', `${c.note ? `“${c.note}” ` : ''}Send it anyway (it goes marked not found), retake it, or remove it.`, c.ticket ? reportBtn(open, 'Open') : null);
     if (c.status === 'rejected')

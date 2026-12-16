@@ -1352,7 +1352,7 @@ function CaseCard({ api, t, onZoom }) {
           <Icon name={r.icon} size="var(--fs-14, 14px)" className="mt-[3px] shrink-0" />
           <span className="flex min-w-0 flex-col">
             <b className="text-13 font-semibold leading-5">{[r.why, head.charAt(0).toLowerCase() + head.slice(1)].filter(Boolean).join(' · ')}</b>
-            {rep ? <span className="text-12 leading-4">{r.no ? (cl?.type === 'notfound' ? 'Send it anyway (marked not found), retake it, or remove it.' : 'Take a new photo, or remove it.') : /^Uploaded/.test(r.head) ? 'It’s in your sent prescriptions.' : ''}</span> : null}
+            {rep ? <span className="text-12 leading-4">{r.no ? (cl?.type === 'notfound' ? 'Send it anyway (marked not found), retake it, or remove it.' : 'It’s off your phone. Take a new photo.') : /^Uploaded/.test(r.head) ? 'It’s in your sent prescriptions.' : ''}</span> : null}
           </span>
         </div>
       ) : null}
@@ -1412,7 +1412,7 @@ function Line({ api, ticket, m, mine, onZoom, receipt = null, forWho = '' }) {
           </Pill>
           {forWho === 'you' ? (
             <span className={cx('text-center text-11 leading-4', no ? 'text-danger-text' : 'text-approved-text')}>
-              {no ? 'It was not uploaded. Take a new photo, or remove it.' : oc.sent ? 'Nothing to upload again: it is in your sent prescriptions.' : 'You can send it now.'}
+              {no ? 'It was not uploaded, and it’s off your phone. Take a new photo.' : oc.sent ? 'Nothing to upload again: it is in your sent prescriptions.' : 'You can send it now.'}
             </span>
           ) : null}
         </div>

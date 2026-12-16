@@ -143,7 +143,7 @@ describe('sending', () => {
     /* 3 sent of 10 (made-up) */
     const ans = { rx_photo: [1, 2, 3].map((n) => ({ url: `/private/files/${n}.jpg`, name: `${n}.jpg`, rx: { found: 1, qty: 8, at: '2026-12-14' } })) };
     const row = { campaign: 'S1', title: 'OPD', response: 'R1', state: 'done', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L1', label: 'Dr Made Up' }, answers: ans, questions: [] };
-    const api = { tickets: vi.fn(async () => ({ items: [], counts: {} })), team: vi.fn(async () => ({ me: {}, surveys: [] })), getMyList: vi.fn(async () => ({ today: '2026-12-15', me: { user: 'rep@x' }, surveys: [row] })) };
+    const api = { tickets: vi.fn(async () => ({ items: [], counts: {} })), team: vi.fn(async () => ({ me: {}, surveys: [] })), getMyList: vi.fn(async () => ({ today: '2026-12-15', me: { user: 'rep@x' }, surveys: [row, { campaign: 'S2', title: 'Clinic check', response: 'R2', state: 'todo', due_date: '2099-12-19', subject: { name: 'L1', label: 'Dr Made Up' }, answers: {}, questions: [] }] })) };
     render(<SurveyUpdates api={api} variant="widget" />);
     expect(await screen.findByText('3 of 10 prescriptions')).toBeTruthy();
     expect(screen.getByText('Your progress')).toBeTruthy();
