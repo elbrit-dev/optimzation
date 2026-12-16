@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Drill, useDrill } from '../drill';
 import { useOwnStockists } from '../own-stockists';
-import { BY_MODES, ByPick } from '../primary-rail';
+import { BY_MODES, ByPick, SecGlossary } from '../primary-rail';
 import { peopleScope } from '../primary-rail/people';
 import { SEC_SRC, scopeOf, startPath } from './data';
 import { LEVELS, PEOPLE_LEVELS } from './levels';
@@ -53,6 +53,7 @@ function RailView({ mode, onMode, range, onError }) {
           <Drill.RailToggle />
           <Drill.Crumbs lead={lead} />
           <Drill.Refresh />
+          <SecGlossary />
         </Drill.Path>
         <Drill.Body>
           <Drill.Rail />

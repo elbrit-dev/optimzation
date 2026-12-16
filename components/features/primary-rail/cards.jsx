@@ -876,16 +876,108 @@ const HELP_TABS = [
   },
 ];
 
-export function Glossary() {
+/* ---- Secondary's words (16 Dec 2026) ---- */
+const PURPLE = '#7c3aed';
+/* Secondary's months: green sales inside the grey target, blue primary
+   beside, the purple closing-stock line. */
+function SecColumns() {
+  const cols = [[34, 26, 22], [40, 34, 30], [36, 22, 26]];
+  return (
+    <g>
+      <line x1="4" x2="78" y1="46" y2="46" stroke="#eaedf1" />
+      {cols.map(([t, sv, pv], i) => {
+        const x = 8 + i * 24;
+        return (
+          <g key={x}>
+            <rect x={x} y={46 - t} width="11" height={t} rx="2" fill={GREY} />
+            <rect x={x + 2} y={46 - sv} width="7" height={sv} rx="1.5" fill={G} />
+            <rect x={x + 13} y={46 - pv} width="4" height={pv} rx="1" fill={BLUE} />
+          </g>
+        );
+      })}
+      <path d="M13.5 9 C 22 7, 30 5, 37.5 6 S 54 10, 61.5 8" stroke={PURPLE} strokeWidth="1.6" fill="none" />
+      {[[13.5, 9], [37.5, 6], [61.5, 8]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2" fill="#fff" stroke={PURPLE} strokeWidth="1.3" />)}
+    </g>
+  );
+}
+const SEC_PICS = {
+  sales: <><SecColumns /><Pointer x1="84" y1="31" x2="66" y2="31" /><Note x="87" y="34" c={G}>Sales</Note></>,
+  qty: <Box k="Qty" v="9,286" />,
+  closing: <><SecColumns /><Pointer x1="84" y1="10" x2="66" y2="8" /><Note x="87" y="13" c={PURPLE}>Closing</Note></>,
+  primary: <><SecColumns /><Pointer x1="84" y1="40" x2="75" y2="36" /><Note x="87" y="43">Primary</Note></>,
+  target: <><SecColumns /><Pointer x1="84" y1="20" x2="68" y2="16" /><Note x="87" y="23" c="#667085">Target</Note></>,
+  pct: PICS.pct,
+  togo: (
+    <MiniCard>
+      <path d="M73 32 v3 h38 v-3" stroke={BLUE} strokeWidth="1.3" fill="none" />
+      <Note x="92" y="44" anchor="middle">To go</Note>
+    </MiniCard>
+  ),
+  dots: (
+    <g>
+      {[['#067647', 'Met'], ['#b42318', 'Short']].map(([c, t], i) => (
+        <g key={t}><circle cx="12" cy={16 + i * 18} r="4" fill={c} /><text x="22" y={19 + i * 18} fontSize="9" fontWeight="700" fill={c}>{t}</text></g>
+      ))}
+    </g>
+  ),
+  chart: (
+    <>
+      <SecColumns />
+      <Note x="84" y="11" c={PURPLE}>Closing</Note>
+      <Note x="84" y="24" c="#667085">Target</Note>
+      <Note x="84" y="34" c={G}>Sales</Note>
+      <Note x="84" y="44">Primary</Note>
+    </>
+  ),
+  growth: PICS.growth,
+  mine: (
+    <g>
+      {[['Mine', '#067647', '#ecfdf3', '#abefc6', 10], ['HQ', '#175cd3', '#eff8ff', '#b2ddff', 62]].map(([t, c, bg, b, x]) => (
+        <g key={t}>
+          <rect x={x} y="18" width="40" height="16" rx="8" fill={bg} stroke={b} />
+          <text x={x + 20} y="29" fontSize="8.5" fontWeight="700" fill={c} textAnchor="middle">{t}</text>
+        </g>
+      ))}
+    </g>
+  ),
+};
+const SEC_TABS = [
+  {
+    id: 'figs', label: 'Figures', words: [
+      ['Sales', 'What the stockist sold on, as entered for the month.', 'sales', 'Secondary entries added up'],
+      ['Qty', 'Units the stockist sold on.', 'qty', null],
+      ['Closing', 'Stock left with the stockist at month-end.', 'closing', null],
+      ['Primary', 'What we billed the same stockists that month.', 'primary', 'Inc. Primary'],
+    ],
+  },
+  {
+    id: 'target', label: 'Target', words: [
+      ['%', 'How much of the target the secondary reached.', 'pct', 'Sales ÷ Target'],
+      ['To go', 'Target still not reached.', 'togo', 'Target − Sales'],
+      ['Dots', 'Target met or short for the month.', 'dots', null],
+    ],
+  },
+  {
+    id: 'signs', label: 'Signs', words: [
+      ['Chart', 'Six months to the month picked.', 'chart', 'Green Sales inside grey Target · blue Primary · purple Closing'],
+      ['Target', 'The grey bar behind Sales: the month\'s target.', 'target', null],
+      ['▲ ▼ %', 'Up or down on last month.', 'growth', 'Sales now ÷ Sales last month'],
+      ['Mine / HQ', 'For a BE: your stockist, or another of your HQ.', 'mine', null],
+    ],
+  },
+];
+
+/* `tabs` / `pics`: another page's words (Secondary). */
+export function Glossary({ tabs = HELP_TABS, pics = PICS }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState(HELP_TABS[0].id);
-  const cur = HELP_TABS.find((t) => t.id === tab) || HELP_TABS[0];
+  const [tab, setTab] = useState(tabs[0].id);
+  const cur = tabs.find((t) => t.id === tab) || tabs[0];
   return (
     <>
       <button type="button" className={sty.helpBtn} aria-label="What the words mean" aria-haspopup="dialog" onClick={() => setOpen(true)}>?</button>
       <Peek open={open} onClose={() => setOpen(false)} kicker="Help" title="What the words mean" tint="#2563eb">
         <div className={sty.helpTabs} role="tablist" aria-label="Help">
-          {HELP_TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)}>{t.label}</button>
           ))}
         </div>
@@ -893,7 +985,7 @@ export function Glossary() {
           {cur.words.map(([k, v, pic, how]) => (
             <section key={k} className={sty.word}>
               <h3>{k}</h3>
-              <svg className={sty.wordPic} viewBox="0 0 120 52" role="img" aria-label={`Where ${k} shows`}>{PICS[pic]}</svg>
+              <svg className={sty.wordPic} viewBox="0 0 120 52" role="img" aria-label={`Where ${k} shows`}>{pics[pic]}</svg>
               <p>{v}</p>
               {how && <p className={sty.wordHow}><b>How</b>{how}</p>}
             </section>
@@ -903,6 +995,8 @@ export function Glossary() {
     </>
   );
 }
+
+export const SecGlossary = () => <Glossary tabs={SEC_TABS} pics={SEC_PICS} />;
 
 /* ---- the picked chip's note (the user, 15 Dec 2026) -----------------------
    Between the chips and the search: what the picked chip adds up to, e.g.
