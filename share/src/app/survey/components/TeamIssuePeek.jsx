@@ -27,7 +27,7 @@ import { PeekNoFile, PeekPhoto } from "@/app/approval-layout/components/PeekPhot
 import { PeekCards } from "./PeekCards";
 import C from "./TeamColours.module.css";
 import { Photo, Stepper } from "./TeamPeek";
-import { Actions, BigPhoto, Feed, canDo, isDone, lookOf, photosOf, sayOf } from "./Tickets";
+import { Actions, BigPhoto, Feed, canDo, isDone, lookOf, msgsOf, photosOf, sayOf } from "./Tickets";
 
 /* the photos of one issue: the image once it is here, false when it cannot be shown */
 function usePics(api, ticket, urls) {
@@ -117,7 +117,7 @@ function Body({ api, t, bar, talk, onTalk, onZoom }) {
     sc?.scrollTo({ top: sc.scrollHeight, behavior: smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
   };
   /* to its end: as it opens, when a message comes or goes out, as the box grows, and as the keyboard takes its room */
-  const count = t.messages?.length || 0;
+  const count = msgsOf(t).length;
   const had = useRef(0);
   useEffect(() => {
     if (talk || (had.current && count > had.current)) toEnd(true);
@@ -227,7 +227,7 @@ export function IssuePeek({ api, list, at, root, look, onAt, onRead, onPhoto = n
   }, [api, at, keep]);
   const entries = list.map((t) => {
     const f = full[t.name];
-    return { id: t.name, got: Boolean(f), t: !f ? t : t.name === at ? { ...t, ...f } : { ...f, ...t, claim: f.claim || t.claim } };
+    return { id: t.name, got: Boolean(f), t: !f ? t : t.name === at ? { ...t, ...f } : { ...f, ...t, messages: f.messages, claim: f.claim } };
   });
   const i = at ? entries.findIndex((e) => e.id === at) : -1;
   const step = (n) => {

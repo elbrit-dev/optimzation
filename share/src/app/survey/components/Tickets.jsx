@@ -1223,12 +1223,14 @@ export const photosOf = (t) => {
   const own = all.filter((x) => !x.sent && !x.ref);
   return [...own, ...all.filter((x) => x.sent || x.ref)]
     .filter((x) => x.photo || x.url)
-    .map((x, i) => ({ ...x, photo: x.photo || x.url, label: x.sent ? (x.of?.sent_on ? `Sent ${when(x.of.sent_on)}` : 'Sent before') : x.ref ? (own.length > 1 ? 'The original' : 'The other copy') : i ? `Copy ${i + 1}` : 'This photo' }));
+    .map((x, i) => ({ ...x, photo: x.photo || x.url, label: x.sent ? (x.of?.sent_on || x.at ? `Sent ${when(x.of?.sent_on || x.at)}` : 'Sent before') : x.ref ? (own.length > 1 ? 'The original' : 'The other copy') : i ? `Copy ${i + 1}` : 'This photo' }));
 };
+/* what was written. A row of the list has only how many (the ERP's `messages` is a number there); they come with the issue itself */
+export const msgsOf = (t) => (Array.isArray(t?.messages) ? t.messages : []);
 /* the question that waits for the rep: it stands on the card, so the line below only says who asked and when */
 const askOf = (t) => {
   if (t.status !== 'Waiting on employee') return null;
-  const m = (t.messages || []).filter((x) => x.kind !== 'event').at(-1);
+  const m = msgsOf(t).filter((x) => x.kind !== 'event').at(-1);
   return m ? (m.role !== 'rep' && m.text ? m : null) : t.last_text ? { text: t.last_text } : null;
 };
 /* under the word: the question that waits; else why (or what was found), and to the rep what is left to do (a new photo: the button says it) */
@@ -1277,12 +1279,14 @@ function feedOf(t) {
   const ask = askOf(t);
   const done = isDone(t);
   const key = (v) => String(v || '').slice(0, 16);
-  const ms = (t.messages || []).filter((m) => !(m.kind === 'event' && /^(In progress$|Waiting on employee$|Sent for )/.test(String(m.text || ''))));
+  const ms = msgsOf(t).filter((m) => !(m.kind === 'event' && /^(In progress$|Waiting on employee$|Sent for )/.test(String(m.text || ''))));
   const ends = (m) => m.kind === 'event' && Boolean(m.outcome || /^(Resolved|Closed)/.test(String(m.text || '')));
   const isAi = (m) => m.kind === 'ai' || m.role === 'ai';
   const out = [];
   const first = ms[0] && ms[0].kind !== 'event' ? ms[0] : null;
-  out.push({ k: 'sent', at: t.created, m: first, mine: rep, label: first && isAi(first) ? 'Stopped by the AI' : 'Sent' }); /* (whose it is stands under the doctor) */
+  /* (whose it is stands under the doctor; one Survey Center opened for a rep says who wrote) */
+  const own = !first || first.role === 'rep' || (Boolean(t.me_user) && first.by === t.me_user);
+  out.push({ k: 'sent', at: t.created, m: first, mine: own && (rep || Boolean(first && t.me_user && first.by === t.me_user)), by: first?.name, label: first && isAi(first) ? 'Stopped by the AI' : own ? 'Sent' : first.name || 'Survey Center' });
   (first ? ms.slice(1) : ms).forEach((m) => {
     if (ends(m)) {
       const last = out[out.length - 1];
@@ -1488,7 +1492,7 @@ export function TicketChat({ api, name, seed = null, onBack }) {
     const id = setInterval(load, 6000);
     return () => clearInterval(id);
   }, [load]);
-  const count = got?.messages?.length || 0;
+  const count = msgsOf(got).length;
   /* it opens at its top, with the photo; a message that comes or goes out while it is open is brought into view */
   const had = useRef(0);
   useEffect(() => {

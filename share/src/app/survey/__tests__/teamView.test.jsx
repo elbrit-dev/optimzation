@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TeamView } from '../components/TeamView';
+import { HelpSheet } from '../components/Tickets';
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/router', () => ({ default: { push, replace: vi.fn() } }));
@@ -433,7 +434,8 @@ describe('the team view', () => {
     expect(ring()).toBe(green);
   });
   /* 16 Dec 2026 (user: "add a field for the issues inside this page"): how far each one is, of the people in the place */
-  const issue = (name, over) => ({ name, campaign: 'S1', employee: 'B1', employee_name: 'Rep 1', role: 'center', status: 'Open', created: '2026-12-15 10:00', last_at: `2026-12-15 10:0${name.slice(1)}`, doctor_name: `Dr ${name}`, claim_type: 'duplicate', photo: '/private/files/x.jpg', ...over });
+  /* (a row of the list, as the ERP sends it: `messages` is how many there are, and neither the claim nor the second photo is on it) */
+  const issue = (name, over) => ({ name, messages: 3, campaign: 'S1', employee: 'B1', employee_name: 'Rep 1', role: 'center', status: 'Open', created: '2026-12-15 10:00', last_at: `2026-12-15 10:0${name.slice(1)}`, doctor_name: `Dr ${name}`, claim_type: 'duplicate', photo: '/private/files/x.jpg', ...over });
   const said = (no) => ({ status: 'Closed', seen_at: '2026-12-15 10:05', done_at: '2026-12-15 10:09', outcome: no ? { no: 1, label: 'Duplicate' } : { sent: 1, label: 'Not a duplicate' } });
   const mk = (items) => ({ ...named, tickets: async () => ({ me: { employee: 'CTO' }, items, counts: {} }), ticketFile: async () => null });
   /* a button beside the surveys, and the one panel it opens */
@@ -469,13 +471,14 @@ describe('the team view', () => {
     window.matchMedia = (q) => ({ matches: /min-width: 768px/.test(q) && px >= 768, media: q, addEventListener() {}, removeEventListener() {} });
     try {
       wide(px);
-      const t = issue('T1', { role: 'manager', seen_at: '2026-12-15 10:05', seen_by: 'Sri', me_user: 'boss', can: {}, subject: 'Dr T1', ...said(true), claim: { type: 'duplicate', photos: [{ photo: '/private/files/x.jpg' }, { photo: '/private/files/y.jpg', sent: 1, of: { sent_on: '2026-12-13 09:00' } }] } });
+      const t = issue('T1', { role: 'manager', seen_at: '2026-12-15 10:05', seen_by: 'Sri', subject: 'Dr T1', ...said(true) });
+      const more = { me_user: 'boss', can: {}, claim: { type: 'duplicate', photos: [{ photo: '/private/files/x.jpg' }, { photo: '/private/files/y.jpg', sent: 1, of: { sent_on: '2026-12-13' } }] } };
       const messages = [
         { id: 'a', kind: 'msg', role: 'rep', by: 'rep', name: 'Rep 1', text: 'Not the same.', at: '2026-12-15 10:00' },
         { id: 'b', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Resolved · Duplicate · not sent', at: '2026-12-15 10:09', outcome: { no: 1, label: 'Duplicate' } },
         { id: 'c', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Closed', at: '2026-12-15 10:09' },
       ];
-      const apiT = { ...mk([t, issue('T2', { role: 'manager' })]), ticketGet: vi.fn(async () => ({ ...t, messages })) };
+      const apiT = { ...mk([t, issue('T2', { role: 'manager' })]), ticketGet: vi.fn(async (n) => (n === 'T1' ? { ...t, ...more, messages } : { ...issue('T2', { role: 'manager' }), can: {}, messages: [] })) };
       render(<TeamView api={apiT} />);
       await drop();
       fireEvent.click(iss('T1'));
@@ -500,6 +503,15 @@ describe('the team view', () => {
     } finally {
       window.matchMedia = was;
     }
+  });
+  it('the photo screen’s own pop up: an issue from its list, before and after it is read', async () => {
+    const t = issue('T1', { role: 'rep', campaign: 'S7', employee: 'E9', subject: 'Dr T1' });
+    let give;
+    const api1 = { tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketFile: async () => null, ticketGet: () => new Promise((r) => { give = r; }) };
+    render(<HelpSheet open onOpenChange={() => {}} api={api1} start="T1" />);
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Sent' }).textContent).toContain('Sent to Survey Center'));
+    give({ ...t, can: { reply: 1 }, messages: [{ id: 1, kind: 'msg', role: 'rep', by: 'rep', name: 'Rep Nine', text: 'Please check.', at: '2026-12-15 10:00:12.123456' }] });
+    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'What happened' }).textContent).toBe('Sent15 Dec, 10:00Please check.Seen by Survey CenterAnswer'));
   });
   it('a question that waits for the rep stands on the card, and only there', async () => {
     wide(400);
