@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { doctorDataChanged } from "./doctorAzList";
 import { Drawer } from "@/design-system";
 import { REQUEST_DOCTYPE, saveClinicToErp, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
-import { ATTACHED_ID, PHARMACY_RADIUS_M, attachedPharmacy, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
+import { ATTACHED_ID, attachedPharmacy, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
 import PharmacyPicker from "./PharmacyPicker";
 import ClinicDrawer from "./ClinicDrawer";
 import { doctorHome } from "./doctorHome";
@@ -170,7 +170,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       on = false;
     };
   }, [code, erpUrl, authToken, attempt]);
-  const shown = useMemo(() => list.map((c) => withFacts(c, facts)), [list, facts]);
+  const shown = useMemo(() => list.map((c) => withFacts(c, facts, list)), [list, facts]);
 
   const isNew = !!edit && edit.i < 0;
   const picks = isNew ? edit.picks : [];
@@ -846,15 +846,28 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
 /**
  * A clinic with what the doctor's requests and ERP say about it: its map
  * point, patients a day (OPD) and pharmacies (those sent with it, and the
- * doctor's approved Pharma addresses within ${PHARMACY_RADIUS_M} m).
- * A clinic added on this visit already carries its own.
+ * doctor's approved Pharma addresses nearest to this clinic, at any distance:
+ * one added outside ${PHARMACY_RADIUS_M} m is kept, only not suggested (the
+ * user, 2026-12-16). A clinic added on this visit already carries its own.
  */
-function withFacts(c, f) {
+const lowName = (s) => String(s || "").trim().toLowerCase();
+function rowOf(c, f) {
+  return f.rows.find((r) => r.erp && r.erp === c.id) || f.rows.find((r) => r.name && lowName(r.name) === lowName(c.name)) || null;
+}
+function pointOf(c, f) {
+  return c.ll || f.points.get(c.id) || rowOf(c, f)?.ll || null;
+}
+function withFacts(c, f, all = [c]) {
   if (!f || c.phList) return c;
-  const low = (s) => String(s || "").trim().toLowerCase();
-  const row = f.rows.find((r) => r.erp && r.erp === c.id) || f.rows.find((r) => r.name && low(r.name) === low(c.name)) || null;
-  const ll = c.ll || f.points.get(c.id) || row?.ll || null;
-  const near = (p) => ll && p.ll && metresBetween(ll, p.ll) <= PHARMACY_RADIUS_M;
+  const row = rowOf(c, f);
+  const ll = pointOf(c, f);
+  // A pharmacy goes with the doctor's nearest clinic (with a map point).
+  const points = all.map((x) => (x === c ? ll : pointOf(x, f))).filter(Boolean);
+  const near = (p) => {
+    if (!ll || !p.ll) return false;
+    const mine = metresBetween(ll, p.ll);
+    return points.every((q) => q === ll || metresBetween(q, p.ll) >= mine);
+  };
   const seen = new Set();
   const phList = [];
   // Only ERP's own: the doctor's Pharma addresses within 500 m. Pharmacies in
