@@ -153,6 +153,8 @@ export function rxDupText(dup, lead = 'Already sent') {
   if (dup.local) return /same (file|picture)/.test(dup.how || '') ? 'The same photo is here twice' : dup.block ? 'The same prescription is here twice' : 'Maybe the same as another photo here';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dup.at || ''));
   const when = m ? `${Number(m[3])} ${MON_D[Number(m[2]) - 1]}` : '';
+  /* 16 Dec 2026 · sent in another survey: that is what the rep needs to know first */
+  if (dup.survey_title) return [`${lead} in ${dup.survey_title}`, dup.doctor || '', when].filter(Boolean).join(' · ');
   return [lead + (dup.doctor ? ` for ${dup.doctor}` : ''), when].filter(Boolean).join(' · ');
 }
 

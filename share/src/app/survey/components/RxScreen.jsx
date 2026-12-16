@@ -1364,7 +1364,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         ...more.map((y, j) => ({ id: y.id, src: y.temp || '', label: `Copy ${j + 2}`, flag: 'Duplicate' })),
         ...(twin ? [{ id: twin.id, src: twin.temp || '', label: 'The original', flag: '', ref: 1 }] : []),
       ];
-      if (!dup.local && dup.of) sentRef = { record: dup.of, doctor: dup.doctor || '', at: dup.at || '' };
+      if (!dup.local && dup.of) sentRef = { record: dup.of, doctor: dup.doctor || '', at: dup.at || '', survey: dup.survey_title || '' };
       claim = {
         type: 'duplicate',
         photos: [
@@ -1402,6 +1402,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       shots,
       sentRef,
       doctor: it.doctor?.label || rxReadName(it) || '',
+      product,
       flag: stop?.flag || '',
       tone: 'danger',
       sent: 0,
@@ -1448,6 +1449,24 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       <Icon name={label === 'Retake' || label === 'New photo' ? 'camera' : label === 'Open' ? 'comments' : 'flag'} size="var(--fs-10, 10px)" />
       {label}
     </button>
+  );
+  /* 16 Dec 2026 (user: "two medicines on it") · sent in another survey: one paper can count in both, and Report is the way
+     in, so it leads (the rest of the card keeps its quiet Report) */
+  const otherReport = (it) => (
+    <div key="other" className="flex items-center gap-3 bg-brand-tint-weak px-3.5 py-3">
+      <span className="min-w-0 flex-1 text-13 leading-[18px] text-body">
+        <b className="block font-semibold text-heading">{`${product} is on it too?`}</b>
+        Report it. Survey Center sees both and can send it for you.
+      </span>
+      <button
+        type="button"
+        onClick={() => reportIt(it)}
+        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-brand-fill px-4 text-13 font-semibold text-on-brand outline-none transition-transform focus-visible:ring-2 focus-visible:ring-brand-fill focus-visible:ring-offset-2 active:scale-[0.97]"
+      >
+        <Icon name="flag" size="var(--fs-12, 12px)" />
+        Report
+      </button>
+    </div>
   );
   const maybeDup = (it) => Boolean(it?.read?.dup && !it.read.dup.block && !it.read.dup.cleared);
   /* 12 Dec 2026 · the photos here not sent yet, against each other (rxDupLocal): the later of two is marked — the same
@@ -1768,7 +1787,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       }
       files.push({ url: up.file_url, name: up.file_name, size: up.file_size ?? file.size, read_of: it.temp || '', job: it.job || '', anyway: it.anyway ? 1 : 0, how: it.how === 'ai' ? 'ai' : 'rep', ...(rxCount(it) != null ? { qty: rxCount(it) } : {}), ...(it.date ? { date: it.date } : {}) });
     }
-    if (found) throw new Error(`${rxDupText(found)}. Remove it, or report it if it’s a different one.`);
+    if (found) throw new Error(`${rxDupText(found)}. Remove it, or report it if ${found.survey_title ? `${product} is on it too` : 'it’s a different one'}.`);
     try {
       await api.rxSend({ campaign, doctor, how: its[0].how === 'ai' ? 'ai' : 'rep', read: rxReadName(its[0]), files });
     } catch (e) {
@@ -2314,14 +2333,18 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             g.orig ? `${same ? 'The same photo' : 'The same prescription'}, ${n} times` : rxDupText(g.dup),
             g.orig
               ? `Keep the original. Remove the ${m === 1 ? 'duplicate' : `${m} duplicates`}: the original then goes back with your other prescriptions.`
-              : `${m === 1 ? 'This photo repeats' : `These ${m} photos repeat`} the one already sent, so they can’t be sent. Remove them.`,
+              : g.dup.survey_title
+                ? `${m === 1 ? 'It’s' : 'They’re'} the same prescription, already counted in that survey.`
+                : `${m === 1 ? 'This photo repeats' : `These ${m} photos repeat`} the one already sent, so ${m === 1 ? 'it' : 'they'} can’t be sent. Remove ${m === 1 ? 'it' : 'them'}.`,
           )}
           {g.asked.length
             ? line('asked', 'ai', 'clock', 'With Survey Center', `They check ${g.asked.length === m ? (m === 1 ? 'the duplicate' : `all ${m} duplicates`) : `${g.asked.length} of the duplicates`}. Their answer shows here.`)
             : g.said
               ? line('said', 'bad', 'times-circle', `Survey Center: ${String(g.said.claim.words || 'duplicate').replace(/\s*·\s*not sent$/, '')}`, `${g.said.claim.note ? `“${g.said.claim.note}” ` : ''}Remove the duplicates.`)
               : null}
-          {isOrig || cur.claim ? null : (
+          {isOrig || cur.claim ? null : g.dup.survey_title && !g.orig ? (
+            otherReport(cur)
+          ) : (
             <div className="flex items-center gap-3 px-3.5 py-2.5">
               <span className="min-w-0 flex-1 text-12 leading-4 text-ds-secondary">
                 {m > 1 ? `Not the same prescription? Report it: Survey Center gets all ${m} duplicates and the original.` : 'Not the same prescription? Report it and Survey Center checks it.'}
@@ -3130,11 +3153,14 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             rxDupText(it.read?.dup),
             it.read?.dup?.local
               ? 'You have this prescription more than once here. Remove the copies, or report it if they’re different.'
-              : it.read?.dup?.how === 'same prescription'
+              : it.read?.dup?.survey_title
+                ? 'It’s the same prescription, already counted in that survey.'
+                : it.read?.dup?.how === 'same prescription'
                 ? 'The same prescription (date, doctor, patient or medicines) is already in this survey. Remove it, or report it if it’s a different one.'
                 : 'This photo is already in this survey, so it can’t be sent again. Remove it.',
-            reportBtn(() => reportIt(it)),
+            it.read?.dup?.survey_title ? null : reportBtn(() => reportIt(it)),
           ),
+          ...(it.read?.dup?.survey_title && !it.claim ? [otherReport(it)] : []),
         );
     } else if (it && st !== 'error') {
       if (maybeDup(it))

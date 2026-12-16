@@ -128,4 +128,25 @@ describe('sending', () => {
     render(<RxScreen survey={survey} api={on} today="2026-12-15" user="rep@x" />);
     await waitFor(() => expect(rxGoneList('rep@x', 'S1')).toEqual(['J-2']));
   });
+
+  /* 16 Dec 2026 (user: "I need it for the other surveys also") */
+  it('sent in another survey: it says which, and Report (the medicine is on it too) goes with that one', async () => {
+    const x = it1('a');
+    x.read = { ...x.read, dup: { how: 'same picture', of: 'RX-9', doctor: 'Dr Made Up', at: '2026-12-14', block: 1, survey: 'CAL', survey_title: 'OPD - CALBRIT 60K' } };
+    rxSave('rep@x', 'S1', [x]);
+    const api = mk({ ticketDo: vi.fn(async () => ({ name: 'TKT-1', messages: [] })), ticketFile: vi.fn(async () => null), ticketPhotos: vi.fn(async () => ({ items: [], flagged: 0 })), ticketGet: vi.fn(async () => ({ name: 'TKT-1', messages: [] })) });
+    const nexton = { ...survey, title: 'NEXTON XT', rx: { product: 'NEXTON XT', label: 'NEXTON XT', min: 10 } };
+    render(<RxScreen survey={nexton} api={api} today="2026-12-15" user="rep@x" />);
+    const find = async (re) => (await screen.findAllByRole('button')).filter((b) => re.test(`${b.getAttribute('aria-label') || ''} ${b.textContent}`) && !b.disabled);
+    if (!screen.queryByText('NEXTON XT is on it too?')) fireEvent.click((await find(/Open it|Open$/))[0]);
+    expect((await screen.findAllByText('Already sent in OPD - CALBRIT 60K · Dr Made Up · 14 Dec')).length).toBeGreaterThan(0);
+    expect(screen.getByText('NEXTON XT is on it too?')).toBeTruthy();
+    fireEvent.click((await find(/Report$/))[0]);
+    expect(await screen.findByText('Sent in OPD - CALBRIT 60K')).toBeTruthy();
+    fireEvent.click((await find(/Ask Survey Center|Send/)).pop());
+    await waitFor(() => expect(api.ticketDo).toHaveBeenCalledTimes(1));
+    const sentTo = api.ticketDo.mock.calls[0][0];
+    expect(sentTo.text).toBe('NEXTON XT is on it too');
+    expect(JSON.parse(sentTo.claim).photos).toMatchObject([{ job: 'J-a', url: '/private/files/up.jpg' }, { record: 'RX-9' }]);
+  });
 });

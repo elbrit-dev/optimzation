@@ -978,6 +978,8 @@ const CLAIM_WORDS = {
   sent_dup: ['It’s a different prescription', 'Why is it different? e.g. a second visit'],
   sent_nf: ['The tablet is on it', 'Where is it? e.g. line 3, handwritten'],
 };
+/* 16 Dec 2026 · the one sent is in another survey: one prescription, two medicines */
+const otherSurvey = (product) => ({ words: [`${product || 'This medicine'} is on it too`, 'Anything to add? e.g. both medicines are on one prescription'], tags: ['Both medicines are on it', 'Same patient, one prescription'] });
 const FLAG_CLAIM = {
   ai_generated: ['It’s a real photo of a real prescription', 'Where was it taken? e.g. at the clinic, from the patient'],
   screen_photo: ['It’s the real prescription', 'Why a screen? e.g. the patient had it only on WhatsApp'],
@@ -1092,7 +1094,8 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
   const shots = preset.shots && preset.shots.length ? preset.shots : [{ src: preset.photo, label: 'The photo', flag: preset.flag }];
   const many = cl.type === 'duplicate' && shots.some((x) => x.ref);
   const fk = cl.type === 'flag' ? (cl.codes || [])[0] : '';
-  const [w0, ph] = (fk && FLAG_CLAIM[fk]) || CLAIM_WORDS[many ? 'duplicates' : cl.type] || ['Please check it', 'Tell Survey Center why'];
+  const other = cl.type === 'duplicate' && preset.sentRef?.survey ? otherSurvey(preset.product) : null;
+  const [w0, ph] = other?.words || (fk && FLAG_CLAIM[fk]) || CLAIM_WORDS[many ? 'duplicates' : cl.type] || ['Please check it', 'Tell Survey Center why'];
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -1153,7 +1156,7 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 rounded-xl bg-sunken px-2 text-center ring-1 ring-line">
                   <Icon name="check-circle" size="var(--fs-16, 16px)" className="text-approved-text" />
-                  <span className="text-11 font-semibold leading-4 text-heading">Sent before</span>
+                  <span className="text-11 font-semibold leading-4 text-heading">{preset.sentRef.survey ? `Sent in ${preset.sentRef.survey}` : 'Sent before'}</span>
                   <span className="text-[10px] leading-3 text-ds-muted">{[preset.sentRef.doctor, when(preset.sentRef.at) || preset.sentRef.at].filter(Boolean).join(' · ')}</span>
                 </span>
                 <span className="truncate text-11 font-medium text-ds-secondary">{preset.sentRef.record}</span>
@@ -1181,7 +1184,7 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
             <label htmlFor="cl-text" className="m-0 text-13 font-semibold text-heading">
               Why?
             </label>
-            <TagRow tags={(fk && WHY_TAGS[fk]) || WHY_TAGS[many ? 'duplicates' : cl.type] || []} text={text} onText={setText} label="Tap to add a reason" />
+            <TagRow tags={other?.tags || (fk && WHY_TAGS[fk]) || WHY_TAGS[many ? 'duplicates' : cl.type] || []} text={text} onText={setText} label="Tap to add a reason" />
             <textarea
               id="cl-text"
               ref={ref}
@@ -1320,7 +1323,9 @@ function CaseCard({ api, t, onZoom }) {
   const me = ph.find((x) => !x.sent && !x.ref) || ph[0];
   const ref = ph.find((x) => x !== me && (x.ref || x.sent)) || null;
   const ai = (t.messages || []).find((m) => m.kind === 'ai' || m.role === 'ai');
-  const why = ai ? shortAi(ai.text) : '';
+  /* 16 Dec 2026 · what it repeats, also when it is in another survey */
+  const of = ref?.of;
+  const why = ai ? shortAi(ai.text) : of && cl?.type === 'duplicate' ? [`Already sent${of.other && of.survey_title ? ` in ${of.survey_title}` : ''}`, of.doctor, when(of.sent_on) || ''].filter(Boolean).join(' · ') : '';
   const done = ['Closed', 'Resolved'].includes(t.status);
   const r = done ? doneReason(t) : null;
   const flag = t.flag || (cl?.flags || [])[0] || t.kind;
