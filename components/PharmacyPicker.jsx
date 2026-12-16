@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, Search, Store, X } from "lucide-react";
 import { locateMe } from "./doctorLocations";
 import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
-import { ATTACHED_ID, PHARMACY_RADIUS_M, isAttachedPharmacy, metresBetween, metresText, nearbyPharmacies, readPharmacy, searchPharmacies } from "./doctorPharmacies";
+import { ATTACHED_ID, PHARMACY_RADIUS_M, isAttachedPharmacy, metresBetween, metresText, nearbyPharmacies, pharmacyById, readPharmacy, searchPharmacies } from "./doctorPharmacies";
 
 /**
  * PharmacyPicker — "Pharmacies nearby": a small street map centred on a
@@ -271,11 +271,11 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           el.textContent = String(numberOf.get(ph.placeId));
           el.title = ph.name;
           if (Number.isFinite(ph.m) && ph.m > PHARMACY_RADIUS_M) el.style.opacity = "0.5";
-          el.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggle(ph);
-          });
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: ph.ll[0], lng: ph.ll[1] }, content: el, title: ph.name }));
+          // The marker's own click: on a phone the element never gets one (the
+          // map swallows the touch; the user, 2026-12-16).
+          const mk = new AdvancedMarkerElement({ map: g.map, position: { lat: ph.ll[0], lng: ph.ll[1] }, content: el, title: ph.name, gmpClickable: !readOnly });
+          if (!readOnly) mk.addListener("click", () => toggle(ph));
+          drawn.push(mk);
         });
         // A pharmacy added from far away (name search): zoom out to show it too.
         const far = shown.filter((p) => p.ll && metresBetween([lat, lng], p.ll) > PHARMACY_RADIUS_M);
@@ -285,7 +285,19 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           far.forEach((p) => b.extend({ lat: p.ll[0], lng: p.ll[1] }));
           g.map.fitBounds(b, 40);
         }
-        mapRef.current = { drawn, at: lat + "," + lng, key: drawKey, pins, div: g.div };
+        // A pharmacy Google shows on the map (any distance, outside the ring
+        // too) is added by tapping its icon (the user, 2026-12-16).
+        mapRef.current?.tap?.remove?.();
+        let tap = null;
+        if (!readOnly) {
+          g.map.setClickableIcons?.(true);
+          tap = g.map.addListener("click", (e) => {
+            if (!e?.placeId) return;
+            e.stop?.(); // no Google info window
+            pickPoi(e.placeId);
+          });
+        }
+        mapRef.current = { drawn, at: lat + "," + lng, key: drawKey, pins, div: g.div, tap };
       },
       () => !dead && setMapState("off"),
     );
@@ -304,6 +316,8 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           /* gone */
         }
       });
+      mapRef.current?.tap?.remove?.();
+      if (mapRef.current?.tap) pickerGoogleMap().then((g) => g.map.setClickableIcons?.(false), () => {});
       mapRef.current = null;
     },
     [],
@@ -328,6 +342,13 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
     }, 350);
   };
 
+  const pickPoi = async (id) => {
+    const ph = await pharmacyById(id, center);
+    if (!live.current || !ph) return;
+    if (pickedRef.current.some((p) => p.placeId === ph.placeId)) return;
+    setExtra((x) => (x.some((p) => p.placeId === ph.placeId) ? x : [...x, ph]));
+    changeRef.current?.([...pickedRef.current, ph]);
+  };
   const pickSearched = async (r) => {
     setSr({ busy: true, results: null, failed: false });
     const ph = await readPharmacy(r, center, session.current);

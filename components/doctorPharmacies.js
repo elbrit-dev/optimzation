@@ -127,6 +127,26 @@ export async function readPharmacy(r, center, session) {
   }
 }
 
+/**
+ * A pharmacy Google shows on the map, tapped (its place id) -> the same object
+ * as a searched one, or null when it isn't a pharmacy (or can't be read).
+ */
+export async function pharmacyById(id, center) {
+  if (!id || !googleSearchOn()) return null;
+  try {
+    const { Place } = await googleLib("places");
+    const pl = new Place({ id });
+    await pl.fetchFields({ fields: ["id", "displayName", "location", "formattedAddress", "addressComponents", "types"] });
+    const types = Array.isArray(pl?.types) ? pl.types : [];
+    if (!types.some((t) => /pharmacy|drugstore|chemist/.test(t))) return null;
+    const ph = pharmacyOf(pl, center);
+    return ph?.ll && ph.name ? { ...ph, placeId: ph.placeId || String(pl.id ?? "") } : null;
+  } catch (e) {
+    googleFailed(e, "Google place details (map tap)");
+    return null;
+  }
+}
+
 const cut = (v, n) => String(v ?? "").trim().slice(0, n);
 
 /**
