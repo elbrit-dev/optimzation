@@ -159,22 +159,15 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     (async () => {
       try {
         const t = await api.team({ action: 'surveys' }).catch(() => null);
-        if (t?.me?.team && (t.surveys || []).length) {
-          const list = (t.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
+        /* 16 Dec 2026 · the same survey first as on the page it opens: the running ones of their people (or that they run); with
+           none of those, the ones sent to them */
+        const list = (t?.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
+        if (list.length) {
           const details = await Promise.all(list.map((s) => api.team({ action: 'team', campaign: s.campaign }).catch(() => null)));
-          const items = list.map((s, i) => teamItem(s, details[i]));
-          if (on) setState({ team: true, own: list.every(ownTeam), reps: repIds(details), items, due: soonest(list) });
+          if (on) setState({ team: true, own: Boolean(t.me?.team) && list.every(ownTeam), reps: repIds(details), items: list.map((s, i) => teamItem(s, details[i])), due: soonest(list) });
           return;
         }
-        const r = await api.getMyList();
-        const items = repSurveys(r);
-        /* 15 Dec 2026 · no team, nothing to fill, but they run a survey (it is theirs in Survey Center): that survey's card */
-        const runs = items.length ? [] : (t?.surveys || []).filter((s) => s.status !== 'Closed' && live(s));
-        if (runs.length) {
-          const details = await Promise.all(runs.map((s) => api.team({ action: 'team', campaign: s.campaign }).catch(() => null)));
-          if (on) setState({ team: true, own: false, reps: repIds(details), items: runs.map((s, i) => teamItem(s, details[i])), due: soonest(runs) });
-          return;
-        }
+        const items = repSurveys(await api.getMyList());
         if (on) setState({ team: false, items, due: soonest(items.map((x) => x.s)) });
       } catch {
         if (on) setState({ team: false, items: [], due: null });

@@ -148,6 +148,14 @@ describe('sending', () => {
     expect(await screen.findByText('3 of 10 prescriptions')).toBeTruthy();
     expect(screen.getByText('Your progress')).toBeTruthy();
   });
+  it('the Surveys widget: someone who runs a survey and has one of their own reads the one the page opens on', async () => {
+    const sv = { campaign: 'S9', title: 'OPD', status: 'Active', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, reps: 7, mine: 0, goal: 70, counted: 10 };
+    const own = { campaign: 'S1', title: 'Test', response: 'R1', state: 'done', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 0 }, subject: { name: 'L1', label: 'Dr Made Up' }, answers: { rx_photo: [{ url: '/private/files/1.jpg', rx: { found: 1 } }] }, questions: [] };
+    const api = { tickets: vi.fn(async () => ({ items: [], counts: {} })), team: vi.fn(async ({ action }) => (action === 'surveys' ? { me: { id: 'E1', team: 0 }, surveys: [sv] } : { people: [], rows: {}, waiting: {} })), getMyList: vi.fn(async () => ({ me: { user: 'x@x' }, surveys: [own] })) };
+    render(<SurveyUpdates api={api} variant="widget" />);
+    expect(await screen.findByText('10 of 70 prescriptions')).toBeTruthy();
+    expect(screen.getByText('Progress')).toBeTruthy(); /* not their team */
+  });
   it('sending does not count as removing', async () => {
     rxSave('rep@x', 'S1', [it1('a')]);
     const api = mk({ rxGone: vi.fn(async () => ({ removed: [], later: [] })) });
