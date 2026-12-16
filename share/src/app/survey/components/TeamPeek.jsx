@@ -8,23 +8,19 @@
 import { useState } from "react";
 import { Icon, cx } from "@/design-system";
 import { PeekPhoto } from "@/app/approval-layout/components/PeekPhoto";
-import { WARN, dateOf, dayLabel, dayOf, hqName } from "../data/teamModel";
+import { WARN, dayOf, fullDate, hqName } from "../data/teamModel";
 import { PeekCards } from "./PeekCards";
 import C from "./TeamColours.module.css";
 import { usePhotos } from "./TeamPhotos";
 import { Avatar } from "./TeamSide";
 
 const HOW = { written: "As written", "dose x days": "Dose × days" };
-const dateText = (iso) => {
-  const n = dayOf(iso);
-  return n == null ? iso : `${dayLabel(n)} ${dateOf(n).getUTCFullYear()}`;
-};
 
 /* what was read on it: the word, then what it says. What is missing in amber; no ticks (user) */
 function Read({ x, ph, className }) {
   const rows = [
     ["Written on it", ph.found ? ph.line || x.product : `No ${x.product} on it`, !ph.found],
-    ["Date on it", ph.date ? dateText(ph.date) : "No date on it", !ph.date],
+    ["Date on it", ph.date ? fullDate(dayOf(ph.date)) || ph.date : "No date on it", !ph.date],
     ph.found && HOW[ph.how] ? ["Quantity counted", HOW[ph.how]] : null,
   ].filter(Boolean);
   return (

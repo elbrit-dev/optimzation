@@ -210,6 +210,21 @@ describe('the team view', () => {
     status('progress');
     expect(lists()).toEqual(['Not submitted']);
   });
+  it('the date on a prescription, as the ERP has it (day first): only another day than it was sent is said, another year with it', async () => {
+    wide(900);
+    const dated = row(6, 'C'); /* sent 14 Dec 2026 */
+    ['14/12/2026', '10/12/2026', '19/12/2025', '', '14-Dec-26', '12/12'].forEach((date, i) => {
+      dated[5][i] = [1, 2, date, `/private/files/C${i}.jpg`, `line ${i}`, ''];
+    });
+    render(<TeamView api={{ ...named, team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ ...opd.survey, reps: 7, mine: 0 }] } : { ...opd, rows: { ...opd.rows, B5: [dated] } }), tickets: api.tickets }} />);
+    await ready();
+    tap('AB2');
+    tap('B5');
+    expect([...document.querySelectorAll('[data-peek]')].map((n) => n.textContent)).toEqual(['line 02', 'line 1Dated 10 Dec2', 'line 2Dated 19 Dec 20252', 'line 3No date on it2', 'line 42', 'line 5Dated 12/122']);
+    open('data-peek', 'rx:RC:0');
+    const card = await screen.findByRole('dialog', { name: 'Dr C' });
+    expect(card.querySelector('section[aria-hidden="false"] dl').textContent).toContain('Date on it14 Dec 2026');
+  });
   it('a BE: the list of what they sent, the doctor once, a row for each prescription; a tap opens the swipe card', async () => {
     wide(900);
     render(<TeamView api={named} />);

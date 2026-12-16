@@ -11,7 +11,7 @@
 
 import { useState } from "react";
 import { Icon, cx } from "@/design-system";
-import { WARN, dayLabel, dayOf, hqName } from "../data/teamModel";
+import { WARN, dayOf, fullDate, hqName } from "../data/teamModel";
 import { usePhotos, useSeen } from "./TeamPhotos";
 import { Avatar, Count } from "./TeamSide";
 import { Bar, CARD, HEAD, PILL, Sum, TITLE } from "./TeamStat";
@@ -41,7 +41,7 @@ function noteOf({ ph, r }) {
   if (!ph.found) return null;
   if (!ph.date) return "No date on it";
   const on = dayOf(ph.date);
-  return on === r.day ? null : `Dated ${dayLabel(on) || ph.date}`;
+  return on === r.day ? null : `Dated ${fullDate(on, r.day) || ph.date}`;
 }
 /* one prescription, as an item of an order: its own photo, what is written on it, the quantity. A doctor with one prescription is
    that one row, with their name on top */

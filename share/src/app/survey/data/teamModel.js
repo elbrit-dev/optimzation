@@ -3,6 +3,7 @@
  * on 15 Dec 2026, unchanged; the screen is TeamBoard.jsx. */
 
 import { toneFill } from "@/design-system";
+import { rxIso } from "./rx";
 
 export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 export const toneOf = (p) => (p >= 80 ? "success" : p >= 40 ? "brand" : "danger");
@@ -50,6 +51,8 @@ export const todayNum = () => {
 export const dateOf = (n) => new Date(n * 864e5);
 export const dayLabel = (n) =>
   n == null ? "" : `${dateOf(n).getUTCDate()} ${MON[dateOf(n).getUTCMonth()]}`;
+/* with the year: in full, or beside another day only when it is another year ("19 Dec 2025" of one sent 14 Dec 2026) */
+export const fullDate = (n, beside = null) => (n == null ? "" : beside != null && dateOf(n).getUTCFullYear() === dateOf(beside).getUTCFullYear() ? dayLabel(n) : `${dayLabel(n)} ${dateOf(n).getUTCFullYear()}`);
 export const dom = (n) => dateOf(n).getUTCDate();
 /* the last 8 days, today last (a closed survey: the 8 up to the day it closed) */
 export const lastDays = (left) => {
@@ -154,7 +157,8 @@ export function setModel(list, teams, deps = {}) {
             rx: (photos || []).map(([found, qty, date, url, line, how]) => ({
               found: Boolean(found),
               qty: qty ?? undefined,
-              date: date || "",
+              /* as the AI wrote it, day first ("19/12/2025"): one way from here on. Not a date it can tell: as it is */
+              date: rxIso(date) || (date === "-" ? "" : date || ""),
               url: url || "",
               line: line || "",
               how: how || "",
