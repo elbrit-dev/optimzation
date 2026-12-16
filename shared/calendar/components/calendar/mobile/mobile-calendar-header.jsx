@@ -1,14 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Menu,
   ListChecks,
+  Eye,
   SlidersHorizontal,
   CircleCheckBig,
   RotateCw,
-  ChevronDown,
-  UserRound,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { slideFromLeft, transition } from "@calendar/components/calendar/animations";
@@ -30,10 +29,16 @@ import { tabs } from "@calendar/components/calendar/header/view-tabs";
 import { DateNavigator } from "@calendar/components/calendar/header/date-navigator";
 import { isTagEnabled, STATUS, TAG_IDS } from "@calendar/components/calendar/constants";
 import {
-  FaceStack,
-  usePickerVisibleUsers,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@calendar/components/ui/popover";
+import {
+  PhoneViewerCard,
+  isCalendarUndoEvent,
+  useViewingSummary,
+  viewingTitle,
 } from "@calendar/components/calendar/header/user-select";
-import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
 import { toast } from "sonner";
 
 const MOBILE_LAYER_MAP = {
@@ -42,128 +47,6 @@ const MOBILE_LAYER_MAP = {
   agenda: "agenda",
   // year: "year",
 };
-
-/* WHOSE CALENDARS, AT A GLANCE: the people chip in the header.
-   Up to 3 faces (the newest picked first, overlapping) and who: "You", the
-   person's name, "3 people" or "Everyone". Below 380 px wide only the
-   faces and the arrow show; the name is at most 120 px, then "…". */
-function usePeopleChip() {
-  const { users = [], selectedUserId } = useCalendar();
-  const visibleUsers = usePickerVisibleUsers();
-  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
-
-  return useMemo(() => {
-    const ids = Array.isArray(selectedUserId) ? selectedUserId : [];
-    const visibleIds = new Set(visibleUsers.map((user) => user.id));
-    // No filter (an empty list), or every person in the list by name.
-    const everyone =
-      ids.length === 0 ||
-      (visibleIds.size > 1 &&
-        ids.length >= visibleIds.size &&
-        ids.filter((id) => visibleIds.has(id)).length === visibleIds.size);
-
-    const faces = (ids.length ? ids.slice(-3).reverse() : visibleUsers.slice(0, 3).map((u) => u.id))
-      .map((id) => usersById.get(id))
-      .filter(Boolean);
-
-    let label;
-    if (everyone) label = "Everyone";
-    else if (ids.length === 1) {
-      label = ids[0] === LOGGED_IN_USER.id ? "You" : usersById.get(ids[0])?.name || "1 person";
-    } else label = `${ids.length} people`;
-    // How many people: for the small number on the faces when the name
-    // does not fit.
-    const count = ids.length || visibleIds.size;
-
-    return { faces, label, count };
-  }, [selectedUserId, visibleUsers, usersById]);
-}
-
-// The chip's sizes (px): 24 px faces overlapping by 9, its padding (4 left,
-// 6 right), the 16 px arrow and the 4 px gaps between its parts.
-const CHIP_FACE = 24;
-const CHIP_OVERLAP = 9;
-const CHIP_BASE = 4 + 6 + 16 + 4;
-const CHIP_LABEL_GAP = 4;
-const CHIP_LABEL_MAX = 120;
-// A name cut shorter than this is no help: then only the faces show.
-const CHIP_LABEL_MIN = 56;
-// Always left over in the row, so rounding or a slightly wider font never
-// cuts the month.
-const CHIP_SPARE = 4;
-const chipFacesWidth = (count) => CHIP_FACE + Math.max(0, count - 1) * (CHIP_FACE - CHIP_OVERLAP);
-
-/* NOTHING IN THE HEADER ROW WRAPS OR IS CUT. The other parts (menu, date
-   arrows and month, Today, Sync, view menu) take ~272 px, so at 360 px the
-   chip has ~60 px: one face and the arrow. This works out, from what the
-   row has left, how many faces (3 → 1) fit, and whether the name fits
-   (whole, or cut with "…" to no less than CHIP_LABEL_MIN; never below 380
-   px wide). Looked at again whenever the row or one of its parts changes
-   size (the month label, a rotated phone, the chip itself) and when the
-   chip's words change. The month label's own cut, if any, counts as room
-   it needs, and CHIP_SPARE px are always left over: at 390 px with three
-   faces the month was 1 px short ("Dec …"). */
-function useChipFit(headerRef, chipRef, measureRef, label, faceCount) {
-  const [fit, setFit] = useState(() => ({
-    faces: Math.min(3, faceCount),
-    label: true,
-    labelMax: CHIP_LABEL_MAX,
-  }));
-
-  useLayoutEffect(() => {
-    const header = headerRef.current;
-    if (!header) return undefined;
-
-    const compute = () => {
-      const chip = chipRef.current;
-      const style = getComputedStyle(header);
-      const kids = [...header.children];
-      let others = 0;
-      for (const kid of kids) {
-        if (kid === chip) continue;
-        others += kid.getBoundingClientRect().width;
-        // The month label (DateNavigator's truncating button), if it is cut.
-        const cut = kid.querySelector("button.truncate");
-        if (cut) others += Math.max(0, cut.scrollWidth - cut.clientWidth);
-      }
-      const gap = parseFloat(style.columnGap) || 0;
-      const room =
-        header.clientWidth -
-        parseFloat(style.paddingLeft) -
-        parseFloat(style.paddingRight) -
-        gap * (kids.length - 1) -
-        others -
-        CHIP_SPARE;
-
-      let faces = Math.min(3, faceCount);
-      while (faces > 1 && CHIP_BASE + chipFacesWidth(faces) > room) faces -= 1;
-      const labelRoom = Math.floor(room - CHIP_BASE - chipFacesWidth(faces) - CHIP_LABEL_GAP);
-      const natural = Math.ceil(measureRef.current?.getBoundingClientRect().width ?? 0);
-      const wide = window.matchMedia?.("(min-width: 380px)").matches ?? true;
-      const showLabel =
-        wide && labelRoom > 0 && (labelRoom >= natural || labelRoom >= CHIP_LABEL_MIN);
-      const labelMax = Math.max(0, Math.min(CHIP_LABEL_MAX, labelRoom));
-
-      setFit((current) =>
-        current.faces === faces && current.label === showLabel && current.labelMax === labelMax
-          ? current
-          : { faces, label: showLabel, labelMax }
-      );
-    };
-
-    compute();
-    if (typeof ResizeObserver !== "function") return undefined;
-    const observer = new ResizeObserver(compute);
-    observer.observe(header);
-    // Every part, the chip included: when it changes size the row is
-    // measured again (the result settles, as the chip's own width is not
-    // counted in the room).
-    for (const kid of header.children) observer.observe(kid);
-    return () => observer.disconnect();
-  }, [headerRef, chipRef, measureRef, label, faceCount]);
-
-  return fit;
-}
 
 export function MobileCalendarHeader() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -180,18 +63,46 @@ export function MobileCalendarHeader() {
   const [isSyncing, setIsSyncing] = useState(false);
   const today = new Date();
   const todayDate = format(today, "d");
-  const peopleChip = usePeopleChip();
-  const headerRef = useRef(null);
-  const chipRef = useRef(null);
-  const chipMeasureRef = useRef(null);
-  const chipFit = useChipFit(
-    headerRef,
-    chipRef,
-    chipMeasureRef,
-    peopleChip.label,
-    peopleChip.faces.length
-  );
-  const chipFaces = peopleChip.faces.slice(0, Math.max(1, chipFit.faces));
+
+  /* WHOSE CALENDARS: the eye and its card (PhoneViewerCard), as in the
+     live app. The badge is how many people are on the calendar ("99+"
+     above 99), left off when it shows only you. */
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewing = useViewingSummary();
+  const viewingLabel = viewingTitle(viewing);
+  const eyeBadge =
+    viewing.onlyYou || viewing.count === 0
+      ? null
+      : viewing.count > 99
+      ? "99+"
+      : String(viewing.count);
+  // "+ Add calendar" was tapped: the Scheduler opens once the card has
+  // closed.
+  const schedulerNextRef = useRef(false);
+
+  const handleViewerOpenChange = (next, details) => {
+    // A tap on the calendar's Undo toast (after a bin or Clear filter)
+    // keeps the card open, so the person is seen coming back.
+    if (!next && isCalendarUndoEvent(details)) {
+      details?.cancel?.();
+      return;
+    }
+    if (next) schedulerNextRef.current = false;
+    setViewerOpen(next);
+  };
+
+  // Close the card first, then open the Scheduler (the two-mode list):
+  // the focus is back on the eye by then, and goes back there when the
+  // Scheduler closes.
+  const openSchedulerFromCard = () => {
+    schedulerNextRef.current = true;
+    setViewerOpen(false);
+  };
+  const handleViewerClosed = (open) => {
+    if (open || !schedulerNextRef.current) return;
+    schedulerNextRef.current = false;
+    setSidebarOpen(true);
+  };
 
   const handleTodayClick = () => {
     setSelectedDate(today);
@@ -261,9 +172,9 @@ export function MobileCalendarHeader() {
       {/* Hidden from 769px, not from 768px (md): the calendar shows this
           header up to and including 768px, so at exactly 768px (an iPad
           held upright) there used to be no header at all. */}
-      {/* gap-0.5: with the people chip the row is full at 360 px. */}
+      {/* gap-0.5 (and Today's ml-0.5): the row has room to spare at
+          360 px, so the month ("Dec 26") is never cut. */}
       <header
-        ref={headerRef}
         className="flex items-center gap-0.5 border-b px-2 py-1.5 min-[769px]:hidden"
       >
         <Button
@@ -308,65 +219,48 @@ export function MobileCalendarHeader() {
           <RotateCw className={cn("h-5 w-5", isSyncing && "animate-spin")} />
         </Button>
 
-        {/* WHOSE CALENDARS: opens the Scheduler side menu (as ☰ does),
-            the one place to pick people. 36 px to see, 44 px to tap (the
-            ::before reaches 4 px above and below). Its faces and name fit
-            what the row has left (see useChipFit). */}
-        <button
-          ref={chipRef}
-          type="button"
-          aria-label={`Choose whose calendars to view. Now showing: ${peopleChip.label}`}
-          title="Choose whose calendars to view"
-          aria-haspopup="dialog"
-          aria-expanded={sidebarOpen}
-          onClick={() => setSidebarOpen(true)}
-          className="relative flex h-9 items-center gap-1 rounded-full bg-[#f1f5f9] pl-1 pr-1.5 text-[#0f172a] transition-colors duration-150 before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-[#e8eef5] active:bg-[#e2e8f0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] focus-visible:ring-offset-1 motion-reduce:transition-none"
+        {/* WHOSE CALENDARS: the eye (36 px, like the icons beside it) and
+            its card: who is on the calendar, a bin for each, Clear filter
+            and + Add calendar (which opens the Scheduler). The blue badge
+            sits over the eye's corner and takes no room in the row. */}
+        <Popover
+          open={viewerOpen}
+          onOpenChange={handleViewerOpenChange}
+          onOpenChangeComplete={handleViewerClosed}
         >
-          {chipFaces.length ? (
-            <span className="relative flex shrink-0">
-              <FaceStack
-                users={chipFaces}
-                size={CHIP_FACE}
-                overlap={CHIP_OVERLAP}
-                ringClassName="ring-[#f1f5f9]"
-              />
-              {/* No room for "3 people": the number sits on the faces
-                  (it takes no width in the row). */}
-              {!chipFit.label && peopleChip.count > 1 ? (
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              // [&_svg]:size-5: the Button makes every icon 16 px; the eye
+              // is 20 px.
+              className="relative size-9 shrink-0 [&_svg]:size-5"
+              aria-label={viewingLabel}
+              title="Whose calendars you are viewing"
+            >
+              <Eye />
+              {eyeBadge ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -right-1.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1465c2] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
+                  className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1465c2] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
                 >
-                  {peopleChip.count}
+                  {eyeBadge}
                 </span>
               ) : null}
-            </span>
-          ) : (
-            <span
-              aria-hidden="true"
-              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white text-[#64748b]"
-            >
-              <UserRound className="size-3.5" />
-            </span>
-          )}
-          {chipFit.label ? (
-            <span
-              style={{ maxWidth: chipFit.labelMax }}
-              className="min-w-0 truncate text-[13.5px] font-semibold max-[379px]:hidden"
-            >
-              {peopleChip.label}
-            </span>
-          ) : null}
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-[#64748b]" />
-          {/* The name's full width, measured unseen (see useChipFit). */}
-          <span
-            ref={chipMeasureRef}
-            aria-hidden="true"
-            className="pointer-events-none invisible absolute right-0 top-0 whitespace-nowrap text-[13.5px] font-semibold"
+            </Button>
+          </PopoverTrigger>
+          {/* Up to 360 px wide, 12 px clear of the screen's edges; 8 px
+              under the eye, its right edge in line with it. */}
+          <PopoverContent
+            align="end"
+            side="bottom"
+            sideOffset={8}
+            aria-label="Calendars you are viewing"
+            className="w-[min(360px,calc(100vw-24px))] rounded-[16px] border-[#e5e7eb] bg-white p-3 text-[#0f172a] shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)]"
           >
-            {peopleChip.label}
-          </span>
-        </button>
+            <PhoneViewerCard onAddCalendar={openSchedulerFromCard} />
+          </PopoverContent>
+        </Popover>
 
         {/* VIEW + AGENDA FILTERS */}
         <DropdownMenu>
@@ -448,7 +342,7 @@ export function MobileCalendarHeader() {
       </header>
 
       {/* The Scheduler: Agenda / Week / Month and whose calendars to view.
-          Opened by ☰ and by the people chip. */}
+          Opened by ☰ and by the eye card's + Add calendar. */}
       <CalendarSidebar
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}
