@@ -1,22 +1,28 @@
 // pages/api/doctors/help.js
 //
 // POST { action: "get" }
-// POST { action: "send", doctor, code, text, file?: { name, type, data(base64) } }
+// POST { action: "send", ticket?: "<Task>", doctor, code, text, file?: { name, type, data(base64) } }
 //      Authorization: the signed-in person's own ERP token ("token key:secret")
+// -> { tickets: [{ id, n, title, doctor, state }], messages: [{ id, ticket, first, mine, by, doctor, file, text, at }] }
 //
-// The doctor card's Help (the user, 16 Dec 2026): ONE ERP Task per BE in the
-// "Doctor Help" project.
-//   - The first message creates the Task; every later message is added to the
-//     same Task's description and re-opens it (status Open).
-//   - Each message is also kept as a Comment on the Task, carrying the doctor's
-//     name and code, so the app can show the conversation. Comments the team
-//     writes in the ERP are their replies.
+// The doctor page's Help (the user, 16 Dec 2026): one chat per person, a status
+// per ticket. In the "Doctor Help" project each person has ONE main Task (a
+// group) with a sub-task per ticket, so one ticket's status never changes
+// another's.
+//   - send without `ticket` starts a new ticket (a new sub-task, Open); with
+//     it, the message is added to that ticket, and only if that ticket was
+//     resolved does it go back to Open.
+//   - Each message is a Comment on the ticket's sub-task. A comment the team
+//     writes there is their reply, so it carries its ticket by itself. One
+//     written on the main Task shows without a ticket.
 //   - Status as the app shows it: Open -> "Open", Working -> "In progress",
 //     Completed -> "Resolved" (Pending Review counts as In progress, Cancelled
 //     as Resolved).
-// It runs with the deployment's ERP key, so a BE needs no Task rights, but only
+//   - Before this there was a single Task per person. It is ticket #1, and is
+//     put under the main Task when the next ticket is made.
+// It runs with the deployment's ERP key, so nobody needs Task rights, but only
 // for a caller whose own ERP sign-in checks out, and only ever on that caller's
-// own Task.
+// own Tasks.
 
 import { erpMe } from "../../../lib/authServer";
 import { callerIp, erpConfig, isSameOrigin, rateLimit } from "../../../lib/erpServer";
@@ -77,31 +83,45 @@ async function projectName(config) {
   return name;
 }
 
-async function findTask(config, proj, employee) {
+/** The person's main Task and their tickets, oldest first. */
+async function findTasks(config, proj, employee) {
   const j = await rest(config, "/api/resource/Task", {
     query: {
-      filters: [["project", "=", proj], ["subject", "like", `%[${employee}]%`]],
-      fields: ["name", "status", "description", "modified"],
-      order_by: "creation asc",
-      limit_page_length: 1,
-    },
-  });
-  return j?.data?.[0] ?? null;
-}
-
-async function readComments(config, task) {
-  const j = await rest(config, "/api/resource/Comment", {
-    query: {
-      filters: [["reference_doctype", "=", "Task"], ["reference_name", "=", task], ["comment_type", "=", "Comment"]],
-      fields: ["name", "content", "comment_by", "creation"],
+      filters: [["project", "=", proj], ["subject", "like", `%[${employee}]`]],
+      fields: ["name", "subject", "status", "description", "is_group", "parent_task"],
       order_by: "creation asc",
       limit_page_length: 500,
     },
   });
-  return (j?.data ?? []).map((c) => {
+  const all = (j?.data ?? []).filter((t) => String(t.subject || "").endsWith(`[${employee}]`));
+  const main = all.find((t) => Number(t.is_group)) ?? null;
+  let last = 0;
+  const tickets = all
+    .filter((t) => !Number(t.is_group))
+    .map((t) => {
+      // "#3 · question [E01281]"; the single Task from before has no number.
+      const n = Number(String(t.subject).match(/^#(\d+) · /)?.[1]) || last + 1;
+      last = Math.max(last, n);
+      return { ...t, n };
+    });
+  return { main, tickets };
+}
+
+async function readComments(config, tasks) {
+  if (!tasks.length) return [];
+  const j = await rest(config, "/api/resource/Comment", {
+    query: {
+      filters: [["reference_doctype", "=", "Task"], ["reference_name", "in", tasks], ["comment_type", "=", "Comment"]],
+      fields: ["name", "content", "comment_by", "creation", "reference_name"],
+      // The newest 1000, then oldest first.
+      order_by: "creation desc",
+      limit_page_length: 1000,
+    },
+  });
+  return (j?.data ?? []).reverse().map((c) => {
     const mine = String(c.comment_by || "").startsWith(APP_MARK);
     const raw = String(c.content || "");
-    // The app's own messages: <p data-doctor>Dr X · DR-1</p><p>text</p>[<p>📎 file</p>]
+    // The app's own messages: <p><b>About: Dr X · DR-1</b></p><p>text</p>[<p>Attached: file</p>]
     let doctor = "";
     let file = "";
     let text = raw;
@@ -117,8 +137,52 @@ async function readComments(config, task) {
         text = text.replace(f[0], "");
       }
     }
-    return { id: c.name, mine, by: mine ? "You" : String(c.comment_by || "Support team"), doctor, file, text: plain(text), at: c.creation };
+    return { id: c.name, task: c.reference_name, mine, by: mine ? "You" : String(c.comment_by || "Support team"), doctor, file, text: plain(text), at: c.creation };
   });
+}
+
+/** The whole chat: every ticket with its own status, every message with its ticket. */
+async function chat(config, { main, tickets }) {
+  const ids = new Set(tickets.map((t) => t.name));
+  const rows = await readComments(config, [...(main ? [main.name] : []), ...ids]);
+  const heads = new Map(); // ticket -> the message that opened it
+  rows.forEach((m) => {
+    if (m.mine && ids.has(m.task) && !heads.has(m.task)) heads.set(m.task, m);
+  });
+  return {
+    tickets: tickets.map((t) => {
+      const head = heads.get(t.name);
+      const named = String(t.subject || "").replace(/^#\d+ · /, "").replace(/\s*\[[^\]]*\]$/, "");
+      return { id: t.name, n: t.n, title: (head?.text || named).split("\n")[0].slice(0, 140), doctor: head?.doctor || "", state: helpState(t.status) };
+    }),
+    messages: rows.map(({ task, ...m }) => ({ ...m, ticket: ids.has(task) ? task : null, first: heads.get(task)?.id === m.id })),
+  };
+}
+
+/** The person's main Task; made (and the old single Task put under it) the first time. */
+async function ensureMain(config, proj, employee, { main, tickets }) {
+  let name = main?.name;
+  if (!name) {
+    const emp = await rest(config, `/api/resource/Employee/${encodeURIComponent(employee)}`).catch(() => null);
+    const who = String(emp?.data?.employee_name || "").trim();
+    const made = await rest(config, "/api/resource/Task", {
+      method: "POST",
+      body: { subject: subjectOf(`Doctor help · ${who || employee}`, employee), project: proj, status: "Open", is_group: 1 },
+    });
+    name = made?.data?.name;
+    if (!name) throw new Error("The ERP did not return the main Task");
+  }
+  for (const t of tickets.filter((x) => !x.parent_task)) {
+    await rest(config, `/api/resource/Task/${encodeURIComponent(t.name)}`, { method: "PUT", body: { parent_task: name } });
+  }
+  return name;
+}
+
+// The [employee] at the end is how a person's Tasks are found, so typed text
+// may not carry brackets and is cut before it, never the id.
+function subjectOf(text, employee) {
+  const end = ` [${employee}]`;
+  return String(text).replace(/[[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 140 - end.length) + end;
 }
 
 async function storeFile(config, task, file) {
@@ -151,55 +215,68 @@ export default async function handler(req, res) {
     const config = erpConfig();
     const proj = await projectName(config);
     const action = String(req.body?.action || "get");
-    let task = await findTask(config, proj, employee);
+    const mineNow = await findTasks(config, proj, employee);
 
-    if (action === "get") {
-      if (!task) return res.status(200).json({ task: null, state: null, messages: [] });
-      return res.status(200).json({ task: task.name, state: helpState(task.status), messages: await readComments(config, task.name) });
-    }
+    if (action === "get") return res.status(200).json(await chat(config, mineNow));
     if (action !== "send") return res.status(400).json({ error: "Unknown action" });
 
     const doctor = String(req.body?.doctor || "").trim().slice(0, 140);
     const code = String(req.body?.code || "").trim().slice(0, 40);
     const text = String(req.body?.text || "").trim().slice(0, 4000);
+    const file = req.body?.file?.data ? req.body.file : null;
     if (!text) return res.status(400).json({ error: "Type what the problem is." });
+    if (file && String(file.data).length * 0.75 > MAX_FILE + 3) return res.status(413).json({ error: "The file is over 5 MB." });
     const about = [doctor, code].filter(Boolean).join(" · ");
     const when = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-    const fileName = req.body?.file?.data ? String(req.body.file.name || "attachment") : "";
     const entry =
       `<p><b>${esc(when)}${about ? ` · ${esc(about)}` : ""}</b></p>` +
       `<p>${esc(text).replace(/\n/g, "<br>")}</p>` +
-      (fileName ? `<p>Attached: ${esc(fileName)}</p>` : "");
+      (file ? `<p>Attached: ${esc(file.name || "attachment")}</p>` : "");
 
-    if (!task) {
-      const emp = await rest(config, `/api/resource/Employee/${encodeURIComponent(employee)}`).catch(() => null);
-      const who = String(emp?.data?.employee_name || "").trim();
+    // Only ever one of the caller's own tickets.
+    const wanted = String(req.body?.ticket || "");
+    const ticket = wanted ? mineNow.tickets.find((t) => t.name === wanted) : null;
+    if (wanted && !ticket) return res.status(404).json({ error: "That ticket was not found. Open Help again." });
+
+    let task = ticket?.name;
+    if (ticket) {
+      await rest(config, `/api/resource/Task/${encodeURIComponent(task)}`, {
+        method: "PUT",
+        body: {
+          description: `${ticket.description || ""}<hr>${entry}`,
+          ...(helpState(ticket.status) === "Resolved" ? { status: "Open" } : {}),
+        },
+      });
+    } else {
+      const parent = await ensureMain(config, proj, employee, mineNow);
+      const n = mineNow.tickets.reduce((m, t) => Math.max(m, t.n), 0) + 1;
       const made = await rest(config, "/api/resource/Task", {
         method: "POST",
-        body: { subject: `Doctor help · ${who || employee} [${employee}]`.slice(0, 140), project: proj, status: "Open", description: entry },
+        body: { subject: subjectOf(`#${n} · ${text}`, employee), project: proj, parent_task: parent, status: "Open", description: entry },
       });
-      task = made?.data;
-    } else {
-      // A new message adds to the description and re-opens the Task.
-      await rest(config, `/api/resource/Task/${encodeURIComponent(task.name)}`, {
-        method: "PUT",
-        body: { description: `${task.description || ""}<hr>${entry}`, status: "Open" },
-      });
+      task = made?.data?.name;
+      if (!task) throw new Error("The ERP did not return the Task");
     }
-    if (!task?.name) throw new Error("The ERP did not return the Task");
 
-    const stored = req.body?.file?.data ? await storeFile(config, task.name, req.body.file) : "";
+    // A file that can't be stored must not lose the message (a retry would
+    // make the ticket twice): the message goes, and the app says so.
+    let stored = "";
+    let warn = "";
+    if (file) {
+      stored = await storeFile(config, task, file).catch(() => "");
+      if (!stored) warn = "Your message was sent, but the file could not be attached. Send the file again.";
+    }
     await rest(config, "/api/resource/Comment", {
       method: "POST",
       body: {
         comment_type: "Comment",
         reference_doctype: "Task",
-        reference_name: task.name,
+        reference_name: task,
         comment_by: `${APP_MARK} · ${employee}`,
         content: `${about ? `<p><b>About: ${esc(about)}</b></p>` : ""}<p>${esc(text).replace(/\n/g, "<br>")}</p>${stored ? `<p>Attached: ${esc(stored)}</p>` : ""}`,
       },
     });
-    return res.status(200).json({ task: task.name, state: "Open", messages: await readComments(config, task.name) });
+    return res.status(200).json({ ...(await chat(config, await findTasks(config, proj, employee))), ...(warn ? { warn } : {}) });
   } catch (e) {
     console.warn(`[doctor-help] ${String(e?.message ?? e).slice(0, 200)}`);
     return res.status(e?.status || 502).json({ error: e?.status ? e.message : "Couldn't reach the ERP. Try again." });
