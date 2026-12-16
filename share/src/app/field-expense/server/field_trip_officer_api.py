@@ -4,9 +4,9 @@
 # (remark "Field TA/DA · YYYY-MM"):
 #
 #   POST action=adjust  claim, lines (JSON [{row, amount}]), reason
-#        The officer changes the amount of a TA (Travel) line while the claim
-#        waits with them -- with a reason, which the employee sees. Only DOWN:
-#        never above the amount claimed (13 Nov 2026). Stored the
+#        The officer changes the amount of a TA (Travel) or, since 16 Dec 2026,
+#        a DA (Daily Allowance) line while the claim waits with them -- with a
+#        reason. Only DOWN: never above the amount claimed (13 Nov 2026). Stored the
 #        same way as the final check's adjustments (custom_adjusted /
 #        _adjusted_amount / _adjust_reason / _adjusted_by / _adjusted_on, and
 #        sanctioned_amount): the planner, the dashboard and payroll all read
@@ -30,7 +30,8 @@
 # safe_exec: plain loops only, no defs, no comprehensions over top-level names.
 
 PREFIX = "Field TA/DA · "
-TA_TYPES = ["Travel"]
+TA_TYPES = ["Travel", "Daily Allowance"]
+WORD = {"Travel": "TA", "Daily Allowance": "DA"}
 fd = frappe.form_dict
 action = str(fd.get("action") or "")
 me = frappe.session.user
@@ -47,7 +48,7 @@ if c.expense_approver != me and not admin:
 
 if action == "adjust":
     if int(c.docstatus or 0) != 0 or c.workflow_state != "Waiting for Approval":
-        frappe.throw("This claim is " + str(c.workflow_state or "not waiting") + " -- its TA can be changed only while it waits for approval.")
+        frappe.throw("This claim is " + str(c.workflow_state or "not waiting") + " -- its TA / DA can be changed only while it waits for approval.")
     reason = " ".join(str(fd.get("reason") or "").split())[:1000]
     wanted = json.loads(fd.get("lines") or "[]")
     if not wanted:
@@ -60,12 +61,12 @@ if action == "adjust":
         if not r or r.parent != name:
             frappe.throw("A line of " + name + " was not found -- refresh and try again.")
         if r.expense_type not in TA_TYPES:
-            frappe.throw("Only a TA (Travel) line can be changed here.")
+            frappe.throw("Only a TA or DA line can be changed here.")
         amt = frappe.utils.flt(w.get("amount"))
         if amt < 0:
             frappe.throw("An amount cannot be below 0.")
         if amt > frappe.utils.flt(r.amount) + 0.5:
-            frappe.throw("The TA can only be reduced -- at most Rs " + str(frappe.utils.flt(r.amount)) + ", the amount claimed.")
+            frappe.throw("The " + WORD[r.expense_type] + " can only be reduced -- at most Rs " + str(frappe.utils.flt(r.amount)) + ", the amount claimed.")
         was = frappe.utils.flt(r.custom_adjusted_amount) if r.custom_adjusted else frappe.utils.flt(r.amount)
         if abs(amt - was) < 0.5:
             continue
@@ -74,10 +75,10 @@ if action == "adjust":
                                                                  "custom_officer_amount": 0, "custom_officer_reason": "", "custom_officer_by": None, "custom_officer_on": None}, update_modified=False)
         else:
             if len(reason) < 3:
-                frappe.throw("Say why the TA is changed -- the employee sees this.")
+                frappe.throw("Say why the " + WORD[r.expense_type] + " is changed.")
             frappe.db.set_value("Expense Claim Detail", r.name, {"custom_adjusted": 1, "custom_adjusted_amount": amt, "custom_adjust_reason": reason, "custom_adjusted_by": me, "custom_adjusted_on": now, "sanctioned_amount": amt,
                                                                  "custom_officer_amount": amt, "custom_officer_reason": reason, "custom_officer_by": me, "custom_officer_on": now}, update_modified=False)
-        text.append("TA " + str(r.expense_date) + ": Rs " + str(was) + " -> Rs " + str(amt))
+        text.append(WORD[r.expense_type] + " " + str(r.expense_date) + ": Rs " + str(was) + " -> Rs " + str(amt))
     if text:
         frappe.get_doc({
             "doctype": "Comment",
@@ -85,7 +86,7 @@ if action == "adjust":
             "reference_doctype": "Expense Claim",
             "reference_name": name,
             "comment_email": me,
-            "content": "TA changed by the reporting officer: " + "; ".join(text) + ((". Reason: " + reason) if reason else ""),
+            "content": "TA/DA changed by the reporting officer: " + "; ".join(text) + ((". Reason: " + reason) if reason else ""),
         }).insert(ignore_permissions=True)
     frappe.response["message"] = {"claim": name, "changed": len(text)}
 

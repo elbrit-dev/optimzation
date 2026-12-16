@@ -14,6 +14,7 @@ import { BedDouble, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Fuel, Lo
 import {
   CAB_REMARK,
   addClaimComment,
+  adjustTripTA,
   applyAction,
   approveCabClaim,
   cabBillCheck,
@@ -33,6 +34,7 @@ import { parseTripTag } from "./fieldTrips";
 import { CSS as EC_CSS, FONT_HREF, FilePreview, IC, Icon as SaIcon, billFile, useFileUrl } from "./ui";
 import { SA_CSS, fitPx, Bar, P as SA_P, avColor, inrS, plural } from "./settleApprovals";
 import { ClaimPeek } from "./claimPeek";
+import { ApproveDrawer } from "./tadaApprove";
 import { shortWhy } from "./settlement";
 import { loggedUser } from "../support-report/data/erpClient";
 
@@ -807,6 +809,9 @@ function TaDaView({ conn }) {
   const [busy, setBusy] = useState(null); // { trip, what }
   const [msg, setMsg] = useState(null);
   const [sheetId, setSheetId] = useState(null); // the trip / cab / office open as a peek card
+  // 16 Dec 2026 (the user): tick the trips / HQ & EQ blocks to accept, then Approve opens a drawer with them
+  const [picked, setPicked] = useState(() => new Set());
+  const [drawer, setDrawer] = useState(false);
   const frameRef = useRef(null);
   const [preview, setPreview] = useState(null); // a PDF bill opened full screen
   // after a decision the next card slides in (10 Dec 2026, the peek cards); the last one closes
@@ -825,6 +830,10 @@ function TaDaView({ conn }) {
     setData({ status: "loading" });
     load();
   }, [load]);
+  useEffect(() => {
+    setPicked(new Set());
+    setDrawer(false);
+  }, [month]);
 
   const reps = useMemo(
     () =>
@@ -892,38 +901,55 @@ function TaDaView({ conn }) {
   };
   // a block decides each of its sent parts (each in its own claim / trip tag)
   const partsOf = (t) => (t.local ? t.parts.filter((p) => p.state === "sent") : [t]);
-  const accept = (t) =>
-    run(
-      t,
-      "ok",
-      async () => {
-        for (const p of partsOf(t)) await decideTrip(conn, { claim: p.claim, rows: p.lines.map((l) => l.name), decision: "Approved", note: "", trip: `${dd(p.from)}–${dd(p.to)} · ${p.title}` });
-        // the own car's fuel shown under this trip (28 Nov 2026): accepted with it -- else the month could never be approved
-        for (const o of officeOver(t)) {
-          const byClaim = new Map();
-          for (const l of o.lines) if (l.custom_trip_decision !== "Approved" && l.claimState === "Waiting for Approval") byClaim.set(l.claim, [...(byClaim.get(l.claim) || []), l.name]);
-          for (const [claim, rows] of byClaim) await decideTrip(conn, { claim, rows, decision: "Approved", note: "", trip: o.lines[0]?.custom_trip || "Own car" });
-        }
-      },
-      `${t.title} accepted`
-    );
-  const sendBack = (t, why) =>
-    run(
-      t,
-      "back",
-      async () => {
-        const claims = new Map();
-        for (const p of partsOf(t)) {
-          await decideTrip(conn, { claim: p.claim, rows: p.lines.map((l) => l.name), decision: "Rejected", note: why, trip: `${dd(p.from)}–${dd(p.to)} · ${p.title}` });
-          claims.set(p.claim, p.claimState);
-        }
-        for (const [c, st] of claims) {
-          await addClaimComment(conn, c, `Sent back -- ${dd(t.from)}–${dd(t.to)} ${t.title}: ${why}`);
-          if (st === "Waiting for Approval") await applyAction(conn, c, "Reject");
-        }
-      },
-      `${t.title} sent back to ${firstName(rep?.name)}`
-    );
+  const acceptBody = async (t) => {
+    for (const p of partsOf(t)) await decideTrip(conn, { claim: p.claim, rows: p.lines.map((l) => l.name), decision: "Approved", note: "", trip: `${dd(p.from)}–${dd(p.to)} · ${p.title}` });
+    // the own car's fuel shown under this trip (28 Nov 2026): accepted with it -- else the month could never be approved
+    for (const o of officeOver(t)) {
+      const byClaim = new Map();
+      for (const l of o.lines) if (l.custom_trip_decision !== "Approved" && l.claimState === "Waiting for Approval") byClaim.set(l.claim, [...(byClaim.get(l.claim) || []), l.name]);
+      for (const [claim, rows] of byClaim) await decideTrip(conn, { claim, rows, decision: "Approved", note: "", trip: o.lines[0]?.custom_trip || "Own car" });
+    }
+  };
+  // the trips' decisions first, then each claim sent back once (one claim may hold several picked trips)
+  const sendBackBody = async (ts, why) => {
+    const claims = new Map();
+    for (const t of ts) {
+      for (const p of partsOf(t)) {
+        await decideTrip(conn, { claim: p.claim, rows: p.lines.map((l) => l.name), decision: "Rejected", note: why, trip: `${dd(p.from)}–${dd(p.to)} · ${p.title}` });
+        claims.set(p.claim, { st: p.claimState, what: [...(claims.get(p.claim)?.what || []), `${dd(t.from)}–${dd(t.to)} ${t.title}`] });
+      }
+    }
+    for (const [c, { st, what }] of claims) {
+      await addClaimComment(conn, c, `Sent back -- ${what.join(", ")}: ${why}`);
+      if (st === "Waiting for Approval") await applyAction(conn, c, "Reject");
+    }
+  };
+  const accept = (t) => run(t, "ok", () => acceptBody(t), `${t.title} accepted`);
+  const sendBack = (t, why) => run(t, "back", () => sendBackBody([t], why), `${t.title} sent back to ${firstName(rep?.name)}`);
+  // the drawer (16 Dec 2026): the approver's km / DA changes first (each with its reason), then the picked trips accepted
+  const pickRun = async (what, fn, ok) => {
+    setBusy({ trip: "pick", what });
+    setMsg(null);
+    try {
+      await fn();
+      setMsg({ ok: true, text: ok });
+      setDrawer(false);
+      setPicked(new Set());
+      load();
+    } catch (e) {
+      setMsg({ ok: false, text: errText(e) });
+      setDrawer(false);
+      load();
+    } finally {
+      setBusy(null);
+    }
+  };
+  const approvePicked = (ts, adjustments) =>
+    pickRun("ok", async () => {
+      for (const a of adjustments) await adjustTripTA(conn, a);
+      for (const t of ts) await acceptBody(t);
+    }, `${plural(ts.reduce((a, t) => a + (t.local ? t.parts.filter((p) => p.state === "sent").reduce((b, p) => b + p.days.filter((d) => Number(d.total) > 0).length, 0) : t.days.filter((d) => Number(d.total) > 0).length), 0), "day")} accepted${adjustments.length ? " · changes saved" : ""}`);
+  const sendBackPicked = (ts, why) => pickRun("back", () => sendBackBody(ts, why), `Sent back to ${firstName(rep?.name)}`);
   const cabRun = async (c, what, fn, ok) => {
     setBusy({ trip: `cab:${c.id}`, what });
     setMsg(null);
@@ -989,6 +1015,14 @@ function TaDaView({ conn }) {
 
   const trips = rep ? rep.blocks : [];
   const extras = rep ? rep.extras || [] : [];
+  // what can be ticked: the trips / HQ & EQ blocks waiting for the approver
+  const pickable = trips.filter((t) => t.state === "sent");
+  const pickedTrips = pickable.filter((t) => picked.has(t.id));
+  const allPicked = pickable.length > 0 && pickedTrips.length === pickable.length;
+  const togglePick = (id) => setPicked((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(pickable.map((t) => t.id)));
+  const sentAmt = (t) => (t.local ? t.parts.filter((p) => p.state === "sent").reduce((a, p) => a + p.amount, 0) : t.amount);
+  const pickAmt = pickedTrips.reduce((a, t) => a + sentAmt(t), 0);
   // an own-car group goes under the FIRST trip it overlaps (28 Nov 2026), as one line; the rest keep a card
   const carHome = {};
   for (const o of extras) {
@@ -1047,6 +1081,7 @@ function TaDaView({ conn }) {
       to: t.to,
       card: { state: t.state, label: t.state === "partial" ? t.partialLabel : STATE_LABEL[t.state], tag: t.os ? "OS" : "HQ", title: t.title, sub: t.sub, amount: t.amount },
       files: [...new Set(t.bills.map((b) => b.url).concat(officeOver(t).flatMap((o) => o.lines.map((l) => l.custom_bill))).filter(Boolean))].map(billFile),
+      pick: t.state === "sent" ? t.id : null,
       act: t.state === "sent" ? { backLabel: "Send back trip", okLabel: "Accept trip", busy: busy?.trip === t.id ? busy.what : null, onOk: () => accept(t), onBack: (why) => sendBack(t, why) } : null,
       body: (x) => <TripBody conn={conn} trip={t} office={officeOver(t)} onPhoto={x?.photo} />,
     }))
@@ -1061,6 +1096,8 @@ function TaDaView({ conn }) {
     setOpen(null);
     setSheetId(null);
     setMsg(null);
+    setPicked(new Set());
+    setDrawer(false);
   };
   const personStatus = (r) => (r.done ? ["ok", "approved"] : r.toAccept ? ["need", `${r.toAccept} to accept`] : r.card.sent === r.card.n ? ["ok", "all sent"] : ["wait", `${r.card.sent}/${r.card.n} days`]);
   const bar = rep ? { n: rep.card.n, done: rep.card.acc, need: Math.max(0, rep.card.sent - rep.card.acc - rep.card.back), bad: rep.card.back, below: rep.card.n - rep.card.sent } : null;
@@ -1100,7 +1137,12 @@ function TaDaView({ conn }) {
             const [cls, word] = TL_STATE[it.card.state] || ["wait", ""];
             const open = () => setSheetId(it.id);
             return (
-              <div key={it.id} data-peek={it.id} className={`trow e-${it.card.state}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+              <div key={it.id} data-peek={it.id} className={`trow e-${it.card.state}${pickable.length ? " pk" : ""}${it.pick && picked.has(it.pick) ? " on" : ""}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+                {pickable.length > 0 && (it.pick ? (
+                  <button type="button" className="tick" aria-pressed={picked.has(it.pick)} aria-label={`Pick ${it.name}`} onClick={(e) => { e.stopPropagation(); togglePick(it.pick); }} onKeyDown={(e) => e.stopPropagation()}>
+                    <Check className="h-3.5 w-3.5" strokeWidth={3.2} aria-hidden />
+                  </button>
+                ) : <span />)}
                 <span className="dt">
                   <small>{WD[a.getDay()]}</small>
                   <b>{a.getDate()}</b>
@@ -1121,7 +1163,19 @@ function TaDaView({ conn }) {
         </div>
       ) : <div className="empty">Nothing here.</div>}
 
-      {!rep.done && (
+      {!rep.done && pickable.length > 0 && (
+        <div className="abar">
+          <button type="button" className="info" onClick={pickAll} aria-label={allPicked ? "Clear the ticks" : "Tick all to accept"}>
+            <strong>{pickedTrips.length ? `${pickedTrips.length} picked · ${inr(pickAmt)}` : "Tick days to approve"}</strong>
+            <span>{allPicked ? "Clear all" : `Select all ${pickable.length}`}</span>
+          </button>
+          <button type="button" className="bigbtn" disabled={!pickedTrips.length || !!busy} onClick={() => setDrawer(true)}>
+            {busy?.trip === "pick" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-[18px] w-[18px]" />}
+            Approve
+          </button>
+        </div>
+      )}
+      {!rep.done && !pickable.length && (
         <div className="abar">
           <button type="button" className="info" onClick={() => setFlt("accept")} aria-label="Show what waits for you">
             <strong>{rep.card.acc} of {rep.card.n} days accepted</strong>
@@ -1223,6 +1277,19 @@ function TaDaView({ conn }) {
         })}
       />
       {preview && conn ? <FilePreview conn={conn} file={preview.file} files={preview.files} onClose={() => setPreview(null)} /> : null}
+      {drawer && rep && pickedTrips.length > 0 && (
+        <ApproveDrawer
+          conn={conn}
+          rep={rep}
+          month={month}
+          blocks={pickedTrips}
+          monthDays={rep.days || []}
+          busy={busy?.trip === "pick" ? busy.what : null}
+          onClose={() => !busy && setDrawer(false)}
+          onApprove={(adj) => approvePicked(pickedTrips, adj)}
+          onSendBack={(why) => sendBackPicked(pickedTrips, why)}
+        />
+      )}
     </div>
   );
 }
@@ -1251,12 +1318,16 @@ const TL_CSS = fitPx(`
 .sa .trow .r b{font-size:15px;font-weight:700;white-space:nowrap}
 .sa .trow .r small{font-size:12px;font-weight:600;white-space:nowrap}
 .sa .trow .chev{color:#98a2b3}
+.sa .trow.pk{grid-template-columns:24px 40px minmax(0,1fr) auto 18px;gap:10px;padding-left:12px}
+.sa .trow.on{background:#f5f8ff}
+.sa .trow .tick{width:22px;height:22px;border-radius:7px;border:2px solid #d0d5dd;background:#fff;color:transparent;display:grid;place-items:center;padding:0;cursor:pointer}
+.sa .trow .tick[aria-pressed=true]{border:0;background:#2563eb;color:#fff}
 .sa .src.os{background:#eef3fe;color:#1d4ed8}.sa .src.hq{background:#f2f4f7;color:#475467}
 .sa .gi .av{display:grid;place-items:center;color:#fff;font-weight:800}
 .sa .rhead{padding-bottom:0}
 .tda-body{padding:6px 16px 16px;font-family:Inter,system-ui,sans-serif;color:#101828}
 .tda-body.peek{padding:0}
-@media (max-width:420px){.sa .trow{grid-template-columns:40px minmax(0,1fr) auto 14px;gap:10px;padding-right:10px}}
+@media (max-width:420px){.sa .trow{grid-template-columns:40px minmax(0,1fr) auto 14px;gap:10px;padding-right:10px}.sa .trow.pk{grid-template-columns:24px 36px minmax(0,1fr) auto 14px;gap:8px}}
 `);
 
 /* ---------------------------- non-reported days ---------------------------- */
