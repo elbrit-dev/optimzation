@@ -128,8 +128,8 @@ export async function readPharmacy(r, center, session) {
 }
 
 /**
- * A pharmacy Google shows on the map, tapped (its place id) -> the same object
- * as a searched one, or null when it isn't a pharmacy (or can't be read).
+ * A place Google shows on the map, tapped (its place id) -> the same object as
+ * a searched pharmacy, or null when it can't be read.
  */
 export async function pharmacyById(id, center) {
   if (!id || !googleSearchOn()) return null;
@@ -137,8 +137,8 @@ export async function pharmacyById(id, center) {
     const { Place } = await googleLib("places");
     const pl = new Place({ id });
     await pl.fetchFields({ fields: ["id", "displayName", "location", "formattedAddress", "addressComponents", "types"] });
-    const types = Array.isArray(pl?.types) ? pl.types : [];
-    if (!types.some((t) => /pharmacy|drugstore|chemist/.test(t))) return null;
+    // Any place tapped is taken: a pharmacy can sit inside a hospital
+    // that Google lists only as the hospital (the user, 2026-12-16).
     const ph = pharmacyOf(pl, center);
     return ph?.ll && ph.name ? { ...ph, placeId: ph.placeId || String(pl.id ?? "") } : null;
   } catch (e) {
