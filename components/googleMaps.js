@@ -7,9 +7,11 @@
  *                                Settings, through the same ERP script as
  *                                Surveys (survey_maps_key), as the signed-in
  *                                person. It is asked for once per visit, when
- *                                Google is first needed, and is never in the
- *                                app's own settings (the user, 2026-12-16).
- *                                No key in ERP: nothing from Google is
+ *                                Google is first needed.
+ *   NEXT_PUBLIC_GOOGLE_MAPS_KEY  the backup, used only when ERP gives no key
+ *                                (the user, 2026-12-17). It is set in the
+ *                                cloud console, never in the repo's files.
+ *                                No key from either: nothing from Google is
  *                                loaded, and the page uses Leaflet + Esri for
  *                                the map, Photon for the search.
  *   NEXT_PUBLIC_GOOGLE_MAP_ID    the map's style id. The Google map needs it
@@ -35,7 +37,8 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import { ERP_GRAPHQL_URL, getToken } from "../lib/erp/client";
 
-// Written out in full so Next puts the value into the page when it builds.
+// Written out in full so Next puts the values into the page when it builds.
+const BACKUP_KEY = String(process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY ?? "").trim();
 const MAP_ID = String(process.env.NEXT_PUBLIC_GOOGLE_MAP_ID ?? "").trim();
 
 /** The health types the Add search asks Google for (Places "Table A", 5 at most). */
@@ -58,7 +61,7 @@ const whenDown = new Set();
 /**
  * True when Google may be used now (it has not failed on this visit). Until
  * ERP has answered with the key this is true as well: googleLib waits for the
- * key, and turns Google off when ERP has none.
+ * key, and turns Google off when there is none.
  */
 export function googleOn() {
   return !down;
@@ -160,7 +163,8 @@ export function googleFailed(e, what) {
 
 /* ---------------------------------------------------------------- loading */
 
-const KEY_WAIT_MS = 8000;
+// How long ERP may take; shorter when there is a backup key to go on with.
+const KEY_WAIT_MS = BACKUP_KEY ? 4000 : 8000;
 
 let keyRead = null; // the one read of the key, shared by everything that needs Google
 
@@ -177,13 +181,21 @@ async function readKey() {
 }
 
 /**
- * The browser key from ERP, read once per visit. ERP answering without a key
- * turns Google off for the visit. ERP not answering (a dropped connection)
- * only fails this time: the next map or search asks again.
+ * The browser key from ERP, read once per visit; the backup key when ERP
+ * gives none or does not answer (then kept for the visit). Without a backup,
+ * ERP answering with no key turns Google off for the visit, and ERP not
+ * answering (a dropped connection) only fails this time: the next map or
+ * search asks again.
  */
 async function googleKey() {
   if (!keyRead) {
-    keyRead = readKey();
+    keyRead = readKey().then(
+      (key) => key || BACKUP_KEY,
+      (e) => {
+        if (BACKUP_KEY) return BACKUP_KEY;
+        throw e;
+      },
+    );
     keyRead.catch(() => {
       keyRead = null;
     });
@@ -195,7 +207,7 @@ async function googleKey() {
     throw new Error(`The Google key could not be read from ERP: ${textOf(e)}`);
   }
   if (!key) {
-    googleDown("ERP has no Google key (API Settings)");
+    googleDown("No Google key in ERP (API Settings) and no backup key");
     throw new Error("Google Maps is off");
   }
   return key;

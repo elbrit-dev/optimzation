@@ -94,8 +94,10 @@ env:
 
   # ── Google Maps Platform (Doctor page: Map view + clinic search) ──────────
   # The browser key is not here: the page reads it from ERP (API Settings,
-  # components/googleMaps.js). Only the map's style id is set here; live uses
-  # the same one. No key in ERP = the free map (Esri) and search (Photon).
+  # components/googleMaps.js). The backup key, for when ERP gives none, is
+  # NEXT_PUBLIC_GOOGLE_MAPS_KEY set in the Firebase console (App Hosting >
+  # Settings > Environment), not in this file. Only the map's style id is set
+  # here; live uses the same one.
   - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
     value: 6b511e761926ec40e2eb9f84
     availability: [BUILD, RUNTIME]

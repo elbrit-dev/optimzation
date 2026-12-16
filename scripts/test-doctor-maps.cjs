@@ -390,14 +390,27 @@ async function main() {
   });
 
   await test('the key: read from ERP once, as the signed-in person, only when needed, and given to Google', async () => {
-    const b = boot({ env: { ...MAP_ENV, NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'old-key' }, key: ' erp-key ', google: { places: {}, maps: {}, marker: {} } });
+    const b = boot({ env: { ...MAP_ENV, NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'backup-key' }, key: ' erp-key ', google: { places: {}, maps: {}, marker: {} } });
     assert.equal(b.calls.keyReads.length, 0, 'not asked before Google is needed');
     await Promise.all([b.gm.googleLib('places'), b.gm.googleLib('maps'), b.gm.googleLib('marker')]);
     assert.equal(b.calls.keyReads.length, 1);
     assert.equal(b.calls.keyReads[0].url, 'https://erp.test/api/method/survey_maps_key');
     assert.equal(b.calls.keyReads[0].init.headers.Authorization, 'token a:b');
     assert.equal(b.calls.setOptions.length, 1);
-    assert.equal(b.calls.setOptions[0].key, 'erp-key', "ERP's key, not a setting's");
+    assert.equal(b.calls.setOptions[0].key, 'erp-key', "ERP's key, not the backup");
+  });
+
+  await test('ERP failing, or with no key, or not signed in: the backup key, Google stays on, asked once', async () => {
+    for (const o of [{ key: new Error('Failed to fetch') }, { key: '' }, { token: null, key: 'k' }]) {
+      const pl = placesLib(() => ({ suggestions: [] }));
+      const b = boot({ env: { ...MAP_ENV, NEXT_PUBLIC_GOOGLE_MAPS_KEY: 'backup-key' }, ...o, google: { places: pl.lib, maps: {} }, fetch: photonFetch });
+      await b.gm.googleLib('maps');
+      assert.equal((await b.loc.searchPlaces('apollo', null, {})).google, true);
+      assert.equal(b.calls.setOptions[0].key, 'backup-key');
+      assert.equal(b.gm.googleMapOn(), true);
+      assert.ok(b.calls.keyReads.length <= 1);
+      assert.equal(b.calls.fetch.length, 0, 'the free search is not used');
+    }
   });
 
   await test('ERP not answering once: the free search for that search, then Google when ERP answers', async () => {
