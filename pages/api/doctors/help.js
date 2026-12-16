@@ -224,13 +224,15 @@ export default async function handler(req, res) {
     const code = String(req.body?.code || "").trim().slice(0, 40);
     const text = String(req.body?.text || "").trim().slice(0, 4000);
     const file = req.body?.file?.data ? req.body.file : null;
-    if (!text) return res.status(400).json({ error: "Type what the problem is." });
+    // A photo or PDF can go on its own, without words.
+    if (!text && !file) return res.status(400).json({ error: "Type a message or attach a file." });
+    const body = text ? `<p>${esc(text).replace(/\n/g, "<br>")}</p>` : "";
     if (file && String(file.data).length * 0.75 > MAX_FILE + 3) return res.status(413).json({ error: "The file is over 5 MB." });
     const about = [doctor, code].filter(Boolean).join(" · ");
     const when = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const entry =
       `<p><b>${esc(when)}${about ? ` · ${esc(about)}` : ""}</b></p>` +
-      `<p>${esc(text).replace(/\n/g, "<br>")}</p>` +
+      body +
       (file ? `<p>Attached: ${esc(file.name || "attachment")}</p>` : "");
 
     // Only ever one of the caller's own tickets.
@@ -252,7 +254,7 @@ export default async function handler(req, res) {
       const n = mineNow.tickets.reduce((m, t) => Math.max(m, t.n), 0) + 1;
       const made = await rest(config, "/api/resource/Task", {
         method: "POST",
-        body: { subject: subjectOf(`#${n} · ${text}`, employee), project: proj, parent_task: parent, status: "Open", description: entry },
+        body: { subject: subjectOf(`#${n} · ${text || file.name || "Attachment"}`, employee), project: proj, parent_task: parent, status: "Open", description: entry },
       });
       task = made?.data?.name;
       if (!task) throw new Error("The ERP did not return the Task");
@@ -264,7 +266,7 @@ export default async function handler(req, res) {
     let warn = "";
     if (file) {
       stored = await storeFile(config, task, file).catch(() => "");
-      if (!stored) warn = "Your message was sent, but the file could not be attached. Send the file again.";
+      if (!stored) warn = `${text ? "Your message was sent, but the" : "The"} file could not be attached. Send the file again.`;
     }
     await rest(config, "/api/resource/Comment", {
       method: "POST",
@@ -273,7 +275,7 @@ export default async function handler(req, res) {
         reference_doctype: "Task",
         reference_name: task,
         comment_by: `${APP_MARK} · ${employee}`,
-        content: `${about ? `<p><b>About: ${esc(about)}</b></p>` : ""}<p>${esc(text).replace(/\n/g, "<br>")}</p>${stored ? `<p>Attached: ${esc(stored)}</p>` : ""}`,
+        content: `${about ? `<p><b>About: ${esc(about)}</b></p>` : ""}${body}${stored ? `<p>Attached: ${esc(stored)}</p>` : body ? "" : "<p>The file could not be attached.</p>"}`,
       },
     });
     return res.status(200).json({ ...(await chat(config, await findTasks(config, proj, employee))), ...(warn ? { warn } : {}) });

@@ -175,8 +175,10 @@ function useComposer({ authToken, ticket, doctor, code, onSent, draft }) {
   const [context, setContext] = useState(() => draft?.context || "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // A photo or PDF can go on its own, without words.
+  const ready = Boolean(text.trim() || file) && !busy;
   const send = async () => {
-    if (!text.trim() || busy) return;
+    if (!ready) return;
     if (file && tooBig(file)) return setErr("The file is over 5 MB. Remove it to send.");
     setBusy(true);
     setErr("");
@@ -187,7 +189,7 @@ function useComposer({ authToken, ticket, doctor, code, onSent, draft }) {
         ticket: ticket || "",
         doctor,
         code,
-        text: context ? `${text.trim()}\n\n${context}` : text.trim(),
+        text: [text.trim(), context].filter(Boolean).join("\n\n"),
         file: file ? { name: file.name, type: file.type, data } : null,
       });
       store = { ...store, data: d, at: Date.now(), sent: store.sent + 1 };
@@ -203,7 +205,7 @@ function useComposer({ authToken, ticket, doctor, code, onSent, draft }) {
       setBusy(false);
     }
   };
-  return { text, setText, file, setFile, context, busy, err, send };
+  return { text, setText, file, setFile, context, busy, err, ready, send };
 }
 
 const ACCEPT = "image/*,application/pdf";
@@ -237,7 +239,7 @@ const sizeOf = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` :
 /** The very first message: a small drawer, no chat yet. */
 function FirstTicket({ c, doctor, code, draft }) {
   const pick = useRef(null);
-  const canSend = Boolean(c.text.trim()) && !c.busy && !(c.file && tooBig(c.file));
+  const canSend = c.ready && !(c.file && tooBig(c.file));
   const hint = draft?.placeholder || "Describe the problem";
   return (
     <div className="dhp-comp">
@@ -502,7 +504,7 @@ function Sheet({ data, authToken, doctor, code, onClose, draft = null }) {
                   <Paperclip size={19} strokeWidth={2} aria-hidden="true" />
                 </button>
                 <textarea ref={box} rows={1} aria-label="Message" placeholder={c.context && draft?.placeholder ? draft.placeholder : target ? "Type a message" : "Describe the problem"} value={c.text} onChange={(e) => c.setText(e.target.value)} />
-                <button type="button" className="dhp-ic go" aria-label={c.busy ? "Sending" : "Send"} disabled={c.busy || !c.text.trim()} onClick={c.send}>
+                <button type="button" className="dhp-ic go" aria-label={c.busy ? "Sending" : "Send"} disabled={!c.ready} onClick={c.send}>
                   <SendHorizontal size={18} strokeWidth={2} aria-hidden="true" />
                 </button>
               </div>
@@ -536,7 +538,7 @@ export function DoctorHelpCard({ authToken }) {
   return (
     <div className="dab-card dab-card1">
       <span className="dab-ch">Help</span>
-      <span className="dab-cd">{last ? (last.mine ? "Your last message: " : "Team: ") + last.text : "Ask the team about a doctor"}</span>
+      <span className="dab-cd">{last ? (last.mine ? "Your last message: " : "Team: ") + (last.text || last.file) : "Ask the team about a doctor"}</span>
       <button type="button" className="dab-pr" onClick={() => setOpen(true)} aria-label={sum ? `Help: ${sum.text}. Open the chat` : "Get help"}>
         <span className="dhp-q" style={{ width: 17, height: 17 }}>?</span>
         <span className="dab-pt">{n ? `${n} ticket${n === 1 ? "" : "s"}` : "Get help"}</span>
