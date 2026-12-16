@@ -5,7 +5,7 @@ import { Icon, Sheet, cx } from '@/design-system';
 import { HelpSheet } from './Tickets';
 import { shortDate, daysLeft } from '../data/shape';
 import { dropFile, keepFile, keptFile } from '../data/localFiles';
-import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGoneList, rxGoneSave, rxGroups, rxInitials, rxLoad, rxReadName, rxSave, rxSent, rxState, rxTwinNext, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
+import { RX_BAR, RX_Q, rxAiMade, rxCount, rxCountAi, rxCounts, rxDate, rxDupLocal, rxDupText, rxFileKey, rxStop, rxFirst, rxFound, rxGoneList, rxGoneSave, rxGroups, rxInitials, rxLoad, rxReadName, rxRefused, rxSave, rxSent, rxState, rxTwinNext, rxUnread, rxWhen, rxIso, rxDmy } from '../data/rx';
 import { RxCamera } from './RxCamera';
 import { PeekCards, peekBtn } from './PeekCards';
 import { PhotoStrip, SwipeDeck, ViewSwitch } from '@/app/approval-layout/components/swipe/SwipeParts';
@@ -1563,6 +1563,20 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     },
     [put, ref, tellGone],
   );
+  /* 16 Dec 2026 (user) · Survey Center said no: the photo leaves this phone by itself. What happened stays in its issue */
+  const refusedKey = items
+    .filter(rxRefused)
+    .map((x) => x.id)
+    .join('|');
+  useEffect(() => {
+    const off = refusedKey ? ref.current.filter(rxRefused) : [];
+    if (!off.length) return;
+    const dup = off.every((x) => x.claim.type === 'duplicate');
+    const who = off.length === 1 && off[0].doctor?.label ? ` (${off[0].doctor.label})` : '';
+    say(`Survey Center: ${off.length === 1 ? (dup ? `a duplicate${who}. It’s removed.` : `not allowed${who}. It’s removed, take a new photo.`) : `${off.length} photos ${dup ? 'are duplicates' : 'not allowed'}. They’re removed.`}`);
+    removeIds(off.map((x) => x.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refusedKey, ref, removeIds]);
   const retake = (it) => {
     setNfId(null);
     setNfDoc(null);

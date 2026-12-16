@@ -212,8 +212,9 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     const sentN = p.bar.filter((b) => ['approved', 'done', 'waiting', 'formsDone', 'found', 'notfound'].includes(b.k)).reduce((a, b) => a + b.n, 0);
     const pct = Math.min(100, Math.round((p.goal ? p.counted / p.goal : sentN / p.total) * 100));
     const needN = (p.bar.find((b) => b.k === 'need') || {}).n || 0;
-    const main = p.goal && state.team ? `${fmt(p.counted)} of ${fmt(p.goal)} prescriptions` : p.hasRx ? `${fmt(p.photos)} ${plural(p.photos, 'prescription')}` : `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}`;
-    const sub = [p.hasRx ? `${fmt(p.doctors)} ${plural(p.doctors, 'doctor')}` : '', p.hasRx && p.hasForms ? `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}` : '', needN ? `${fmt(needN)} need you` : ''].filter(Boolean).join(' · ');
+    /* 16 Dec 2026 (user: "the widget is still different for the BEs"): sent of the target for a BE too, as their managers see it */
+    const main = p.goal ? `${fmt(p.counted)} of ${fmt(p.goal)} prescriptions` : p.hasRx ? `${fmt(p.photos)} ${plural(p.photos, 'prescription')}` : `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}`;
+    const sub = [p.hasRx ? `${fmt(p.doctors)} ${plural(p.doctors, 'doctor')}` : '', p.hasRx && p.hasForms ? `${fmt(p.formsDone)} of ${fmt(p.formsAll)} ${plural(p.formsAll, 'form')}` : '', needN ? `${fmt(needN)} need${needN === 1 ? 's' : ''} you` : ''].filter(Boolean).join(' · ');
     return (
       <section aria-label="Surveys" className={cx('flex min-w-0 flex-col gap-2', className)} style={{ padding: `14px ${pad} 0` }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#5b6576' }}>

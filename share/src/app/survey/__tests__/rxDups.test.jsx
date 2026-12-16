@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RxScreen } from '../components/RxScreen';
-import { rxDupLocal, rxGoneList, rxGoneSave, rxSave, rxStop, rxTwinNext } from '../data/rx';
+import { rxDupLocal, rxGoneList, rxGoneSave, rxLoad, rxSave, rxStop, rxTwinNext } from '../data/rx';
+import { SurveyUpdates } from '../components/MySurveys';
 
 vi.mock('../data/localFiles', () => ({ keepFile: async () => {}, dropFile: async () => {}, keptFile: async () => new File(['x'], 'rx.jpg', { type: 'image/jpeg' }) }));
 
@@ -107,6 +108,45 @@ describe('sending', () => {
     for (let i = 0; i < 2 && !api.rxGone.mock.calls.length; i += 1) fireEvent.click((await find(/emove/))[0]);
     await waitFor(() => expect(api.rxGone).toHaveBeenCalledWith(['J-a']));
     await waitFor(() => expect(rxGoneList('rep@x', 'S1')).toEqual([]));
+  });
+  /* 16 Dec 2026 (user: "rejected, but it isn't taken out") */
+  describe('Survey Center said no', () => {
+    const asked = (id, claim, over = {}) => {
+      const x = it1(id);
+      return { ...x, claim, read: { ...x.read, dup: { how: 'same picture', of: 'RX-9', doctor: 'Dr Made Up', at: '2026-12-14', block: 1 } }, ...over };
+    };
+    const done = (claim) => vi.fn(async () => ({ status: 'Done', result: { readable: true, fields: {}, dup: { how: 'same picture', of: 'RX-9', block: 1, confirmed: 1 }, claim } }));
+    it('a duplicate: the photo leaves the phone by itself, and it is said', async () => {
+      rxSave('rep@x', 'S1', [asked('a', { status: 'open', ticket: 'TKT-1', type: 'duplicate' }), it1('bb')]);
+      const api = mk({ aiJobStatus: done({ ticket: 'TKT-1', type: 'duplicate', status: 'rejected', words: 'Duplicate · not sent' }), rxGone: vi.fn(async (jobs) => ({ removed: jobs, later: [] })) });
+      render(<RxScreen survey={survey} api={api} today="2026-12-15" user="rep@x" />);
+      await waitFor(() => expect(rxLoad('rep@x', 'S1').map((x) => x.id)).toEqual(['bb']), { timeout: 4000 });
+      expect(await screen.findByText(/Survey Center: a duplicate \(Dr Made Up\)\. It’s removed\./)).toBeTruthy();
+      await waitFor(() => expect(api.rxGone).toHaveBeenCalledWith(['J-a']));
+      expect(api.rxSend).not.toHaveBeenCalled();
+    });
+    it('one refused before this: taken off when the survey is opened', async () => {
+      rxSave('rep@x', 'S1', [asked('a', { status: 'rejected', ticket: 'TKT-1', type: 'duplicate', words: 'Duplicate · not sent' })]);
+      render(<RxScreen survey={survey} api={mk({ rxGone: vi.fn(async (jobs) => ({ removed: jobs, later: [] })) })} today="2026-12-15" user="rep@x" />);
+      await waitFor(() => expect(rxLoad('rep@x', 'S1')).toEqual([]));
+    });
+    it('"the tablet is not on it": the photo stays, it can still be sent marked not found', async () => {
+      const x = it1('a');
+      rxSave('rep@x', 'S1', [{ ...x, claim: { status: 'rejected', ticket: 'TKT-1', type: 'notfound', words: 'Not on it' }, read: { ...x.read, fields: { ...x.read.fields, check_product: false } } }]);
+      render(<RxScreen survey={survey} api={mk()} today="2026-12-15" user="rep@x" />);
+      await screen.findAllByRole('button');
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(rxLoad('rep@x', 'S1')).toHaveLength(1);
+    });
+  });
+  it('the Surveys widget: a BE reads sent of the target, as a manager does', async () => {
+    /* 3 sent of 10 (made-up) */
+    const ans = { rx_photo: [1, 2, 3].map((n) => ({ url: `/private/files/${n}.jpg`, name: `${n}.jpg`, rx: { found: 1, qty: 8, at: '2026-12-14' } })) };
+    const row = { campaign: 'S1', title: 'OPD', response: 'R1', state: 'done', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L1', label: 'Dr Made Up' }, answers: ans, questions: [] };
+    const api = { tickets: vi.fn(async () => ({ items: [], counts: {} })), team: vi.fn(async () => ({ me: {}, surveys: [] })), getMyList: vi.fn(async () => ({ today: '2026-12-15', me: { user: 'rep@x' }, surveys: [row] })) };
+    render(<SurveyUpdates api={api} variant="widget" />);
+    expect(await screen.findByText('3 of 10 prescriptions')).toBeTruthy();
+    expect(screen.getByText('Your progress')).toBeTruthy();
   });
   it('sending does not count as removing', async () => {
     rxSave('rep@x', 'S1', [it1('a')]);
