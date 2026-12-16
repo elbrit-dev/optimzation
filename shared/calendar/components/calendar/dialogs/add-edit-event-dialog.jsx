@@ -161,6 +161,8 @@ function isHeadOfficeRole(roleId) {
 	return segments.some((segment) => HEAD_OFFICE_ROLE_KEYWORDS.includes(segment));
 }
 
+const NO_DOCTOR_PLACES = { clinics: [], own: null };
+
 export function AddEditEventDialog({
 	children,
 	event,
@@ -209,8 +211,9 @@ export function AddEditEventDialog({
 	// Location tries since the form opened; labels the Sentry report.
 	const locationAttemptRef = useRef(0);
 	const [distanceKm, setDistanceKm] = useState(null);
-	// The doctor's mapped clinics and hospitals; null while they are being read.
-	const [doctorPlaces, setDoctorPlaces] = useState([]);
+	// The doctor's mapped clinics / hospitals and the Lead's own point, read
+	// fresh from ERP; null while they are being read.
+	const [doctorPlaces, setDoctorPlaces] = useState(NO_DOCTOR_PLACES);
 	// The doctor's location the visit is being measured to; Update saves it on
 	// the Event. Only a mapped clinic / hospital has a name, and is shown.
 	const [measuredPlace, setMeasuredPlace] = useState(null);
@@ -357,20 +360,14 @@ export function AddEditEventDialog({
 		!isBackdatedVisit(event?.startDate);
 	useEffect(() => {
 		if (!needsDoctorPlaces) {
-			setDoctorPlaces([]);
+			setDoctorPlaces(NO_DOCTOR_PLACES);
 			return;
 		}
 		let stale = false;
 		setDoctorPlaces(null);
-		fetchDoctorPlaces(visitDoctorId)
-			.catch((error) => {
-				// Measured to the doctor's own point instead.
-				console.warn("Doctor addresses could not be read", error);
-				return [];
-			})
-			.then((places) => {
-				if (!stale) setDoctorPlaces(places);
-			});
+		fetchDoctorPlaces(visitDoctorId).then((places) => {
+			if (!stale) setDoctorPlaces(places);
+		});
 		return () => {
 			stale = true;
 		};
@@ -403,15 +400,10 @@ export function AddEditEventDialog({
 			return;
 		}
 
-		// Mapped clinics / hospitals first; the doctor's own point only when
-		// there are none. A doctor without one is saved on the visit as "0".
+		// Mapped clinics / hospitals first; the Lead's own point only when there
+		// are none. Not the Event's point: that is a copy from the planning day.
 		const doctorPoint =
-			nearestPlace(doctorPlaces, visitPoint) ??
-			toPoint(event?.doctorLatitude, event?.doctorLongitude) ??
-			toPoint(
-				doctorResolvers.getDoctorFieldById(doctorId, "custom_latitude"),
-				doctorResolvers.getDoctorFieldById(doctorId, "custom_longitude")
-			);
+			nearestPlace(doctorPlaces.clinics, visitPoint) ?? doctorPlaces.own;
 
 		if (!doctorPoint) {
 			setDistanceKm(null);
@@ -449,7 +441,7 @@ export function AddEditEventDialog({
 			);
 		}
 
-	}, [currentLatitude, currentLongitude, doctorResolvers, event?.doctor, event?.doctorLatitude, event?.doctorLongitude, doctorPlaces, isEditing, isVisitAlreadyRecorded, backdateVersion]);
+	}, [currentLatitude, currentLongitude, event?.doctor, doctorPlaces, isEditing, isVisitAlreadyRecorded, backdateVersion]);
 	const hasValidLocation =
 		Number(currentLatitude) !== 0 &&
 		Number(currentLongitude) !== 0 &&
