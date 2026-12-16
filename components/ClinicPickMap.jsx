@@ -91,11 +91,12 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           el.className = "cpm-spot";
           el.innerHTML = SPOT_SVG;
           el.title = p.name;
-          el.addEventListener("click", (e) => {
-            e.stopPropagation();
-            spotRef.current?.(i);
-          });
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 700 + i }));
+          // The marker's own click (Google's), not the element's: on a phone
+          // the map swallows the touch and the element gets no click (seen on
+          // the phone, 16 Dec 2026: pointerdown, then nothing).
+          const mk = new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 700 + i, gmpClickable: true });
+          mk.addListener("click", () => spotRef.current?.(i));
+          drawn.push(mk);
         });
         const pts = (picks ?? []).filter((p) => Array.isArray(p.ll));
         pts.forEach((p, i) => {
@@ -288,9 +289,12 @@ function nearestSpot(spots, at, map) {
   const mpp = (156543.03392 * Math.cos((at[0] * Math.PI) / 180)) / 2 ** zoom;
   let best = -1;
   let bestM = SNAP_PX * mpp;
+  // People tap the pin's head, about 15 px above its point: measure from
+  // the nearer of the two.
+  const up = (15 * mpp) / 111320;
   spots.forEach((p, i) => {
     if (!Array.isArray(p?.ll)) return;
-    const m = metresApart(at, p.ll);
+    const m = Math.min(metresApart(at, p.ll), metresApart(at, [p.ll[0] + up, p.ll[1]]));
     if (m <= bestM) {
       best = i;
       bestM = m;
