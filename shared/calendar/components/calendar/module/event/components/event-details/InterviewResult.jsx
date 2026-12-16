@@ -89,7 +89,8 @@ export function InterviewResult({ schedule }) {
   };
   const change = (i, patch) => setAnswers((list) => list.map((a, n) => (n === i ? { ...a, ...patch } : a)));
   const locked = Boolean(data.locked);
-  const result = RESULTS.find((r) => r.value === data.result);
+  // HR can reopen an application in ERP: an earlier result then no longer stands.
+  const result = locked || data.result === data.applicant_status ? RESULTS.find((r) => r.value === data.result) : undefined;
 
   return (
     <section aria-label="Interview result" className="space-y-4 rounded-lg border p-3">
