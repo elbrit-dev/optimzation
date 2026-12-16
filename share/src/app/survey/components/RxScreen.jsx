@@ -1687,6 +1687,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
   });
   /* 4 Dec 2026 · one photo as a card of the approval layout's deck: the photo on a light well with Retake and Remove
      on it, the doctor once (Change beside the name), the date; the product and who picked the doctor are in the body */
+  /* its name on the card. 16 Dec 2026 · one stopped as a duplicate with no doctor read (cut off, covered) asked "Which doctor is it?", as if
+     choosing one let it through: it says what it is, and the doctor comes after that */
+  const isDup = (it) => rxState(it) === 'dup' && rxStop(it)?.kind === 'dup';
+  const nameOf = (it, none = 'Which doctor is it?') => it.doctor?.label || (isDup(it) ? 'Duplicate' : none);
   const toDeckCard = (e) => (e.r ? backCard(e) : e.g ? docCard(e.g) : e.d ? itemCard(e.d.copies[0]) : itemCard(e.it));
   const itemCard = (it) => {
     const st = rxState(it);
@@ -1696,7 +1700,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     return {
       id: it.id,
       type: st === 'reading' ? { label: 'Reading the photo…', color: '#0958d9' } : st === 'error' ? { label: 'Didn’t go through', color: '#b42318' } : {},
-      title: st === 'reading' ? 'Reading the photo…' : it.doctor?.label || 'Which doctor is it?',
+      title: st === 'reading' ? 'Reading the photo…' : nameOf(it),
       subtitle:
         st === 'reading'
           ? `Finding the doctor and ${product}`
@@ -2294,7 +2298,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const cur = g.its[k];
     const isOrig = Boolean(g.orig) && cur.id === g.orig.id;
     const tag = (x) => (g.orig && x.id === g.orig.id ? 'Original' : `Duplicate ${g.copies.indexOf(x) + 1}`);
-    const name = dupName(g) || 'Which doctor is it?';
+    const name = dupName(g) || 'Duplicate';
     const date = rxDate(g.orig || g.copies[0]);
     const same = /same (file|picture)/.test(g.dup.how || '');
     return (
@@ -2552,7 +2556,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const found = rxFound(it);
     const open = openRow === it.id;
     const aiPick = it.doctor && it.match?.pick && it.doctor.name === it.match.pick;
-    const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : it.doctor?.label || 'No doctor';
+    const title = st === 'reading' ? (it.step === 'upload' ? 'Sending the photo…' : 'Reading the photo…') : nameOf(it, 'No doctor');
     const note =
       it.claim?.status === 'open'
         ? ['text-brand-text', 'clock', 'With Survey Center']
@@ -2782,7 +2786,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const ps = peekPhotos(e);
     return ps[(peekMi[e.id] || 0) % Math.max(1, ps.length)] || null;
   };
-  const peekTitle = (e) => (e.s ? e.s.row.subject?.label || 'A doctor' : e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : e.d ? dupName(e.d) || 'Which doctor is it?' : rxState(e.it) === 'reading' ? 'Reading the photo…' : e.it.doctor?.label || 'Which doctor is it?');
+  const peekTitle = (e) => (e.s ? e.s.row.subject?.label || 'A doctor' : e.r ? e.r.subject?.label || 'A doctor' : e.g ? e.g.doctor.label : e.d ? dupName(e.d) || 'Duplicate' : rxState(e.it) === 'reading' ? 'Reading the photo…' : nameOf(e.it));
   /* THE PHOTO at the card's top — the photo is its own control, no words on it: a tap and it grows in the card (dark
      around it, to read it clearly), a tap again and it settles back. Grown: double tap / pinch / ctrl + wheel / + − zoom
      in place, drag to look around (zoomed in, a tap never shrinks it). The same picture in both sizes, so it grows
@@ -3266,6 +3270,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         />
       );
     }
+    const askDoctor =
+      it && st !== 'reading' && st !== 'error' && !it.doctor ? (
+        <div className={cx(LIST, 'p-3')}>
+          <DoctorSelect {...pickFor(it)} chips />
+        </div>
+      ) : null;
     return (
       <>
         {/* who it is */}
@@ -3280,15 +3290,12 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
           </div>
           {facts.length ? <p className="m-0 mt-0.5 text-13 text-ds-secondary">{facts.join(' · ')}</p> : null}
         </div>
-        {/* no doctor yet: the closest ones to tap */}
-        {it && st !== 'reading' && st !== 'error' && !it.doctor ? (
-          <div className={cx(LIST, 'p-3')}>
-            <DoctorSelect {...pickFor(it)} chips />
-          </div>
-        ) : null}
+        {/* no doctor yet: the closest ones to tap (a duplicate: after what it is) */}
+        {it && !isDup(it) ? askDoctor : null}
         {it && st === 'error' ? <div className={cx(LIST, 'p-3')}>{card(it, false, true)}</div> : null}
         {/* what was found */}
         {rows.length ? <div className={cx(LIST, 'divide-y divide-line-subtle')}>{rows}</div> : null}
+        {it && isDup(it) ? askDoctor : null}
         {tbl}
       </>
     );

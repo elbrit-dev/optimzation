@@ -139,6 +139,18 @@ describe('sending', () => {
       expect(rxLoad('rep@x', 'S1')).toHaveLength(1);
     });
   });
+  it('a duplicate with its doctor cut off: it says Duplicate, not "Which doctor is it?"; the doctor comes after', async () => {
+    const x = it1('a', { doctor: null });
+    x.read = { ...x.read, fields: { ...x.read.fields, doctor_name: '' }, dup: { how: 'same picture', of: 'RX-9', doctor: 'Dr Made Up', at: '2026-12-14', block: 1, survey: 'CAL', survey_title: 'OPD' } };
+    rxSave('rep@x', 'S1', [x]);
+    render(<RxScreen survey={survey} api={mk()} today="2026-12-15" user="rep@x" />);
+    const row = await screen.findByRole('button', { name: 'Duplicate. Open it' });
+    fireEvent.click(row);
+    expect(await screen.findByRole('heading', { name: 'Duplicate' })).toBeTruthy();
+    expect(screen.queryByText('Which doctor is it?')).toBeNull();
+    const said = screen.getAllByText('Already sent in OPD · Dr Made Up · 14 Dec').pop();
+    expect(said.compareDocumentPosition(screen.getAllByText('Name not readable on the photo').pop()) & 4).toBeTruthy();
+  });
   it('the Surveys widget: a BE reads sent of the target, as a manager does', async () => {
     /* 3 sent of 10 (made-up) */
     const ans = { rx_photo: [1, 2, 3].map((n) => ({ url: `/private/files/${n}.jpg`, name: `${n}.jpg`, rx: { found: 1, qty: 8, at: '2026-12-14' } })) };

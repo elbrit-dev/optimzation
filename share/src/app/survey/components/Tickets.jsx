@@ -61,6 +61,8 @@ const kindOfFlag = (f) => (/duplicate/i.test(f || '') ? 'Duplicate photo' : /rea
 /* the ERP's clock is Asia/Kolkata: "YYYY-MM-DD HH:MM(:SS)" */
 const erpDate = (s) => (s ? new Date(String(s).slice(0, 19).replace(' ', 'T') + '+05:30') : null);
 export function when(s) {
+  /* a day alone ("2026-12-16", when a prescription was sent): the day, no clock */
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return new Date(`${s}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const d = erpDate(s);
   if (!d || Number.isNaN(d.getTime())) return '';
   const now = new Date();
