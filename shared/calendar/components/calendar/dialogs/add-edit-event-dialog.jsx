@@ -81,6 +81,7 @@ import { mapDoctorVisitToQuotation } from "@calendar/components/calendar/module/
 import { calculateDistanceKm, findOverlappingHqEvent, getDisabledHqDates } from "@calendar/components/calendar/helpers";
 import { useDoctorResolvers } from "@calendar/lib/doctorResolver";
 import { nearestPlace, toPoint } from "@calendar/lib/calendar/doctorPlaces";
+import { ERP_EVENT_FIELDS } from "@calendar/components/calendar/module/event/graphql/field-config";
 import { fetchDoctorPlaces } from "@calendar/components/calendar/module/event/services/doctor-places.service";
 import { DoctorNotesSection } from "../module/event/components/DoctorNotesSection";
 import TodoComments from "@calendar/components/calendar/module/todo/components/TodoCommentsSection";
@@ -210,6 +211,8 @@ export function AddEditEventDialog({
 	const [distanceKm, setDistanceKm] = useState(null);
 	// The doctor's mapped clinics and hospitals; null while they are being read.
 	const [doctorPlaces, setDoctorPlaces] = useState([]);
+	// The point the visit is being measured to; Update saves it on the Event.
+	const visitPlaceRef = useRef(null);
 	const endDateTouchedRef = useRef(false); // existing
 	const pobRowsEndRef = useRef(null);
 	// Files picked or removed on the POB; written after the Quotation is saved.
@@ -372,6 +375,7 @@ export function AddEditEventDialog({
 		};
 	}, [needsDoctorPlaces, visitDoctorId]);
 	useEffect(() => {
+		visitPlaceRef.current = null;
 		if (!isEditing) return;
 		// Distance and force-visit belong to the moment the visit was marked.
 		// Leave the recorded values alone on a later POB edit.
@@ -413,6 +417,7 @@ export function AddEditEventDialog({
 			setShowReason(false);
 			return;
 		}
+		visitPlaceRef.current = doctorPoint;
 
 		const dist = calculateDistanceKm(
 			doctorPoint.lat,
@@ -2189,6 +2194,26 @@ export function AddEditEventDialog({
 			erpDoc.reference_doctype = "Quotation";
 			erpDoc.reference_docname = quotationName;
 		}
+		// The Event's doctor point is the one the distance was measured to. Once
+		// someone has marked the visit it stays where it is, so later saves (POB,
+		// a colleague's mark) don't put the doctor record's point back.
+		let visitPlace = null;
+		if (
+			event?.erpName &&
+			normalizedValues.tags === TAG_IDS.DOCTOR_VISIT_PLAN &&
+			String(erpDoc[ERP_EVENT_FIELDS.doctorWrite]) === String(visitDoctorId)
+		) {
+			const alreadyMarked = event.participants?.some(
+				(p) => p?.type === "Employee" && p?.custom_visit_time
+			);
+			visitPlace =
+				(alreadyMarked && toPoint(event.doctorLatitude, event.doctorLongitude)) ||
+				visitPlaceRef.current;
+		}
+		if (visitPlace) {
+			erpDoc[ERP_EVENT_FIELDS.doctorLatitudeWrite] = visitPlace.lat;
+			erpDoc[ERP_EVENT_FIELDS.doctorLongitudeWrite] = visitPlace.lng;
+		}
 		const calendarEvent = buildCalendarEvent({
 			event,
 			values: normalizedValues,
@@ -2204,6 +2229,10 @@ export function AddEditEventDialog({
 			ownerFullNameOverride:
 				event?.ownerFullName || LOGGED_IN_USER.name,
 		});
+		if (visitPlace) {
+			calendarEvent.doctorLatitude = visitPlace.lat;
+			calendarEvent.doctorLongitude = visitPlace.lng;
+		}
 		ensureDoctorOptionsAvailable(normalizedValues.doctor);
 
 		// Straight to ERP, and we wait for it. `form.formState.isSubmitting` keeps

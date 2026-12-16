@@ -3,8 +3,8 @@
  * the Clinic / Hospital addresses mapped to the doctor in ERP. The point on the
  * doctor record is only the fallback, for a doctor with no mapped address.
  *
- * Read only. The ERP script "Event Nearest Doctor Location" follows the same
- * rule and writes the chosen point on the Event.
+ * The visit form measures the distance to this point and saves the same point on
+ * the Event, in its normal Update save.
  */
 import { calculateDistanceKm } from "@calendar/components/calendar/helpers";
 
