@@ -1,160 +1,214 @@
 "use client";
 
-/* THE ISSUES, ON THE SURVEY'S OWN PAGE (16 Dec 2026, user: "once it's uploaded or rejected they don't know; add a field for the
- * issues inside this page") — what was reported to Survey Center in this survey, and how far each one is:
+/* THE ISSUES: A SMALL BUTTON BESIDE THE SURVEYS, AND ONE PANEL FROM IT (16 Dec 2026, user: "drop-down based, and it can be shrunk";
+ * "it takes up more space"; "a modern, better, compact UI"; "make it in a better UI") — what was reported to Survey Center in this
+ * survey. The button stands at the end of the surveys' own row, an icon over its word: no line and no room of its own anywhere.
  *
- *     Issues ②                                         a manager on a phone: one line with the numbers, a tap opens it here
- *     ▯  Dr Arun Kumar                             ›   a tap: the chat with Survey Center
- *        Duplicate found
- *        ●────────●────────●
- *        Reported Seen     Not uploaded                green: how far it came · the end in its own colour
- *        14:02    14:10    14:31
- *        Duplicate. Take a new photo.                  what the answer means
+ *     ‹  OPD - CALBRIT 60K   D-Rise Gold…  │ ⚑②        the number: new for you (red, or blue for an answer that is good), else
+ *        4/10 sent           6/8 sent       │Issues      how many are open (amber). None: greyed
  *
- * A rep: their own. A manager: those of the people in the place they are in. The few that matter first, "See all" opens the rest.
- * Nothing is raised here: Report is on the photo where the problem happens. */
+ *     ┌──────────────────────────────┐   the list: on a phone it comes up from the bottom, on a computer it drops from the button.
+ *     │ Issues                     × │   A row: a round mark in the colour of where it is, who and when, where it is and one fact
+ *     │ 2 open · 3 closed            │   (for a manager whose it is), what is new first
+ *     │ (×) Dr Rekha Pai    40 min › │
+ *     │     Not uploaded · Duplicate•│   A tap: its swipe card grows out of the row, as a prescription's does (TeamIssuePeek; user:
+ *     │ (➤) Dr Latha N…     12 min › │   "for issues also, is a peek card view possible?"), and goes back into it
+ *     │     Sent · Duplicate found   │
+ *     └──────────────────────────────┘
+ *
+ * A rep: their own. A manager: those of the people in the place they are in. Nothing is raised here: Report is on the photo where
+ * the problem happens. */
 
-import { useState } from "react";
-import { Icon, cx } from "@/design-system";
-import { WARN } from "../data/teamModel";
-import { CARD, HEAD, PILL, TITLE } from "./TeamStat";
-import { TYPES, endWord, issueType, sayOf, standing, useTicketPhoto, when } from "./Tickets";
+import { useRef, useState } from "react";
+import { Icon, Popover, Sheet, cx } from "@/design-system";
+import { useIsDesktop } from "@/design-system/base/useOverlayRoot";
+import { IssuePeek } from "./TeamIssuePeek";
+import { PILL } from "./TeamStat";
+import { Mark, QUIET, TYPES, isDone, issueType, lookOf, reasonOf, standing, when } from "./Tickets";
 
 /* a clock time or a day; within the hour how long ago */
-const at = (v) => when(v).replace(/^\d+m$/, "$& ago");
+const at = (v) => when(v).replace(/^(\d+)m$/, "$1 min");
 const FOCUS = "outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]";
-const DONE = "bg-[var(--team-progress)] text-white";
-const NO = "bg-[var(--status-rejected)] text-white";
-/* where it stands: the word over it in the folded line, the colour of its last step */
-const LOOK = {
-  you: { word: (n, rep) => (rep ? `${n} need${n === 1 ? "s" : ""} your reply` : `${n} waiting for the rep`), ink: "text-danger-text" },
-  check: { word: (n) => `${n} being checked`, ink: WARN },
-  no: { word: (n) => `${n} not uploaded`, ink: "text-danger-text" },
-  up: { word: (n) => `${n} uploaded`, ink: "text-approved-text" },
-  ans: { word: (n) => `${n} answered`, ink: "text-approved-text" },
-};
-const ORDER = ["you", "check", "no", "up", "ans"];
-const rank = (t) => (standing(t) === "you" ? 0 : t.unread ? 1 : standing(t) === "check" ? 2 : 3);
+const FEW = 6;
+const newest = (a, b) => String(b.last_at || "").localeCompare(String(a.last_at || ""));
 
-/* Reported → Seen → the answer, each with its time */
-function Track({ t, rep }) {
-  const st = standing(t);
-  const ended = st !== "you" && st !== "check";
-  const seen = Boolean(t.seen_at) || ended || st === "you";
-  const steps = [
-    { label: "Reported", at: t.created, on: true },
-    { label: "Seen", at: t.seen_at, on: seen },
-    ended ? { label: endWord(t), at: t.done_at, on: true, ink: LOOK[st].ink, no: st === "no" } : { label: st === "you" ? (rep ? "Your reply" : "Their reply") : "Answer", on: false, ink: st === "you" ? "text-danger-text" : "", wait: true },
-  ];
-  return (
-    <span role="img" aria-label={steps.map((v) => `${v.label}${v.on ? (v.at ? ` ${at(v.at)}` : "") : ", not yet"}`).join("; ")} className="flex w-full max-w-[340px]">
-      {steps.map((v, i) => (
-        <span key={i} className={cx("flex min-w-0 flex-col gap-[3px]", i < 2 ? "flex-1" : "shrink-0")}>
-          <span className="flex items-center">
-            <span className={cx("grid size-3.5 shrink-0 place-items-center rounded-full", v.on ? (v.no ? NO : DONE) : "border-2 border-[var(--team-rest)] bg-surface")}>{v.on ? <Icon name={v.no ? "times" : "check"} size="7px" /> : null}</span>
-            {i < 2 ? <i className={cx("mx-1 h-0.5 min-w-2 flex-1 rounded-full", steps[i + 1].on ? "bg-[var(--team-progress)]" : "bg-[var(--team-track)]")} /> : null}
-          </span>
-          <span className="flex flex-col text-11 leading-[14px]">
-            <span className={cx("whitespace-nowrap", v.ink ? cx("font-semibold", v.ink) : v.on ? "text-heading" : "text-ds-secondary")}>{v.label}</span>
-            <span className="whitespace-nowrap tabular-nums text-ds-secondary">{v.on ? at(v.at) : "waiting"}</span>
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-function Row({ api, t, rep, named, onOpen }) {
-  const src = useTicketPhoto(api, t.name, t.photo);
-  const type = TYPES[issueType(t)];
-  const st = standing(t);
-  const say = sayOf(t, rep);
+/* the parts of the panel where it drops from the button (on a phone they are the Sheet's own) */
+const DROP = {
+  Title: ({ className, ...rest }) => <Popover.Title className={cx("ds-sheet__title", className)} {...rest} />,
+  Close: ({ className, ...rest }) => (
+    <Popover.Close aria-label="Close" className={cx("ds-sheet__close", className)} {...rest}>
+      <i className="pi pi-times" aria-hidden="true" />
+    </Popover.Close>
+  ),
+  Body: ({ className, ...rest }) => <div className={cx("ds-sheet__body ds-scrollbar", className)} {...rest} />,
+};
+
+function Row({ t, rep, named, onPick }) {
+  const look = lookOf(t);
+  const fresh = rep && isDone(t) && Boolean(t.unread); /* (a manager has not "read" most of them: nothing is new to them) */
   const who = t.doctor_name || t.subject;
+  /* one fact more: whose it is; to the rep why, or what Survey Center asks */
+  const type = TYPES[issueType(t)].label;
+  const fact = named ? t.employee_name : isDone(t) ? reasonOf(t) || type : standing(t) === "you" && t.last_text ? `“${t.last_text}”` : type;
   return (
-    <li className="min-w-0">
-      <button type="button" data-issue={t.name} onClick={() => onOpen(t)} aria-label={`${who}, ${type.label}${named ? `, ${t.employee_name}` : ""}. ${st === "check" ? "Being checked" : st === "you" ? "Waiting for a reply" : endWord(t)}${t.unread ? ", new" : ""}. ${say} Open`} className={cx("flex w-full min-w-0 touch-manipulation items-start gap-2.5 rounded-xl p-1.5 text-left transition-colors duration-150 hover:bg-sunken active:bg-brand-tint-weak", FOCUS)}>
-        <span className="relative grid h-[48px] w-[40px] shrink-0 place-items-center overflow-hidden rounded-lg bg-sunken text-ds-muted ring-1 ring-line">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {src ? <img src={src} alt="" className="absolute inset-0 size-full object-cover object-top" /> : <Icon name={type.icon} size="14px" />}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <span className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <b className="min-w-0 text-14 font-semibold leading-[19px] text-heading [overflow-wrap:anywhere]">{who}</b>
-              {t.unread ? <span className="shrink-0 rounded-full bg-brand px-1.5 text-[10px] font-bold leading-4 text-on-brand">New</span> : null}
-            </span>
-            <span className="text-12 leading-4 text-ds-secondary [overflow-wrap:anywhere]">{[type.label, named ? t.employee_name : ""].filter(Boolean).join(" · ")}</span>
+    <li className="group/row">
+      <button type="button" data-issue={t.name} onClick={() => onPick(t)} aria-label={`${who}. ${look.word}${fact ? `, ${fact}` : ""}. ${at(look.at)}${fresh ? ". New" : ""}. Open`} className={cx("flex w-full min-w-0 touch-manipulation items-center gap-3 pl-4 text-left transition-colors duration-150 hover:bg-sunken active:bg-sunken", FOCUS)}>
+        <Mark look={look} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-t border-line-subtle py-2.5 pr-4 group-first/row:border-t-transparent">
+          <span className="flex min-w-0 items-center gap-2">
+            <b className={cx("min-w-0 flex-1 truncate text-[15px] leading-5 text-heading", fresh ? "font-bold" : "font-semibold")}>{who}</b>
+            <span className="shrink-0 text-12 leading-4 tabular-nums text-ds-secondary">{at(look.at)}</span>
+            <Icon name="chevron-right" size="10px" className="-ml-0.5 shrink-0 text-ds-muted" />
           </span>
-          <Track t={t} rep={rep} />
-          {say ? <span className={cx("line-clamp-2 text-12 leading-4", st === "no" || st === "you" ? "font-medium text-danger-text" : "text-ds-secondary")}>{say}</span> : null}
+          <span className="flex min-w-0 items-center gap-1.5 text-13 leading-[18px]">
+            <span className="shrink-0 font-semibold" style={{ color: look.tone.ink }}>{look.word}</span>
+            {fact ? <span className="min-w-0 flex-1 truncate text-ds-secondary">{fact}</span> : null}
+            {fresh ? <i aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-brand" /> : null}
+          </span>
         </span>
-        <Icon name="chevron-right" size="10px" className="mt-1.5 shrink-0" style={{ color: "var(--ds-text-muted)" }} />
       </button>
     </li>
   );
 }
-
-/* items: this survey's, of the people in the place · rep: they are your own · fold: starts as one line · few: how many before "See all" · hint: with none, where one is made */
-export function Issues({ api, items, rep = false, named = false, fold = false, few = 2, hint = "", onOpen }) {
-  const [open, setOpen] = useState(!fold);
+/* every one in one list, what needs a look first: the first few, "See all" the rest */
+function List({ ui: Ui, list, sum, ...row }) {
   const [all, setAll] = useState(false);
-  const list = [...items].sort((a, b) => rank(a) - rank(b) || String(b.last_at || "").localeCompare(String(a.last_at || "")));
-  const n = list.length;
-  const long = n > few + 1;
-  const count = n ? <b className={cx(PILL, "h-5 min-w-5 bg-[var(--team-plain)] px-1.5 text-12 text-[var(--team-plain-ink)]")}>{n}</b> : null;
-  if (!n)
-    return (
-      <section aria-label="Issues" className={CARD}>
-        <p className="m-0 flex min-h-10 items-center justify-between gap-3 px-3.5 py-2 text-12 leading-4 text-ds-secondary">
-          <b className={TITLE}>Issues</b>
-          <span className="text-right">{hint ? `None. ${hint}` : "None"}</span>
-        </p>
-      </section>
-    );
-  const shut = fold && !open;
+  const long = list.length > FEW + 1;
   return (
-    <section aria-label="Issues" className={cx("@container/issues", CARD)}>
-      {fold ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx("flex min-h-12 w-full touch-manipulation items-center gap-2 px-3.5 py-2 text-left transition-colors hover:bg-sunken", FOCUS)}>
-          <span className="flex min-w-0 flex-1 flex-col gap-px">
-            <span className="flex items-center gap-2">
-              <b className={TITLE}>Issues</b>
-              {count}
-            </span>
-            {shut ? (
-              <span className="flex flex-wrap gap-x-2 text-12 font-medium leading-4">
-                {ORDER.map((k) => [k, list.filter((t) => standing(t) === k).length])
-                  .filter(([, v]) => v)
-                  .map(([k, v]) => (
-                    <span key={k} className={cx("whitespace-nowrap", LOOK[k].ink)}>
-                      {LOOK[k].word(v, rep)}
-                    </span>
-                  ))}
-              </span>
-            ) : null}
-          </span>
-          <Icon name={open ? "chevron-up" : "chevron-down"} size="10px" className="shrink-0 text-ds-secondary" />
-        </button>
-      ) : (
-        <header className={HEAD}>
-          <h3 className={TITLE}>Issues</h3>
-          {count}
-        </header>
-      )}
-      {shut ? null : (
-        <>
-          <ul className="m-0 grid list-none gap-x-3 p-0 px-2 pb-1.5 @[640px]/issues:grid-cols-2 @[1000px]/issues:grid-cols-3">
-            {(long && !all ? list.slice(0, few) : list).map((t) => (
-              <Row key={t.name} api={api} t={t} rep={rep} named={named} onOpen={onOpen} />
-            ))}
-          </ul>
-          {long ? (
-            <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cx("flex h-10 w-full items-center justify-center gap-1.5 border-t border-line-subtle text-13 font-semibold text-brand-text transition-colors hover:bg-sunken", FOCUS)}>
-              {all ? "Show less" : `See all ${n}`}
-              <Icon name={all ? "chevron-up" : "chevron-down"} size="9px" />
-            </button>
-          ) : null}
-        </>
-      )}
-    </section>
+    <>
+      <div className="ds-sheet__head !flex !items-center !gap-2 !border-b-0 !px-4 !pb-1 !pt-2.5">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Ui.Title className="!text-[17px] !font-bold !leading-6" style={{ fontFamily: "inherit" }}>
+            Issues
+          </Ui.Title>
+          <span className="text-13 leading-[18px] tabular-nums text-ds-secondary">{sum}</span>
+        </div>
+        <Ui.Close className="relative !m-0 !size-8 bg-sunken !text-[12px] before:absolute before:-inset-1.5" />
+      </div>
+      <Ui.Body className={cx("!px-0 !pb-2 !pt-0", QUIET)}>
+        <ul aria-label="Issues" className="m-0 list-none p-0">
+          {(long && !all ? list.slice(0, FEW) : list).map((t) => (
+            <Row key={t.name} t={t} {...row} />
+          ))}
+        </ul>
+        {long ? (
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cx("flex h-11 w-full items-center justify-center gap-1.5 border-t border-line-subtle text-13 font-semibold text-brand-text transition-colors hover:bg-sunken", FOCUS)}>
+            {all ? "Show less" : `See all ${list.length}`}
+            <Icon name={all ? "chevron-up" : "chevron-down"} size="9px" />
+          </button>
+        ) : null}
+      </Ui.Body>
+    </>
+  );
+}
+/* items: this survey's, of the people in the place (null: not read yet) · rep: they are your own · named: say whose each one is ·
+   look: the colours and the font of the page, which the panel stands outside of · onRead: one was opened · onPhoto: to the survey, for a new photo */
+export function Issues({ api, items, rep = false, named = false, look, onRead, onPhoto = null }) {
+  const desktop = useIsDesktop();
+  const [shown, setShown] = useState(false);
+  const [view, setView] = useState(null); /* the issue whose card is open, over the list */
+  const listRef = useRef(null);
+  const all = items || [];
+  const fresh = rep ? all.filter((t) => isDone(t) && t.unread) : [];
+  const [held] = useState(() => new Set()); /* new since the page was opened: it keeps its place once it is read */
+  fresh.forEach((t) => held.add(t.name));
+  const shape = "relative flex w-[54px] shrink-0 touch-manipulation flex-col items-center justify-center gap-[3px] self-stretch border-l border-line text-11 font-semibold leading-[13px] outline-none transition-colors duration-150";
+  if (!all.length)
+    return (
+      <span aria-label={items ? "No issues" : "Issues"} title={items ? `No issues${rep ? ". Report is on the photo" : ""}` : undefined} className={cx(shape, "!font-medium text-ds-muted")}>
+        <Icon name="flag" size="15px" />
+        Issues
+      </span>
+    );
+  const rank = (t) => (!isDone(t) && standing(t) === "you" ? 0 : held.has(t.name) ? 1 : isDone(t) ? 3 : 2);
+  const list = [...all].sort((a, b) => rank(a) - rank(b) || newest(a, b));
+  const open = all.filter((t) => !isDone(t));
+  const asks = rep ? open.filter((t) => standing(t) === "you").length : 0;
+  const closed = all.length - open.length;
+  const bad = asks > 0 || fresh.some((t) => standing(t) === "no");
+  const news = asks + fresh.length;
+  const says = [
+    [asks, `${asks} need${asks === 1 ? "s" : ""} your reply`],
+    [fresh.length, `${fresh.length} new answer${fresh.length === 1 ? "" : "s"}`],
+    [open.length - asks, `${open.length - asks} open`],
+    [closed - fresh.length, `${closed - fresh.length} closed`],
+  ].filter(([n]) => n);
+  const trigger = {
+    "data-issues": "",
+    "aria-label": `Issues: ${says.map(([, say]) => say).join(", ")}`,
+    title: "Issues",
+    className: cx(shape, "focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]", shown ? "bg-brand-tint text-brand-text" : "text-heading hover:bg-sunken"),
+    children: (
+      <>
+        <span className="relative">
+          <Icon name="flag" size="15px" />
+          {news || open.length ? <span className={cx(PILL, "absolute -top-2 left-2.5 h-[17px] min-w-[17px] px-1 text-11 leading-none ring-2 ring-surface", news ? (bad ? "bg-danger-fill text-white" : "bg-brand text-on-brand") : "bg-[var(--team-going)] text-[var(--status-pending)]")}>{news || open.length}</span> : null}
+        </span>
+        Issues
+      </>
+    ),
+  };
+  /* while a card is open the list stays under it, whatever is tapped: the card goes back into its row */
+  const onOpen = (o) => {
+    if (o || !view) setShown(o);
+  };
+  const panel = (
+    <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
+      <List
+        ui={desktop ? DROP : Sheet}
+        list={list}
+        sum={[open.length && `${open.length} open`, closed && `${closed} closed`].filter(Boolean).join(" · ")}
+        rep={rep}
+        named={named}
+        onPick={(t) => setView(t.name)}
+      />
+    </div>
+  );
+  const card = (
+    <IssuePeek
+      api={api}
+      list={list}
+      at={view}
+      root={listRef}
+      look={look}
+      onAt={setView}
+      onRead={onRead}
+      onPhoto={
+        onPhoto
+          ? () => {
+              setView(null);
+              setShown(false);
+              onPhoto();
+            }
+          : null
+      }
+    />
+  );
+  if (desktop)
+    return (
+      <>
+        <Popover.Root open={shown} onOpenChange={onOpen} backName="survey-issues">
+          <Popover.Trigger {...trigger} />
+          <Popover.Portal>
+            <Popover.Positioner surface="app" side="bottom" align="end">
+              <Popover.Popup aria-label="Issues" style={look?.style} className={cx("flex max-h-[min(640px,var(--available-height))] w-[400px] flex-col overflow-hidden rounded-2xl text-heading shadow-[0_18px_48px_-12px_rgba(16,24,40,0.28),0_2px_6px_rgba(16,24,40,0.06)] transition-[opacity,scale] duration-150 ease-out data-[ending-style]:scale-95 data-[starting-style]:scale-95 motion-reduce:transition-none", look?.className)}>
+                {panel}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+        {card}
+      </>
+    );
+  return (
+    <>
+      <button type="button" aria-haspopup="dialog" aria-expanded={shown} onClick={() => onOpen(true)} {...trigger} />
+      <Sheet.Root open={shown} onOpenChange={onOpen}>
+        <Sheet.Popup surface="app" aria-label="Issues" {...look}>
+          {panel}
+        </Sheet.Popup>
+      </Sheet.Root>
+      {card}
+    </>
   );
 }

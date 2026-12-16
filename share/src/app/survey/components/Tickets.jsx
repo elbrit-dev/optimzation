@@ -13,6 +13,7 @@
  * api.ticketDo / api.ticketFile (survey_tickets on the ERP). */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon, Sheet, cx } from '@/design-system';
 
 /* what a problem can be about (none chosen: Other); `ph` helps write it */
@@ -147,13 +148,34 @@ export const endWord = (t) => {
   const h = doneReason(t).head;
   return h === 'Uploaded for you' ? 'Uploaded' : h === 'Resolved' ? 'Answered' : h;
 };
-/* the answer in one line; to the rep also what to do next */
-export const sayOf = (t, rep = true) => {
-  const cap = (v) => (v ? v[0].toUpperCase() + v.slice(1) : '');
-  if (!isDone(t)) return standing(t) === 'you' ? `${t.last_by ? `${t.last_by.split(' ')[0]}: ` : ''}${t.last_text || 'a question'}` : '';
+/* ONE LOOK for an issue, in the list and on the issue itself (16 Dec 2026, user: "make it in a better UI"): one word for where it is, in
+   its colour, with a round mark to find it by. Red: not uploaded, or your reply is needed · green: done · amber: being looked at · grey: sent */
+const TONES = {
+  red: { bg: '#fee4e2', ink: '#b42318', fill: '#d92d20' },
+  green: { bg: '#dcfce7', ink: '#067647', fill: '#16a34a' },
+  amber: { bg: '#fef0c7', ink: '#b54708', fill: '#dc6803' },
+  grey: { bg: '#eef2f6', ink: '#344054', fill: '#5b6576' },
+}; /* (Primary's own, as in TeamColours.module.css: the issue also opens where that box is not, on the photo screen) */
+export function lookOf(t) {
+  const st = standing(t);
+  if (isDone(t)) return { word: st === 'up' && t.outcome?.no ? 'Partly uploaded' : endWord(t), at: t.done_at, ...(st === 'no' ? { tone: TONES.red, icon: 'times' } : { tone: TONES.green, icon: 'check' }) };
+  if (st === 'you') return t.role === 'rep' ? { word: 'Reply needed', tone: TONES.red, icon: 'comment', at: t.last_at } : { word: 'Waiting for a reply', tone: TONES.amber, icon: 'comment', at: t.last_at };
+  return t.seen_at ? { word: 'Being checked', tone: TONES.amber, icon: 'clock', at: t.seen_at } : { word: 'Sent', tone: TONES.grey, icon: 'send', at: t.created };
+}
+export function Mark({ look, solid = false }) {
+  return (
+    <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full" style={solid ? { background: look.tone.fill, color: '#fff' } : { background: look.tone.bg, color: look.tone.ink }}>
+      <Icon name={look.icon} size="15px" />
+    </span>
+  );
+}
+/* why it was answered so, in a few words. Nothing more to say than the answer: '' */
+export const reasonOf = (t) => {
+  const o = t.outcome || {};
+  if (!o.label && [o.sent, o.ok, o.no].filter(Boolean).length > 1) return [o.sent && `${o.sent} uploaded`, o.ok && `${o.ok} allowed`, o.no && `${o.no} not uploaded`].filter(Boolean).join(', '); /* several photos, not all the same */
   const r = doneReason(t);
-  const said = r.why === endWord(t) || (!rep && TYPES[issueType(t)].label.startsWith(r.why)); /* (a manager reads "Duplicate found" over it) */
-  return [r.why && !said ? cap(String(r.why).replace(/^1 /, '')) : '', rep ? cap(r.next) : ''].filter(Boolean).map((v) => `${v}.`).join(' ');
+  const why = r.why && r.why !== endWord(t) ? String(r.why).replace(/^1 /, '').replace(/(\d+) counted$/, 'quantity $1') : '';
+  return why ? why[0].toUpperCase() + why.slice(1) : '';
 };
 
 /* ---------------------------------------------------------------- the bubble
@@ -187,7 +209,7 @@ export function Bubble({ b, className }) {
       role="img"
       aria-label={b.label}
       title={b.label}
-      className={cx('pointer-events-none grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none text-white tabular-nums ring-2 ring-surface', b.tone === 'red' ? 'bg-danger-fill' : 'bg-success', className)}
+      className={cx('pointer-events-none grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none text-white tabular-nums ring-2 ring-surface', b.tone === 'red' ? 'bg-danger-fill' : b.tone === 'open' ? 'bg-[var(--team-going)] !text-[var(--status-pending)]' : 'bg-success', className)}
     >
       {b.n > 99 ? '99+' : b.n}
     </span>
@@ -329,34 +351,13 @@ function doneReason(t) {
   if (oc.ok) return { icon: 'check-circle', head: 'Allowed', why: label, next: 'you can send it now' };
   return { icon: 'check-circle', head: 'Resolved', why: res && res !== 'Resolved' ? res : '', next: '' };
 }
-function stepsOf(t) {
-  const done = ['Closed', 'Resolved'].includes(t.status);
-  const no = done && outcomeNo(t);
-  return [
-    { k: 'sent', label: 'Sent', at: t.created, on: true },
-    { k: 'seen', label: 'Seen', by: t.seen_by, at: t.seen_at, on: Boolean(t.seen_at) || done },
-    { k: 'done', label: done ? doneReason(t).head : 'Resolved', at: t.done_at, on: done, no },
-  ];
-}
-/* where it stands, as one quiet line under the last message (12 Dec 2026, night · user: "just in the chat's lower part") */
-function StepLine({ t }) {
-  const s = stepsOf(t);
-  return (
-    <p aria-label="Where it is" className="m-0 mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 self-center rounded-full bg-sunken px-3 py-1 text-[10.5px] leading-4 text-ds-muted">
-      {s.map((x, i) => (
-        <span key={x.k} className="inline-flex items-center gap-1.5">
-          {i ? <span aria-hidden="true" className="opacity-60">·</span> : null}
-          <span className={cx('inline-flex items-center gap-1 whitespace-nowrap', x.on ? (x.no ? 'font-semibold text-danger-text' : x.k === 'done' ? 'font-semibold text-approved-text' : 'font-semibold text-heading') : '')}>
-            <Icon name={x.on ? (x.no ? 'times' : x.k === 'seen' ? 'eye' : 'check') : 'clock'} size="9px" className={x.on && !x.no && x.k !== 'done' ? 'text-brand-text' : ''} />
-            {x.label}
-            {x.on && x.by ? ` by ${x.by}` : ''}
-            {x.on && x.at ? <span className="font-normal tabular-nums"> {when(x.at)}</span> : null}
-          </span>
-        </span>
-      ))}
-    </p>
-  );
-}
+/* a clock time or a day; within the hour how long ago */
+const agoOf = (v) => when(v).replace(/^now$/, 'just now').replace(/^(\d+)m$/, '$1 min ago');
+/* when, on the issue itself: a day has its time too (Sent and Seen are often the same day) */
+const stampOf = (v) => {
+  const a = agoOf(v);
+  return /^\d+ [A-Z]/.test(a) ? `${a}, ${erpDate(v).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : a;
+};
 
 /* one issue in a list: the photo · what it is about · when; then one coloured word for where it is and a few words */
 function IssueLine({ api, t, onOpen, pad = 'px-3' }) {
@@ -480,7 +481,7 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
             onOpen={(n) => setView(n)}
           />
         ) : view ? (
-          <TicketChat api={api} name={view} onBack={toList} />
+          <TicketChat api={api} name={view} seed={items.find((t) => t.name === view)} onBack={toList} />
         ) : (
           <>
             <Sheet.Header>
@@ -1182,6 +1183,29 @@ function Thumb({ api, ticket, url, label, onZoom, big = false }) {
   );
 }
 
+/* a photo of the issue; its name stands under it, nothing on it. A tap makes it as large as it can be */
+function CasePhoto({ api, ticket, x, onZoom, small = false }) {
+  const src = useTicketPhoto(api, ticket, x.photo);
+  return (
+    <button type="button" onClick={() => src && onZoom(src)} title="Make it larger" aria-label={`${x.label || 'Photo'}: open the photo`} className={cx('group flex min-w-0 cursor-zoom-in touch-manipulation flex-col gap-1 text-left outline-none', small && 'shrink-0')}>
+      <span className={cx('relative block w-full overflow-hidden rounded-xl bg-surface ring-1 ring-black/10 transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-brand-fill', small ? 'h-14 !w-[60px]' : 'h-[clamp(76px,14dvh,116px)]')}>
+        {src ? <img src={src} alt="" className="absolute inset-0 size-full object-cover object-[50%_12%]" /> : <PhotoFill src={src} />}
+        {small && src ? (
+          <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-white/95 text-[#0b1220]">
+            <Icon name="search-plus" size="10px" />
+          </span>
+        ) : null}
+      </span>
+      {small ? null : (
+        <span className={cx('flex px-0.5 text-12 leading-4 text-heading', x.pick ? 'flex-col' : 'items-center justify-between gap-1.5')}>
+          <span className="truncate font-medium">{x.label}</span>
+          {x.pick ? <span className="font-semibold" style={{ color: x.pick === 'reject' ? TONES.red.ink : TONES.green.ink }}>{x.pick === 'reject' ? 'Not uploaded' : x.pick === 'send' ? 'Uploaded' : 'Allowed'}</span> : src ? <Icon name="search-plus" size="11px" className="shrink-0 text-ds-secondary" /> : null}
+        </span>
+      )}
+    </button>
+  );
+}
+
 /* 13 Dec 2026 (user: "the chat UI super good, no unnecessary texts — closed, resolved, everything"): the AI's long
    note as one short line */
 function shortAi(s) {
@@ -1192,195 +1216,265 @@ function shortAi(s) {
   if (m) return `Same ${m[1]} as ${m[2]}${m[3] ? ` · sent by ${m[3]}` : ''}`;
   return x;
 }
-/* a photo issue, on top of its chat: the photo (and the one it repeats), what the AI found, and — once decided — one
-   green or red line saying what happened to it */
-const isCase = (t) => Boolean(t?.photo && (t.claim?.type || t.kind === 'Duplicate photo' || t.source === 'AI fingerprint'));
-function CaseCard({ api, t, onZoom }) {
-  const rep = t.role === 'rep';
-  const first = String(t.employee_name || 'them').split(' ')[0];
-  const cl = t.claim?.type ? t.claim : null;
-  const ph = cl?.photos?.length ? cl.photos : [{ photo: t.photo }, ...(t.dup_photo ? [{ photo: t.dup_photo, sent: 1 }] : [])];
-  const me = ph.find((x) => !x.sent && !x.ref) || ph[0];
-  const ref = ph.find((x) => x !== me && (x.ref || x.sent)) || null;
-  const ai = (t.messages || []).find((m) => m.kind === 'ai' || m.role === 'ai');
-  /* 16 Dec 2026 · what it repeats, also when it is in another survey */
-  const of = ref?.of;
-  const why = ai ? shortAi(ai.text) : of && cl?.type === 'duplicate' ? [`Already sent${of.other && of.survey_title ? ` in ${of.survey_title}` : ''}`, of.doctor, when(of.sent_on) || ''].filter(Boolean).join(' · ') : '';
-  const done = ['Closed', 'Resolved'].includes(t.status);
+/* THE ANSWER, first and once: one tinted card with where it is, why, and what it is about. One photo stands at its side; two or more
+   (a duplicate) under it, beside each other, to compare */
+export const photosOf = (t) => {
+  const all = t.claim?.photos?.length ? t.claim.photos : t.photo ? [{ photo: t.photo }, ...(t.dup_photo && t.dup_photo !== t.photo ? [{ photo: t.dup_photo, sent: 1 }] : [])] : [];
+  const own = all.filter((x) => !x.sent && !x.ref);
+  return [...own, ...all.filter((x) => x.sent || x.ref)]
+    .filter((x) => x.photo || x.url)
+    .map((x, i) => ({ ...x, photo: x.photo || x.url, label: x.sent ? (x.of?.sent_on ? `Sent ${when(x.of.sent_on)}` : 'Sent before') : x.ref ? (own.length > 1 ? 'The original' : 'The other copy') : i ? `Copy ${i + 1}` : 'This photo' }));
+};
+/* the question that waits for the rep: it stands on the card, so the line below only says who asked and when */
+const askOf = (t) => {
+  if (t.status !== 'Waiting on employee') return null;
+  const m = (t.messages || []).filter((x) => x.kind !== 'event').at(-1);
+  return m ? (m.role !== 'rep' && m.text ? m : null) : t.last_text ? { text: t.last_text } : null;
+};
+/* under the word: the question that waits; else why (or what was found), and to the rep what is left to do (a new photo: the button says it) */
+export function sayOf(t) {
+  const done = isDone(t);
+  const of = photosOf(t).find((x) => x.of)?.of;
+  const type = issueType(t) === 'other' ? t.flag || (t.claim?.flags || [])[0] || (t.kind === 'Other' ? '' : t.kind) : TYPES[issueType(t)].label;
   const r = done ? doneReason(t) : null;
-  const flag = t.flag || (cl?.flags || [])[0] || t.kind;
-  const head = r ? r.head.replace(/for you$/, rep ? 'for you' : `for ${first}`) : '';
+  const ask = askOf(t);
+  const next = !r || t.role !== 'rep' || (r.head === 'Uploaded for you' && t.outcome?.no) ? '' : r.head === 'Uploaded for you' ? 'Nothing more to do' : r.head === 'Allowed' ? 'You can send it now' : r.no && (t.claim_type || t.claim?.type) === 'notfound' ? 'Send it anyway, or take a new photo' : '';
+  const say = [done ? reasonOf(t) || type : type, !done && of?.other && of.survey_title ? `Already sent in ${of.survey_title}` : '', next].filter(Boolean);
+  return { ask: ask ? `“${ask.text}”` : '', say: say.join('. ') + (say.length > 1 ? '.' : '') };
+}
+function AnswerCard({ api, t, onZoom }) {
+  const look = lookOf(t);
+  const photos = photosOf(t);
+  const { ask, say } = sayOf(t);
   return (
-    <div className={cx('flex flex-col gap-2.5 rounded-2xl bg-surface p-3 ring-1', !done ? 'ring-line' : r.no ? 'ring-danger-fill/40' : 'ring-approved-text/40')}>
-      <div className="flex items-start gap-3">
-        <Thumb api={api} ticket={t.name} url={me.photo} label="This photo" onZoom={onZoom} />
-        {ref && ref.photo ? <Thumb api={api} ticket={t.name} url={ref.photo} label={ref.sent ? 'Sent before' : 'The other copy'} onZoom={onZoom} /> : null}
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
-          <span className="flex items-center gap-1 text-11 font-bold text-warning" title={flag}>
-            <Icon name={TYPES[issueType(t)].icon} size="var(--fs-11, 11px)" />
-            {issueType(t) === 'other' ? flag : TYPES[issueType(t)].label}
-          </span>
-          {why ? (
-            <span className="text-13 leading-[18px] text-body">
-              {why.split(/(RX-[\w-]+)/).map((p, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{p}</span> : p))}
-            </span>
-          ) : null}
-        </span>
+    <section aria-label={look.word} className="flex flex-col gap-3 rounded-2xl p-3" style={{ background: `color-mix(in srgb, ${look.tone.bg} 55%, #fff)` }}>
+      <div className="flex min-h-14 items-center gap-3">
+        <Mark look={look} solid />
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <b className="text-[17px] font-bold leading-6" style={{ color: look.tone.ink }}>
+            {look.word === 'Sent' ? 'Sent to Survey Center' : look.word}
+          </b>
+          {ask || say ? <span className="text-13 leading-[18px] text-heading [overflow-wrap:anywhere]">{ask || say}</span> : null}
+        </div>
+        {photos.length === 1 ? <CasePhoto small api={api} ticket={t.name} x={photos[0]} onZoom={onZoom} /> : null}
       </div>
-      {r ? (
-        <div className={cx('flex items-start gap-2 rounded-xl px-3 py-2', r.no ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-approved-text')}>
-          <Icon name={r.icon} size="var(--fs-14, 14px)" className="mt-[3px] shrink-0" />
-          <span className="flex min-w-0 flex-col">
-            <b className="text-13 font-semibold leading-5">{[r.why, head.charAt(0).toLowerCase() + head.slice(1)].filter(Boolean).join(' · ')}</b>
-            {rep ? <span className="text-12 leading-4">{r.no ? (cl?.type === 'notfound' ? 'Send it anyway (marked not found), retake it, or remove it.' : 'It’s off your phone. Take a new photo.') : /^Uploaded/.test(r.head) ? 'It’s in your sent prescriptions.' : ''}</span> : null}
-          </span>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-/* the status, in plain words, for whoever reads it */
-function turnOf(t) {
-  const rep = t.role === 'rep';
-  const first = String(t.employee_name || 'the employee').split(' ')[0];
-  switch (t.status) {
-    case 'Waiting on employee':
-      return rep ? ['Waiting for your reply', 'text-danger-text'] : [`Waiting for ${first}`, 'text-ds-muted'];
-    case 'In progress':
-      return rep ? ['Survey Center is on it', 'text-brand-text'] : [`${first} replied`, 'text-brand-text'];
-    case 'Resolved':
-    case 'Closed': {
-      const r = doneReason(t);
-      return [r.head === 'Resolved' ? (t.resolution && t.resolution !== 'Resolved' ? `Resolved · ${t.resolution}` : 'Resolved') : r.head.replace(/for you$/, rep ? 'for you' : `for ${first}`), r.no ? 'text-danger-text' : 'text-success'];
-    }
-    default:
-      return rep ? ['Sent to Survey Center', 'text-ds-muted'] : ['New', 'text-warning'];
-  }
-}
-
-/* one line of the chat: a message, the AI fingerprint's note, or a quiet line for a change */
-/* 12 Dec 2026 (night · user: "the chat UI better — Sent, rejected, everything, clean"): a change is a small pill, a
-   decision a card with its numbers, the AI fingerprint's note a quiet system card; your last message says Sent / Seen */
-const PILL = { ok: 'bg-success-wash text-approved-text ring-success-border', no: 'bg-danger-wash text-danger-text ring-danger-border', info: 'bg-brand-tint text-brand-text ring-brand-tint', mute: 'bg-sunken text-ds-secondary ring-line' };
-function Pill({ tone, icon, children }) {
-  return (
-    <span className={cx('inline-flex min-h-6 items-center gap-1 rounded-full px-2.5 py-0.5 text-11 font-semibold leading-4 ring-1', PILL[tone])}>
-      <Icon name={icon} size="var(--fs-10, 10px)" className="shrink-0" />
-      {children}
-    </span>
-  );
-}
-function Line({ api, ticket, m, mine, onZoom, receipt = null, forWho = '' }) {
-  if (m.kind === 'event') {
-    const who = String(m.name || '').split(' ')[0];
-    const tx = String(m.text || '');
-    if (/^(In progress|Waiting on employee)$/.test(tx)) return null;
-    const oc = m.outcome;
-    /* 13 Dec 2026 · Survey Center's answer in words: "Not a duplicate · uploaded for you" (green) or "Duplicate · not
-       uploaded" (red), and what that means for you */
-    if (oc && oc.label) {
-      const no = Boolean(oc.no && !oc.sent && !oc.ok);
-      const txt = `${oc.label} · ${no ? 'not uploaded' : oc.sent ? `uploaded${forWho ? ` for ${forWho}` : ''}` : 'allowed'}`;
-      return (
-        <div className={cx('flex max-w-[92%] flex-col items-center gap-1.5 self-center rounded-xl px-3 py-2 ring-1', no ? 'bg-danger-wash ring-danger-fill/30' : 'bg-success-wash ring-approved-text/30')}>
-          <span className="flex items-center gap-1 text-11 text-ds-muted">
-            <Icon name={no ? 'times-circle' : 'check-circle'} size="var(--fs-10, 10px)" className={no ? 'text-danger-text' : 'text-approved-text'} />
-            {who} decided · {when(m.at)}
-          </span>
-          <Pill tone={no ? 'no' : 'ok'} icon={no ? 'times' : oc.sent ? 'send' : 'check'}>
-            {txt}
-          </Pill>
-          {forWho === 'you' ? (
-            <span className={cx('text-center text-11 leading-4', no ? 'text-danger-text' : 'text-approved-text')}>
-              {no ? 'It was not uploaded, and it’s off your phone. Take a new photo.' : oc.sent ? 'Nothing to upload again: it is in your sent prescriptions.' : 'You can send it now.'}
-            </span>
-          ) : null}
-        </div>
-      );
-    }
-    if (oc) {
-      const p = [];
-      if (oc.sent) p.push(['ok', 'send', `${oc.sent} sent${forWho ? ` for ${forWho}` : ''}`]);
-      if (oc.ok) p.push(['ok', 'check', `${oc.ok} allowed`]);
-      if (oc.accept) p.push(['ok', 'check', oc.words || 'Accepted']);
-      if (oc.no) p.push(['no', 'times', `${oc.no} ${oc.no_word || 'not allowed'}`]);
-      if (oc.reject) p.push(['no', 'times', oc.words || 'Not accepted']);
-      const no = Boolean((oc.no || oc.reject) && !(oc.sent || oc.ok || oc.accept));
-      return (
-        <div className="flex max-w-[92%] flex-col items-center gap-1.5 self-center rounded-xl bg-surface px-3 py-2 ring-1 ring-line">
-          <span className="flex items-center gap-1 text-11 text-ds-muted">
-            <Icon name={no ? 'times-circle' : 'check-circle'} size="var(--fs-10, 10px)" className={no ? 'text-danger-text' : 'text-approved-text'} />
-            {who} decided · closed · {when(m.at)}
-          </span>
-          <span className="flex flex-wrap justify-center gap-1.5">
-            {(p.length ? p : [['mute', 'check', 'Checked']]).map((x) => (
-              <Pill key={x[2]} tone={x[0]} icon={x[1]}>
-                {x[2]}
-              </Pill>
-            ))}
-          </span>
-        </div>
-      );
-    }
-    const rest = tx.replace(/^Resolved\s*·?\s*/, '');
-    const k = /^Resolved/.test(tx) ? ['ok', 'check', `${who} resolved it${rest ? ` · ${rest}` : ''}`] : tx === 'Closed' ? ['mute', 'lock', `${who} closed it`] : tx === 'Reopened' ? ['info', 'refresh', `${who} reopened it`] : /^Sent for /.test(tx) ? ['ok', 'send', tx] : ['mute', 'clock', `${who}: ${tx}`];
-    return (
-      <p className="m-0 flex flex-wrap items-center justify-center gap-1.5 self-center px-2">
-        <Pill tone={k[0]} icon={k[1]}>
-          {k[2]}
-        </Pill>
-        <span className="text-[10px] tabular-nums text-ds-muted">{when(m.at)}</span>
-      </p>
-    );
-  }
-  const ai = m.kind === 'ai' || m.role === 'ai';
-  if (ai)
-    return (
-      <div className="flex flex-col gap-1 self-stretch rounded-xl border-l-[3px] border-l-warning bg-sunken px-3 py-2">
-        <span className="flex items-center gap-1 text-11 font-bold text-warning">
-          <Icon name="shield" size="var(--fs-10, 10px)" />
-          AI fingerprint
-          <span className="font-normal text-ds-muted"> · {when(m.at)}</span>
-        </span>
-        {m.text ? <p className="m-0 text-13 leading-5 text-body">{m.text}</p> : null}
-      </div>
-    );
-  const pics = [...(Array.isArray(m.files) ? m.files : []), ...(m.photo ? [m.photo] : [])];
-  return (
-    <div className={cx('flex max-w-[84%] flex-col gap-0.5', mine ? 'items-end self-end' : 'self-start')}>
-      {!mine ? <span className={cx('px-1 text-11', ai ? 'font-semibold text-warning' : 'text-ds-muted')}>{ai ? 'AI fingerprint' : m.name}</span> : null}
-      {pics.length ? (
-        <span className={cx('flex flex-wrap gap-1.5 py-0.5', mine ? 'justify-end' : '')}>
-          {pics.map((u) => (
-            <Thumb key={u} api={api} ticket={ticket} url={u} onZoom={onZoom} big />
+      {photos.length > 1 ? (
+        <div className={cx('grid gap-2.5', photos.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
+          {photos.map((x, i) => (
+            <CasePhoto key={x.job || x.record || i} api={api} ticket={t.name} x={x} onZoom={onZoom} />
           ))}
-        </span>
+        </div>
       ) : null}
-      {m.text ? (
-        <span className={cx('whitespace-pre-wrap px-3 py-2 text-14 leading-5', mine ? 'rounded-2xl rounded-br-md bg-brand-fill text-on-brand' : ai ? 'rounded-2xl rounded-tl-md bg-warning-wash text-heading' : 'rounded-2xl rounded-tl-md bg-sunken text-heading')}>{m.text}</span>
-      ) : null}
-      <span className="flex items-center gap-1 px-1 text-[10px] tabular-nums text-ds-muted">
-        {when(m.at)}
-        {receipt ? (
-          <span title={receipt.text} aria-label={receipt.text} className={cx('inline-flex items-center', receipt.seen ? 'text-brand-text' : '')}>
-            <Icon name={receipt.seen ? 'eye' : 'check'} size="10px" />
-          </span>
-        ) : null}
+    </section>
+  );
+}
+
+/* WHAT HAPPENED, one line down, as a delivery is followed: sent, seen, what was written, closed; what is still to come in grey. The
+   messages stand where they belong in it, so nothing (a time, who saw it) is said a second time */
+const firstOf = (v) => String(v || '').trim().split(' ')[0];
+function feedOf(t) {
+  const rep = t.role === 'rep';
+  const ask = askOf(t);
+  const done = isDone(t);
+  const key = (v) => String(v || '').slice(0, 16);
+  const ms = (t.messages || []).filter((m) => !(m.kind === 'event' && /^(In progress$|Waiting on employee$|Sent for )/.test(String(m.text || ''))));
+  const ends = (m) => m.kind === 'event' && Boolean(m.outcome || /^(Resolved|Closed)/.test(String(m.text || '')));
+  const isAi = (m) => m.kind === 'ai' || m.role === 'ai';
+  const out = [];
+  const first = ms[0] && ms[0].kind !== 'event' ? ms[0] : null;
+  out.push({ k: 'sent', at: t.created, m: first, mine: rep, label: first && isAi(first) ? 'Stopped by the AI' : 'Sent' }); /* (whose it is stands under the doctor) */
+  (first ? ms.slice(1) : ms).forEach((m) => {
+    if (ends(m)) {
+      const last = out[out.length - 1];
+      if (last.end) return; /* resolved, then closed: one step */
+      const o = m.outcome || {};
+      out.push({ k: m.id, end: true, at: m.at, bad: Boolean((o.no || o.reject) && !(o.sent || o.ok || o.accept)), label: `Closed${m.name ? ` by ${firstOf(m.name)}` : ''}` });
+    } else if (m.kind === 'event') out.push({ k: m.id, at: m.at, label: m.text === 'Reopened' ? `Reopened${m.name ? ` by ${firstOf(m.name)}` : ''}` : [firstOf(m.name), m.text].filter(Boolean).join(': ') });
+    else {
+      const mine = Boolean(t.me_user) && m.by === t.me_user;
+      out.push({ k: m.id, at: m.at, m, mine, by: m.name, asked: m === ask, label: isAi(m) ? 'The AI' : mine ? 'You' : m === ask ? `${m.name || 'Survey Center'} asked` : m.name || 'Survey Center' });
+    }
+  });
+  if (done && !out.some((x) => x.end)) out.push({ k: 'end', end: true, at: t.done_at, bad: outcomeNo(t), label: 'Closed' });
+  const seen = t.seen_at || t.seen_by;
+  if (seen) {
+    let i = 1;
+    while (i < out.length && !out[i].end && key(out[i].at) < key(t.seen_at)) i += 1;
+    /* who saw it and wrote at once: their message says it */
+    if (!(out[i]?.m && !out[i].mine && key(out[i].at) === key(t.seen_at) && firstOf(out[i].by) === firstOf(t.seen_by))) out.splice(i, 0, { k: 'seen', at: t.seen_at, label: `Seen${t.seen_by ? ` by ${t.seen_by}` : ''}` });
+  }
+  if (!done) {
+    const asks = t.status === 'Waiting on employee';
+    if (!seen && !asks && t.status !== 'In progress') out.push({ k: 'see', todo: true, label: 'Seen by Survey Center' });
+    out.push({ k: 'answer', todo: true, label: asks ? (rep ? 'Your reply' : `${firstOf(t.employee_name) || 'Their'}${t.employee_name ? '’s' : ''} reply`) : 'Answer' });
+  }
+  return out;
+}
+export function Feed({ api, t, onZoom }) {
+  const list = feedOf(t);
+  return (
+    <ol aria-label="What happened" className="m-0 flex list-none flex-col p-0">
+      {list.map((x, i) => {
+        const after = list[i + 1];
+        const ai = x.m && (x.m.kind === 'ai' || x.m.role === 'ai');
+        const text = x.m ? (ai ? shortAi(x.m.text) : x.asked ? '' : x.m.text) : '';
+        const pics = x.m ? [...(Array.isArray(x.m.files) ? x.m.files : []), ...(x.m.photo ? [x.m.photo] : [])] : [];
+        return (
+          <li key={x.k} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-3">
+            <span aria-hidden="true" className="flex flex-col items-center">
+              <i className={cx('mt-[5px] size-2.5 shrink-0 rounded-full', x.todo && 'border-2 border-line-strong bg-surface')} style={x.todo ? undefined : { background: x.bad ? TONES.red.fill : TONES.green.fill }} />
+              {after ? <i className={cx('-mb-[3px] mt-[2px] w-0.5 flex-1 rounded-full', after.todo && 'bg-line')} style={after.todo ? undefined : { background: 'color-mix(in srgb, #16a34a 35%, #fff)' }} /> : null}
+            </span>
+            <div className={cx('flex min-w-0 flex-col items-start gap-1.5', after ? (text || pics.length ? 'pb-4' : 'pb-3') : '')}>
+              <span className="flex w-full items-baseline justify-between gap-3 leading-5">
+                <span className={cx('min-w-0 text-13', x.todo ? 'text-ds-secondary' : 'font-semibold text-heading')}>{x.label}</span>
+                {x.at ? <span className="shrink-0 text-12 tabular-nums text-ds-secondary">{stampOf(x.at)}</span> : null}
+              </span>
+              {pics.length ? (
+                <span className="flex flex-wrap gap-1.5">
+                  {pics.map((u) => (
+                    <Thumb key={u} api={api} ticket={t.name} url={u} onZoom={onZoom} big />
+                  ))}
+                </span>
+              ) : null}
+              {text ? <span className={cx('max-w-full whitespace-pre-wrap rounded-xl px-3 py-2 text-14 leading-5 text-heading [overflow-wrap:anywhere]', x.mine && !ai ? 'bg-brand-tint' : 'bg-sunken')}>{text}</span> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+/* a photo as large as it can be */
+export function BigPhoto({ src, onClose, className }) {
+  return (
+    <button type="button" autoFocus onClick={onClose} aria-label="Close the photo" className={cx('grid cursor-zoom-out place-items-center border-0 bg-black/85 p-4', className)}>
+      <img src={src} alt="" className="max-h-full max-w-full rounded-xl" />
+      <span aria-hidden="true" className="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/95 text-[#0b1220]">
+        <Icon name="times" size="14px" />
       </span>
+    </button>
+  );
+}
+/* over everything; Escape shuts only this */
+function Zoom({ src, onClose }) {
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [onClose]);
+  return createPortal(<BigPhoto src={src} onClose={onClose} className="fixed inset-0 z-[2000]" />, document.body);
+}
+
+/* what this person can do with it: write, take a new photo (closed, not uploaded), reopen. slim: on the swipe card's bar (the quick words
+   from the first tap in the box) · onWrite: the box is tapped */
+export const canDo = (t, can, onPhoto) => Boolean(can.reply || can.reopen || (onPhoto && t.role === 'rep' && isDone(t) && outcomeNo(t) && t.photo));
+export function Actions({ api, t, can, busy, err, act, onPhoto = null, choose = false, onChoose, slim = false, onWrite }) {
+  const [text, setText] = useState('');
+  const [writing, setWriting] = useState(false);
+  const box = useGrow(text);
+  const att = useAttach(api);
+  const rep = t.role === 'rep';
+  const write = () => {
+    setWriting(true);
+    onWrite?.();
+  };
+  const retake = !can.reply && canDo(t, {}, onPhoto);
+  const send = async () => {
+    const v = text.trim();
+    if ((!v && !att.urls.length) || att.busy || busy) return;
+    if (await act({ action: 'reply', text: v, files: JSON.stringify(att.urls) })) {
+      setText('');
+      att.clear();
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {choose ? (
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Confirmed duplicate' })} className="h-10 flex-1 rounded-xl bg-success-wash text-13 font-semibold text-success">
+            It’s a duplicate
+          </button>
+          <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Not a duplicate' })} className="h-10 flex-1 rounded-xl bg-sunken text-13 font-semibold text-heading">
+            Not a duplicate
+          </button>
+          <button type="button" onClick={() => onChoose(false)} aria-label="Cancel" className="grid size-10 place-items-center rounded-xl text-ds-muted">
+            <Icon name="times" />
+          </button>
+        </div>
+      ) : can.reply ? (
+        <>
+          {att.list.length ? <AttachTiles att={att} small /> : null}
+          {rep && (!slim || writing) ? <TagRow tags={chatTags(t)} text={text} onText={setText} label="Tap to add" /> : null}
+          <div className="flex items-end gap-0.5 rounded-[24px] bg-sunken p-0.5 ring-1 ring-line transition-shadow focus-within:ring-brand-fill">
+            <label
+              title="Add a photo"
+              className={cx('grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ds-secondary transition-colors hover:text-heading focus-within:ring-2 focus-within:ring-brand-fill', att.full && 'pointer-events-none opacity-40')}
+            >
+              <Icon name="camera" size="var(--fs-18, 18px)" />
+              <PhotoInput att={att} label="Add a photo" />
+            </label>
+            <textarea
+              ref={box}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              onFocus={write}
+              onClick={write}
+              rows={1}
+              aria-label="Write a message"
+              placeholder="Message…"
+              className="min-h-[44px] flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2.5 text-16 leading-6 text-heading outline-none placeholder:text-ds-muted"
+            />
+            <button type="button" onClick={send} disabled={(!text.trim() && !att.urls.length) || busy || att.busy} aria-label="Send" className="m-0.5 grid size-10 shrink-0 place-items-center rounded-full bg-brand-fill text-on-brand transition-transform active:scale-95 disabled:bg-transparent disabled:text-ds-muted">
+              <Icon name="send" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center justify-end gap-2">
+          {retake ? (
+            <button type="button" onClick={onPhoto} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-brand-fill text-[15px] font-semibold text-on-brand outline-none transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-fill focus-visible:ring-offset-2 active:scale-[0.99] motion-reduce:transition-none">
+              <Icon name="camera" size="var(--fs-14, 14px)" />
+              {t.claim?.type === 'notfound' ? 'Open your photos' : 'Take a new photo'}
+            </button>
+          ) : null}
+          {can.reopen ? (
+            <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Open' })} className="h-9 rounded-full bg-sunken px-3.5 text-12 font-semibold text-heading outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
+              Reopen
+            </button>
+          ) : null}
+        </div>
+      )}
+      {err ? (
+        <p role="alert" className="m-0 text-12 text-danger-text">
+          {err}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-export function TicketChat({ api, name, onBack }) {
-  const [t, setT] = useState(null);
+/* on a phone nothing is drawn for scrolling; a short window on a computer has a thin bar, not the thick one */
+export const QUIET = '[scrollbar-color:var(--color-line-strong)_transparent] ![scrollbar-width:thin] max-md:![scrollbar-width:none] max-md:[&::-webkit-scrollbar]:!hidden';
+/* seed: what the list already knows, shown at once */
+export function TicketChat({ api, name, seed = null, onBack }) {
+  const [got, setT] = useState(null);
+  const t = got || seed;
   const [err, setErr] = useState('');
-  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [choose, setChoose] = useState(false); /* a duplicate: is it one or not */
   const [zoom, setZoom] = useState(null);
   const endRef = useRef(null);
-  const box = useGrow(text);
-  const att = useAttach(api);
   const load = useCallback(async () => {
     try {
       setT(await (api.ticketGet ? api.ticketGet(name) : api.tickets({ action: 'get', ticket: name })));
@@ -1394,9 +1488,12 @@ export function TicketChat({ api, name, onBack }) {
     const id = setInterval(load, 6000);
     return () => clearInterval(id);
   }, [load]);
-  const count = t?.messages?.length || 0;
+  const count = got?.messages?.length || 0;
+  /* it opens at its top, with the photo; a message that comes or goes out while it is open is brought into view */
+  const had = useRef(0);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
+    if (had.current && count > had.current) endRef.current?.scrollIntoView({ block: 'end' });
+    had.current = count;
   }, [count]);
 
   const act = async (body) => {
@@ -1413,175 +1510,58 @@ export function TicketChat({ api, name, onBack }) {
       setBusy(false);
     }
   };
-  const send = async () => {
-    const v = text.trim();
-    if ((!v && !att.urls.length) || att.busy || busy) return;
-    if (await act({ action: 'reply', text: v, files: JSON.stringify(att.urls) })) {
-      setText('');
-      att.clear();
-    }
-  };
   const resolve = () => (t?.kind === 'Duplicate photo' ? setChoose(true) : act({ action: 'status', status: 'Resolved', resolution: 'Resolved' }));
-  const can = t?.can || {};
+  const can = got?.can || {};
   const rep = t?.role === 'rep';
-  const [turn, tone0] = t ? turnOf(t) : ['', ''];
-  const tone = t && ['Closed', 'Resolved'].includes(t.status) && outcomeNo(t) ? 'text-danger-text' : tone0;
-  const dup = t?.kind === 'Duplicate photo' && t?.dup_photo && t.dup_photo !== t.photo;
+  const shut = useCallback(() => setZoom(null), []);
   return (
     <>
-      <Sheet.Header>
-        <div className="flex min-w-0 items-center gap-1.5">
-          {onBack ? (
-            <button type="button" onClick={onBack} aria-label="Back" className="-ml-1.5 grid size-10 shrink-0 place-items-center rounded-full text-heading outline-none hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
-              <Icon name="chevron-left" />
-            </button>
-          ) : null}
-          <div className="flex min-w-0 flex-col">
-            <Sheet.Title>{t ? t.subject : 'Issue'}</Sheet.Title>
-            <span className={cx('truncate text-12 font-medium', tone)}>
-              {turn}
-              {t && !rep && t.employee_name ? <span className="font-normal text-ds-muted"> · {t.employee_name}</span> : null}
-            </span>
-          </div>
+      <div className="ds-sheet__head !flex !items-center !gap-1 !border-b-0 !px-3 !pb-2 !pt-2">
+        {onBack ? (
+          <button type="button" onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-full text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
+            <Icon name="chevron-left" size="15px" />
+          </button>
+        ) : null}
+        <div className={cx('flex min-w-0 flex-1 flex-col', !onBack && 'pl-1')}>
+          <Sheet.Title className="!text-[17px] !font-bold !leading-6 [overflow-wrap:anywhere]" style={{ fontFamily: 'inherit' }}>
+            {t ? t.subject || t.doctor_name : 'Issue'}
+          </Sheet.Title>
+          {t && !rep && t.employee_name ? <span className="truncate text-13 leading-[18px] text-ds-secondary">{t.employee_name}</span> : null}
         </div>
-        <span className="flex shrink-0 items-center gap-1">
-          {can.resolve && !choose ? (
-            <button type="button" disabled={busy} onClick={resolve} className="h-9 rounded-full bg-success-wash px-3.5 text-12 font-semibold text-success outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
-              Resolve
-            </button>
-          ) : null}
-          <Sheet.Close />
-        </span>
-      </Sheet.Header>
-      <Sheet.Body>
+        {can.resolve && !choose ? (
+          <button type="button" disabled={busy} onClick={resolve} className="mr-1 h-9 shrink-0 rounded-full bg-success-wash px-3.5 text-12 font-semibold text-success outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
+            Resolve
+          </button>
+        ) : null}
+        <Sheet.Close className="!m-1 !size-8 bg-sunken !text-[12px] relative before:absolute before:-inset-1.5" />
+      </div>
+      <Sheet.Body className={cx('!pt-1', QUIET)}>
         {!t ? (
           err ? (
             <p className="m-0 rounded-xl bg-danger-wash p-3 text-13 text-danger-text">{err}</p>
           ) : (
             <div className="flex flex-col gap-3" aria-busy="true">
-              <span className="h-12 w-3/4 animate-pulse rounded-2xl bg-sunken" />
-              <span className="ml-auto h-10 w-1/2 animate-pulse rounded-2xl bg-sunken" />
+              <span className="h-20 animate-pulse rounded-2xl bg-sunken" />
+              <span className="h-5 w-1/2 animate-pulse rounded-full bg-sunken" />
+              <span className="h-5 w-2/3 animate-pulse rounded-full bg-sunken" />
             </div>
           )
         ) : (
-          <div role="log" aria-label="Messages" className="flex flex-col gap-2.5 pb-1">
-            {isCase(t) ? (
-              <CaseCard api={api} t={t} onZoom={setZoom} />
-            ) : t.claim?.photos?.length > 1 ? (
-              <div className="flex flex-col gap-1.5 pb-1">
-                <div className="flex flex-wrap gap-2.5">
-                  {t.claim.photos.map((x, i) => (
-                    <span key={x.job || x.record || i} className="flex flex-col items-center gap-1">
-                      <Thumb api={api} ticket={t.name} url={x.photo} label={x.sent ? 'Sent before' : x.ref ? 'The original' : i === 0 ? 'This photo' : `Copy ${i + 1}`} onZoom={setZoom} />
-                      {x.pick ? (
-                        <span className={cx('rounded-full px-1.5 text-[10px] font-semibold leading-4', x.pick === 'reject' ? 'bg-danger-wash text-danger-text' : 'bg-success-wash text-success')}>
-                          {x.pick === 'reject' ? 'Not uploaded' : x.pick === 'send' ? 'Uploaded for you' : 'Allowed'}
-                        </span>
-                      ) : null}
-                    </span>
-                  ))}
-                </div>
-                <span className="text-12 leading-4 text-ds-secondary">{[t.doctor_name, t.campaign_title].filter(Boolean).join(' · ')}</span>
-              </div>
-            ) : t.photo ? (
-              <div className="flex items-start gap-3 pb-1">
-                <Thumb api={api} ticket={t.name} url={t.photo} label={dup ? 'This one' : 'Photo'} onZoom={setZoom} />
-                {dup || (t.claim && t.dup_photo && t.dup_photo !== t.photo) ? <Thumb api={api} ticket={t.name} url={t.dup_photo} label={t.claim?.of_job ? 'The other photo' : 'Sent before'} onZoom={setZoom} /> : null}
-              </div>
-            ) : null}
-            {(() => {
-              /* 12 Dec 2026 (night · user: "seen, sent"): under your last message, Sent — or Seen by whom, when */
-              const ms = t.messages || [];
-              const mine = (m) => Boolean(t.me_user) && m.by === t.me_user;
-              let lastMine = -1;
-              ms.forEach((m, i) => {
-                if (mine(m) && m.kind !== 'event') lastMine = i;
-              });
-              const seen = t.role === 'rep' ? (t.seen_at ? { seen: 1, text: `Seen${t.seen_by ? ` by ${t.seen_by}` : ''} ${when(t.seen_at)}` } : { text: 'Sent' }) : null;
-              const forWho = t.role === 'rep' ? 'you' : String(t.employee_name || '').split(' ')[0];
-              /* 13 Dec 2026 · "Sent for …" is said by the decision card under it: not twice */
-              const card = isCase(t);
-              const skip = (m) => (card && (m.kind === 'ai' || m.role === 'ai')) || (m.kind === 'event' && /^Sent for /.test(String(m.text || ''))) || (card && m.kind === 'event' && (m.outcome || /^Resolved/.test(String(m.text || ''))));
-              return ms.map((m, i) => (skip(m) ? null : <Line key={m.id} api={api} ticket={t.name} m={m} mine={mine(m)} onZoom={setZoom} receipt={i === lastMine ? seen : null} forWho={forWho} />));
-            })()}
-            <StepLine t={t} />
-            <span ref={endRef} />
+          <div className="flex flex-col gap-3.5 pb-1">
+            <AnswerCard api={api} t={t} onZoom={setZoom} />
+            <div className="px-1">
+              <Feed api={api} t={t} onZoom={setZoom} />
+            </div>
+            <span ref={endRef} className="-mt-3.5" />
           </div>
         )}
       </Sheet.Body>
-      {t ? (
-        <Sheet.Footer>
-          <div className="flex flex-col gap-2">
-            {choose ? (
-              <div className="flex items-center gap-2">
-                <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Confirmed duplicate' })} className="h-10 flex-1 rounded-xl bg-success-wash text-13 font-semibold text-success">
-                  It’s a duplicate
-                </button>
-                <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Not a duplicate' })} className="h-10 flex-1 rounded-xl bg-sunken text-13 font-semibold text-heading">
-                  Not a duplicate
-                </button>
-                <button type="button" onClick={() => setChoose(false)} aria-label="Cancel" className="grid size-10 place-items-center rounded-xl text-ds-muted">
-                  <Icon name="times" />
-                </button>
-              </div>
-            ) : can.reply ? (
-              <>
-                {att.list.length ? <AttachTiles att={att} small /> : null}
-                {rep ? <TagRow tags={chatTags(t)} text={text} onText={setText} label="Tap to add" /> : null}
-                <div className="flex items-end gap-1.5">
-                  <label
-                    title="Add a photo"
-                    className={cx('grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ds-secondary transition-colors hover:bg-sunken hover:text-heading focus-within:ring-2 focus-within:ring-brand-fill', att.full && 'pointer-events-none opacity-40')}
-                  >
-                    <Icon name="camera" size="var(--fs-18, 18px)" />
-                    <PhotoInput att={att} label="Add a photo" />
-                  </label>
-                  <textarea
-                    ref={box}
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        send();
-                      }
-                    }}
-                    rows={1}
-                    aria-label="Write a message"
-                    placeholder="Message…"
-                    className="min-h-[44px] flex-1 resize-none overflow-hidden rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-16 leading-6 text-heading outline-none placeholder:text-ds-muted focus:border-brand-fill"
-                  />
-                  <button type="button" onClick={send} disabled={(!text.trim() && !att.urls.length) || busy || att.busy} aria-label="Send" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-fill text-on-brand transition-transform active:scale-95 disabled:bg-sunken disabled:text-ds-muted">
-                    <Icon name="send" />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center justify-between gap-2 text-13 text-ds-muted">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Icon name="lock" size="var(--fs-12, 12px)" className="shrink-0" />
-                  <span className="min-w-0">{t.resolution ? 'Resolved · this chat is closed' : 'This chat is closed'}</span>
-                </span>
-                {can.reopen ? (
-                  <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Open' })} className="h-9 rounded-full bg-sunken px-3.5 text-12 font-semibold text-heading outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
-                    Reopen
-                  </button>
-                ) : null}
-              </div>
-            )}
-            {err ? (
-              <p role="alert" className="m-0 text-12 text-danger-text">
-                {err}
-              </p>
-            ) : null}
-          </div>
+      {t && (choose || canDo(t, can) || err) ? (
+        <Sheet.Footer className="relative z-[1] !border-t-0 !bg-transparent !pt-1">{/* (the sheet is white already: over a white of its own Chrome drew a stray line above the button) */}
+          <Actions api={api} t={t} can={can} busy={busy} err={err} act={act} choose={choose} onChoose={setChoose} />
         </Sheet.Footer>
       ) : null}
-      {zoom ? (
-        <button type="button" onClick={() => setZoom(null)} aria-label="Close the photo" className="fixed inset-0 z-[2000] grid place-items-center bg-black/80 p-4">
-          <img src={zoom} alt="" className="max-h-full max-w-full rounded-xl" />
-        </button>
-      ) : null}
+      {zoom ? <Zoom src={zoom} onClose={shut} /> : null}
     </>
   );
 }

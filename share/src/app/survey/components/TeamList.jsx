@@ -4,9 +4,9 @@
  *     Board     at every step over a person: who has not submitted, who is in progress, by name, two in a row (a few people: a
  *               line each). On a phone one card with a sliding switch for the two; with room both at once; the one tapped
  *               at the foot of the side list (completed too). Over the names, how far those people are together. The names are to read; the first few, "See all" opens the rest
- *     Rx        the prescriptions, as the items of an order (Blinkit): a doctor once, then a row for each prescription with its
- *               own small photo, what is written on it and the quantity on green, as on the card it opens. Found is the rule, so
- *               only what is NOT is said. Only on a person's own page: they send them, so it is the last step. On a computer the
+ *     Rx        the prescriptions, as the items of an order (Blinkit): a doctor once, then a row for each prescription with the top
+ *               of its own photo, "Prescription 2", the day on it, and the quantity in the green box of the card it opens.
+ *               Found is the rule, so only what is NOT is said. Only on a person's own page: they send them, so it is the last step. On a computer the
  *               one tapped stays open beside the list */
 
 import { useState } from "react";
@@ -14,7 +14,7 @@ import { Icon, cx } from "@/design-system";
 import { WARN, dayOf, fullDate, hqName } from "../data/teamModel";
 import { usePhotos, useSeen } from "./TeamPhotos";
 import { Avatar, Count } from "./TeamSide";
-import { Bar, CARD, HEAD, PILL, Sum, TITLE } from "./TeamStat";
+import { Bar, CARD, HEAD, PILL, Slide, Sum, TITLE } from "./TeamStat";
 import { farOf, plural } from "./teamDrill";
 
 const REST = "color-mix(in srgb, var(--border-default) 75%, var(--surface-card))";
@@ -36,38 +36,39 @@ function Photo({ r, ph, className }) {
   );
 }
 const spokenRx = (x, { r, ph, i, n }) => `${r.name}${n > 1 ? `, prescription ${i + 1} of ${n}` : ""}, ${x.short} ${ph.found ? `found${ph.qty != null ? `, quantity ${ph.qty}` : ""}` : "not found"}. Open`;
-/* what is worth a look on one: no date on it, or another day than it was sent */
-function noteOf({ ph, r }) {
-  if (!ph.found) return null;
-  if (!ph.date) return "No date on it";
+/* the day written on it. Worth a look (amber): none, another year than it was sent in, or a day still to come */
+function dateOn({ ph, r }) {
+  if (!ph.date) return ["No date on it", true];
   const on = dayOf(ph.date);
-  return on === r.day ? null : `Dated ${fullDate(on, r.day) || ph.date}`;
+  const says = fullDate(on, r.day);
+  return says ? [`Dated ${says}`, / \d{4}$/.test(says) || on > r.day] : [`Dated ${ph.date}`, true];
 }
-/* one prescription, as an item of an order: its own photo, what is written on it, the quantity. A doctor with one prescription is
-   that one row, with their name on top */
-function Line({ x, v, on, name, when, pick, onOpen }) {
-  const { r, ph } = v;
-  const note = noteOf(v);
-  const text = ph.found ? ph.line || x.product : `No ${x.product} on it`;
+/* one prescription (16 Dec 2026, user: "I don't like how the prescriptions look in the list"; what is written is "random", "Once a
+   week" is no name): the top of its photo, large enough to tell one from another; its name, "Prescription 2"; the day on it; the
+   quantity in the same green box as on the card it opens, where the rest is. Two lines, the same on every row. A doctor with one
+   prescription is that one row, under their own name */
+function Line({ x, v, on, name, onOpen }) {
+  const { r, ph, i } = v;
+  const [dated, odd] = dateOn(v);
   return (
-    <button type="button" data-peek={v.key} aria-current={on ? "true" : undefined} onClick={() => onOpen(v)} aria-label={spokenRx(x, v)} className={cx("group/line flex w-full min-w-0 touch-manipulation items-center gap-2.5 rounded-xl p-1.5 @[330px]/rx:gap-3 text-left transition-colors duration-150", on ? "bg-brand-tint" : "hover:bg-sunken active:bg-brand-tint-weak", FOCUS)}>
-      <Photo r={r} ph={ph} className={cx("h-[48px] w-[40px] rounded-lg ring-1", on ? "ring-brand" : "ring-line")} />
-      <span className="flex min-w-0 flex-1 flex-col gap-px">
-        {name ? <b className="text-14 font-semibold leading-[19px] text-heading [overflow-wrap:anywhere]">{name}</b> : null}
-        <span className={cx("line-clamp-2 [overflow-wrap:anywhere] [text-wrap:balance]", name ? "text-13 leading-[17px]" : "text-13 font-medium leading-[18px] @[330px]/rx:text-14 @[330px]/rx:leading-[19px]", ph.found ? (name ? "text-ds-secondary" : "text-heading") : WARN)}>{text}</span>
-        {when || note ? (
-          <span className="flex flex-wrap gap-x-2 text-12 leading-4 text-ds-secondary">
-            {when ? <span>{r.sent}</span> : null}
-            {note ? <span className={cx("font-medium", WARN)}>{note}</span> : null}
-          </span>
-        ) : null}
-      </span>
-      {ph.found && ph.qty != null ? <span className={cx(PILL, "h-7 min-w-9 bg-[var(--team-done)] px-2 text-14 text-approved-text")}>{ph.qty}</span> : <span className={cx(PILL, "h-7 min-w-9 bg-[var(--team-plain)] px-2 text-14 text-ds-secondary")}>–</span>}
-      {pick ? null : (
-        <span className="-ml-1 hidden shrink-0 @[330px]/rx:inline-flex">
-          <Icon name="chevron-right" size="10px" style={{ color: "var(--ds-text-muted)" }} />
+    <button type="button" data-peek={v.key} aria-current={on ? "true" : undefined} onClick={() => onOpen(v)} aria-label={`${spokenRx(x, v).replace(/ Open$/, "")} ${dated}. Open`} className={cx("flex w-full min-w-0 touch-manipulation items-center gap-2 rounded-xl p-1.5 text-left transition-colors duration-150 @[270px]/rx:gap-2.5 @[330px]/rx:gap-3", on ? "bg-brand-tint" : "hover:bg-sunken active:bg-brand-tint-weak", FOCUS)}>
+      <Photo r={r} ph={ph} className={cx("h-[52px] w-[42px] rounded-lg ring-1 @[270px]/rx:w-[52px] @[330px]/rx:w-[70px]", on ? "ring-brand" : "ring-line")} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <b className="text-13 font-semibold leading-[19px] text-heading [overflow-wrap:anywhere] @[270px]/rx:text-14">{name || `Prescription ${i + 1}`}</b>
+        <span className="flex flex-wrap gap-x-2 text-12 leading-4 text-ds-secondary">
+          {ph.found ? null : <span className={cx("font-medium", WARN)}>{`No ${x.product} on it`}</span>}
+          <span className={cx("whitespace-nowrap", odd && cx("font-medium", WARN))}>{dated}</span>
+          {name ? <span className="whitespace-nowrap">Sent {r.sent}</span> : null}
         </span>
-      )}
+      </span>
+      {ph.found && ph.qty != null ? (
+        <span className="flex w-10 shrink-0 flex-col items-center rounded-xl bg-[var(--team-done)] py-1 text-approved-text @[270px]/rx:w-[58px]">
+          <b className="text-16 font-bold leading-5 tabular-nums">{ph.qty}</b>
+          <span className="text-11 leading-[14px]">
+            Q<span className="hidden @[270px]/rx:inline">uanti</span>ty
+          </span>
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -75,18 +76,17 @@ function Line({ x, v, on, name, when, pick, onOpen }) {
 function Doctor({ x, v, openKey, onOpen }) {
   const { r, items } = v;
   const one = items.length === 1;
-  const sameDay = items.every((it) => it.r.sent === r.sent);
   return (
     <section aria-label={r.name} className="border-t border-line-subtle px-2 py-1.5 first-of-type:border-t-0">
       {one ? null : (
-        <header className="flex items-baseline justify-between gap-2 px-1.5 pb-0.5 pt-1">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-2 px-1.5 pb-0.5 pt-1">
           <h4 className="m-0 min-w-0 text-14 font-bold leading-5 text-heading [overflow-wrap:anywhere]">{r.name}</h4>
-          {sameDay ? <span className="shrink-0 whitespace-nowrap text-12 leading-[18px] text-ds-secondary">{r.sent}</span> : null}
+          <span className="whitespace-nowrap text-12 leading-[18px] text-ds-secondary">Sent {r.sent}</span>
         </header>
       )}
       <div className={cx("grid", !one && "@[620px]/rx:grid-cols-2 @[620px]/rx:gap-x-3")}>
         {items.map((it) => (
-          <Line key={it.key} x={x} v={it} on={it.key === openKey} name={one ? r.name : ""} when={one || !sameDay} pick={openKey != null} onOpen={onOpen} />
+          <Line key={it.key} x={x} v={it} on={it.key === openKey} name={one ? r.name : ""} onOpen={onOpen} />
         ))}
       </div>
     </section>
@@ -95,9 +95,8 @@ function Doctor({ x, v, openKey, onOpen }) {
 function Rx({ x, list, openKey = null, onOpen }) {
   return (
     <section aria-label="Prescriptions" className={cx("@container/rx", CARD)}>
-      <header className={cx(HEAD, "justify-between")}>
+      <header className={HEAD}>
         <h3 className={TITLE}>Prescriptions</h3>
-        <span className="text-12 text-ds-secondary">Quantity</span>
       </header>
       {list.map((v) => (
         <Doctor key={v.r.id} x={x} v={v} openKey={openKey} onOpen={onOpen} />
@@ -195,17 +194,9 @@ export function Board({ d, both, asked, onAsk }) {
   const big = (at < 0 ? shown : main).every((v) => v.rows.length <= 3); /* a few people: a line each, larger */
   const sums = board.length > 1 && (x.kind !== "rx" || x.target > 0); /* one list only: the card on top says it */
   return (
-    <div data-board="" className={cx("shrink-0", both && shown.length > 1 ? "grid grid-cols-2 items-start gap-3" : "@container/board", !both && CARD)}>
+    <div data-board="" className={cx("shrink-0", both && shown.length > 1 ? "grid grid-cols-2 items-start gap-3" : "", !both && CARD)}>
       {tabs ? (
-        <div role="tablist" aria-label="Reps" className="relative m-1 grid grid-cols-2 rounded-xl bg-[var(--team-track)] p-1 @[230px]/board:m-1.5">
-          <i aria-hidden="true" className={cx("absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.14)] transition-transform duration-200 ease-out motion-reduce:transition-none")} style={{ transform: `translateX(${at * 100}%)` }} />
-          {main.map((v, i) => (
-            <button key={v.id} type="button" role="tab" data-tab-status={v.id} aria-selected={i === at} aria-controls={`reps-${v.id}`} onClick={() => onAsk(v.id)} className={cx("relative flex h-9 min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg text-11 font-semibold transition-colors duration-150 before:absolute before:-inset-y-1 before:inset-x-0 @[230px]/board:text-13 @[270px]/board:gap-1.5", i === at ? "text-heading" : "text-ds-secondary hover:text-heading", FOCUS)}>
-              <span className="whitespace-nowrap">{v.label}</span>
-              <Count v={v} n={v.rows.length} tight />
-            </button>
-          ))}
-        </div>
+        <Slide label="Reps" attr="data-tab-status" items={main.map((v) => ({ id: v.id, label: v.label, controls: `reps-${v.id}`, count: <Count v={v} n={v.rows.length} tight /> }))} at={at} onPick={onAsk} />
       ) : null}
       {shown.map((v) => (
         <section key={v.id} id={`reps-${v.id}`} aria-label={v.label} className={cx("@container/group min-w-0", both && CARD)}>

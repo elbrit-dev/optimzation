@@ -63,7 +63,7 @@ const LOOK = {
   dark: "bg-white/10 text-white",
   solid: "bg-sunken text-heading",
 };
-function Stepper({ at, n, look, onStep }) {
+export function Stepper({ at, n, look, onStep }) {
   const btn = "grid size-9 place-items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-35";
   return (
     <span className={cx("pointer-events-auto inline-flex h-9 shrink-0 items-center rounded-full", LOOK[look])}>
@@ -81,7 +81,7 @@ function Stepper({ at, n, look, onStep }) {
 }
 
 /* the photo takes all the room the words leave: here it IS what is looked at (and tapped, all but the foot) */
-function Photo({ grown, children }) {
+export function Photo({ grown, children }) {
   return (
     <div style={{ display: "contents", "--ph": "var(--peek-h, 700px)" }}>
       <div data-peek-photo="" className="flex grow flex-col [&>[data-peek-photo]]:grow" style={{ "--peek-h": grown ? "calc(var(--ph) + 112px)" : "var(--ph)" }}>

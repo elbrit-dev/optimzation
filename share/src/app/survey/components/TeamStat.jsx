@@ -49,6 +49,23 @@ export const Bar = ({ p, className }) => (
   </span>
 );
 
+/* two lists in one place: a sliding switch, the count of each beside its word. small: in the line of a title */
+export function Slide({ label, attr, items, at, onPick, small = false }) {
+  return (
+    <div className={small ? "shrink-0" : "@container/slide"}>
+      <div role="tablist" aria-label={label} className={cx("relative grid grid-cols-2 bg-[var(--team-track)]", small ? "w-[168px] rounded-[10px] p-0.5" : "m-1 rounded-xl p-1 @[230px]/slide:m-1.5")}>
+        <i aria-hidden="true" className={cx("absolute bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.14)] transition-transform duration-200 ease-out motion-reduce:transition-none", small ? "inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg" : "inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg")} style={{ transform: `translateX(${at * 100}%)` }} />
+        {items.map((v, i) => (
+          <button key={v.id} type="button" role="tab" {...{ [attr]: v.id }} aria-selected={i === at} aria-controls={v.controls} onClick={() => onPick(v.id)} className={cx("relative flex min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg font-semibold outline-none transition-colors duration-150 before:absolute before:inset-x-0 focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]", small ? "h-7 text-12 before:-inset-y-2" : "h-9 text-11 before:-inset-y-1 @[230px]/slide:text-13 @[270px]/slide:gap-1.5", i === at ? "text-heading" : "text-ds-secondary hover:text-heading")}>
+            <span className="whitespace-nowrap">{v.label}</span>
+            {v.count}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ---- the first half: sent against needed, as one sentence. A survey without a target: the reps who sent ---- */
 const B = ({ ink, children }) => <b className={cx("font-bold tabular-nums", ink || "text-heading")}>{typeof children === "number" ? children.toLocaleString("en-IN") : children}</b>;
 function factsOf(d) {

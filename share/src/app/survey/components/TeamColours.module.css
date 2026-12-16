@@ -43,4 +43,11 @@
   --team-none: #fee4e2;
   --team-plain: #eef2f6;
   --team-plain-ink: #344054;
+
+  /* the same colours by the app's other names (the issue's own sheet) */
+  --color-success: #16a34a;
+  --color-danger-fill: #d92d20;
+  --color-warning: #dc6803;
+  --color-brand-fill: #2563eb;
+  --color-line-strong: #c4cad4;
 }

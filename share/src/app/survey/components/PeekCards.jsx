@@ -23,7 +23,9 @@ const androidCloseWatcher = () =>
  * title(e) — the name in the pinned top line once zoomed in · hero(e) — the photo at the card's top (it can size itself
  * with var(--peek-h), the screen's height) · body(e) — the card's sections · bar(e) — the bottom bar · tools(e) — round
  * buttons, top right · z — its layer when opened from inside a sheet (10 Dec 2026): 'var(--z-sheet)', so it sits over the
- * sheet (opened after it) and a file viewer opened from the card sits over it */
+ * sheet (opened after it) and a file viewer opened from the card sits over it
+ * writing — something is written on the card (17 Dec 2026, an issue's message): true, it fills the screen; given at all (true or
+ * false), it keeps to the part of the screen over the phone's keyboard · onTop() — scrolled back to its top */
 
 const GLIDE = 'cubic-bezier(0.22, 1, 0.36, 1)'; /* open, move, snap back: quick, then a long soft landing */
 const SHUT = 'cubic-bezier(0.32, 0.72, 0, 1)'; /* back into the list: quick to start, landing softly on its row */
@@ -60,7 +62,7 @@ export const peekBtn = (look) =>
   );
 
 /* the room the app gives its screens: the scroll area around `frame`, minus the bottom nav over it */
-function useRoom(frame, on, whole = false) {
+function useRoom(frame, on, whole = false, seen = false) {
   const [box, setBox] = useState(null);
   useLayoutEffect(() => {
     if (!on) return undefined;
@@ -71,6 +73,7 @@ function useRoom(frame, on, whole = false) {
       area = area.parentElement;
     }
     if (whole || area === document.body || area === document.documentElement) area = null; /* over a sheet: the whole screen */
+    const vv = seen ? window.visualViewport : null;
     const fit = () => {
       const r = area ? area.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, bottom: window.innerHeight };
       let navTop = window.innerHeight;
@@ -79,8 +82,13 @@ function useRoom(frame, on, whole = false) {
         const nr = n.getBoundingClientRect();
         if (window.getComputedStyle(n).position === 'fixed' && nr.height > 0 && nr.height < 160 && Math.abs(nr.bottom - window.innerHeight) < 3) navTop = Math.min(navTop, nr.top);
       });
-      const top = Math.max(0, r.top);
-      const bottom = Math.min(r.bottom, navTop, window.innerHeight);
+      let top = Math.max(0, r.top);
+      let bottom = Math.min(r.bottom, navTop, window.innerHeight);
+      /* seen: only the part over a phone's keyboard (not while the page is pinched larger) */
+      if (vv && Math.abs(vv.scale - 1) < 0.02) {
+        top = Math.max(top, vv.offsetTop);
+        bottom = Math.min(bottom, vv.offsetTop + vv.height);
+      }
       setBox((b) => {
         const nb = { top, left: Math.max(0, r.left), w: Math.round(Math.min(r.width, window.innerWidth)), h: Math.round(bottom - top) };
         return b && b.top === nb.top && b.left === nb.left && b.w === nb.w && b.h === nb.h ? b : nb;
@@ -90,16 +98,20 @@ function useRoom(frame, on, whole = false) {
     const ro = typeof ResizeObserver !== 'undefined' && area ? new ResizeObserver(fit) : null;
     ro?.observe(area);
     window.addEventListener('resize', fit);
+    vv?.addEventListener('resize', fit);
+    vv?.addEventListener('scroll', fit);
     return () => {
       ro?.disconnect();
       window.removeEventListener('resize', fit);
+      vv?.removeEventListener('resize', fit);
+      vv?.removeEventListener('scroll', fit);
     };
-  }, [frame, on, whole]);
+  }, [frame, on, whole, seen]);
   return box;
 }
 
-export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep, z = null, closeRight = false }) {
-  const box = useRoom(frame, open, z != null);
+export function PeekCards({ open, frame, originOf, entries, index, onIndex, onClose, title, hero, body, bar, tools, overlay = null, onOverlayClose, full = false, onUnfull, onPhotoStep, z = null, closeRight = false, writing = null, onTop }) {
+  const box = useRoom(frame, open, z != null, writing != null);
   const roomW = box?.w || 390;
   const roomH = box?.h || 700;
   const wide = roomW > CARD_MAX + 120;
@@ -109,7 +121,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
   const oy = Math.round((roomH - h) / 2);
   const [zoom, setZoom] = useState(false);
   /* full: the card is shown full (no peeks) whatever its scroll — e.g. while its photo is open big */
-  const zoomed = zoom || Boolean(full);
+  const zoomed = zoom || Boolean(full) || Boolean(writing);
   const [closing, setClosing] = useState(false);
   const rootRef = useRef(null);
   const veilRef = useRef(null);
@@ -637,6 +649,7 @@ export function PeekCards({ open, frame, originOf, entries, index, onIndex, onCl
     else if (zoom && t <= 2) {
       setZoom(false);
       wheel.current.calm = Date.now();
+      onTop?.();
     }
   };
 

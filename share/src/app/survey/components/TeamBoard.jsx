@@ -17,8 +17,8 @@
  *     └──────────┴────────────────────────────────────────────┘         a person: their prescriptions, a row each
  *
  * A survey sent to the person looking (a BE; 16 Dec 2026) is their own page: no side list and no path, their name with "Take photos"
- * beside it, what they sent. The issues of the survey stand on every page (TeamIssues). The side list and the page each scroll on
- * their own. Every number is teamModel's. */
+ * beside it, what they sent. The issues of the survey are behind a small button beside the surveys, on every page (TeamIssues). The side list and
+ * the page each scroll on their own. Every number is teamModel's. */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, Popover, cx } from "@/design-system";
@@ -30,7 +30,7 @@ import C from "./TeamColours.module.css";
 import { TeamPane, TeamPeek } from "./TeamPeek";
 import { TeamSide, TeamTop } from "./TeamSide";
 import { Bar, Far, Kpis } from "./TeamStat";
-import { Bubble, HelpSheet, isDone, isMine, issueBubble, useTickets } from "./Tickets";
+import { Bubble, isDone, isMine, issueBubble, useTickets } from "./Tickets";
 import { farOf, spoken, useTeamDrill } from "./teamDrill";
 
 const ROW = 760; /* from here the side bar has names beside its circles */
@@ -137,7 +137,12 @@ function useSwipe(open, setOpen) {
 const issuesOf = (v, tickets, people = v.people) => (tickets?.items || []).filter((t) => t.campaign === v.campaign && (v.self ? isMine(t, tickets.me) : people.has(t.employee)));
 function SurveyTabs({ sid, onChange, tickets }) {
   const strip = useRef(null);
-  const bubbleOf = (v) => issueBubble(issuesOf(v, tickets), v.self ? {} : { team: true, own: v.own });
+  /* on the others only: the open one has its Issues button. Yours: what is new for you. A team's: how many are still open (Survey Center closes them, the number goes by itself) */
+  const bubbleOf = (v) => {
+    if (v.self) return issueBubble(issuesOf(v, tickets));
+    const n = issuesOf(v, tickets).filter((t) => !isDone(t)).length;
+    return n ? { n, tone: "open", label: `${n} open issue${n === 1 ? "" : "s"}` } : null;
+  };
   useEffect(() => {
     const box = strip.current;
     const el = box?.querySelector('[aria-selected="true"]');
@@ -182,7 +187,7 @@ function SurveyTabs({ sid, onChange, tickets }) {
           >
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className={cx("text-14 leading-5", on ? "font-bold text-brand-text" : "font-medium text-heading")}>{v.title}</span>
-              <Bubble b={bubbleOf(v)} className="shrink-0" />
+              {on ? null : <Bubble b={bubbleOf(v)} className="shrink-0" />}
             </span>
             <span className="whitespace-nowrap text-12 leading-4 text-ds-secondary">
               <b className="font-bold tabular-nums text-heading">{n}</b>
@@ -290,6 +295,11 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   const listRef = useRef(null);
   useStill();
   useFillRoom(rootRef);
+  /* what opens over the page stands outside its box: it takes the page's colours and font with it */
+  const [look, setLook] = useState({ className: C.primary });
+  useLayoutEffect(() => {
+    if (rootRef.current) setLook({ className: C.primary, style: { fontFamily: window.getComputedStyle(rootRef.current).fontFamily } });
+  }, []);
   const width = useWidth(rootRef);
   const row = width >= ROW;
   const [barOpen, setBarNow] = useState(() => {
@@ -345,12 +355,8 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   /* on a phone the way on from Completed is the foot: with the side list hidden, as it starts */
   const asked = ask?.sid === sid && lists.some((v) => v.id === ask.id) && (both || barOpen || main.some((v) => v.id === ask.id)) ? ask.id : null;
   const status = asked || (both && main.length > 1 ? null : main[0]?.id) || null;
-  /* the issues of the people in the place (or your own). With room the names stand first; on a phone the issues are one line over
-     them, so nobody has to look for it. A person without any: nothing to say */
-  const [chat, setChat] = useState(null); /* the issue that is open */
-  const raised = tickets ? issuesOf(x, tickets, new Set(d.scope)) : null;
-  const issues = raised && (raised.length || !d.rep || x.self) ? <Issues key={`${sid}|${x.self ? "you" : both}`} api={API} items={raised} rep={x.self} named={!d.rep} fold={!x.self && !both} few={both && !d.rep ? 3 : 2} hint={x.self && x.kind === "rx" ? "Report is on the photo" : ""} onOpen={(t) => setChat(t.name)} /> : null;
-  const issuesLast = both && !d.rep;
+  /* the issues of the people in the place (or your own), from a small button at the end of the surveys: no room on the page, always there */
+  const issues = <Issues key={sid} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} rep={x.self} named={!d.rep} look={look} onRead={ticketsAgain} onPhoto={toSurvey} />;
   /* at the foot: from a person, back at the people it counts; the same one again lets go */
   const onFoot = (id) => {
     if (d.rep) d.up(d.depth - 1);
@@ -367,45 +373,29 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
 
   return (
     <div ref={rootRef} className={cx("flex w-full flex-col overflow-hidden bg-page text-heading", C.primary)}>
-      <header className={cx("flex shrink-0 items-center border-b border-line bg-surface pt-1", row ? "pl-1.5 pr-3" : "pl-0.5")}>
+      <header className={cx("flex shrink-0 items-center border-b border-line bg-surface pt-1", row ? "pl-1.5" : "pl-0.5")}>
         <h1 className="sr-only">Survey · {x.title}</h1>
         <button type="button" onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 place-items-center rounded-full text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand">
           <Icon name="chevron-left" size="sm" />
         </button>
         <SurveyTabs sid={sid} onChange={change} tickets={tickets} />
         {SURVEYS.length > 6 ? <AllSurveys sid={sid} onChange={change} /> : null}
+        {issues}
       </header>
       <div className="shrink-0 border-b border-line bg-surface px-3">{d.own ? <OwnTop d={d} onSurvey={toSurvey} /> : <TeamTop d={d} width={width} open={barOpen} onToggle={() => setBarOpen(!barOpen)} />}</div>
       <div {...swipe} className={cx("grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", slides && "transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none")} style={{ gridTemplateColumns: `${d.own ? "" : `${barOpen ? barW : 0}px `}${beside ? "minmax(300px, 390px) " : ""}minmax(0, 1fr)` }}>
         {d.own ? null : <TeamSide d={d} row={row} open={barOpen} status={status} onStatus={onFoot} />}
         <div ref={listRef} data-page="" className={cx("flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain [scrollbar-width:thin]", row ? "p-3" : "p-2")}>
           <Kpis d={d} onSurvey={toSurvey} />
-          {issuesLast ? null : issues}
           {d.rep ? (
             <Uploads d={d} openKey={beside ? rows[at].key : null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
           ) : (
             <Board key={d.where} d={d} both={both} asked={asked} onAsk={(id) => setAsk({ sid, id })} />
           )}
-          {issuesLast ? issues : null}
         </div>
         {beside ? <TeamPane d={d} rows={rows} at={at} onPick={setPicked} onZoom={(key) => setOpenUp({ rep: d.rep, key })} /> : null}
       </div>
       <TeamPeek d={d} root={rootRef} open={openUp} onOpen={setOpenUp} />
-      <HelpSheet
-        open={Boolean(chat)}
-        start={chat}
-        onOpenChange={(o) => {
-          if (o) return;
-          setChat(null);
-          ticketsAgain(); /* read: no longer new */
-        }}
-        api={API}
-        campaign={x.campaign}
-        campaignTitle={x.title}
-        only={x.self ? "rep" : "manager"}
-        people={x.self ? null : x.people}
-        own={x.own}
-      />
     </div>
   );
 }

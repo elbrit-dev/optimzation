@@ -39,7 +39,7 @@ const OFF = "hover:bg-[color-mix(in_srgb,var(--border-default)_35%,transparent)]
 const NAME = "line-clamp-3 min-w-0 font-semibold text-heading";
 /* ---- how many, on the tint of the status: the same at the foot and over its list ---- */
 export const Count = ({ v, n, tight }) => (
-  <b className={cx(PILL, "h-5 text-12", !n ? "min-w-5 text-ds-muted" : tight ? "@[230px]/board:min-w-5 @[230px]/board:bg-[var(--wash)] @[230px]/board:px-1.5" : "min-w-5 bg-[var(--wash)] px-1.5")} style={n ? { "--wash": v.wash, color: v.fill } : undefined}>
+  <b className={cx(PILL, "h-5 text-12", !n ? "min-w-5 text-ds-muted" : tight ? "@[230px]/slide:min-w-5 @[230px]/slide:bg-[var(--wash)] @[230px]/slide:px-1.5" : "min-w-5 bg-[var(--wash)] px-1.5")} style={n ? { "--wash": v.wash, color: v.fill } : undefined}>
     {n}
   </b>
 );
