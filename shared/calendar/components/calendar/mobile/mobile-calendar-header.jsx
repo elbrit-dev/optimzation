@@ -1,7 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Menu, ListChecks, Eye, SlidersHorizontal, CircleCheckBig, RotateCw } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  Menu,
+  ListChecks,
+  Eye,
+  SlidersHorizontal,
+  CircleCheckBig,
+  RotateCw,
+} from "lucide-react";
 import { motion } from "framer-motion";
 import { slideFromLeft, transition } from "@calendar/components/calendar/animations";
 import { Button } from "@calendar/components/ui/button";
@@ -26,7 +33,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@calendar/components/ui/popover";
-import { UserSelect } from "@calendar/components/calendar/header/user-select";
+import {
+  PhoneViewerCard,
+  isCalendarUndoEvent,
+  useViewingSummary,
+  viewingTitle,
+} from "@calendar/components/calendar/header/user-select";
 import { toast } from "sonner";
 
 const MOBILE_LAYER_MAP = {
@@ -38,9 +50,6 @@ const MOBILE_LAYER_MAP = {
 
 export function MobileCalendarHeader() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  // Controlled so "Add calendar" can hand off to the scheduler sheet: the
-  // popover has to close first, or the sheet opens behind it.
-  const [viewerOpen, setViewerOpen] = useState(false);
   const {
     view,
     setView,
@@ -49,13 +58,51 @@ export function MobileCalendarHeader() {
     events, showOnlyApprovedLeaves, showOnlyTodoList, setShowOnlyTodoList, setSelectedStatuses,
     setShowOnlyApprovedLeaves,
     syncCalendar,
-    selectedUserId,
     enabledTagIds,
   } = useCalendar();
   const [isSyncing, setIsSyncing] = useState(false);
   const today = new Date();
   const todayDate = format(today, "d");
-  const selectedViewerCount = Array.isArray(selectedUserId) ? selectedUserId.length : 0;
+
+  /* WHOSE CALENDARS: the eye and its card (PhoneViewerCard), as in the
+     live app. The badge is how many people are on the calendar ("99+"
+     above 99), left off when it shows only you. */
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewing = useViewingSummary();
+  const viewingLabel = viewingTitle(viewing);
+  const eyeBadge =
+    viewing.onlyYou || viewing.count === 0
+      ? null
+      : viewing.count > 99
+      ? "99+"
+      : String(viewing.count);
+  // "+ Add calendar" was tapped: the Scheduler opens once the card has
+  // closed.
+  const schedulerNextRef = useRef(false);
+
+  const handleViewerOpenChange = (next, details) => {
+    // A tap on the calendar's Undo toast (after a bin or Clear filter)
+    // keeps the card open, so the person is seen coming back.
+    if (!next && isCalendarUndoEvent(details)) {
+      details?.cancel?.();
+      return;
+    }
+    if (next) schedulerNextRef.current = false;
+    setViewerOpen(next);
+  };
+
+  // Close the card first, then open the Scheduler (the two-mode list):
+  // the focus is back on the eye by then, and goes back there when the
+  // Scheduler closes.
+  const openSchedulerFromCard = () => {
+    schedulerNextRef.current = true;
+    setViewerOpen(false);
+  };
+  const handleViewerClosed = (open) => {
+    if (open || !schedulerNextRef.current) return;
+    schedulerNextRef.current = false;
+    setSidebarOpen(true);
+  };
 
   const handleTodayClick = () => {
     setSelectedDate(today);
@@ -122,7 +169,14 @@ export function MobileCalendarHeader() {
           (sync, whose calendars) as buttons. View switching and the agenda
           filters sit behind a single menu, so the row is a fixed width and
           nothing gets clipped by the calendar's overflow-hidden shell. */}
-      <header className="flex items-center gap-1 border-b px-2 py-1.5 md:hidden">
+      {/* Hidden from 769px, not from 768px (md): the calendar shows this
+          header up to and including 768px, so at exactly 768px (an iPad
+          held upright) there used to be no header at all. */}
+      {/* gap-0.5 (and Today's ml-0.5): the row has room to spare at
+          360 px, so the month ("Dec 26") is never cut. */}
+      <header
+        className="flex items-center gap-0.5 border-b px-2 py-1.5 min-[769px]:hidden"
+      >
         <Button
           variant="ghost"
           size="icon"
@@ -146,7 +200,7 @@ export function MobileCalendarHeader() {
         {/* TODAY */}
         <Button
           onClick={handleTodayClick}
-          className="mr-auto h-8 shrink-0 border px-2 text-sm"
+          className="ml-0.5 mr-auto h-8 shrink-0 border px-2 text-sm"
           variant="ghost"
         >
           {todayDate}
@@ -165,35 +219,46 @@ export function MobileCalendarHeader() {
           <RotateCw className={cn("h-5 w-5", isSyncing && "animate-spin")} />
         </Button>
 
-        <Popover open={viewerOpen} onOpenChange={setViewerOpen}>
+        {/* WHOSE CALENDARS: the eye (36 px, like the icons beside it) and
+            its card: who is on the calendar, a bin for each, Clear filter
+            and + Add calendar (which opens the Scheduler). The blue badge
+            sits over the eye's corner and takes no room in the row. */}
+        <Popover
+          open={viewerOpen}
+          onOpenChange={handleViewerOpenChange}
+          onOpenChangeComplete={handleViewerClosed}
+        >
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="relative size-9 shrink-0"
-              aria-label="Choose whose calendars to view"
-              title="Choose whose calendars to view"
+              // [&_svg]:size-5: the Button makes every icon 16 px; the eye
+              // is 20 px.
+              className="relative size-9 shrink-0 [&_svg]:size-5"
+              aria-label={viewingLabel}
+              title="Whose calendars you are viewing"
             >
-              <Eye className="h-5 w-5" />
-              {selectedViewerCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                  {selectedViewerCount}
+              <Eye />
+              {eyeBadge ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1465c2] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
+                >
+                  {eyeBadge}
                 </span>
-              )}
+              ) : null}
             </Button>
           </PopoverTrigger>
+          {/* Up to 360 px wide, 12 px clear of the screen's edges; 8 px
+              under the eye, its right edge in line with it. */}
           <PopoverContent
             align="end"
             side="bottom"
-            className="mr-2 w-[min(calc(100vw-1rem),24rem)] p-2"
+            sideOffset={8}
+            aria-label="Calendars you are viewing"
+            className="w-[min(360px,calc(100vw-24px))] rounded-[16px] border-[#e5e7eb] bg-white p-3 text-[#0f172a] shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)]"
           >
-            <UserSelect
-              mode="mobile-viewer"
-              onAddCalendar={() => {
-                setViewerOpen(false);
-                setSidebarOpen(true);
-              }}
-            />
+            <PhoneViewerCard onAddCalendar={openSchedulerFromCard} />
           </PopoverContent>
         </Popover>
 
@@ -276,6 +341,8 @@ export function MobileCalendarHeader() {
         </DropdownMenu>
       </header>
 
+      {/* The Scheduler: Agenda / Week / Month and whose calendars to view.
+          Opened by ☰ and by the eye card's + Add calendar. */}
       <CalendarSidebar
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}
