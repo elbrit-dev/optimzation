@@ -207,8 +207,9 @@ function BrandCard({ b, onOpen, extras }) {
       aria-label={`${b.brand}, ${STOCK_LABEL[st].toLowerCase()}`}
     >
       {/* Line 1: the variant on show's logo (ERP Item.image, else the initials)
-          with the stock on the right; the name, strip and area below it, so
-          the logo never squeezes the name. */}
+          with the stock on the right. Line 2: the name and strip, with the
+          area and variant count on the right, under the stock. Where a card is
+          too narrow for all of it the count goes first (the pills show it). */}
       <div className="pl-top">
         <div className="pl-top-row">
           <ProductMark name={active?.item_name} init={b.init} tone={b.tone} className="pl-av" />
@@ -577,8 +578,8 @@ export default function ProductList({ onOpen, className }) {
               <div className="pl-top">
                 <span className="pl-av pl-sk" />
                 <div className="pl-id">
-                  <span className="pl-sk" style={{ width: "55%", height: 14 }} />
-                  <span className="pl-sk" style={{ width: "80%", height: 10, marginTop: 8 }} />
+                  <span className="pl-sk" style={{ width: "42%", height: 14 }} />
+                  <span className="pl-sk" style={{ width: "24%", height: 14 }} />
                 </div>
               </div>
               <span className="pl-sk" style={{ width: "70%", height: 24 }} />
@@ -688,12 +689,13 @@ const CSS = `
 /* The logo on its own line: as large as the line allows, left, no box. */
 .pl-av.is-logo{flex:0 1 auto;display:flex;align-items:center;justify-content:flex-start;width:auto;min-width:0;max-width:min(180px,60%);height:40px;overflow:hidden;border-radius:0;background:none;box-shadow:none}
 .pl-av>img{display:block;flex:none;width:auto;max-width:100%;height:36px;object-fit:contain;object-position:left center;pointer-events:none}
-.pl-id{min-width:0;display:flex;flex-direction:column}
-.pl-nrow{display:flex;align-items:center;gap:7px;min-width:0}
+.pl-id{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pl-nrow{flex:0 1 auto;display:flex;align-items:center;gap:6px;min-width:0}
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
-.pl-meta{display:flex;align-items:center;gap:8px;min-width:0;margin:4px 0 0;font-size:11.5px;font-weight:500;color:var(--pl-mut);white-space:nowrap}
-.pl-type{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cbd3e9;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
+.pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+/* Gives way before the name does: the count wraps out of its one line, the area stays whole. */
+.pl-meta{flex:0 1000 auto;min-width:min-content;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;height:20px;margin:0;overflow:hidden;font-size:11.5px;font-weight:500;line-height:20px;color:var(--pl-mut);white-space:nowrap}
+.pl-type{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cbd3e9;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
 .pl-stock>span>i{width:6px;height:6px;border-radius:50%}
