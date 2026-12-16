@@ -730,13 +730,14 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       ) : null}
 
       {listOn && !edit && !cardRead && load.status === "ready" && !list.length ? (
-        <div className="dpk-fade" style={{ margin: dense ? "0 14px 8px" : "0 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "16px 14px", border: "1px dashed #d9dee8", borderRadius: 12, background: "#fff", textAlign: "center" }}>
+        // The whole empty card opens Add, like "+ Add" (the user, 2026-12-16).
+        <button type="button" onClick={openAdd} aria-label="Add clinic or hospital" className="dpk-fade dpk-press" style={{ margin: dense ? "0 14px 8px" : "0 20px", width: dense ? "calc(100% - 28px)" : "calc(100% - 40px)", boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: dense ? "12px 14px" : "16px 14px", border: "1px dashed #d9dee8", borderRadius: 12, background: "#fff", textAlign: "center", font: "inherit", cursor: "pointer" }}>
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: "#eef2ff", color: "#432dd7" }}>
             <Svg size={18}>{PIN_ICON}</Svg>
           </span>
           <span style={{ fontSize: 14.5, fontWeight: 700, color: "#1e2a5a" }}>No clinic or hospital yet</span>
           <span style={{ fontSize: 13, lineHeight: 1.4, color: "#6a7282" }}>Add the hospital or clinic where this doctor sits.</span>
-        </div>
+        </button>
       ) : null}
 
       {listOn && load.status === "ready" && list.length ? (
