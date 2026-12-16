@@ -1,23 +1,22 @@
 'use client';
 
-/* 11 Dec 2026 · SURVEYS ON HOME, and a BE's own analytics (ARTIFACT FIRST: the user checks the flow there).
+/* 11 Dec 2026 · SURVEYS ON HOME.
  *
  *   SurveyUpdates   the home card: every live survey's progress in the survey screen's own words — the counts, the due
- *                   date, one coloured bar and its legend (RX_BAR: sent, waiting, ready, need you…). A manager's tap
- *                   opens the team view (/survey/team); a BE's opens their analytics (/survey/mine).
- *   MySurveysPage   /survey/mine — a BE's surveys, one card each: what was sent, found or not, what is still on the
- *                   phone, the units, the days they sent, their doctors; Open survey › and Report on each.
- *   ProgressBlock   the counts + bar + legend both use (and the same look as the survey's own top card).
+ *                   date, one coloured bar and its legend (RX_BAR: sent, waiting, ready, need you…). A tap opens /survey/team,
+ *                   for everyone (16 Dec 2026, user: "I don't need mine, that should lead to team only"): a manager sees
+ *                   their people there, a BE their own surveys.
+ *   ProgressBlock   the counts + bar + legend (the same look as the survey's own top card).
  *
  * The BE's numbers are the survey's own: the photos on this phone (rxLoad) and the answers sent (survey_my_list),
  * counted by rxCounts as the survey screen counts them. A manager's come from survey_team, as the team view's. */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Router from 'next/router';
-import { Avatar, Card, Icon, ProgressRing, StatusPill, cx } from '@/design-system';
+import { Icon, cx } from '@/design-system';
 import { RX_BAR, rxCounts, rxLoad, rxSent } from '../data/rx';
 import { surveysFromMyList } from '../data/shape';
-import { Bubble, MyIssues, issueBubble, mineOnly, teamSide, useTickets } from './Tickets';
+import { Bubble, issueBubble, mineOnly, teamSide, useTickets } from './Tickets';
 
 const parse = (v) => {
   if (v && typeof v === 'object') return v;
@@ -28,7 +27,6 @@ const parse = (v) => {
   }
 };
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
-const isoDay = (s) => String(s || '').slice(0, 10);
 const daysTo = (iso) => (iso ? Math.round((new Date(`${String(iso).slice(0, 10)}T00:00:00`) - new Date(new Date().toDateString())) / 864e5) : null);
 const dueLabel = (iso) => (iso ? `Due ${new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : '');
 const live = (s) => daysTo(s.due_date) == null || daysTo(s.due_date) >= 0;
@@ -55,25 +53,16 @@ export function repSurveys(list) {
         const c = rxCounts(rxLoad(user, s.campaign), s.rows);
         let found = 0;
         let nf = 0;
-        let units = 0;
-        const byDay = {};
-        const docs = {};
         for (const x of rxSent(s.rows)) {
           if (!x.file) continue;
           if (x.file?.rx?.found === 0 || x.file?.rx?.found === false) nf += 1;
           else found += 1;
-          units += Number(x.file?.rx?.qty) || 0;
-          const d = isoDay(x.file?.rx?.at || x.row?.submitted_on);
-          if (d) byDay[d] = (byDay[d] || 0) + 1;
-          const dn = x.row?.subject?.label;
-          if (dn) docs[dn] = (docs[dn] || 0) + 1;
         }
-        return { s, kind: 'rx', rx, label: rx.label || rx.product, min: Number(rx.min) || 0, c, found, nf, unsent: c.ready + c.need + c.reading, units, byDay, docs };
+        return { s, kind: 'rx', rx, label: rx.label || rx.product, min: Number(rx.min) || 0, c, found, nf, unsent: c.ready + c.need + c.reading };
       }
       const rows = (s.rows || []).filter((r) => r.response);
       const done = rows.filter((r) => r.state === 'done' || r.submitted_on);
-      const todo = rows.filter((r) => !(r.state === 'done' || r.submitted_on));
-      return { s, kind: 'form', done: done.length, all: rows.length, next: todo.slice(0, 3).map((r) => r.subject?.label || r.title || 'Form') };
+      return { s, kind: 'form', done: done.length, all: rows.length };
     });
 }
 
@@ -201,9 +190,9 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     /* only the surveys on this card: a closed survey's issue would be a number with nowhere to go */
     const liveIds = new Set(state.items.map((x) => x.s?.campaign).filter(Boolean));
     const its = (tk?.items || []).filter((t) => liveIds.has(t.campaign));
-    return state.team ? issueBubble(teamSide(its, state.reps), { team: true, own: state.own }) : issueBubble(mineOnly(its));
+    return state.team ? issueBubble(teamSide(its, state.reps), { team: true, own: state.own }) : issueBubble(mineOnly(its, tk?.me));
   })();
-  const go = () => Router.push(state.team ? '/survey/team' : '/survey/mine');
+  const go = () => Router.push('/survey/team');
   /* 14 Dec 2026 (user: "a widget, beside Settle"): the home page's widget row -- the same eyebrow and card as Settle
      (12px caps over a white card, 520px wide on a big screen), the numbers in one line and a thin bar */
   if (variant === 'widget') {
@@ -307,201 +296,5 @@ function teamItem(s, detail) {
     done += list.filter((r) => r[3] === 'Submitted').length;
     all += list.length;
   }
-  return { s, kind: 'form', done, all, next: [] };
-}
-
-/* ---------------------------------------------------------------- /survey/mine — a BE's own dashboard
-   (11 Dec 2026, user: "similar to the current UI") — the team view's own pieces for one person: the survey tabs with
-   their rings, "Your dashboard", the number tiles, the doctors as rows, Open survey and the issue line as rows. */
-
-const tierOf = (d) => String(d || '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase().slice(0, 3) || 'BE';
-const STATE = { todo: ['Not started', 'danger'], part: ['Part-way', 'warning'], done: ['Done', 'success'] };
-function figures(it) {
-  if (it.kind === 'rx') {
-    const sent = it.found + it.nf;
-    const total = Math.max(it.min || 0, sent + it.unsent, 1);
-    const st = !sent ? 'todo' : it.min && sent >= it.min ? 'done' : 'part';
-    return { sent, total, p: Math.round((Math.min(sent, total) / total) * 100), st };
-  }
-  const total = Math.max(it.all, 1);
-  const st = !it.done ? 'todo' : it.done >= it.all ? 'done' : 'part';
-  return { sent: it.done, total, p: Math.round((it.done / total) * 100), st };
-}
-
-function Ring({ sent, total, size = 36, children }) {
-  return (
-    <ProgressRing segments={[{ value: sent, tone: 'success', label: 'In' }, { value: Math.max(0, total - sent), tone: 'danger', label: 'To come' }]} style={{ width: size, height: size }} aria-hidden="true">
-      {children}
-    </ProgressRing>
-  );
-}
-
-function Tile({ label, value, sub, tone }) {
-  return (
-    <span className="flex min-w-0 flex-col px-3 py-2">
-      <span className="truncate text-10 font-semibold uppercase tracking-wide text-ds-muted">{label}</span>
-      <span className={cx('text-[17px] font-bold leading-6 tabular-nums', tone || 'text-heading')}>{value}</span>
-      <span className="truncate text-10 text-ds-muted">{sub}</span>
-    </span>
-  );
-}
-
-export function MySurveysPage({ api, onBack, className }) {
-  const [list, setList] = useState(null);
-  const [err, setErr] = useState('');
-  const [sid, setSid] = useState('');
-  /* 13 Dec 2026: each survey's issue bubble (red: needs you · green: resolved, not read) */
-  const tkAll = useTickets(api, { every: 15000 }).data;
-  useEffect(() => {
-    let on = true;
-    api
-      .getMyList()
-      .then((r) => on && setList(r))
-      .catch((e) => on && setErr(e?.message || 'Could not load your surveys.'));
-    return () => {
-      on = false;
-    };
-  }, [api]);
-  const items = useMemo(() => (list ? repSurveys(list) : []), [list]);
-  const it = items.find((x) => x.s.campaign === sid) || items[0] || null;
-  const me = list?.me || {};
-  const f = it ? figures(it) : null;
-  const left = it ? daysTo(it.s.due_date) : null;
-  return (
-    <section className={cx('@container/sv flex w-full flex-col', 'h-full min-h-0 overflow-y-auto overscroll-contain', className)}>
-      <div className="flex flex-col gap-2.5 px-3 pt-2.5">
-        <h1 className="m-0 flex items-center gap-2 text-[20px] font-semibold leading-7 text-heading">
-          <button type="button" aria-label="Back" onClick={onBack} className="grid size-10 place-items-center rounded-full outline-none hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
-            <Icon name="chevron-left" size="var(--fs-14)" />
-          </button>
-          Survey
-        </h1>
-        {items.length ? (
-          <div role="tablist" aria-label="Surveys" className="-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 pt-2 [scrollbar-width:none]">
-            {items.map((x) => {
-              const g = figures(x);
-              const on = x === it;
-              const d = daysTo(x.s.due_date);
-              return (
-                <button
-                  key={x.s.campaign}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setSid(x.s.campaign)}
-                  className={cx(
-                    'relative flex w-[220px] shrink-0 snap-start items-center gap-2.5 rounded-xl border bg-surface px-2.5 py-2 text-left outline-none transition-[border-color,box-shadow,background-color] duration-200 focus-visible:ring-2 focus-visible:ring-brand-fill',
-                    on ? 'border-brand-fill bg-brand-tint-weak shadow-[0_6px_18px_-12px_rgba(37,99,235,0.7)]' : 'border-line hover:border-line-strong hover:bg-sunken',
-                  )}
-                >
-                  <Ring sent={g.sent} total={g.total}>
-                    <Icon name={x.kind === 'rx' ? 'camera' : 'list'} size="var(--fs-10)" className={on ? 'text-brand-text' : 'text-ds-secondary'} />
-                  </Ring>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className={cx('line-clamp-2 text-13 font-semibold leading-tight', on ? 'text-brand-text' : 'text-heading')}>{x.s.title}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-10 text-ds-muted">
-                      <span className={cx('size-1.5 shrink-0 rounded-full', d != null && d <= 3 ? 'bg-warning-text' : 'bg-approved-text')} />
-                      <span className="truncate">{d == null ? 'No due date' : d === 0 ? 'Due today' : `${d} days left · ${dueLabel(x.s.due_date).replace('Due ', '')}`}</span>
-                    </span>
-                  </span>
-                  <span className={cx('shrink-0 text-14 font-bold tabular-nums', on ? 'text-brand-text' : 'text-heading')}>{g.p}%</span>
-                  <Bubble b={issueBubble(mineOnly(tkAll?.items).filter((t) => t.campaign === x.s.campaign))} className="absolute -right-1.5 -top-1.5" />
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex flex-col gap-3 px-3 pb-24 pt-4">
-        {err ? <p className="m-0 rounded-xl bg-danger-wash p-3 text-13 text-danger-text">{err}</p> : null}
-        {!list && !err ? (
-          <div className="flex flex-col gap-3" aria-busy="true">
-            <span className="h-14 animate-pulse rounded-2xl bg-sunken" />
-            <span className="h-40 animate-pulse rounded-2xl bg-sunken" />
-          </div>
-        ) : null}
-        {list && !items.length ? <p className="m-0 rounded-2xl border border-dashed border-line-strong p-6 text-center text-13 text-ds-secondary">No live surveys right now.</p> : null}
-        {/* 12 Dec 2026 (night · user): your issues live HERE only — numbers, then each one Sent → Seen → Resolved */}
-        {it ? <MyIssues api={api} campaign={it.s.campaign} title={it.s.title} /> : null}
-        {it ? (
-          <section className="flex flex-col gap-2.5" aria-label="Your dashboard">
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={me.full_name || 'Me'} size="md" aria-hidden="true" />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-10 font-semibold uppercase tracking-wide text-brand-text">Your dashboard</span>
-                <span className="flex min-w-0 items-center gap-2">
-                  <h2 className="m-0 truncate text-[17px] font-semibold leading-6 text-heading">{me.full_name || 'You'}</h2>
-                  <span className="shrink-0 rounded-chip bg-surface px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-ds-secondary ring-1 ring-line">{tierOf(me.designation)}</span>
-                </span>
-                <span className="truncate text-11 text-ds-muted">
-                  {it.kind === 'rx' ? `${fmt(it.c.photos)} ${plural(it.c.photos, 'prescription')} · ${fmt(it.c.doctors)} ${plural(it.c.doctors, 'doctor')}` : `${fmt(it.all)} ${plural(it.all, 'form')}`}
-                  {left != null ? ` · ${left === 0 ? 'due today' : `${left} days left`}` : ''}
-                </span>
-              </span>
-              <StatusPill status={STATE[f.st][1]}>{STATE[f.st][0]}</StatusPill>
-            </div>
-
-            <Card className="flex flex-col !p-0 shadow-[0_10px_28px_-18px_rgba(37,99,235,0.45)] ring-1 ring-brand-fill/25">
-              <div className="flex items-center gap-3 border-b border-line-subtle px-3 py-2.5">
-                <Ring sent={f.sent} total={f.total} size={44}>
-                  <span className="text-11 font-bold tabular-nums text-heading">{f.p}%</span>
-                </Ring>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-10 font-semibold uppercase tracking-wide text-ds-muted">{it.kind === 'rx' ? 'Sent' : 'Done'}</span>
-                  <span className="text-[17px] font-bold leading-6 tabular-nums text-heading">
-                    {fmt(f.sent)}
-                    {it.kind === 'rx' && !it.min ? '' : <span className="text-13 font-semibold text-ds-muted"> of {fmt(it.kind === 'rx' ? it.min : it.all)}</span>}
-                  </span>
-                  <span className="truncate text-10 text-ds-muted">{it.kind === 'rx' ? (it.min ? `target ${it.min} · ${Math.max(0, it.min - f.sent)} to go` : 'prescriptions sent') : `${fmt(it.all - it.done)} still to fill`}</span>
-                </span>
-              </div>
-              {it.kind === 'rx' ? (
-                <div className="grid grid-cols-2 divide-x divide-y divide-line-subtle">
-                  <Tile label="Total" value={fmt(it.units)} sub={it.label} />
-                  <Tile label="Found on" value={f.sent ? `${Math.round((it.found / f.sent) * 100)}%` : '—'} sub={`${it.found} of ${f.sent} photos`} tone={f.sent && it.found === f.sent ? 'text-approved-text' : undefined} />
-                  <Tile label="Not sent" value={fmt(it.unsent)} sub="on this phone" tone={it.unsent ? 'text-warning-text' : undefined} />
-                  <Tile label="Last in" value={Object.keys(it.byDay).sort().pop() ? new Date(`${Object.keys(it.byDay).sort().pop()}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'} sub={Object.keys(it.byDay).length ? 'latest photo' : 'nothing yet'} />
-                </div>
-              ) : null}
-              {it.kind === 'rx' && Object.keys(it.docs).length ? (
-                <ul aria-label="Your doctors" className="m-0 flex list-none flex-col border-t border-line-subtle p-0">
-                  {Object.entries(it.docs)
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 5)
-                    .map(([d, n]) => (
-                      <li key={d} className="flex items-center gap-2.5 border-b border-line-subtle px-3 py-2 last:border-b-0">
-                        <Avatar name={d.replace(/^Dr\.?\s*/i, '')} size="sm" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate text-13 font-medium text-heading">{d}</span>
-                        <span className="text-13 font-bold tabular-nums text-heading">{n}</span>
-                      </li>
-                    ))}
-                </ul>
-              ) : null}
-              {it.kind !== 'rx' && it.next.length ? (
-                <ul aria-label="Still to fill" className="m-0 flex list-none flex-col p-0">
-                  {it.next.map((d) => (
-                    <li key={d} className="flex items-center gap-2.5 border-b border-line-subtle px-3 py-2 last:border-b-0">
-                      <Avatar name={d.replace(/^Dr\.?\s*/i, '')} size="sm" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate text-13 font-medium text-heading">{d}</span>
-                      <StatusPill status="danger">Not started</StatusPill>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="flex flex-col border-t border-line-subtle">
-                <button type="button" onClick={() => Router.push(`/survey/${encodeURIComponent(it.s.campaign)}`)} className="flex items-center justify-between gap-2 px-3 py-3 text-left text-14 font-semibold text-brand-text hover:bg-sunken">
-                  <span className="flex items-center gap-2">
-                    <Icon name={it.kind === 'rx' ? 'camera' : 'pencil'} size="var(--fs-14)" />
-                    {it.kind === 'rx' ? 'Open the survey · take photos' : 'Open the survey · fill the forms'}
-                  </span>
-                  <Icon name="chevron-right" size="var(--fs-12, 12px)" />
-                </button>
-              </div>
-            </Card>
-          </section>
-        ) : null}
-      </div>
-    </section>
-  );
+  return { s, kind: 'form', done, all };
 }

@@ -20,7 +20,7 @@
  *
  * How far the reps are is under it, by name (TeamList), and counted at the foot of the side list. */
 
-import { ProgressRing, cx } from "@/design-system";
+import { Icon, ProgressRing, cx } from "@/design-system";
 import { WARN } from "../data/teamModel";
 import { farOf, plural } from "./teamDrill";
 
@@ -64,7 +64,7 @@ function factsOf(d) {
   let line;
   if (x.left < 0) line = left ? <><B ink="text-danger-text">{left}</B> {rx ? "not sent" : "not done"}, closed {x.due}</> : <>Closed {x.due}</>;
   else if (left) line = x.left == null ? <><B>{left}</B> {needed}</> : x.left ? <><B>{left}</B> {needed} <span className="whitespace-nowrap">in <B ink={late}>{x.left}</B> {days}</span></> : <><B>{left}</B> {needed}, <B ink={WARN}>last day today</B></>;
-  else line = <>{of == null ? null : <b className="font-bold text-approved-text">Target reached</b>}{x.left ? <>{of == null ? "" : ", "}<B ink={late}>{x.left}</B> {days} left</> : null}</>;
+  else line = <>{of == null ? null : <b className="font-bold text-approved-text">{rx ? "Target reached" : "All done"}</b>}{x.left ? <>{of == null ? "" : ", "}<B ink={late}>{x.left}</B> {days} left</> : null}</>;
   return {
     n,
     of,
@@ -112,8 +112,18 @@ export function Sum({ x, s }) {
   );
 }
 
+/* what is waiting for YOU in a survey sent to you: a line each, a tap opens the survey */
+function Waiting({ d, onSurvey }) {
+  const { x, s } = d;
+  return [s.waiting ? `${plural(s.waiting, "photo")} on your phone, not sent yet` : "", x.back ? `${x.back} sent back to you` : ""].filter(Boolean).map((say) => (
+    <button key={say} type="button" onClick={onSurvey} className={cx("flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 border-t border-line px-3.5 text-left text-12 font-semibold leading-4 outline-none transition-colors hover:bg-sunken focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]", WARN)}>
+      {say}
+      <Icon name="chevron-right" size="10px" className="shrink-0" />
+    </button>
+  ));
+}
 /* everyone in the place (or the one person): the same whatever list is open under it */
-export function Kpis({ d }) {
+export function Kpis({ d, onSurvey = null }) {
   const { x, s, rep } = d;
   const { n, of, line, title, how } = factsOf(d);
   const extra = rep ? 0 : Math.max(0, s.pres - s.sent) * (x.target ? 1 : 0); /* sent over their own target: not in the ring */
@@ -121,7 +131,7 @@ export function Kpis({ d }) {
     <section aria-label="KPIs" className={cx("@container/kpi", CARD)}>
       <div className="flex flex-col @[620px]/kpi:flex-row">
         <div className="flex min-w-0 flex-1 flex-col items-center gap-x-4 gap-y-1.5 px-3.5 py-3 @[200px]/kpi:flex-row">
-          <ProgressRing segments={[{ key: "in", value: of == null ? 1 : Math.min(n, of), color: SENT }, { key: "rest", value: of == null ? 0 : Math.max(0, of - n), color: REST }]} label={`${title}: ${n}${of == null ? "" : ` of ${of}`}`} className="shrink-0 [--ds-ring-size:64px] @[250px]/kpi:[--ds-ring-size:84px]">
+          <ProgressRing segments={[{ key: "in", value: of == null ? (n ? 1 : 0) : Math.min(n, of), color: SENT }, { key: "rest", value: of == null ? (n ? 0 : 1) : Math.max(0, of - n), color: REST }]} label={`${title}: ${n}${of == null ? "" : ` of ${of}`}`} className="shrink-0 [--ds-ring-size:64px] @[250px]/kpi:[--ds-ring-size:84px]">
             <span className="flex flex-col items-center leading-none">
               <b className={cx("text-16 font-bold leading-5 tabular-nums text-heading", String(n).length < 4 && "@[250px]/kpi:text-[22px] @[250px]/kpi:leading-[26px]")}>{n.toLocaleString("en-IN")}</b>
               {of == null ? null : <span className="text-11 font-medium leading-[13px] tabular-nums text-ds-secondary @[250px]/kpi:text-12">of {of.toLocaleString("en-IN")}</span>}
@@ -151,7 +161,8 @@ export function Kpis({ d }) {
         ) : null}
       </div>
       {/* a person's: photos taken that never left the phone */}
-      {rep && s.waiting ? <p className={cx("m-0 border-t border-line px-3.5 py-1.5 text-12 font-semibold leading-4", WARN)}>{`${plural(s.waiting, "photo")} on ${d.own ? "your" : "their"} phone, not sent yet`}</p> : null}
+      {onSurvey ? <Waiting d={d} onSurvey={onSurvey} /> : null}
+      {rep && s.waiting && !onSurvey ? <p className={cx("m-0 border-t border-line px-3.5 py-1.5 text-12 font-semibold leading-4", WARN)}>{`${plural(s.waiting, "photo")} on ${d.own ? "your" : "their"} phone, not sent yet`}</p> : null}
     </section>
   );
 }

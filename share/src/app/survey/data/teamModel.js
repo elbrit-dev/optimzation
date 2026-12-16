@@ -188,6 +188,10 @@ export function setModel(list, teams, deps = {}) {
       !rx && Object.values(rowsBy).some((rs) => rs.some((r) => r.photos));
     return {
       id: sv.campaign,
+      /* 16 Dec 2026 · self: sent to the person looking, so they can open it here (data/ownSurveys.js) */
+      campaign: sv.of || sv.campaign,
+      self: Boolean(sv.self),
+      back: sv.back || 0,
       /* 15 Dec 2026 · "your team" only when every rep on it is under you; else it is the survey's own progress */
       own: sv.mine == null || sv.mine >= (sv.reps || 0),
       people: new Set(TREES[sv.campaign].reps.map((m) => m.id)),

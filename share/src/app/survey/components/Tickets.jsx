@@ -123,158 +123,36 @@ function useGrow(value) {
   return ref;
 }
 
-/* ---------------------------------------------------------------- the team view: the issues as numbers only
-   12 Dec 2026 (user: "in the survey team view remove Report — I need only the stats there, the current status of the
-   tickets"). The issues of your team in this survey: with Survey Center, waiting on the rep, stopped by the AI, done.
-   Numbers only: nothing to tap, no Report (Report is where a problem happens: a flagged photo, a photo that won't go). */
 /* 15 Dec 2026 · the reps' issues, seen from above: their manager's, and head office's (the server calls Survey Center's
    people 'center' — they were left out, so the CEO always read "None in this survey"). people: only these reps */
 export const teamSide = (items, people) => (items || []).filter((t) => (t.role === 'manager' || t.role === 'center') && (!people || people.has(t.employee)));
-export function IssueStats({ api, campaign, title = '', people = null, own = true, className }) {
-  const head = own ? "Your team's issues" : 'Issues';
-  const { data, loading, reload } = useTickets(api, { campaign, every: 30000 });
-  const [open, setOpen] = useState(false);
-  /* 13 Dec 2026 (review): the team's issues only, and they open (the numbers alone led nowhere) */
-  const items = teamSide(data?.items, people);
-  const n = { center: 0, rep: 0, done: 0, ai: 0 };
-  items.forEach((t) => {
-    if (isDone(t)) n.done += 1;
-    else if (t.status === 'Waiting on employee') n.rep += 1;
-    else n.center += 1;
-    if (t.source === 'AI fingerprint') n.ai += 1;
-  });
-  const stats = [
-    { n: n.center, label: 'With Survey Center', dot: 'bg-brand-fill' },
-    { n: n.rep, label: 'Waiting on the rep', dot: 'bg-[#d97706]' },
-    { n: n.done, label: 'Resolved', dot: 'bg-approved-text' },
-  ];
-  const total = items.length;
-  const b = issueBubble(items, { team: true, own });
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => total && setOpen(true)}
-        disabled={!total}
-        aria-label={`${head} in this survey: ${total ? stats.map((x) => `${x.n} ${x.label}`).join(', ') : 'none'}${b ? `. ${b.label}` : ''}`}
-        className={cx('relative flex w-full flex-col gap-2 rounded-2xl bg-surface px-3 py-2.5 text-left outline-none ring-1 ring-line transition-colors enabled:hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill', className)}
-      >
-        <Bubble b={b} className="absolute -right-1.5 -top-1.5" />
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-13 font-semibold text-heading">
-            <span className="grid size-6 place-items-center rounded-lg bg-brand-tint text-brand-text">
-              <Icon name="comments" size="var(--fs-12, 12px)" />
-            </span>
-            {head}
-          </span>
-          <span className="flex items-center gap-1 text-11 text-ds-muted">
-            {loading && !data ? 'Loading…' : total ? `${total} in this survey` : 'None in this survey'}
-            {total ? <Icon name="chevron-right" size="var(--fs-10, 10px)" /> : null}
-          </span>
-        </span>
-        {total ? (
-          <>
-            <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-sunken" aria-hidden="true">
-              {stats.map((x) => (x.n ? <span key={x.label} className={x.dot} style={{ width: `${(x.n / total) * 100}%` }} /> : null))}
-            </span>
-            <span className="grid w-full grid-cols-3 gap-1" aria-hidden="true">
-              {stats.map((x) => (
-                <span key={x.label} className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-[17px] font-bold leading-6 tabular-nums text-heading">{x.n}</span>
-                  <span className="flex min-w-0 items-center gap-1 text-[10px] leading-3 text-ds-muted">
-                    <span className={cx('size-1.5 shrink-0 rounded-full', x.dot)} />
-                    <span className="min-w-0">{x.label}</span>
-                  </span>
-                </span>
-              ))}
-            </span>
-            {n.ai ? <span className="text-[10.5px] leading-4 text-ds-muted">{n.ai} of them raised by the AI (a photo it stopped)</span> : null}
-          </>
-        ) : null}
-      </button>
-      <HelpSheet
-        open={open}
-        onOpenChange={(o) => {
-          setOpen(o);
-          if (!o) reload();
-        }}
-        api={api}
-        campaign={campaign}
-        campaignTitle={title}
-        only="manager"
-        people={people}
-        own={own}
-      />
-    </>
-  );
-}
-
-/* ---------------------------------------------------------------- the rep's dashboard: your issues, all of them
-   12 Dec 2026 (night · user: "the issues inside the survey I need in the team view for them — only there, not in the
-   survey where they answer. The stats, every update only there: seen, sent, resolved"). Numbers on top (sent · seen ·
-   needs you · resolved), then each issue with its steps: Sent → Seen (who, when) → Resolved (what was decided). Tap
-   one: its chat. Nothing at all when you've never had an issue. */
+/* 16 Dec 2026 (user: "they don't know where to see the progress; once it's uploaded or rejected they don't know") · the issues
+   with how far each one is stand on the survey's page (TeamIssues.jsx): the rep's own, or those of a manager's people */
 const isDone = (t) => ['Closed', 'Resolved'].includes(t.status);
 const issueStage = (t) => (isDone(t) ? (t.unread && outcomeNo(t) ? 'you' : 'done') : needsMe(t) ? 'you' : t.seen_at ? 'seen' : 'sent');
-/* only your own issues (a manager's list also has the team's; Survey Center's has everyone's) */
-const mineOnly = (items) => (items || []).filter((t) => t.role === 'rep');
-export function MyIssues({ api, campaign, title, className }) {
-  const [open, setOpen] = useState(false);
-  const [startAt, setStartAt] = useState(null);
-  const { data, reload } = useTickets(api, { campaign });
-  const items = mineOnly(data?.items);
-  const sheet = (
-    <HelpSheet
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) reload();
-      }}
-      api={api}
-      campaign={campaign}
-      campaignTitle={title}
-      start={startAt}
-      only="rep"
-    />
-  );
-  if (!items.length) return open ? sheet : null;
-  const n = countStages(items);
-  /* 13 Dec 2026 (user: "a simple button — keep only the current status / progress; when I press it, it shows the issues;
-     I should mostly be seeing the dashboard"): the issues themselves are in the sheet. One issue opens its chat. */
-  const openIt = () => {
-    setStartAt(items.length === 1 ? items[0].name : null);
-    setOpen(true);
-  };
-  const b = issueBubble(items);
-  const words = [n.you ? `${n.you} need${n.you === 1 ? 's' : ''} you` : '', n.open ? `${n.open} open` : '', n.done ? `${n.done} resolved` : ''].filter(Boolean).join(' · ');
-  return (
-    <>
-      <button
-        type="button"
-        onClick={openIt}
-        aria-label={`Your issues: ${words}${b ? `. ${b.label}` : ''}. Open`}
-        className={cx(
-          'flex min-h-[56px] w-full items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 text-left outline-none ring-1 ring-line transition-[background-color,transform] duration-150 hover:bg-sunken active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-brand-fill',
-          className,
-        )}
-      >
-        <span className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand-text">
-          <Icon name="comments" size="var(--fs-16, 16px)" />
-          <Bubble b={b} className="absolute -right-2 -top-2" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="text-14 font-semibold leading-5 text-heading">Your issues</span>
-            <span className="text-12 font-semibold tabular-nums text-ds-muted">{items.length}</span>
-          </span>
-          <span className="truncate text-12 leading-4 text-ds-secondary">{words}</span>
-        </span>
-        <Icon name="chevron-right" size="var(--fs-12, 12px)" className="shrink-0 text-ds-muted" />
-      </button>
-      {sheet}
-    </>
-  );
-}
+/* only your own issues (a manager's list also has the team's; Survey Center's has everyone's). me: the list's own `me`: someone of
+   Survey Center who answers a survey is 'center' on their own issue too */
+const isMine = (t, me) => t.role === 'rep' || (t.employee ? Boolean(me?.employee) && t.employee === me.employee : Boolean(t.mine));
+const mineOnly = (items, me = null) => (items || []).filter((t) => isMine(t, me));
+/* where it stands: you (a question for the rep) · check (being looked at) · up (uploaded, or allowed) · no (not uploaded) · ans
+   (a question that was answered) */
+export const standing = (t) => {
+  if (!isDone(t)) return t.status === 'Waiting on employee' ? 'you' : 'check';
+  if (outcomeNo(t)) return 'no';
+  return ['Uploaded for you', 'Allowed'].includes(doneReason(t).head) ? 'up' : 'ans';
+};
+export const endWord = (t) => {
+  const h = doneReason(t).head;
+  return h === 'Uploaded for you' ? 'Uploaded' : h === 'Resolved' ? 'Answered' : h;
+};
+/* the answer in one line; to the rep also what to do next */
+export const sayOf = (t, rep = true) => {
+  const cap = (v) => (v ? v[0].toUpperCase() + v.slice(1) : '');
+  if (!isDone(t)) return standing(t) === 'you' ? `${t.last_by ? `${t.last_by.split(' ')[0]}: ` : ''}${t.last_text || 'a question'}` : '';
+  const r = doneReason(t);
+  const said = r.why === endWord(t) || (!rep && TYPES[issueType(t)].label.startsWith(r.why)); /* (a manager reads "Duplicate found" over it) */
+  return [r.why && !said ? cap(String(r.why).replace(/^1 /, '')) : '', rep ? cap(r.next) : ''].filter(Boolean).map((v) => `${v}.`).join(' ');
+};
 
 /* ---------------------------------------------------------------- the bubble
    13 Dec 2026 (user: "a single number in a bubble — green for resolved, red for something"): what is new on your
@@ -299,7 +177,7 @@ export function issueBubble(items, { team = false, own = true } = {}) {
   if (green) return { n: green, tone: 'green', label: `${green} issue${green === 1 ? '' : 's'} resolved, not read yet` };
   return null;
 }
-export { mineOnly };
+export { isDone, isMine, mineOnly };
 export function Bubble({ b, className }) {
   if (!b) return null;
   return (
@@ -482,7 +360,7 @@ function StepLine({ t }) {
 function IssueLine({ api, t, onOpen, pad = 'px-3' }) {
   const st = issueStage(t);
   const ty = issueType(t);
-  const src = usePhoto(api, t.name, t.photo);
+  const src = useTicketPhoto(api, t.name, t.photo);
   const r = isDone(t) ? doneReason(t) : null;
   const ai = t.source === 'AI fingerprint';
   /* a manager reads the team's issues: whose turn it is, never "Reply needed" (that's the rep's) */
@@ -561,7 +439,7 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
     } else setView(null); /* (a chat left open must not mark new messages read when the sheet opens again) */
   }, [open, start]);
   const { data, loading, error, reload } = useTickets(api, { campaign, enabled: open });
-  const items = only === 'manager' ? teamSide(data?.items, people) : only ? (data?.items || []).filter((t) => t.role === only) : data?.items || [];
+  const items = only === 'manager' ? teamSide(data?.items, people) : only ? mineOnly(data?.items, data?.me) : data?.items || [];
   const toList = () => {
     setListed(true);
     setView(null);
@@ -736,7 +614,7 @@ function AttachTiles({ att, small = false }) {
 /* one of your recent photos to pick: the photo, what the AI flagged on it, the doctor */
 const FLAG_TONE = { danger: 'bg-danger-fill text-on-brand', warning: 'bg-warning text-on-brand' };
 function PickTile({ api, it, on, onPick }) {
-  const src = usePhoto(api, '', it.photo);
+  const src = useTicketPhoto(api, '', it.photo);
   return (
     <button
       type="button"
@@ -1077,7 +955,7 @@ function TagRow({ tags, text, onText, label = 'Quick words' }) {
 }
 /* local: the photo on this phone (one not sent yet is only here) */
 function Shot({ api, src, local = '', label, flag, onZoom }) {
-  const far = usePhoto(api, '', local ? '' : src);
+  const far = useTicketPhoto(api, '', local ? '' : src);
   const img = local || far;
   return (
     <button type="button" onClick={() => img && onZoom(img)} aria-label={`${label}: open the photo`} className="flex min-w-0 flex-col gap-1.5 text-left">
@@ -1251,7 +1129,7 @@ function ClaimForm({ api, campaignTitle, campaign, preset, onBack, onMade }) {
    Survey Center has one Resolve; the employee closes a resolved one; a closed one can be reopened. */
 
 /* null: loading · false: it can't be shown (no photo, or it failed) · else the image */
-function usePhoto(api, ticket, url) {
+export function useTicketPhoto(api, ticket, url) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let live = true;
@@ -1291,7 +1169,7 @@ function PhotoFill({ src }) {
   return <span className="absolute inset-0 animate-pulse bg-sunken" />;
 }
 function Thumb({ api, ticket, url, label, onZoom, big = false }) {
-  const src = usePhoto(api, ticket, url);
+  const src = useTicketPhoto(api, ticket, url);
   return (
     <button type="button" onClick={() => src && onZoom(src)} aria-label={`${label || 'Photo'}: open the photo`} className="flex shrink-0 flex-col items-center gap-1">
       <span className={cx('relative block overflow-hidden bg-sunken ring-1 ring-line', big ? 'size-24 rounded-xl' : 'h-16 w-[52px] rounded-lg')}>

@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TeamView } from '../components/TeamView';
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/router', () => ({ default: { push, replace: vi.fn() } }));
+if (!globalThis.CSS?.escape) globalThis.CSS = { ...globalThis.CSS, escape: (v) => String(v).replace(/[^\w-]/g, (c) => `\\${c}`) };
+
 /* 15 Dec 2026 · the tree is the people each survey was sent to (one tree per survey), and the numbers are against the
    target: 7 reps x 10 = 70 (made-up people) */
 const P = (id, name, up, rep) => ({ id, name, designation: '', tier: rep ? 'BE' : id === 'RBM' ? 'RBM' : 'ABM', hq: rep ? (/^B[1-3]$/.test(id) ? 'HQ-Erode' : 'HQ-Salem') : 'HQ-Town', reports_to: up, rep: rep ? 1 : 0 });
@@ -428,22 +432,117 @@ describe('the team view', () => {
     tap('B5');
     expect(ring()).toBe(green);
   });
-  it('counts the issues of their reps for head office too, and says nothing when there are none', async () => {
+  /* 16 Dec 2026 (user: "add a field for the issues inside this page"): how far each one is, of the people in the place */
+  const issue = (name, over) => ({ name, campaign: 'S1', employee: 'B1', employee_name: 'Rep 1', role: 'center', status: 'Open', created: '2026-12-15 10:00', last_at: `2026-12-15 10:0${name.slice(1)}`, doctor_name: `Dr ${name}`, claim_type: 'duplicate', photo: '/private/files/x.jpg', ...over });
+  const said = (no) => ({ status: 'Closed', seen_at: '2026-12-15 10:05', done_at: '2026-12-15 10:09', outcome: no ? { no: 1, label: 'Duplicate' } : { sent: 1, label: 'Not a duplicate' } });
+  const mk = (items) => ({ ...named, tickets: async () => ({ me: { employee: 'CTO' }, items, counts: {} }), ticketFile: async () => null });
+  const issues = () => screen.findByRole('region', { name: 'Issues' });
+  const rows = () => all('data-issue');
+  it('the issues of their reps, for head office too: how far each one is; another survey’s people are not in it', async () => {
     wide(1300);
-    const mk = (mine, items) => ({
-      team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ campaign: 'S1', title: 'OPD', status: 'Active', due_date: '2099-12-19', rx, reps: 7, mine }] } : opd),
-      tickets: async () => ({ items, counts: {} }),
-    });
-    const items = [{ name: 'T1', campaign: 'S1', employee: 'B1', role: 'center', status: 'Open' }, { name: 'T2', campaign: 'S1', employee: 'X9', role: 'center', status: 'Open' }];
-    const a = render(<TeamView api={mk(0, items)} />);
-    expect(await screen.findByText('1 in this survey')).toBeTruthy();
-    expect(screen.getByText('Issues')).toBeTruthy();
+    render(<TeamView api={mk([issue('T1', {}), issue('T2', { employee: 'X9' }), issue('T3', { employee: 'B5', employee_name: 'Rep 5', ...said(true) }), issue('T4', { campaign: 'S2' })])} />);
+    const box = await issues();
+    expect(rows()).toEqual(['T1', 'T3']); /* being checked first */
+    expect(box.querySelector('[data-issue="T1"]').textContent).toMatch(/^Dr T1Duplicate found · Rep 1Reported.*Seenwaiting.*Answerwaiting$/);
+    expect(box.querySelector('[data-issue="T3"]').textContent).toMatch(/Reported.*Seen.*Not uploaded[^.]*$/); /* what it is about is over it: not said twice */
+    tap('AB1'); /* the people in the place only */
+    expect(rows()).toEqual(['T1']);
+    tap('B2'); /* nothing of theirs: nothing said */
+    expect(screen.queryByRole('region', { name: 'Issues' })).toBeNull();
+  });
+  it('on a phone one line with the numbers over the names, opened in place; none says none', async () => {
+    wide(400);
+    const a = render(<TeamView api={mk([issue('T1', {}), issue('T3', { employee: 'B5', ...said(true) }), issue('T5', said(false))])} />);
+    const box = await issues();
+    expect(rows()).toEqual([]);
+    expect(box.textContent).toBe('Issues31 being checked1 not uploaded1 uploaded');
+    expect(box.compareDocumentPosition(document.querySelector('[data-board]')) & 4).toBeTruthy(); /* over the names */
+    fireEvent.click(within(box).getByRole('button', { name: /Issues/ }));
+    expect(rows()).toEqual(['T1', 'T5', 'T3']);
     a.unmount();
-    const b = render(<TeamView api={mk(7, items)} />);
-    expect(await screen.findByText("Your team's issues")).toBeTruthy();
-    b.unmount();
-    render(<TeamView api={mk(7, [])} />);
+    render(<TeamView api={mk([])} />);
+    expect((await issues()).textContent).toBe('IssuesNone');
+  });
+
+  /* 16 Dec 2026 (user: "I don't need mine, that should lead to team only, but a BE can open the surveys from there too") */
+  const photo = (n, over) => ({ url: `/private/files/${n}.jpg`, name: `${n}.jpg`, rx: { found: 1, qty: 8, date: '14/12/2026', ...over } });
+  const mine = {
+    today: '2026-12-15',
+    me: { user: 'rep@x', full_name: 'Rep Nine', designation: 'Business Executive' },
+    surveys: [
+      { campaign: 'S7', title: 'Mine', response: 'A1', state: 'done', submitted_on: '2026-12-14 10:00', due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L1', label: 'Dr One', code: 'D1' }, answers: { rx_photo: [photo(1), photo(2, { found: 0 })] }, questions: [] },
+      { campaign: 'S7', title: 'Mine', response: 'A2', state: 'todo', returned: { note: 'x' }, due_date: '2099-12-19', rx: { product: 'P', label: 'P', min: 10 }, subject: { name: 'L2', label: 'Dr Two' }, answers: { rx_photo: [photo(3)] }, questions: [] },
+      { campaign: 'S8', title: 'Clinic check', response: 'A3', state: 'todo', due_date: '2099-12-19', subject: { name: 'L1', label: 'Dr One', doctype: 'Lead' }, answers: {}, questions: [] },
+      { campaign: 'S9', title: 'Over', response: 'A4', state: 'missed', due_date: '2020-01-01', answers: {}, questions: [] },
+      { campaign: 'N1', title: 'News', response: 'A5', state: 'todo', kind: 'announcement', answers: {}, questions: [] },
+    ],
+  };
+  const be = (over) => ({
+    team: vi.fn(async () => ({ me: { id: 'E9', name: 'Rep Nine', team: 0 }, surveys: [] })),
+    getMyList: async () => mine,
+    myFile: vi.fn(async () => null),
+    teamFile: vi.fn(async () => null),
+    tickets: async () => ({ me: { employee: 'E9' }, items: [issue('T1', { campaign: 'S7', employee: 'E9', role: 'rep', ...said(true) }), issue('T2', { campaign: 'S7', employee: 'B1', role: 'center' })] }),
+    ticketFile: async () => null,
+    ...over,
+  });
+  it('a BE: the same page on their own surveys, with the way into each, what is waiting for them and their own issues', async () => {
+    wide(400);
+    const api9 = be();
+    render(<TeamView api={api9} />);
     await ready();
-    expect(screen.queryByText(/issues/i)).toBeNull();
+    expect(tabs().getAllByRole('tab').map((n) => n.textContent)).toEqual(['Mine2/10 sent', 'Clinic check0/1 sent']); /* not the closed one, not the announcement */
+    expect(screen.queryByRole('navigation', { name: 'Who the survey was sent to' })).toBeNull();
+    expect(stat().textContent).toContain('2of 10Prescriptions sent'); /* the one sent back is not sent */
+    expect(within(stat()).getByRole('button', { name: '1 sent back to you' })).toBeTruthy();
+    expect(uploads()).toEqual(['rx:A1:0', 'rx:A1:1']);
+    expect((await issues()).querySelector('[data-issue="T1"]').textContent).toMatch(/Not uploaded.*Duplicate\. Take a new photo\.$/);
+    expect(rows()).toEqual(['T1']); /* their own only */
+    open('data-peek', 'rx:A1:0'); /* their own answer is read as theirs */
+    await vi.waitFor(() => expect(api9.myFile).toHaveBeenCalledWith('A1', '/private/files/1.jpg'));
+    fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' });
+    expect(api9.teamFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Take photos' }));
+    expect(push).toHaveBeenLastCalledWith('/survey/S7');
+    fireEvent.click(tabs().getByRole('tab', { name: /Clinic check/ }));
+    expect((await issues()).textContent).toBe('IssuesNone');
+    fireEvent.click(screen.getByRole('button', { name: 'Fill it in' }));
+    expect(push).toHaveBeenLastCalledWith('/survey/S8');
+  });
+  it('someone with a team and a survey of their own: the team first, theirs a tab after; Survey Center’s people see their own issue', async () => {
+    wide(900);
+    render(<TeamView api={be({ team: api.team, teamDepartments: named.teamDepartments, tickets: async () => ({ me: { employee: 'CTO' }, items: [issue('T1', { campaign: 'S7', employee: 'CTO', role: 'center' })] }) })} />);
+    await ready();
+    expect(tabs().getAllByRole('tab').map((n) => n.textContent)).toEqual(['OPD6/70 sent', 'Mine2/10 sent1'.slice(0, 13), 'Clinic check0/1 sent', 'Feedback1/1 sent']);
+    expect(path()).toEqual(['Elbrit Coimbatore']);
+    fireEvent.click(tabs().getByRole('tab', { name: /Mine/ }));
+    expect(screen.getByRole('button', { name: 'Take photos' })).toBeTruthy();
+    expect((await issues()) && rows()).toEqual(['T1']);
+  });
+  it('a survey without a target says how many were sent; the team cannot be read: their own still shows', async () => {
+    wide(400);
+    const free = { ...mine, surveys: [{ ...mine.surveys[0], rx: { product: 'P', label: 'P', min: 0 } }] };
+    render(<TeamView api={be({ getMyList: async () => free, team: async () => Promise.reject(new Error('not linked')) })} />);
+    await ready();
+    expect(tabs().getAllByRole('tab').map((n) => n.textContent)).toEqual(['Mine2 sent']);
+    expect(says()).toMatch(/ days left$/);
+  });
+  it('once Survey Center has answered, the numbers are read again where they are', async () => {
+    wide(400);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let after = false;
+      const more = { ...mine, surveys: [{ ...mine.surveys[0], answers: { rx_photo: [photo(1), photo(2), photo(4)] } }] };
+      render(<TeamView api={be({ getMyList: async () => (after ? more : mine), tickets: async () => ({ me: { employee: 'E9' }, items: [issue('T1', { campaign: 'S7', employee: 'E9', role: 'rep', ...(after ? said(false) : {}) })] }) })} />);
+      await ready();
+      await issues();
+      expect(stat().textContent).toContain('2of 10');
+      after = true;
+      await vi.advanceTimersByTimeAsync(21000);
+      await vi.waitFor(() => expect(stat().textContent).toContain('3of 10'));
+      expect((await issues()).textContent).toMatch(/Uploaded.*In your sent prescriptions\.$/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

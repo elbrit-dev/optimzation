@@ -128,7 +128,7 @@ function Answers({ x, list }) {
 export function Uploads({ d, openKey = null, onOpen }) {
   const { x, at, rep } = d;
   const list = d.answersOf(rep);
-  if (!list.length) return <Empty icon="camera" title={`${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
+  if (!list.length) return <Empty icon="camera" title={x.self ? "Nothing sent yet" : `${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
   return x.kind === "rx" ? <Rx key={rep} x={x} list={list} openKey={openKey} onOpen={(v) => onOpen({ rep, key: v.key })} /> : <Answers x={x} list={list} />;
 }
 

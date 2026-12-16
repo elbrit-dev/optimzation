@@ -149,7 +149,7 @@ export function TeamPeek({ d, root, open, onOpen }) {
             <Avatar name={rep.m.name} size={36} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-14 font-bold leading-5 text-heading">{rep.m.name}</span>
-              <span className="truncate text-12 leading-4 text-ds-secondary">{[rep.m.tier, hqName(rep.m)].filter(Boolean).join(" · ")}</span>
+              <span className="truncate text-12 leading-4 text-ds-secondary">{[rep.m.tier, hqName(rep.m)].filter((v) => v && v !== "—").join(" · ")}</span>
             </span>
           </div>
         ) : null

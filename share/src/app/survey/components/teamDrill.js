@@ -21,7 +21,7 @@ export const partyWord = (x, n) => (x.party === "self" ? (n === 1 ? "check-in" :
 /* what is counted: prescriptions against the target · reps who are done (no target) · doctors / distributors in */
 export const unitOf = (x, n = 2) => (x.kind === "rx" ? (x.target ? (n === 1 ? "prescription" : "prescriptions") : n === 1 ? "rep done" : "reps done") : partyWord(x, n));
 /* [how many, of how many] — a rep with no target has no "of" */
-export const farOf = (x, s, rep = false) => (x.kind === "rx" && rep ? (x.target ? [s.pres, x.target] : [s.pres, null]) : [s.sent, s.total]);
+export const farOf = (x, s, rep = false) => (x.kind === "rx" && rep ? (x.target ? [s.pres, x.target] : [s.pres, null]) : rep && !s.total ? [0, null] : [s.sent, s.total]);
 export const spoken = (x, s, rep = false) => {
   const [n, of] = farOf(x, s, rep);
   return of == null ? plural(n, "prescription") : `${n} of ${of} ${unitOf(x, of)}`;
@@ -60,7 +60,8 @@ const sentIn = (x, s, rep) => (x.kind === "rx" && (rep || !x.target) ? s.pres : 
    changes under the finger (the data does not) */
 const mostSent = (a, b) => b.n - a.n || (b.s.waiting || 0) - (a.s.waiting || 0) || a.name.localeCompare(b.name);
 
-export function useTeamDrill(sid) {
+/* rev: another number each time the data was read again */
+export function useTeamDrill(sid, rev = 0) {
   const [modeId, setModeId] = useState("team");
   const [path, setPath] = useState([]); /* [{ kind: team | boss | rep, id }] */
   return useMemo(() => {
@@ -210,5 +211,5 @@ export function useTeamDrill(sid) {
         setPath(asPath(trail.slice(0, n)));
       },
     };
-  }, [sid, modeId, path]);
+  }, [sid, modeId, path, rev]); // eslint-disable-line react-hooks/exhaustive-deps
 }
