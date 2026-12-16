@@ -70,6 +70,10 @@ const PEEK_CSS = `
 .dpk-toast{transform:translateX(-50%);animation:dpkToast .3s cubic-bezier(.22,1,.36,1) both}
 .dpk-spin{animation:dpkSpin .7s linear infinite}
 .dpk-press:active{transform:scale(.97)}
+.dpk-divtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:2px;padding-bottom:2px}
+.dpk-divtabs::-webkit-scrollbar{display:none}
+.dpk-divtab{flex:none;height:30px;padding:0 12px;border:1px solid #e4e7ec;border-radius:999px;background:#fff;color:#1e2a5a;font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer}
+.dpk-divtab.on{background:#1e2a5a;border-color:#1e2a5a;color:#fff}
 .dpk-ghost:hover{background:#f3f4f6}
 .dpk-primary:hover{background:#2b3a75}
 .dpk-press:focus-visible,.dpk-ghost:focus-visible{outline:2px solid #432dd7;outline-offset:2px}
@@ -465,10 +469,17 @@ function HistorySkeleton() {
   );
 }
 
-function PeekHistory({ doctor, erpUrl, authToken, employee, openSections, onToggleSection }) {
-  const c = useDoctorDetail({ doctor, erpUrl, authToken, employee, period: "all" });
+function PeekHistory({ doctor, erpUrl, authToken, employee, openSections, onToggleSection, department = "", onDivisions }) {
+  const c = useDoctorDetail({ doctor, erpUrl, authToken, employee, period: "all", department });
   // Declared BEFORE the early returns below: React counts hooks by call order.
   const [openItem, setOpenItem] = useState(null);
+  // The doctor's departments, for the tabs under Coverage (the parent draws
+  // them; the choice comes back as `department`).
+  const divKey = (c?.divisions ?? []).filter((d) => d.key !== "all").map((d) => d.key + "=" + d.label).join("|");
+  useEffect(() => {
+    onDivisions?.((c?.divisions ?? []).filter((d) => d.key !== "all").map((d) => ({ key: d.key, label: d.label })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [divKey]);
 
   if (!c) return null;
   if (c.loading && !c.ready) return <HistorySkeleton />;
@@ -790,6 +801,15 @@ export default function DoctorPeekDialog({
 
   // Every section starts closed, as the design has it.
   const [openSections, setOpenSections] = useState(() => new Set());
+  // Department tabs under Coverage: "" = All (the user, 16 Dec 2026).
+  // Kept per doctor, never reset by an effect: the history reports its
+  // departments before a parent effect would run, and a reset wiped them.
+  const [divsFor, setDivsFor] = useState({ code: "", list: [] });
+  const [divFor, setDivFor] = useState({ code: "", key: "" });
+  const divs = divsFor.code === code ? divsFor.list : [];
+  const div = divFor.code === code ? divFor.key : "";
+  const setDiv = (key) => setDivFor({ code, key });
+  const setDivs = (list) => setDivsFor({ code, list });
   const toggleSection = useCallback((id) => {
     setOpenSections((prev) => {
       const next = new Set(prev);
@@ -1211,6 +1231,24 @@ export default function DoctorPeekDialog({
               an ERP credential to read with. */}
           {row && erpUrl && authToken && !clinics.editing ? (
             <div className="px-5 pb-4 pt-2">
+              {/* Department tabs: below Clinics & hospitals, above Last 3 Visit
+                  (the user, 16 Dec 2026). */}
+              {divs.length > 1 ? (
+                <div role="tablist" aria-label="Department" className="dpk-divtabs" style={{ marginBottom: 10 }}>
+                  {[{ key: "", label: "All" }, ...divs].map((d) => (
+                    <button
+                      key={d.key || "all"}
+                      type="button"
+                      role="tab"
+                      aria-selected={div === d.key}
+                      onClick={() => setDiv(d.key)}
+                      className={`dpk-divtab${div === d.key ? " on" : ""}`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <PeekHistory
                 doctor={row}
                 erpUrl={erpUrl}
@@ -1218,16 +1256,22 @@ export default function DoctorPeekDialog({
                 employee={employee}
                 openSections={openSections}
                 onToggleSection={toggleSection}
+                department={div}
+                onDivisions={setDivs}
               />
             </div>
           ) : null}
 
           {/* A short white fade, so rows scrolling under the footer do not stop
               on a hard edge. */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none sticky bottom-0 z-[2] -mt-4 h-4 bg-[linear-gradient(180deg,rgba(255,255,255,0),#fff)]"
-          />
+          {/* Not in a peek card: there it sat over the card's own bottom bar
+              and washed a white line across the buttons (the user, 16 Dec 2026). */}
+          {asCard ? null : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none sticky bottom-0 z-[2] -mt-4 h-4 bg-[linear-gradient(180deg,rgba(255,255,255,0),#fff)]"
+            />
+          )}
         </ContentEl>
 
         {/* One action, full width. Opening the full record costs the reader
