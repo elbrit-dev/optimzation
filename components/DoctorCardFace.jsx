@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import VerifiedTick from "./VerifiedTick";
 import { copyText, specialityLabel, titleCase } from "./doctorRow";
 
 /*
@@ -255,12 +256,7 @@ export default function DoctorCardFace({ info, verified = false, onOpen, ticked,
   const name = (
     <span data-open="" style={{ ...F.name, display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%" }} title={info.shownName}>
       <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{info.shownName}</span>
-      {verified ? (
-        // Verified: a visiting card is saved for this doctor (doctorVerified.js).
-        <span role="img" aria-label="Verified" title="Verified" style={{ flex: "none", display: "grid", placeItems: "center", width: 16, height: 16, borderRadius: "50%", background: "#12b76a", color: "#fff" }}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-        </span>
-      ) : null}
+      {verified ? <VerifiedTick /> : null}
     </span>
   );
   const opener = (node, key) =>

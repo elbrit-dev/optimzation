@@ -15,6 +15,7 @@ import {
 import { useToast } from "./doctorToast";
 import { DoctorHelpBar, DoctorHelpSheet } from "./DoctorHelp";
 import { markVerified } from "./doctorVerified";
+import VerifiedTick from "./VerifiedTick";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
 import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Loader2, Upload } from "lucide-react";
@@ -1146,6 +1147,7 @@ export default function DoctorPeekDialog({
                       render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
                     >
                       {title}
+                      {vcDone ? <VerifiedTick style={{ marginLeft: 6 }} /> : null}
                     </TitleEl>
                     {codeEl}
                   </div>
@@ -1154,6 +1156,7 @@ export default function DoctorPeekDialog({
                     render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
                   >
                     {title}
+                    {vcDone ? <VerifiedTick style={{ marginLeft: 6 }} /> : null}
                   </TitleEl>
                 )}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#5d6779]">
@@ -1163,12 +1166,6 @@ export default function DoctorPeekDialog({
                       style={{ background: hex.chip, color: hex.text }}
                     >
                       {specialityLabel(specNow || speciality)}
-                    </span>
-                  ) : null}
-                  {vcDone ? (
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[#abefc6] bg-[#ecfdf3] px-[7px] py-[1px] text-[10.5px] font-bold leading-[1.35] tracking-[.02em] text-[#067647]">
-                      <Icon name="check" size={11} />
-                      Verified
                     </span>
                   ) : null}
                   {hq ? <span className="whitespace-nowrap">{hq}</span> : null}
@@ -1183,6 +1180,7 @@ export default function DoctorPeekDialog({
                 render={<h2 id={titleId} className="m-0 text-[17px] font-bold leading-[1.25] tracking-[-.01em] text-[#1e2a5a] [overflow-wrap:anywhere]" />}
               >
                 {title}
+                {vcDone ? <VerifiedTick style={{ marginLeft: 6 }} /> : null}
               </TitleEl>
               {specNow || speciality ? (
                 <span
@@ -1192,12 +1190,6 @@ export default function DoctorPeekDialog({
                   {specialityLabel(specNow || speciality)}
                 </span>
               ) : null}
-              {vcDone ? (
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[#abefc6] bg-[#ecfdf3] px-[7px] py-[1px] text-[10.5px] font-bold leading-[1.35] tracking-[.02em] text-[#067647]">
-                      <Icon name="check" size={11} />
-                      Verified
-                    </span>
-                  ) : null}
               {code ? (
                 onCopyCode ? (
                   <button

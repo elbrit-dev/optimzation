@@ -1,4 +1,5 @@
 import React from "react";
+import VerifiedTick from "./VerifiedTick";
 import { Check } from "lucide-react";
 import { specialityLabel } from "./doctorRow";
 import { ROI_TARGET, ago } from "./doctorCardMetrics";
@@ -193,12 +194,7 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
           </span>
         ) : null}
         <b data-open="" style={big ? { ...P.name, ...P.nameBig } : P.name}>{info.name || info.code}</b>
-        {verified ? (
-          // Verified: a visiting card is saved for this doctor (doctorVerified.js).
-          <span role="img" aria-label="Verified" title="Verified" style={{ flex: "none", display: "inline-grid", placeItems: "center", width: 16, height: 16, borderRadius: "50%", background: "#12b76a", color: "#fff", alignSelf: "center" }}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-          </span>
-        ) : null}
+        {verified ? <VerifiedTick /> : null}
         {info.code && info.code !== info.name ? codeEl ?? <span style={big ? { ...P.code, fontSize: 12 } : P.code}>{info.code}</span> : null}
         <span style={P.grow} />
         {loading ? (
