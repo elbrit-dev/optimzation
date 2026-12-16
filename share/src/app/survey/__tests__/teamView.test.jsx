@@ -210,6 +210,14 @@ describe('the team view', () => {
     status('progress');
     expect(lists()).toEqual(['Not submitted']);
   });
+  it('the screen stands still: the page under it cannot be dragged while it is open, and can again after', async () => {
+    wide(400);
+    const { unmount } = render(<TeamView api={named} />);
+    await ready();
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    unmount();
+    expect(document.documentElement.style.overflow).toBe('');
+  });
   it('the date on a prescription, as the ERP has it (day first): only another day than it was sent is said, another year with it', async () => {
     wide(900);
     const dated = row(6, 'C'); /* sent 14 Dec 2026 */

@@ -55,6 +55,19 @@ function screenEnd(sc) {
   });
   return end;
 }
+/* the screen stands still, only its lists scroll (user: "scrolling, the sidebar moved up and a white space below"). The app is as tall
+   as the phone WITHOUT the browser's address bar; with the bar there, the whole page could be dragged up by its height */
+function useStill() {
+  useLayoutEffect(() => {
+    const page = document.documentElement;
+    const was = page.style.overflow;
+    if (window.scrollY) window.scrollTo(0, 0);
+    page.style.overflow = "hidden";
+    return () => {
+      page.style.overflow = was;
+    };
+  }, []);
+}
 function useFillRoom(ref) {
   useLayoutEffect(() => {
     const el = ref.current;
@@ -245,6 +258,7 @@ export function TeamBoard({ onBack }) {
   const tickets = useTickets(API, { every: 30000 }).data?.items;
   const rootRef = useRef(null);
   const listRef = useRef(null);
+  useStill();
   useFillRoom(rootRef);
   const width = useWidth(rootRef);
   const row = width >= ROW;
