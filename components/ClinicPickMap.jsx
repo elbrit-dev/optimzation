@@ -5,7 +5,9 @@ import { googlePickerOn, pickerGoogleMap } from "./googleMaps";
  * ClinicPickMap — the Google map on the clinic drawer's first step.
  *
  *   blue dot   where the phone is (when location is on)
- *   red pins   the places picked so far, named; the newest one is centred
+ *   red pins   the suggested clinics and hospitals (spots); a tap on the map
+ *              near one snaps to it (the user, 2026-12-16)
+ *   blue pin   the place picked, named; the newest one is centred
  *
  * Borrows the page's one picker map (googleMaps.js pickerGoogleMap), the same
  * map the pharmacy step uses, so only one Google map is made per visit.
@@ -25,6 +27,8 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
   // spots: suggested clinics, red pins with their names; tapping one calls onSpot(i).
   const spotRef = useRef(onSpot);
   spotRef.current = onSpot;
+  const spotsRef = useRef(spots);
+  spotsRef.current = spots;
   const boxRef = useRef(null);
   // A tap on the map drops the clinic there (onPin([lat, lng])).
   const pinRef = useRef(onPin);
@@ -82,9 +86,10 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
         (spots ?? []).forEach((p, i) => {
           if (!Array.isArray(p.ll)) return;
           const el = document.createElement("div");
-          // A small red dot, no label (the user, 16 Dec 2026): the doctor's
-          // visits stay on top and in view; the names are in the card row.
+          // A small red pin, no label (the user, 16 Dec 2026: was a dot): the
+          // doctor's visits stay on top and in view; the names are in the card row.
           el.className = "cpm-spot";
+          el.innerHTML = SPOT_SVG;
           el.title = p.name;
           el.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -108,6 +113,13 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           if (e?.placeId && poiRef.current) {
             e.stop?.(); // no Google info window
             poiRef.current(e.placeId, at);
+            return;
+          }
+          // A tap close to a suggested clinic's pin picks that clinic (snap),
+          // not a plain pin beside it (the user, 2026-12-16).
+          const near = at ? nearestSpot(spotsRef.current, at, g.map) : -1;
+          if (near >= 0 && spotRef.current) {
+            spotRef.current(near);
             return;
           }
           if (at && pinRef.current) pinRef.current(at);
@@ -259,8 +271,33 @@ function clear(list) {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// The picked place: blue (the user, 2026-12-16; was red).
 const PIN_SVG =
-  '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#d92d20"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
+  '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#1a73e8"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
+
+// A suggested clinic: a small red pin.
+const SPOT_SVG =
+  '<svg width="18" height="24" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#d92d20" stroke="#fff" stroke-width="2"/><circle cx="12" cy="11.5" r="4" fill="#fff"/></svg>';
+
+/* A tap within SNAP_PX of a suggested clinic's pin snaps to it. */
+const SNAP_PX = 32;
+function nearestSpot(spots, at, map) {
+  const zoom = map?.getZoom?.();
+  if (!Array.isArray(spots) || !spots.length || !Number.isFinite(zoom)) return -1;
+  // Metres per screen pixel at this zoom and latitude (Web Mercator).
+  const mpp = (156543.03392 * Math.cos((at[0] * Math.PI) / 180)) / 2 ** zoom;
+  let best = -1;
+  let bestM = SNAP_PX * mpp;
+  spots.forEach((p, i) => {
+    if (!Array.isArray(p?.ll)) return;
+    const m = metresApart(at, p.ll);
+    if (m <= bestM) {
+      best = i;
+      bestM = m;
+    }
+  });
+  return best;
+}
 
 const HOME_SVG =
   '<svg width="26" height="34" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#1e2a5a"/><circle cx="12" cy="11.5" r="4.5" fill="#fff"/></svg>';
@@ -275,7 +312,8 @@ const CSS = `
 .cpm-pin{display:flex;flex-direction:column;align-items:center;transform:translateY(4px)}
 .cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cpm-pin:not(.last):not(.cpm-home):not(.cpm-spot){opacity:.75}
-.cpm-spot{cursor:pointer;width:12px;height:12px;border-radius:50%;background:#d92d20;border:2px solid #fff;box-shadow:0 1px 3px rgba(16,24,40,.35)}
+.cpm-spot{cursor:pointer;width:18px;height:24px;transform:translateY(2px);filter:drop-shadow(0 1px 2px rgba(16,24,40,.35))}
+.cpm-spot svg{display:block}
 .cpm-visit.many{width:auto;min-width:20px;padding:0 6px;border-radius:10px;white-space:nowrap}
 .cpm-visit{width:20px;height:20px;border-radius:50%;background:#1e2a5a;color:#fff;font:700 10.5px/20px Inter,system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)}
 `;
