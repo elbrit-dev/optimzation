@@ -257,12 +257,14 @@ const FILTER_ICON = "M3.5 5h17l-6.5 7.6V19l-4 1.5v-7.9L3.5 5Z";
  * there is no button. `children` (the speciality chips) follow underneath,
  * as in the design.
  */
-export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, sync, download, tiles, above, children }) {
+export function TopBar({ term, onTerm, noSearch = false, applied, onOpenFilter, onAddDoctor, sync, download, tiles, above, children }) {
   return (
     <section aria-label="Search and filters" className="dlt">
       {/* The action bar sits above the search row (the user, 2026-12-12). */}
       {above}
+      {noSearch && !sync && !download && !onAddDoctor ? null : (
       <div className="dlt-row">
+        {noSearch ? <span style={{ flex: 1 }} /> : (
         <label className="dlt-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="#6a7282" strokeWidth="1.8" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
@@ -299,10 +301,12 @@ export function TopBar({ term, onTerm, applied, onOpenFilter, onAddDoctor, sync,
             </button>
           ) : null}
         </label>
+        )}
         {sync ? <span className="dlt-sync">{sync}</span> : null}
         {download ? <span className="dlt-dl">{download}</span> : null}
         {onAddDoctor ? <AddDoctorButton onClick={onAddDoctor} /> : null}
       </div>
+      )}
       {tiles}
       {children}
     </section>
@@ -639,7 +643,7 @@ function PlanCards({ plan, on, onTap }) {
   });
 }
 
-/** The action bar's two cards: Clinics and Visiting card, one card each. Tapping one filters the list (shown in the filter row). */
+/** The action bar's two cards: Clinics and Verified profile, one card each. Tapping one filters the list (shown in the filter row). */
 function ProfileCards({ rows, gap, onTap }) {
   return (
     <>
@@ -650,7 +654,7 @@ function ProfileCards({ rows, gap, onTap }) {
         const p = known && r.n ? Math.round((r.have / r.n) * 100) : 0;
         return (
           <div key={r.k} className={`dab-card dab-card1${isOn ? " dab-card-on" : ""}`}>
-          <span className="dab-ch">{r.k === "pl" ? "Clinics" : "Visiting card"}</span>
+          <span className="dab-ch">{r.k === "pl" ? "Clinics" : "Verified profile"}</span>
           {/* What the card is for: always shown. */}
           <span className="dab-cd">
             {r.k === "pl" ? "Add geo tag for field expense" : "Visiting card or other proof, used to verify the doctor"}

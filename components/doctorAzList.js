@@ -813,23 +813,75 @@ export function useMapDoctors({ enabled, erpUrl, authToken, queryId, filterValue
 /* -------------------------------------------------------------- tiles */
 
 /**
- * The design's two tiles under the search ("Clinics & hospitals", "Visiting
- * card"). For now ERP's own flag on the doctor (Lead) says whether a clinic or
- * hospital address was made; there is no visiting card field yet, so that
- * tile counts none. A Check field is 0 or 1, never empty.
+ * The Clinics tile and its "missing" filter (the user, 2026-12-16): a doctor
+ * HAS a clinic when a Doctor / Clinic / Hospital Address with a map point
+ * (custom_latitude) is linked to them -- the same rule as the cards and the
+ * popup. It used to be the Lead's "Address Created" tick, which imports and
+ * the old address script set without any geo code.
+ *
+ * ERP's GraphQL Address has no lat / long, so the doctors with a geo-tagged
+ * clinic are read once over REST (few: every rep-saved clinic) and the list
+ * is filtered by `name IN / NOT_IN` them.
  */
-export const CLINIC_FLAG = "custom_address_created";
-export const CLINIC_MISSING = Object.freeze([{ fieldname: CLINIC_FLAG, operator: "EQ", value: "0" }]);
+// Clinic and Hospital only (the user, 2026-12-16).
+const GEO_TYPES = ["Clinic", "Hospital"];
+
+/** Lead names with a geo-tagged clinic or hospital, read once per login. */
+export function readGeoDoctors(conn) {
+  return cached(conn, "doctor-geo-clinics-2", async () => {
+    const fields = JSON.stringify(["`tabDynamic Link`.link_name as link_name"]);
+    const filters = JSON.stringify([
+      ["Dynamic Link", "link_doctype", "=", "Lead"],
+      ["address_type", "in", GEO_TYPES],
+      ["custom_latitude", "is", "set"],
+      ["disabled", "=", 0],
+    ]);
+    const res = await fetch(`${conn.origin}/api/resource/Address?fields=${encodeURIComponent(fields)}&filters=${encodeURIComponent(filters)}&limit_page_length=0`, {
+      headers: { Accept: "application/json", Authorization: conn.authToken },
+    });
+    if (!res.ok) throw new Error(`ERP geo clinics: HTTP ${res.status}`);
+    const json = await res.json();
+    return [...new Set((json?.data ?? []).map((r) => r.link_name).filter(Boolean))].sort();
+  });
+}
+
+/** The "no clinic" filter: doctors not among those with a geo-tagged clinic. */
+export function clinicMissing(geo) {
+  // NOT_IN with nothing in it would match nothing on some ERPs; "-" is no doctor.
+  return [{ fieldname: "name", operator: "NOT_IN", values: geo?.length ? geo : ["-"] }];
+}
+
+/** The geo-tagged doctors for the page (null while they are read). */
+export function useGeoDoctors({ erpUrl, authToken, enabled = true }) {
+  const [geo, setGeo] = useState(null);
+  useEffect(() => {
+    if (!enabled || !erpUrl || !authToken) return undefined;
+    let dead = false;
+    readGeoDoctors(makeConn({ url: erpUrl, token: authToken })).then(
+      (g) => !dead && setGeo(g),
+      (e) => {
+        console.warn("[DoctorList] geo clinics:", e?.message ?? e);
+        if (!dead) setGeo([]);
+      },
+    );
+    return () => {
+      dead = true;
+    };
+  }, [enabled, erpUrl, authToken]);
+  return geo;
+}
 
 /** How many doctors the search, chip and filters give, and how many of them have a clinic. */
 function readTileCounts(ctx, filters) {
   const root = ctx.query.shape.rootField;
-  return cached(ctx.conn, `doctor-tiles-1|${root}|${JSON.stringify(filters)}`, async () => {
+  return cached(ctx.conn, `doctor-tiles-3|${root}|${JSON.stringify(filters)}`, async () => {
+    const geo = await readGeoDoctors(ctx.conn);
     const q =
       `query DoctorTiles($f0: [${FILTER_INPUT_TYPE}], $f1: [${FILTER_INPUT_TYPE}]) {\n` +
       `  all: ${root}(first: 1, filter: $f0) { totalCount }\n` +
       `  pl: ${root}(first: 1, filter: $f1) { totalCount }\n}`;
-    const vars = { f0: filters, f1: [...filters, { fieldname: CLINIC_FLAG, operator: "EQ", value: "1" }] };
+    // "Has a clinic": among the doctors with a geo-tagged clinic ("-" is none).
+    const vars = { f0: filters, f1: [...filters, { fieldname: "name", operator: "IN", values: geo.length ? geo : ["-"] }] };
     let failure = null;
     for (let attempt = 0; attempt < TRIES; attempt += 1) {
       if (attempt > 0) await sleep(RETRY_WAIT_MS * attempt);
@@ -894,8 +946,10 @@ let sessionNo = 0;
  *            `extra` (a tile's "missing" filter), or null while unknown
  *   loadMore(), restartAt(letter), retry()
  * `extra` is more ERP clauses for the rows only (a tile tapped on).
+ * `untiled`: clauses in `more` the tiles leave out -- the side panel's
+ * To plan / Planned / Visited: the tiles always count All (the user, 16 Dec 2026).
  */
-export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, more }) {
+export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, more, untiled }) {
   const settledTerm = useSettled(String(term ?? "").trim(), SEARCH_DEBOUNCE_MS);
   // `more`: clauses that narrow the rows AND the counts (the side panel's
   // To plan / Planned / Visited).
@@ -1043,7 +1097,8 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
 
         // The tiles count the search, chip and filters, never a tile's own
         // "missing" filter (asked once per search: the answer is kept).
-        readTileCounts(draft, searched)
+        const skip = new Set(Array.isArray(untiled) ? untiled : []);
+        readTileCounts(draft, skip.size ? searched.filter((c) => !skip.has(c)) : searched)
           .then((t) => {
             s.tiles = t;
             publish(s);

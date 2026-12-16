@@ -13,11 +13,11 @@ import {
   toneOf,
 } from "./doctorRow";
 import { useToast } from "./doctorToast";
-import { DoctorHelpBar } from "./DoctorHelp";
+import { DoctorHelpBar, DoctorHelpSheet } from "./DoctorHelp";
 import DoctorPlanFace from "./DoctorPlanFace";
 import { useClinics } from "./DoctorLocationsSheet";
-import { CalendarPlus } from "lucide-react";
-import { VisitingCardConfirm, VisitingCardRow, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
+import { AlertCircle, CalendarPlus, Camera, Check, IdCard, Upload } from "lucide-react";
+import { CardViewer, VisitingCardConfirm, checkCard, detailsOf, sendCheckedCard, useVisitingCard } from "./DoctorVisitingCard";
 
 /**
  * DoctorPeekDialog — the doctor card's preview popup.
@@ -838,7 +838,7 @@ export default function DoctorPeekDialog({
     if (!code) return undefined;
     let on = true;
     import("./doctorSave").then(({ findDoctorCard }) =>
-      findDoctorCard({ erpUrl, authToken }, code).then((hit) => on && hit && setVcSent({ status: String(hit.status || "Pending") })),
+      findDoctorCard({ erpUrl, authToken }, code).then((hit) => on && hit && setVcSent({ status: String(hit.status || "Pending"), image: hit.card_image || "" })),
     );
     return () => {
       on = false;
@@ -854,17 +854,41 @@ export default function DoctorPeekDialog({
   const [vcCheck, setVcCheck] = useState(null); // { file, checked } while confirming
   const [vcSending, setVcSending] = useState(false);
   const vcName = doctor?.rawName || name;
+  // A card that can't be read / matched / saved: a strip under the row with
+  // "Raise help", which opens the same Help drawer with the problem written
+  // and the photo attached (the user, 16 Dec 2026).
+  const [vcFail, setVcFail] = useState(null); // { why, file }
+  const [vcHelp, setVcHelp] = useState(null); // the Help draft while open
+  useEffect(() => {
+    setVcFail(null);
+    setVcHelp(null);
+  }, [code]);
+  const failVcard = (why, file) => setVcFail({ why: String(why || "The card couldn't be saved."), file });
+  const raiseVcHelp = async () => {
+    const f = vcFail;
+    if (!f) return;
+    let file = null;
+    try {
+      const { shrinkPhoto } = await import("./doctorSave");
+      const small = f.file ? await shrinkPhoto(f.file) : null;
+      if (small?.blob) file = new File([small.blob], "visiting-card.jpg", { type: small.blob.type || "image/jpeg" });
+    } catch {
+      file = f.file || null;
+    }
+    setVcHelp({ text: `Visiting card couldn't be saved for ${vcName}${code ? ` (${code})` : ""}.\n${f.why}\n`, file });
+  };
   const pickVcard = (file) => {
     if (!file || !String(file.type || "").startsWith("image/")) return;
+    setVcFail(null);
     setVcRead({ status: "reading" });
     checkCard({ creds: { erpUrl, authToken }, doctorName: vcName, file }).then(
       (r) => {
         if (r.same) {
           setVcRead(null);
-          flash(`This card was already sent (${r.same})`);
+          failVcard(`This card photo was already saved (${r.same}).`, file);
         } else if (!r.ok) {
           setVcRead(null);
-          flash(r.why, "error");
+          failVcard(r.why, file);
         } else {
           setVcRead({ status: "read", ...detailsOf(r.card) });
           setVcCheck({ file, checked: r });
@@ -872,69 +896,66 @@ export default function DoctorPeekDialog({
       },
       (e) => {
         setVcRead(null);
-        flash(e?.message || "Couldn't read the card. Try again.", "error");
+        failVcard(e?.message || "Couldn't read the card.", file);
       },
     );
   };
+  // Save: the doctor's speciality is set from the card, and the card kept in
+  // ERP with its photo, degree and the old speciality (the user, 16 Dec 2026:
+  // name, speciality and degree only; no clinic or address from the card).
+  const [specNow, setSpecNow] = useState("");
+  useEffect(() => setSpecNow(""), [code]);
   const sendVcard = (details) => {
     const job = vcCheck;
     if (!job) return;
-    // The card has an address: pin it on the map and map its pharmacies
-    // first (the clinic drawer); the card, the pinned clinic (lat, long,
-    // plus code) and the pharmacies then go for approval together.
-    if (String(details.address || "").trim()) {
-      setVcCheck(null);
-      setVcRead({ status: "read", ...details });
-      clinics.openFromCard({
-        query: [details.place, details.address].filter(Boolean).join(", "),
-        send: async (rows, phRows) => {
-          let name = "";
-          if (saveClinicsToErp) {
-            const saved = await sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details, addresses: rows, pharmacies: phRows });
-            name = saved.name;
-          }
-          keepVcard(job.file);
-          setVcSent({ status: "Pending" });
-          setVcRead(saveClinicsToErp ? null : { status: "read", ...details });
-          return name;
-        },
-        cancel: () => {
-          setVcRead(null);
-          flash("Card not sent");
-        },
-      });
-      return;
-    }
     if (!saveClinicsToErp) {
       keepVcard(job.file);
-      setVcRead({ status: "read", ...details });
+      setVcRead(null);
       setVcCheck(null);
       flash("Card checked", true);
       return;
     }
     setVcSending(true);
-    sendCheckedCard({ creds: { erpUrl, authToken }, code, doctorName: vcName, checked: job.checked, details }).then(
-      () => {
+    sendCheckedCard({ creds: { erpUrl, authToken }, code, checked: job.checked, details }).then(
+      (r) => {
         keepVcard(job.file);
-        setVcSent({ status: "Pending" });
-        setVcRead({ status: "sent", ...details });
+        setVcSent({ status: String(r?.status || "Pending") });
+        setVcRead(null);
         setVcSending(false);
         setVcCheck(null);
-        flash("Visiting card saved");
+        if (r?.changed) setSpecNow(String(r.speciality || ""));
+        flash(r?.changed ? `Card saved · speciality ${specialityLabel(r.old_speciality) || "none"} → ${specialityLabel(r.speciality)}` : "Visiting card saved");
       },
       (e) => {
         setVcSending(false);
-        flash(e?.message || "Couldn't send the card. Try again.", "error");
+        setVcRead(null);
+        setVcCheck(null);
+        failVcard(e?.message || "Couldn't save the card.", job.file);
       },
     );
   };
 
-  // The visiting card is picked inside the Add / Edit clinic drawer, next to
-  // "Use my location" (the user, 16 Dec 2026); one card per doctor.
-  const vcDoneLabel = vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : "Card sent") : vcard ? "Card added" : "";
+  // The visiting card is its own row under "Need help?" in the popup, not in
+  // the clinic / hospital drawer (the user, 16 Dec 2026); one card per doctor.
+  const vcDoneLabel = vcSent ? (/approv/i.test(vcSent.status) ? "Card approved" : /appl/i.test(vcSent.status) ? "Card saved" : "Card sent") : vcard ? "Card added" : "";
+  const vcBusy = vcRead?.status === "reading" || Boolean(vcCheck);
+  // View: the photo taken here, else the one saved in ERP (private file).
+  const [vcView, setVcView] = useState(null); // { url, name }
+  const [vcViewBusy, setVcViewBusy] = useState(false);
+  const viewVcard = () => {
+    if (vcard) return setVcView(vcard);
+    if (!vcSent?.image) return flash("The card's photo isn't saved.", "error");
+    setVcViewBusy(true);
+    import("./doctorSave")
+      .then(({ fetchCardPhoto }) => fetchCardPhoto({ erpUrl, authToken }, vcSent.image))
+      .then((url) => {
+        setVcViewBusy(false);
+        if (url) setVcView({ url, name: "Visiting card" });
+        else flash("Couldn't open the card's photo.", "error");
+      });
+  };
   const clinics = useClinics({
-    code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true, cardRead: vcRead,
-    cardPick: code ? { onPick: pickVcard, busy: vcRead?.status === "reading" || Boolean(vcCheck), done: vcDoneLabel } : null,
+    code, doctorName: doctor?.rawName || name, erpUrl, authToken, saveClinicsToErp, flash, inline: true,
   });
 
   const wide = useIsWide();
@@ -1087,12 +1108,12 @@ export default function DoctorPeekDialog({
                   </TitleEl>
                 )}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#5d6779]">
-                  {speciality ? (
+                  {specNow || speciality ? (
                     <span
                       className="inline-block whitespace-nowrap rounded-[6px] px-[7px] py-[2px] text-[10.5px] font-bold leading-[1.35] tracking-[.04em]"
                       style={{ background: hex.chip, color: hex.text }}
                     >
-                      {specialityLabel(speciality)}
+                      {specialityLabel(specNow || speciality)}
                     </span>
                   ) : null}
                   {vcDone ? (
@@ -1114,12 +1135,12 @@ export default function DoctorPeekDialog({
               >
                 {title}
               </TitleEl>
-              {speciality ? (
+              {specNow || speciality ? (
                 <span
                   className="inline-block whitespace-nowrap rounded-[6px] px-2 py-[3px] text-[10.5px] font-bold leading-[1.35] tracking-[.04em]"
                   style={{ background: hex.chip, color: hex.text }}
                 >
-                  {specialityLabel(speciality)}
+                  {specialityLabel(specNow || speciality)}
                 </span>
               ) : null}
               {vcDone ? (
@@ -1208,6 +1229,91 @@ export default function DoctorPeekDialog({
               </div>
             ) : null}
             {authToken ? <DoctorHelpBar authToken={authToken} doctor={name} code={code} /> : null}
+            {code && vcDoneLabel ? (
+              // Saved: the same green line, tap to view the card (the user, 16 Dec 2026).
+              <button
+                type="button"
+                onClick={viewVcard}
+                disabled={vcViewBusy}
+                aria-label="Visiting card saved. View the card"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#e4e7ec] bg-[#f9fafb] px-2.5 py-1.5 text-left text-[12.5px] whitespace-nowrap text-[#344054]"
+              >
+                <span className="grid h-[18px] w-[18px] flex-none place-items-center rounded-full bg-[#ecfdf3] text-[#067647]">
+                  <Check size={11} strokeWidth={3} aria-hidden="true" />
+                </span>
+                <span>
+                  Visiting card <span className="text-[11px] font-semibold text-[#067647]">· {vcDoneLabel}</span>
+                </span>
+                <span className="ml-auto text-[12px] font-semibold text-[#1e2a5a]">{vcViewBusy ? "Opening…" : "View"}</span>
+                <span className="text-[#98a2b3]">›</span>
+              </button>
+            ) : null}
+            {code && !vcDoneLabel ? (
+              // Same look as the Help bar above: card, board or Rx, read and
+              // name-checked. Two ways in (the user, 16 Dec 2026): Camera
+              // (capture, opens the camera) and Gallery (a photo already taken).
+              <div className="flex w-full items-center gap-2 rounded-lg border border-[#e4e7ec] bg-[#f9fafb] py-1 pr-1 pl-2.5 text-[12.5px] whitespace-nowrap text-[#344054]">
+                <span className="grid h-[18px] w-[18px] flex-none place-items-center rounded-full bg-[#eef1f8] text-[#1e2a5a]">
+                  <IdCard size={11} strokeWidth={2.5} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 truncate">
+                  {vcBusy ? "Reading the visiting card…" : <>Visiting card? <b className="text-[#1e2a5a]">Add card</b></>}
+                </span>
+                {vcBusy ? null : (
+                  <span className="ml-auto flex flex-none gap-1">
+                    {[
+                      { key: "camera", label: "Camera", Icon: Camera, capture: "environment" },
+                      { key: "gallery", label: "Upload", Icon: Upload, capture: undefined },
+                    ].map(({ key, label, Icon, capture }) => (
+                      <label
+                        key={key}
+                        title={label}
+                        className="relative grid h-7 w-8 cursor-pointer place-items-center rounded-md border border-[#d0d5dd] bg-white text-[#1e2a5a]"
+                      >
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture={capture}
+                          aria-label={key === "camera" ? "Take a photo of the visiting card" : "Upload the visiting card from the gallery"}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (f) pickVcard(f);
+                          }}
+                          className="pointer-events-none absolute h-px w-px opacity-0"
+                        />
+                        <Icon size={15} strokeWidth={2.2} aria-hidden="true" />
+                      </label>
+                    ))}
+                  </span>
+                )}
+              </div>
+            ) : null}
+            {code && vcFail && !vcBusy && !vcDoneLabel ? (
+              <div role="alert" className="flex w-full items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[12.5px] text-[#b42318]">
+                <AlertCircle size={14} strokeWidth={2.4} aria-hidden="true" className="mt-px flex-none" />
+                <span className="min-w-0 flex-1">{vcFail.why}</span>
+                {authToken ? (
+                  <button
+                    type="button"
+                    onClick={raiseVcHelp}
+                    className="flex-none rounded-md border border-[#1e2a5a] bg-white px-2 py-0.5 text-[12px] font-semibold text-[#1e2a5a]"
+                  >
+                    Raise help
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {vcView ? <CardViewer card={vcView} onClose={() => setVcView(null)} container={asCard ? null : panelRef.current} /> : null}
+            {vcHelp ? (
+              <DoctorHelpSheet
+                authToken={authToken}
+                doctor={name}
+                code={code}
+                draft={vcHelp}
+                onClose={() => setVcHelp(null)}
+              />
+            ) : null}
             {coverage.length ? (
               <>
                 <span className={`${PLAIN_LABEL} mt-1.5`}>Coverage</span>
@@ -1221,7 +1327,6 @@ export default function DoctorPeekDialog({
                 </div>
               </>
             ) : null}
-            {vcard ? <VisitingCardRow card={vcard} container={asCard ? null : panelRef.current} /> : null}
           </div>
 
           {code ? clinics.section : null}
@@ -1285,7 +1390,7 @@ export default function DoctorPeekDialog({
             checked={vcCheck.checked}
             sending={vcSending}
             onSend={sendVcard}
-            mapNext
+            current={specNow || speciality}
             onCancel={() => {
               setVcCheck(null);
               setVcRead(null);

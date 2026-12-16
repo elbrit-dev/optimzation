@@ -25,14 +25,14 @@ const DoctorPlannerVisit = dynamic(() => import("./DoctorPlannerVisit"), { ssr: 
 import DoctorListDownload from "./DoctorListDownload";
 import { DoctorHelpCard } from "./DoctorHelp";
 import { ActionBar, planGroups, MapCapNote, MapStatus, TopBar, TopStyles, ViewRow } from "./DoctorListTop";
-import { ALPHABET, CLINIC_MISSING, useAzList, useMapDoctors } from "./doctorAzList";
+import { ALPHABET, clinicMissing, useAzList, useGeoDoctors, useMapDoctors } from "./doctorAzList";
 import { useToast } from "./doctorToast";
 import { useSelection } from "./DoctorInactivate";
-import DoctorTeamRail from "./DoctorTeamRail";
+import DoctorTeamRail, { useTeamCrumb } from "./DoctorTeamRail";
 import { SEAT_FIELD, useDoctorScope } from "./doctorScope";
 import { loadTeam } from "./doctorTeam";
 import { useCardMetrics } from "./doctorCardMetrics";
-import { statusClause, useDoctorStatus } from "./doctorStatus";
+import { setDoctorStatus, statusClause, useDoctorStatus } from "./doctorStatus";
 import { FilterPanel, FilterStyles, FilterToolbar, ViewToggle, sameList } from "./DoctorFilterBar";
 import { DEFAULT_SORT, ISSUES, SORTS, needsNumbers, passesIssues, sorter, useRankedMetrics } from "./doctorRanked";
 import { TagInfoHost, TagReview, allTags, countTag, hasAnyTag, startTags, toConfirmCount, useTagStore } from "./DoctorTagAsk";
@@ -288,6 +288,12 @@ const MAP_METRICS_MAX = 120;
 
 function MaybeRail({ on, children, ...rest }) {
   return on ? <DoctorTeamRail {...rest}>{children}</DoctorTeamRail> : children;
+}
+/** The row above the cards: the team breadcrumb inside the team panel, else "N doctors". */
+function CrumbOrCount({ count }) {
+  const team = useTeamCrumb();
+  if (team) return team.crumb ? <div style={{ flex: 1, minWidth: 0, display: "flex" }}>{team.crumb}</div> : <span />;
+  return count ? <p aria-live="polite" style={{ margin: 0, fontSize: 12, lineHeight: "16px", fontWeight: 600, color: "#475467" }}>{count}</p> : null;
 }
 const MAP_NOTE_FULL_MIN = 640;
 
@@ -1647,6 +1653,11 @@ export default function DoctorList({
     const c = [...(scope?.clauses ?? []), ...(stClause ? [stClause] : [])];
     return c.length ? c : null;
   }, [scope, stClause]);
+  // The top card (tiles and its % ring) always counts All, never the status picked.
+  const allClauses = useMemo(() => {
+    const c = [...(scope?.clauses ?? []), ...(hqC ? [hqC] : [])];
+    return c.length ? c : null;
+  }, [scope, hqC]);
   const applyFilterValues = list?.applyFilterValues;
   const queryId = typeof list?.dataSource === "string" ? list.dataSource : "";
   const chipsOn = showChips && fromList && typeof applyFilterValues === "function";
@@ -1658,6 +1669,15 @@ export default function DoctorList({
     fieldname: toFilterFieldname(specKey),
     scopeClauses: countClauses,
   });
+  const allCounts = useSpecialityCounts({
+    enabled: chipsOn && Boolean(stClause),
+    erpUrl,
+    authToken,
+    queryId,
+    fieldname: toFilterFieldname(specKey),
+    scopeClauses: allClauses,
+  });
+  const ringCounts = stClause ? allCounts : counts;
   const allotment = useSpecialityPlan({ enabled: chipsOn, erpUrl, authToken, seat: scope?.seat ?? null });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
   // One speciality picked: its chip is on. Several (picked in the panel): none is.
@@ -1769,13 +1789,16 @@ export default function DoctorList({
 
   // --- the design's tiles under the search (A to Z list only: they count
   // and filter straight from ERP) ---
-  // A tile tapped on shows only the doctors missing it. Clinics: ERP's
-  // "address created" flag is 0. Visiting card: ERP has no field for it yet,
-  // so every doctor is missing one and the list stays as it is.
+  // A tile tapped on shows only the doctors missing it. Clinics: no
+  // geo-tagged clinic / hospital linked (doctorAzList.js readGeoDoctors; the
+  // user, 2026-12-16 -- was ERP's "address created" flag). Visiting card: ERP
+  // has no field for it yet, so every doctor is missing one.
   const [gap, setGap] = useState("");
   const dropPlanCard = useRef(null); // clears a plan card's filter (set below, once it is known)
   const tilesOn = topOn && azMode && Boolean(showTiles);
   const gapNow = tilesOn ? gap : "";
+  const geoDoctors = useGeoDoctors({ erpUrl, authToken, enabled: tilesOn });
+  const noClinic = useMemo(() => clinicMissing(geoDoctors), [geoDoctors]);
   const [toastNode, flash] = useToast();
 
   const az = useAzList({
@@ -1786,8 +1809,9 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    extra: gapNow === "pl" ? noClinic : undefined,
     more: statusMore,
+    untiled: stClause ? [stClause] : undefined,
   });
   const azSession = az.session ?? 0;
 
@@ -1795,7 +1819,7 @@ export default function DoctorList({
     const t = az.tiles;
     return [
       { k: "pl", title: "Clinics & hospitals", have: t ? t.clinics : null, n: t ? t.total : null, what: "a clinic or hospital" },
-      { k: "vc", title: "Visiting card", have: t ? 0 : null, n: t ? t.total : null, what: "a visiting card" },
+      { k: "vc", title: "Verified profile", have: t ? 0 : null, n: t ? t.total : null, what: "a verified profile" },
     ];
   }, [az.tiles]);
   const tapTile = (r) => {
@@ -1808,6 +1832,9 @@ export default function DoctorList({
     // The action bar filters one card at a time: picking this one drops a
     // To remove / To add / Fine card's filter.
     if (!on) dropPlanCard.current?.();
+    // The tiles count All doctors, so their list is All too: the side
+    // panel's To plan / Planned / Visited goes to All (the user, 2026-12-16).
+    if (!on) setDoctorStatus("all");
   };
 
   // --- List | Map (DoctorMapView.jsx) ---
@@ -1851,7 +1878,7 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    extra: gapNow === "pl" ? noClinic : undefined,
     fields: rankFields,
     more: statusMore,
     located: false,
@@ -2058,7 +2085,7 @@ export default function DoctorList({
     filterValues: scopedValues,
     term: boxTerm,
     searchFields: ops?.searchableFields,
-    extra: gapNow === "pl" ? CLINIC_MISSING : undefined,
+    extra: gapNow === "pl" ? noClinic : undefined,
     fields: selFields,
     more: statusMore,
   });
@@ -2297,7 +2324,7 @@ export default function DoctorList({
   // (no hook here: an early return sits above; the sum is cheap)
   const planChips = chipsOn ? chipsWithPlan(counts.items ?? EMPTY, allotment) : EMPTY;
   const flagCount = planChips.reduce((a, x) => a + (x.state === "flag" ? Number(x.count) || 0 : 0), 0);
-  const ring = chipsOn && counts.status === "ready" && allotment?.total ? { have: counts.total, n: allotment.total } : null;
+  const ring = chipsOn && ringCounts.status === "ready" && allotment?.total ? { have: ringCounts.total, n: allotment.total } : null;
   const chipNow = chipSelected && chipSelected !== "\u0000" ? planChips.find((x) => x.value === chipSelected) : null;
   const activeNow = chipNow
     ? {
@@ -2444,6 +2471,8 @@ export default function DoctorList({
   };
   const filterRow = filtersOn ? (
     <FilterToolbar
+      term={topOn ? boxTerm : null}
+      onTerm={setBoxTerm}
       confirm={DOCTOR_FEATURES.tagFilter ? toConfirmCount(tagStore) : 0}
       count={hqs.length + issues.length + tagsPicked.length + specPicked.length + (sortKey !== DEFAULT_SORT ? 1 : 0) + (gapNow ? 1 : 0)}
       active={active}
@@ -2556,6 +2585,8 @@ export default function DoctorList({
         <TopBar
           term={boxTerm}
           onTerm={setBoxTerm}
+          // With the filter row on, search is its icon left of Filters (the user, 2026-12-16).
+          noSearch={Boolean(filtersOn)}
           applied={appliedCount}
           onOpenFilter={panelOn && !filtersOn ? openPanel : null}
           // Add doctor sits where Download was (the user, 2026-12-14); Download removed.
@@ -2707,7 +2738,9 @@ export default function DoctorList({
       {!showSkeleton && !showError && countLine ? (
         // Stays at the top of the cards while they scroll (the user, 15 Dec 2026).
         <div style={{ position: "sticky", top: 0, zIndex: 5, margin: "0 0 2px", padding: "4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32, background: "#f3f4f6" }}>
-          <p aria-live="polite" style={{ margin: 0, fontSize: 12, lineHeight: "16px", fontWeight: 600, color: "#475467" }}>{countLine}</p>
+          {/* The team breadcrumb, not "N doctors" (the user, 2026-12-16); the
+              count stays only where there is no team panel. */}
+          <CrumbOrCount count={countLine} />
           {/* Select all ticks every doctor shown; Clear all shows as soon as any doctor is ticked. */}
           {selectOn ? (
             <span style={{ display: "flex", gap: 12, flex: "none" }}>

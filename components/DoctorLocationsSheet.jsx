@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { REQUEST_DOCTYPE, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
+import { Drawer } from "@/design-system";
+import { REQUEST_DOCTYPE, saveClinicToErp, clinicRequestRow, locationExtras, locationRow, readAddressPoint, readClinicFacts, readLinkedPharmacies, sendDoctorRequest, typedRequestRow } from "./doctorSave";
 import { PHARMACY_RADIUS_M, locationKey, metresBetween, pharmacyRow } from "./doctorPharmacies";
 import PharmacyPicker from "./PharmacyPicker";
 import ClinicDrawer from "./ClinicDrawer";
@@ -345,8 +345,10 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     readLinked();
     setDrawer({ mode: "add" });
   };
-  const openEdit = async (i) => {
-    const c = list[i];
+  // Tapping a clinic card edits it, starting from what it has (type, OPD,
+  // pharmacies, map point), not from a new search (the user, 2026-12-16).
+  const openEdit = async (i, facts = null, back = null) => {
+    const c = facts ? { ...list[i], ...facts } : list[i];
     clearQ();
     setError("");
     readLinked();
@@ -357,7 +359,7 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
     // The clinic as ERP holds it (lines, city, state, PIN, map point), so a
     // Save without changes sends the same full address back, not a weaker one.
     const pl = c.parts ? { name: c.name, kind: c.kind, ...c.parts, ll } : null;
-    setDrawer({ mode: "edit", i, initial: [{ name: c.name, addr: c.addr, kind: c.kind, ll, pl }] });
+    setDrawer({ mode: "edit", i, back, initial: [{ name: c.name, addr: c.addr, kind: c.kind, ll, pl: pl || (ll ? { name: c.name, kind: c.kind, ll } : null), opd: c.opd || "", pharmacies: Array.isArray(c.phList) ? c.phList : [] }] });
   };
 
   // The visiting card's clinic: the drawer opens with the card's address
@@ -399,8 +401,28 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       pharmacies: phRows,
     };
     let id = "";
+    let savedAs = "";
     setError("");
-    if (drawer.mode === "card") {
+    if (saveClinicsToErp) {
+      // Straight into ERP's Address (the user, 16 Dec 2026): the clinic as
+      // Clinic / Hospital, its pharmacies as Pharma, both linked to the doctor,
+      // by the "Doctor Clinic Save" server script. A visiting card then goes
+      // for approval without an address.
+      setSaving(true);
+      try {
+        const saved = await saveClinicToErp(creds.current, { code, draft: drafts[0], address: erpAddress, pharmacyRow });
+        savedAs = String(saved?.address || "");
+        if (drawer.mode === "card") await drawer.send(false, false);
+      } catch (e) {
+        if (live.current) {
+          setSaving(false);
+          setError(e?.message || "ERP couldn't take it.");
+        }
+        return;
+      }
+      if (!live.current) return;
+      setSaving(false);
+    } else if (drawer.mode === "card") {
       setSaving(true);
       try {
         id = String((await drawer.send(rows, phRows)) || "");
@@ -413,24 +435,10 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
       }
       if (!live.current) return;
       setSaving(false);
-    } else if (!saveClinicsToErp) {
-      console.info(`[DoctorPeek] Demo – would send to ${REQUEST_DOCTYPE}:`, req);
     } else {
-      setSaving(true);
-      try {
-        const saved = await sendDoctorRequest(creds.current, req);
-        id = String(saved?.name || "");
-      } catch (e) {
-        if (live.current) {
-          setSaving(false);
-          setError(e?.message || "ERP couldn't take it.");
-        }
-        return;
-      }
-      if (!live.current) return;
-      setSaving(false);
+      console.info(`[DoctorPeek] Demo – would send to ${REQUEST_DOCTYPE}:`, req);
     }
-    const card = (d, k) => ({ id: editing ? c.id : `new-${Date.now()}-${k}-${d.name}`, name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: id || true, pharmacies: d.pharmacies.length, opd: d.opd || "", phList: d.pharmacies });
+    const card = (d, k) => ({ id: savedAs || (editing ? c.id : `new-${Date.now()}-${k}-${d.name}`), name: d.name, kind: d.kind, addr: d.addr, ll: d.ll, map: mapsLink(d.name, d.addr), pending: savedAs ? false : id || true, pharmacies: d.pharmacies.length, opd: d.opd || "", phList: d.pharmacies });
     if (editing) {
       setLoad((l) => ({ ...l, list: l.list.map((x, k) => (k === i ? { ...x, ...card(drafts[0], 0) } : x)) }));
       flash("Location updated", !saveClinicsToErp);
@@ -464,6 +472,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         if (saving) return;
         setError("");
         if (drawer?.mode === "card") drawer.cancel?.();
+        // Cancel on an edit goes back to the clinic's view it came from.
+        if (drawer?.back) setMapFor(drawer.back);
         setDrawer(null);
       }}
       cardPick={drawer && drawer.mode !== "card" ? cardPick : null}
@@ -747,8 +757,8 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         >
           {shown.map((c, i) => (
             dense
-              ? <ClinicRow key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} />
-              : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onEdit={() => openEdit(i)} onOpen={() => setMapFor(c)} />
+              ? <ClinicRow key={c.id || i} c={c} i={i} wide={list.length > 1} onOpen={() => setMapFor({ c, i })} />
+              : <ClinicCard key={c.id || i} c={c} i={i} wide={list.length > 1} onOpen={() => setMapFor({ c, i })} />
           ))}
           {dense || plain ? null : (
           <div role="listitem" className="dpk-rise" style={{ animationDelay: "200ms", flex: "0 0 96px", display: "flex", scrollSnapAlign: "end" }}>
@@ -812,7 +822,17 @@ export function useClinics({ code, doctorName, erpUrl, authToken, saveClinicsToE
         />
       ) : null}
       {drawerEl}
-      {mapFor ? <ClinicMapDrawer c={mapFor} onClose={() => setMapFor(null)} /> : null}
+      {mapFor ? (
+        <ClinicMapDrawer
+          c={mapFor.c}
+          onClose={() => setMapFor(null)}
+          onEdit={() => {
+            const { c, i } = mapFor;
+            setMapFor(null);
+            openEdit(i, c, mapFor);
+          }}
+        />
+      ) : null}
     </section>
   );
 
@@ -833,7 +853,10 @@ function withFacts(c, f) {
   const near = (p) => ll && p.ll && metresBetween(ll, p.ll) <= PHARMACY_RADIUS_M;
   const seen = new Set();
   const phList = [];
-  for (const p of [...f.phRows.filter((p) => (row?.key && p.key === row.key) || near(p)), ...f.pharmas.filter(near)]) {
+  // Only ERP's own: the doctor's Pharma addresses within 500 m. Pharmacies in
+  // old Pending requests are left out: clinics save straight to Address now
+  // (the user, 2026-12-16).
+  for (const p of f.pharmas.filter(near)) {
     const k = p.placeId || p.name;
     if (seen.has(k)) continue;
     seen.add(k);
@@ -844,53 +867,73 @@ function withFacts(c, f) {
 }
 
 /** The clinic's map in a drawer: the clinic, the ${PHARMACY_RADIUS_M} m around it and its pharmacies. */
-function ClinicMapDrawer({ c, onClose }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  if (typeof document === "undefined") return null;
+const MBTN = { flex: 1, height: 44, display: "grid", placeItems: "center", boxSizing: "border-box", margin: 0, padding: "0 10px", border: "1px solid #d0d5dd", borderRadius: 12, background: "#fff", color: "#1e2a5a", font: "600 14px Inter, ui-sans-serif, system-ui, sans-serif", textDecoration: "none", cursor: "pointer", whiteSpace: "nowrap" };
+
+/* Tapping a clinic card: its map and pharmacies, with Close, Edit and Go to
+   location (the user, 2026-12-16). */
+function ClinicMapDrawer({ c, onClose, onEdit = null }) {
   const meta = [c.kind, c.opd ? `OPD ${c.opd}/day` : "", c.phList ? `${c.phList.length} ${c.phList.length === 1 ? "pharmacy" : "pharmacies"}` : ""].filter(Boolean).join(" · ");
-  return createPortal(
-    <div data-peek-overlay style={{ position: "fixed", inset: 0, zIndex: 1400, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15,23,42,.45)" }} />
-      <div role="dialog" aria-modal="true" aria-label={`${c.name || c.kind} on the map`} className="dcl-mapsheet" style={{ position: "relative", width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", boxSizing: "border-box", background: "#fff", borderRadius: "18px 18px 0 0", padding: "14px 16px max(16px, env(safe-area-inset-bottom))", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#1e2a5a", overflowWrap: "anywhere" }}>{c.name || c.kind}</h3>
-            {meta ? <div style={{ fontSize: 12, color: "#667085", marginTop: 2 }}>{meta}</div> : null}
-            {c.addr ? <div style={{ fontSize: 11.5, color: "#98a2b3", marginTop: 2 }}>{c.addr}</div> : null}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close map" style={{ flex: "none", width: 32, height: 32, border: 0, background: "none", color: "#667085", cursor: "pointer", display: "grid", placeItems: "center" }}>
-            <Svg size={16} stroke={2.2}>
-              <path d="M6 6l12 12M18 6 6 18" />
-            </Svg>
-          </button>
-        </div>
-        {c.ll ? (
-          <PharmacyPicker readOnly center={c.ll} name={c.name} picked={c.phList || []} onChange={() => {}} mapH={300} />
-        ) : (
-          <div style={{ height: 120, borderRadius: 12, background: "#f2f4f7", display: "grid", placeItems: "center", textAlign: "center", padding: 16, fontSize: 12.5, fontWeight: 600, color: "#98a2b3" }}>
-            This clinic has no map point yet. Edit it and pick it on the map.
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
+  // The design system's Drawer, like the doctor popup: the grab bar and a
+  // pull down close it (the user, 2026-12-16); the map doesn't pull it.
+  return (
+    <Drawer.Root open onOpenChange={(next) => { if (!next) onClose(); }} side="bottom" backName="clinic-view" snapPoints={[0.5, 1]} defaultSnapPoint={1}>
+      <Drawer.Portal>
+        <Drawer.Backdrop className="bg-[rgba(15,23,42,.45)]" />
+        <Drawer.Viewport>
+          <Drawer.Popup aria-label={`${c.name || c.kind} on the map`} className="box-border outline-none" style={{ width: "100%", maxWidth: 560, margin: "0 auto", maxHeight: "88vh", overflowY: "auto", background: "#fff", borderRadius: "18px 18px 0 0", padding: "6px 16px max(16px, env(safe-area-inset-bottom))", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
+            <Drawer.Handle className="mx-auto mb-2 h-1 w-10 rounded bg-[#d0d5dd]" />
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#1e2a5a", overflowWrap: "anywhere" }}>{c.name || c.kind}</h3>
+                {meta ? <div style={{ fontSize: 12, color: "#667085", marginTop: 2 }}>{meta}</div> : null}
+                {c.addr ? <div style={{ fontSize: 11.5, color: "#98a2b3", marginTop: 2 }}>{c.addr}</div> : null}
+              </div>
+              <button type="button" onClick={onClose} aria-label="Close map" style={{ flex: "none", width: 32, height: 32, border: 0, background: "none", color: "#667085", cursor: "pointer", display: "grid", placeItems: "center" }}>
+                <Svg size={16} stroke={2.2}>
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </Svg>
+              </button>
+            </div>
+            {c.ll ? (
+              <PharmacyPicker readOnly center={c.ll} name={c.name} picked={c.phList || []} onChange={() => {}} mapH={300} />
+            ) : (
+              <div style={{ height: 120, borderRadius: 12, background: "#f2f4f7", display: "grid", placeItems: "center", textAlign: "center", padding: 16, fontSize: 12.5, fontWeight: 600, color: "#98a2b3" }}>
+                This clinic has no map point yet. Edit it and pick it on the map.
+              </div>
+            )}
+            {/* Inline styles: this sheet is portalled to <body>, outside the
+                section's stylesheet. */}
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" onClick={onClose} style={MBTN}>
+                Close
+              </button>
+              {onEdit ? (
+                <button type="button" onClick={onEdit} style={MBTN}>
+                  Edit
+                </button>
+              ) : null}
+              <a href={c.map} target="_blank" rel="noopener noreferrer" style={{ ...MBTN, flex: 1.4, background: "#1e2a5a", borderColor: "#1e2a5a", color: "#fff" }}>
+                Go to location
+              </a>
+            </div>
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }
 
-function ClinicCard({ c, i, wide, onEdit, onOpen }) {
+function ClinicCard({ c, i, wide, onOpen }) {
   // The live app's plain card: name, a grey Clinic / Hospital tag, OPD and
-  // pharmacies, the address. Tapping it opens the clinic's map.
+  // pharmacies, the address. Tapping it opens the clinic's view (map,
+  // Close / Edit / Go to location); no pencil icon.
   const btn = { flex: "none", width: 28, height: 28, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #eef0f4", borderRadius: 8, background: "#fff", cursor: "pointer", textDecoration: "none" };
   return (
     <article
       role="listitem"
       className="dpk-rise"
       tabIndex={onOpen ? 0 : undefined}
-      aria-label={onOpen ? `${c.name || c.kind}: open on the map` : undefined}
+      aria-label={onOpen ? `${c.name || c.kind}: open` : undefined}
       onClick={(e) => {
         if (!onOpen || e.target.closest?.("a,button")) return;
         onOpen();
@@ -924,12 +967,6 @@ function ClinicCard({ c, i, wide, onEdit, onOpen }) {
         <a href={c.map} target="_blank" rel="noopener noreferrer" aria-label="Directions" title="Directions" className="dcl-act dcl-go" style={{ ...btn, color: "#4338ca" }}>
           <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={13} style={{ transform: "translate(-.5px,.5px)" }} />
         </a>
-        <button type="button" onClick={onEdit} aria-label={`Edit ${c.name || c.kind} location`} title="Edit" className="dcl-act dcl-ed" style={{ ...btn, color: "#6a7282" }}>
-          <Svg size={12} stroke={2.1}>
-            <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
-            <path d="m13.5 6.5 4 4" />
-          </Svg>
-        </button>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <span style={{ display: "inline-block", padding: "2px 7px", borderRadius: 6, background: "#f1f3f7", color: "#4a5565", fontSize: 10.5, fontWeight: 600, lineHeight: 1.4 }}>{c.kind}</span>
@@ -953,14 +990,27 @@ function ClinicCard({ c, i, wide, onEdit, onOpen }) {
 }
 
 /* The dense (doctor detail page) form of ClinicCard: one row, ~56px tall. */
-function ClinicRow({ c, i, wide, onEdit }) {
+function ClinicRow({ c, i, wide, onOpen }) {
   const t = tone(c.kind);
   const act = { flex: "none", width: 30, height: 30, boxSizing: "border-box", display: "grid", placeItems: "center", padding: 0, border: "1px solid #e4e7ef", borderRadius: 9, background: "#fff", cursor: "pointer" };
   return (
     <article
       role="listitem"
       className="dpk-rise"
+      tabIndex={0}
+      aria-label={`${c.name || c.kind}: open`}
+      onClick={(e) => {
+        if (e.target.closest?.("a,button")) return;
+        onOpen?.();
+      }}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+          e.preventDefault();
+          onOpen?.();
+        }
+      }}
       style={{
+        cursor: "pointer",
         animationDelay: `${60 + i * 70}ms`,
         flex: `0 0 ${wide ? "88%" : "100%"}`,
         boxSizing: "border-box",
@@ -993,12 +1043,6 @@ function ClinicRow({ c, i, wide, onEdit }) {
       <a href={c.map} target="_blank" rel="noopener noreferrer" aria-label="Directions" title="Directions" className="dcl-act dcl-go" style={{ ...act, textDecoration: "none", color: "#432dd7" }}>
         <Svg d="M3 11l18-8-8 18-2-8-8-2Z" size={13} style={{ transform: "translate(-.5px,.5px)" }} />
       </a>
-      <button type="button" onClick={onEdit} aria-label={`Edit ${c.name || c.kind} location`} title="Edit" className="dcl-act dcl-ed" style={{ ...act, color: "#4a5565" }}>
-        <Svg size={12} stroke={2.1}>
-          <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
-          <path d="m13.5 6.5 4 4" />
-        </Svg>
-      </button>
     </article>
   );
 }

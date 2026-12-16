@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { initialsOf } from "./doctorRow";
 import { roleOfSeat, scopeFor, seatsUnder, setDoctorScope } from "./doctorScope";
 import { loadTeam, pathTo, readTeamStatusCounts } from "./doctorTeam";
@@ -23,6 +23,15 @@ import { STATUSES, readMonthStatus, resetDoctorStatus, setDoctorStatus, setStatu
  * (an admin) sees the buttons once a team is picked: a whole company's month
  * is too much to send with every list read.
  */
+
+/*
+ * The breadcrumb ("All teams › Ravi · ABM") is drawn by the list, in the row
+ * above the cards where "N doctors" was (the user, 2026-12-16): the panel hands
+ * it down through this context as { crumb } (crumb null at your own seat);
+ * the context is null outside the panel, or before the team loads.
+ */
+const TeamCrumbContext = createContext(null);
+export const useTeamCrumb = () => useContext(TeamCrumbContext);
 
 // Avatar colours by role, as in the picture.
 const ROLE_TONE = {
@@ -81,7 +90,7 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
       const body = bodyRef.current;
       s0 = null;
       if (!body || !target || !body.contains(target)) return;
-      if (target.closest?.(".dpf-x,.dfb-x,.dtr-crumb,.leaflet-container,.gm-style,.mp-strip,input,textarea,[data-noswipe]")) return;
+      if (target.closest?.(".dpf-x,.dfb-x,.dtr-crumb,.dtr-sts,.leaflet-container,.gm-style,.mp-strip,input,textarea,[data-noswipe]")) return;
       // The screen's own sides are the phone's "back" swipe: start in the middle.
       if (x < EDGE_PX || x > window.innerWidth - EDGE_PX) return;
       s0 = { x, y };
@@ -276,6 +285,31 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
     );
   };
 
+  // Where you are in the team, for the row above the cards: the whole path,
+  // your own seat first; a tap on an earlier name goes back up.
+  // Only when needed (the user, 2026-12-16): once someone below you is
+  // picked. At your own seat there is nothing to go back to.
+  const trail = team.root ? path : ["", ...path.filter(Boolean)];
+  const crumb = trail.length < 2 ? null : (
+    <nav aria-label="Where you are in the team" className="dtr-crumb">
+      {trail.map((s, i, arr) => {
+        const last = i === arr.length - 1;
+        return (
+          <React.Fragment key={s || "top"}>
+            {i ? (
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            ) : null}
+            <button type="button" aria-current={last ? "page" : undefined} onClick={last ? undefined : () => setNode(s)} className={last ? "dtr-cur" : ""}>
+              {label(s)}
+            </button>
+          </React.Fragment>
+        );
+      })}
+    </nav>
+  );
+
   return (
     <div className={`dtr${wide ? " dtr-wide" : ""}`}>
       <style href="elbrit-doctor-team-rail" precedence="default">{CSS}</style>
@@ -291,24 +325,24 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
         </button>
-        <nav aria-label="Where you are in the team" className="dtr-crumb">
-          {/* Only once someone below you is picked: your own name alone isn't shown. */}
-          {(team.root ? path : ["", ...path.filter(Boolean)]).filter((_, i, arr) => arr.length > 1).map((s, i, arr) => {
-            const last = i === arr.length - 1;
-            return (
-              <React.Fragment key={s || "top"}>
-                {i ? (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-                    <path d="m9 18 6-6-6-6" />
-                  </svg>
-                ) : null}
-                <button type="button" aria-current={last ? "page" : undefined} onClick={last ? undefined : () => setNode(s)} className={last ? "dtr-cur" : ""}>
-                  {label(s)}
+        {/* All / To plan / Planned / Visited beside ☰ (the user, 2026-12-16; was
+            at the foot of the panel). */}
+        {statusOn ? (
+          <div className="dtr-sts" role="group" aria-label="This month">
+            {STATUSES.map((st) => {
+              const n = data ? data[st.key] : null;
+              const on = status === st.key;
+              return (
+                <button key={st.key} type="button" aria-pressed={on} onClick={() => setDoctorStatus(st.key)} className={`dtr-st dtr-st-${st.key}${on ? " dtr-st-on" : ""}`}>
+                  <span className="dtr-stn">{n == null ? "…" : n > 9999 ? `${Math.floor(n / 1000)}k` : n}</span>
+                  <span className="dtr-stl">{st.label}</span>
                 </button>
-              </React.Fragment>
-            );
-          })}
-        </nav>
+              );
+            })}
+          </div>
+        ) : (
+          <span style={{ flex: 1 }} />
+        )}
         {head}
       </div>
       <div ref={bodyRef} className={`dtr-body${railOpen ? "" : " dtr-shut"}`}>
@@ -346,33 +380,13 @@ export default function DoctorTeamRail({ erpUrl, authToken, readBase, wide = fal
               </>
             )}
           </div>
-          <div className="dtr-status" role="group" aria-label="This month">
-            {statusOn ? (
-              STATUSES.map((st) => {
-                const n = data ? data[st.key] : null;
-                const on = status === st.key;
-                return (
-                  <button
-                    key={st.key}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setDoctorStatus(st.key)}
-                    className={`dtr-st dtr-st-${st.key}${on ? " dtr-st-on" : ""}`}
-                  >
-                    <span className="dtr-stn">{n == null ? "…" : n > 9999 ? `${Math.floor(n / 1000)}k` : n}</span>
-                    <span className="dtr-stl">{st.label}</span>
-                  </button>
-                );
-              })
-            ) : (
-              <p className="dtr-pick">Pick a team to see All, To plan, Planned and Visited</p>
-            )}
-          </div>
         </aside>
         </div>
         <div className="dtr-main">
           {toolbar}
-          <div className="dtr-scroll">{children}</div>
+          <div className="dtr-scroll">
+            <TeamCrumbContext.Provider value={{ crumb }}>{children}</TeamCrumbContext.Provider>
+          </div>
         </div>
       </div>
     </div>
@@ -486,16 +500,17 @@ const SWIPE_PX = 44; // a swipe that opens or hides the panel moves at least thi
 
 const CSS = `
 .dtr{min-width:0}
-.dtr-head{display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;border-bottom:1px solid #e4e7ec;background:#fff}
+.dtr-head{display:flex;align-items:center;gap:3px;min-height:44px;padding:0 6px 0 10px;border-bottom:1px solid #e4e7ec;background:#fff}
 .dtr-crumb{flex:1;min-width:0;display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none}
 .dtr-crumb::-webkit-scrollbar{display:none}
-.dtr-crumb button{flex-shrink:0;height:44px;margin:0;padding:0 6px;border:0;background:transparent;font:inherit;font-size:13px;line-height:18px;color:#1a4fd6;font-weight:500;white-space:nowrap;cursor:pointer}
+.dtr-crumb button{flex-shrink:0;height:32px;margin:0;padding:0 4px;border:0;background:transparent;font:inherit;font-size:12px;line-height:16px;color:#1a4fd6;font-weight:600;white-space:nowrap;cursor:pointer}
+.dtr-crumb button:first-child{padding-left:0}
 .dtr-crumb button.dtr-cur{color:#1b2559;font-weight:600;cursor:default}
 .dtr-crumb button:focus-visible{outline:2px solid #1a4fd6;outline-offset:-2px;border-radius:6px}
 .dtr-body{display:flex;align-items:stretch;min-width:0;overflow:hidden}
 .dtr-railbox{flex:none;position:relative;width:58px;height:100%;overflow:hidden;transition:width .28s cubic-bezier(.22,1,.36,1)}
 .dtr-shut .dtr-railbox{width:0!important}
-.dtr-menu{flex:none;display:grid;place-items:center;width:34px;height:34px;margin:0 2px 0 -6px;padding:0;border:0;border-radius:8px;background:transparent;color:#1e2a5a;cursor:pointer}
+.dtr-menu{flex:none;display:grid;place-items:center;width:30px;height:34px;margin:0 0 0 -6px;padding:0;border:0;border-radius:8px;background:transparent;color:#1e2a5a;cursor:pointer}
 .dtr-menu:hover{background:#f2f4f7}
 .dtr-menu:focus-visible{outline:2px solid #1a4fd6;outline-offset:-2px}
 .dtr-menu[aria-expanded="false"]{color:#1a4fd6}
@@ -521,11 +536,12 @@ const CSS = `
 .dtr-tx b{font-size:10.5px;font-weight:700;color:#1e2a5a;line-height:1.25;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtr-on .dtr-tx b{color:#2563eb}
 .dtr-tx small{font-size:10px;color:#5d6779;margin-top:1px}
-.dtr-status{flex:none;display:flex;flex-direction:column;gap:4px;margin:6px 4px 8px;padding:4px;border-radius:11px;background:#f1f3f8}
-.dtr-st{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 1px 4px;border:1px solid transparent;border-radius:11px;background:none;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dtr-sts{flex:0 1 auto;margin-right:auto;min-width:0;display:flex;align-items:center;gap:0;padding:2px;border-radius:10px;background:#f1f3f8;overflow-x:auto;scrollbar-width:none}
+.dtr-sts::-webkit-scrollbar{display:none}
+.dtr-st{flex:none;display:flex;align-items:center;gap:3px;height:28px;padding:0 4px 0 2px;border:1px solid transparent;border-radius:8px;background:none;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;white-space:nowrap}
 .dtr-st:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
 .dtr-st-on{background:#fff;border-color:#d7def0;box-shadow:0 1px 3px rgba(16,24,40,.1)}
-.dtr-stn{min-width:24px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;display:grid;place-items:center;font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.dtr-stn{min-width:20px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;display:grid;place-items:center;font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums}
 .dtr-st-all .dtr-stn{background:#eaecf0;color:#344054}
 .dtr-st-all.dtr-st-on .dtr-stn{background:#1e2a5a;color:#fff}
 .dtr-st-toplan .dtr-stn{background:#fde8e8;color:#c81e1e}
@@ -534,7 +550,7 @@ const CSS = `
 .dtr-st-planned.dtr-st-on .dtr-stn{background:#444ce7;color:#fff}
 .dtr-st-visited .dtr-stn{background:#dcfae6;color:#067647}
 .dtr-st-visited.dtr-st-on .dtr-stn{background:#17b26a;color:#fff}
-.dtr-stl{font-size:10px;font-weight:600;color:#475467}
+.dtr-stl{font-size:10.5px;font-weight:600;color:#475467}
 .dtr-st-on .dtr-stl{color:#1e2a5a;font-weight:700}
 .dtr-pick{margin:0;padding:6px 4px;font-size:11px;line-height:1.35;color:#5d6779;text-align:center}
 .dtr-wide .dtr-railbox{width:168px}
@@ -545,10 +561,7 @@ const CSS = `
 .dtr-wide .dtr-tx b{font-size:12px}
 .dtr-wide .dtr-tx small{font-size:11px}
 .dtr-wide .dtr-head{padding:0 8px 0 4px}
-.dtr-wide .dtr-status{margin:8px}
-.dtr-wide .dtr-st{flex-direction:row;justify-content:space-between;padding:6px 9px}
-.dtr-wide .dtr-stl{font-size:11.5px}
-.dtr-wide .dtr-stn{order:2}
+.dtr-wide .dtr-stl{font-size:12px}
 .dtr-wide .dtr-pick{font-size:11.5px}
 @media (prefers-reduced-motion:no-preference){.dtr-st,.dtr-it{transition:background-color .15s ease,border-color .15s ease}}
 `;

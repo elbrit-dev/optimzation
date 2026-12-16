@@ -35,8 +35,12 @@ const CSS = `@keyframes dfbUp{from{transform:translateY(100%)}}
 @keyframes dfb-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 @keyframes dfb-side{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
 .dfb-panel{animation:dfb-in .2s ease-out}
+@media (max-width:520px){.dfb-vtl{display:none}}
+.dfb-srch{animation:dfb-grow .18s ease-out}
+@keyframes dfb-grow{from{width:36px}}
+.dfb-srch input::-webkit-search-cancel-button{display:none}
 .dfb-wide .dfb-panel{animation:dfb-side .22s ease-out}
-@media (prefers-reduced-motion:reduce){.dfb-t{transition:none}.dfb-panel{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.dfb-t{transition:none}.dfb-panel,.dfb-srch{animation:none!important}}
 `;
 
 export function FilterStyles() {
@@ -55,6 +59,8 @@ export function ViewToggle({ view, onView }) {
         role="radio"
         aria-checked={on}
         onClick={() => onView(key)}
+        aria-label={label}
+        title={label}
         className="dfb-b dfb-t"
         style={{
           flexShrink: 0,
@@ -77,7 +83,7 @@ export function ViewToggle({ view, onView }) {
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={icon} />
         </svg>
-        {label}
+        <span className="dfb-vtl">{label}</span>
       </button>
     );
   };
@@ -146,6 +152,96 @@ function Chip({ id, label, n, icon, caret, onClick, aria }) {
   );
 }
 
+const SEARCH_ICON = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM20 20l-3.5-3.5";
+
+/**
+ * Search, left of Filters: a square icon that opens into a box on tap
+ * (the user, 2026-12-16). Stays open while there is a term; ✕ clears it and
+ * closes; leaving it empty closes it.
+ */
+function SearchChip({ term, onTerm }) {
+  const [open, setOpen] = useState(Boolean(term));
+  const inRef = useRef(null);
+  useEffect(() => {
+    if (term) setOpen(true);
+  }, [term]);
+  useEffect(() => {
+    if (open && !term) inRef.current?.focus();
+    // Only when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const box = {
+    height: 36,
+    boxSizing: "border-box",
+    border: `1px solid ${open ? BLUE : EDGE}`,
+    borderRadius: 10,
+    background: "#ffffff",
+    color: TEXT,
+    display: "flex",
+    alignItems: "center",
+  };
+  const glass = (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d={SEARCH_ICON} />
+    </svg>
+  );
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Search doctors"
+        className="dfb-b dfb-t"
+        style={{ flexShrink: 0, height: 52, margin: 0, padding: 0, border: 0, background: "transparent", display: "flex", alignItems: "center" }}
+      >
+        <span style={{ ...box, width: 36, justifyContent: "center" }}>{glass}</span>
+      </button>
+    );
+  }
+  return (
+    <div style={{ flexShrink: 0, height: 52, display: "flex", alignItems: "center" }}>
+      <label className="dfb-srch" style={{ ...box, width: "min(240px, 62vw)", padding: "0 4px 0 10px", gap: 6, cursor: "text" }}>
+        {glass}
+        <input
+          ref={inRef}
+          type="search"
+          aria-label="Search doctors"
+          placeholder="Search Doctor..."
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          value={term}
+          onChange={(e) => onTerm(e.target.value)}
+          onBlur={() => {
+            if (!term) setOpen(false);
+          }}
+          onKeyDown={(e) => {
+            // Escape (also Android's back key closing the keyboard) only
+            // leaves the box; ✕ is what clears it.
+            if (e.key === "Escape") e.currentTarget.blur();
+          }}
+          style={{ flex: 1, minWidth: 0, height: "100%", margin: 0, padding: 0, border: 0, outline: "none", background: "transparent", boxShadow: "none", font: "inherit", fontSize: 16, color: INK }}
+        />
+        <button
+          type="button"
+          aria-label="Close search"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onTerm("");
+            setOpen(false);
+          }}
+          className="dfb-b"
+          style={{ flexShrink: 0, width: 28, height: 28, margin: 0, padding: 0, border: 0, borderRadius: 8, background: "transparent", color: TEXT, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </label>
+    </div>
+  );
+}
+
 /**
  * The filter row.
  *   count      how many choices are on (the Filters chip's red badge)
@@ -153,10 +249,11 @@ function Chip({ id, label, n, icon, caret, onClick, aria }) {
  *   onOpen(tab), onClearAll()
  *   tabs       which chips to show after the pills, in order
  */
-export function FilterToolbar({ count, active, onOpen, onClearAll, tabs, confirm = 0 }) {
+export function FilterToolbar({ count, active, onOpen, onClearAll, tabs, confirm = 0, term = null, onTerm }) {
   return (
     <div style={{ flexShrink: 0, background: "#ffffff", borderBottom: `1px solid ${LINE}` }}>
       <div role="toolbar" aria-label="Filters" className="dfb-x" style={{ display: "flex", gap: 6, overflowX: "auto", padding: "0 10px" }}>
+        {term != null && onTerm ? <SearchChip term={term} onTerm={onTerm} /> : null}
         <Chip id="dfb-chip-filters" label="Filters" icon={SLIDERS} n={count} onClick={() => onOpen("sort")} aria={`All filters and sort${count ? `, ${count} on` : ""}`} />
         {/* Tags a BE marked done that wait for this manager: straight to the review. */}
         {confirm > 0 ? (

@@ -43,10 +43,15 @@ const TIMEOUT_MS = 7000;
 
 /* -------------------------------------------------------- clinics (ERP) */
 
-const titled = (s) =>
-  String(s ?? "").replace(/\b[A-Za-z][A-Za-z.']*/g, (w) =>
+// ALL-CAPS text from ERP ("SRI KUMARAN CLINIC") in Title Case; text already
+// in mixed case ("KMCH Speciality Hospital") is kept as it is, acronyms and all.
+const titled = (s) => {
+  const t = String(s ?? "");
+  if (/[a-z]/.test(t) && /[A-Z]/.test(t)) return t;
+  return t.replace(/\b[A-Za-z][A-Za-z.']*/g, (w) =>
     w.length <= 3 && w === w.toUpperCase() ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(),
   );
+};
 
 /** Parts joined once each (case ignored), leaving out any that repeat the name. */
 function joinOnce(parts, name) {
@@ -68,7 +73,9 @@ export function mapsLink(name, addr) {
 }
 
 /** The Address types the popup shows and counts: live ERP's older "Doctor", and Clinic / Hospital. */
-export const PLACE_TYPES = /^(doctor|clinic|hospital)$/i;
+// Only Clinic and Hospital addresses are the doctor's clinics (the user,
+// 2026-12-16: not Doctor-type, not Pharma).
+export const PLACE_TYPES = /^(clinic|hospital)$/i;
 
 /**
  * An ERP Address (as fetchAddresses gives it) as the design's clinic card.
@@ -398,6 +405,30 @@ export async function pickPlace(r, session) {
     return { ...placeFromGoogle(place, r.name), dist: r.dist };
   } catch (e) {
     googleFailed(e, "Google place details");
+    return null;
+  }
+}
+
+/**
+ * A place tapped on Google's map (its icon), by Google's place id: the same
+ * shape as a picked search result, `health` true when Google files it as a
+ * hospital or a clinic. null when it can't be read.
+ */
+export async function placeById(id) {
+  if (!id || !googleSearchOn()) return null;
+  try {
+    const { Place } = await googleLib("places");
+    const pl = new Place({ id });
+    await pl.fetchFields({ fields: ["id", "displayName", "location", "formattedAddress", "addressComponents", "types"] });
+    const nm = pl?.displayName;
+    const p = placeFromGoogle(pl, typeof nm === "string" ? nm : String(nm?.text ?? nm ?? ""));
+    const types = Array.isArray(pl?.types) ? pl.types : [];
+    // Only a hospital or a clinic is picked from a tap (the user, 2026-12-16):
+    // not a doctor's listing, a lab, a pharmacy or a vet.
+    const health = types.some((t) => /hospital|clinic|medical_center/.test(t) && !/veterinar|animal|pet/.test(t));
+    return p?.ll && p.name ? { ...p, health } : null;
+  } catch (e) {
+    googleFailed(e, "Google place details (map tap)");
     return null;
   }
 }

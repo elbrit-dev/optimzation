@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SPECS } from "./addDoctorForm";
 
@@ -67,7 +67,10 @@ export function cardNameMatches(doctorName, cardName) {
   }
   if (!theirs.length) return false;
   const main = mine.reduce((x, y) => (y.length > x.length ? y : x));
-  const slip = main.length >= 5 ? 1 : 0;
+  // Letters a misread may get wrong (Levenshtein): 0 under 5, 1 from 5, 2 from 9
+  // ("Balasubramanian" read as "Balasubramaniyam"). The server script
+  // (doctor_card_save.py name_matches) checks the same way.
+  const slip = main.length >= 9 ? 2 : main.length >= 5 ? 1 : 0;
   if (theirs.some((w) => within(main, w, slip))) return true;
   // The main name written as two words on the card ("Bala Subramanian").
   for (let i = 0; i + 1 < theirs.length; i += 1) {
@@ -77,7 +80,7 @@ export function cardNameMatches(doctorName, cardName) {
   // as "Senthilkumar").
   for (let i = 0; i + 1 < mine.length; i += 1) {
     const two = mine[i] + mine[i + 1];
-    if (theirs.some((w) => within(two, w, 1))) return true;
+    if (theirs.some((w) => within(two, w, two.length >= 9 ? 2 : 1))) return true;
   }
   return false;
 }
@@ -124,42 +127,36 @@ export async function checkCard({ creds, doctorName, file }) {
 }
 
 /**
- * Send a checked card for approval, with the details the rep confirmed.
- * `details`: { degree, speciality, mobile, place, type, address }.
- * -> { name } (ERP's record). Throws a SaveError (plain words) when ERP refuses.
+ * Save a checked card (the user, 16 Dec 2026): the doctor's speciality is set
+ * from it (Lead.custom_specialty) and the card is kept as a "Visiting Cards"
+ * record with the photo, degree and old speciality (doctorSave.js
+ * saveDoctorCard -> server script save_doctor_card).
+ * `details`: { degree, speciality } as the rep confirmed them.
+ * -> { name, status, old_speciality, speciality, changed }. Throws a SaveError.
  */
-export async function sendCheckedCard({ creds, code, doctorName, checked, details, addresses = null, pharmacies = null }) {
-  const { sendDoctorRequest, textPrint, typedRequestRow } = await import("./doctorSave");
+export async function sendCheckedCard({ creds, code, checked, details }) {
+  const { saveDoctorCard, textPrint } = await import("./doctorSave");
   const d = details || {};
-  const text_hash = await textPrint(doctorName, d.mobile);
-  const doc = {
-    doctor_name: String(doctorName || "").trim() || code,
-    doctor: code,
-    card_for: "Existing doctor",
-    source_type: "Visiting card",
-    degree: d.degree || "",
+  const cardName = String(checked.card?.name || "").trim();
+  const text_hash = await textPrint(cardName, "");
+  return saveDoctorCard(creds, {
+    code,
+    cardName,
     speciality: d.speciality || "",
-    mobile: d.mobile || "",
-    remarks: `Name on the card: ${String(checked.card?.name || "").trim()} (matched)`,
-    // The map-pinned rows from the clinic drawer, else the address as read.
-    addresses: addresses?.length ? addresses : d.address ? [typedRequestRow({ action: "Add", kind: d.type || "Clinic", name: d.place, address: d.address })] : undefined,
-    pharmacies: pharmacies?.length ? pharmacies : undefined,
-    ...checked.prints,
-    text_hash,
-  };
-  const saved = await sendDoctorRequest(creds, doc, { blob: checked.photo.blob, name: "visiting-card.jpg" });
-  return { name: String(saved?.name || "") };
+    degree: d.degree || "",
+    detected: detailsOf(checked.card),
+    photo: { blob: checked.photo.blob, name: "visiting-card.jpg" },
+    prints: { ...checked.prints, text_hash },
+  });
 }
 
 /** The details the rep checks before sending, from what the card said. */
+// Only the name, the speciality and the degree are taken off a card now
+// (the user, 16 Dec 2026); the speciality as its Specialty code (CARDIO).
 export function detailsOf(card) {
   return {
     degree: String(card?.degrees || "").trim(),
-    speciality: card?.spec ? SPEC_NAME[card.spec] || String(card.spec) : "",
-    mobile: String(card?.mobile || "").replace(/\D/g, "").slice(-10),
-    type: card?.type === "Hospital" ? "Hospital" : "Clinic",
-    place: String(card?.place || "").trim(),
-    address: String(card?.address || "").trim(),
+    speciality: card?.spec ? String(card.spec) : "",
   };
 }
 
@@ -169,10 +166,22 @@ const SPEC_NAME = Object.fromEntries(SPECS.map(([c, n]) => [c, n]));
  * The confirm sheet: "Name matches", then the details read from the card,
  * each one editable. Send for approval sends exactly these.
  */
-export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCancel, container, mapNext = false }) {
-  const [d, setD] = useState(() => detailsOf(checked.card));
+export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCancel, container, current = "" }) {
+  const seen = detailsOf(checked.card);
+  const [d, setD] = useState(() => (seen.speciality === current ? { ...seen, speciality: "" } : seen));
+  // The picked row (Keep / On card) is at the top: always open the list there.
+  const listRef = useRef(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = 0;
+  }, []);
+  // Keep (no change) first, then what the card said and what the doctor has
+  // now, then the rest A-Z: a short, scannable list instead of a dropdown.
+  // "Keep" stands for the doctor's current speciality, so it isn't listed twice.
+  const top = seen.speciality && SPEC_NAME[seen.speciality] && seen.speciality !== current ? [seen.speciality] : [];
+  const specChoices = [["", ""], ...top.map((c) => [c, SPEC_NAME[c]]), ...SPECS.filter(([c]) => !top.includes(c) && c !== current)];
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
-  const mobileBad = d.mobile !== "" && !/^[6-9]\d{9}$/.test(d.mobile);
+  const mobileBad = false;
   if (typeof document === "undefined") return null;
   const field = (label, k, props = {}) => (
     <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -208,13 +217,57 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
             <div style={{ fontSize: 11.5, color: "#6a7282", marginTop: 2 }}>{doctorName}</div>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: "#5d6779" }}>Fix anything read wrongly, then save.</div>
+        <div style={{ fontSize: 12, color: "#5d6779" }}>Fix anything read wrongly, then save. The speciality is set on the doctor.</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ fontSize: 11.5, fontWeight: 600, color: "#6a7282" }}>
+            Speciality{current ? ` · now ${SPEC_NAME[current] || current}` : ""}
+          </span>
+          {/* A plain list (the user, 16 Dec 2026): one row each, radio on the
+              right; Keep and what the card said first, the rest A-Z below. */}
+          <div
+            ref={listRef}
+            role="radiogroup"
+            aria-label="Speciality"
+            style={{ maxHeight: 248, overflowY: "auto", overscrollBehavior: "contain", border: "1px solid #e4e7ec", borderRadius: 12, background: "#fff" }}
+          >
+            {specChoices.map(([c, n], i) => {
+              const on = d.speciality === c;
+              const tag = (c || current) === seen.speciality && seen.speciality ? "On card" : !c && current ? "Now" : "";
+              return (
+                <button
+                  key={c || "keep"}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setD((x) => ({ ...x, speciality: c }))}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 44, padding: "0 12px", boxSizing: "border-box",
+                    border: 0, borderTop: i ? "1px solid #f2f4f7" : 0, background: on ? "#f4f6fb" : "#fff",
+                    color: "#1e2a5a", font: "inherit", fontSize: 14, fontWeight: on ? 700 : 500, textAlign: "left", cursor: "pointer",
+                  }}
+                >
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {c ? n : `Keep ${current ? SPEC_NAME[current] || current : "as it is"}`}
+                  </span>
+                  {tag ? <span style={{ flex: "none", fontSize: 10.5, fontWeight: 700, color: tag === "On card" ? "#067647" : "#667085", background: tag === "On card" ? "#ecfdf3" : "#f2f4f7", borderRadius: 6, padding: "2px 6px" }}>{tag}</span> : null}
+                  <span
+                    aria-hidden="true"
+                    style={{ flex: "none", width: 18, height: 18, borderRadius: "50%", boxSizing: "border-box", border: on ? "5px solid #1e2a5a" : "1.5px solid #c4cad6", background: "#fff" }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+          {(d.speciality || current) !== (seen.speciality || current) ? (
+            <span style={{ fontSize: 11.5, color: "#b54708" }}>
+              Changed from the card ({seen.speciality ? SPEC_NAME[seen.speciality] || seen.speciality : "none read"}). Both are kept.
+            </span>
+          ) : null}
+        </div>
         {field("Degree", "degree")}
-        {field("Speciality", "speciality")}
-        {field("Mobile", "mobile", { inputMode: "numeric", maxLength: 10 })}
-        {mobileBad ? <div style={{ marginTop: -6, fontSize: 11.5, color: "#b42318" }}>A mobile number is 10 digits starting with 6–9.</div> : null}
-        {field(d.type === "Hospital" ? "Hospital" : "Clinic", "place")}
-        {field("Address", "address")}
+        {d.degree.trim() !== seen.degree ? (
+          <span style={{ fontSize: 11.5, color: "#b54708", marginTop: -6 }}>Changed from the card ({seen.degree || "none read"}). Both are kept.</span>
+        ) : null}
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
           <button
             type="button"
@@ -226,11 +279,11 @@ export function VisitingCardConfirm({ doctorName, checked, sending, onSend, onCa
           </button>
           <button
             type="button"
-            onClick={() => onSend(d)}
+            onClick={() => onSend({ ...d, degree: d.degree.trim(), speciality: d.speciality || (seen.speciality && seen.speciality === current ? current : "") })}
             disabled={sending || mobileBad}
             style={{ flex: 2, height: 46, border: 0, borderRadius: 12, background: sending || mobileBad ? "#9aa1b9" : "#1e2a5a", color: "#fff", font: "inherit", fontSize: 15, fontWeight: 600, cursor: sending || mobileBad ? "default" : "pointer" }}
           >
-            {sending ? "Saving…" : mapNext && d.address.trim() ? "Next · Pin on map" : "Save"}
+            {sending ? "Saving…" : "Save"}
           </button>
         </div>
       </div>
@@ -358,7 +411,7 @@ export function VisitingCardRow({ card, container }) {
   );
 }
 
-function CardViewer({ card, onClose, container }) {
+export function CardViewer({ card, onClose, container }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== "Escape") return;

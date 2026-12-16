@@ -37,14 +37,38 @@ const POB_Q = `query CardPobs($f: [DBFilterInput], $first: Int) {
   Quotations(filter: $f, first: $first) { edges { node { custom_doctorvisit__name custom_event__name grand_total transaction_date } } }
 }`;
 
-// The doctor's clinics and hospitals: the same ERP Addresses the doctor's
-// popup lists (doctorLocations.js), for a page of doctors at once.
-const ADDRESS_Q = `query CardClinics($f: [DBFilterInput], $first: Int) {
-  Addresses(filter: $f, first: $first) { edges { node {
-    name address_title address_type address_line1 address_line2 city pincode state modified
-    links { link_doctype__name link_name__name }
-  } } }
-}`;
+// The doctor's geo-tagged clinics and hospitals, for a page of doctors at
+// once. REST, not GraphQL: ERP's GraphQL Address has no custom_latitude /
+// custom_longitude (checked on production 16 Dec 2026). Only an address with
+// a point is read; one without is left off the card (the user, 2026-12-16).
+// One row per (address, linked doctor).
+const ADDRESS_FIELDS = JSON.stringify([
+  "name", "address_title", "address_type", "address_line1", "address_line2", "city", "pincode", "state", "modified",
+  "custom_latitude", "custom_longitude",
+  "`tabDynamic Link`.link_name as link_name", "`tabDynamic Link`.link_doctype as link_doctype",
+]);
+
+async function readGeoAddresses(conn, codes) {
+  const filters = JSON.stringify([
+    ["Dynamic Link", "link_doctype", "=", "Lead"],
+    ["Dynamic Link", "link_name", "in", codes],
+    ["address_type", "in", ["Clinic", "Hospital"]], // Clinic and Hospital only (the user, 2026-12-16)
+    ["custom_latitude", "is", "set"],
+    ["disabled", "=", 0],
+  ]);
+  const url = `${conn.origin}/api/resource/Address?fields=${encodeURIComponent(ADDRESS_FIELDS)}&filters=${encodeURIComponent(filters)}&limit_page_length=5000`;
+  const res = await fetch(url, { headers: { Accept: "application/json", Authorization: conn.authToken } });
+  if (!res.ok) throw new Error(`ERP addresses: HTTP ${res.status}`);
+  const json = await res.json();
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+/** The Address has a real point (custom_latitude / custom_longitude, not 0). */
+const hasGeo = (a) => {
+  const lat = Number(a?.custom_latitude);
+  const lng = Number(a?.custom_longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0 && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+};
 
 const num = (v) => {
   const n = Number(v);
@@ -134,14 +158,14 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
 export function readCardMetrics({ erpUrl, authToken, codes }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const list = [...new Set(codes.filter(Boolean))].sort();
-  return cached(conn, `doctor-card-metrics-3|${list.join(",")}`, async () => {
+  return cached(conn, `doctor-card-metrics-5|${list.join(",")}`, async () => {
     const since = isoDaysAgo(730);
     const [support, service, visits, pobs, addresses] = await Promise.all([
       rows(conn, SUPPORT_Q, [IN("doctor", list)], (d) => d.DoctorSupports),
       rows(conn, SERVICE_Q, [IN("doctor", list)], (d) => d.DoctorServices).catch(() => null),
       rows(conn, VISIT_Q, [IN("custom_doctor", list), { fieldname: "starts_on", operator: "GTE", value: since }], (d) => d.Events),
       rows(conn, POB_Q, [IN("custom_doctorvisit", list), { fieldname: "transaction_date", operator: "GTE", value: since }], (d) => d.Quotations).catch(() => []),
-      rows(conn, ADDRESS_Q, [IN("link_name", list)], (d) => d.Addresses).catch(() => []),
+      readGeoAddresses(conn, list).catch(() => []),
     ]);
     // Each clinic under every doctor (Lead) it is linked to, newest first.
     const places = new Map();
@@ -151,14 +175,15 @@ export function readCardMetrics({ erpUrl, authToken, codes }) {
       .forEach((a) => {
         const type = String(a?.address_type ?? "").trim();
         if (!PLACE_TYPES.test(type)) return;
+        // Only a geo-tagged clinic shows on the card; one without a point is
+        // left out (the user, 2026-12-16).
+        if (!hasGeo(a)) return;
         const c = clinicFromAddress({ ...a, address_type: type.charAt(0) + type.slice(1).toLowerCase() });
-        (a.links ?? []).forEach((l) => {
-          const code = l?.link_name__name;
-          if (!wantedSet.has(code) || (l.link_doctype__name && l.link_doctype__name !== "Lead")) return;
-          if (!places.has(code)) places.set(code, []);
-          const mine = places.get(code);
-          if (!mine.some((x) => x.name === c.name)) mine.push({ name: c.name, kind: c.kind });
-        });
+        const code = a?.link_name;
+        if (!wantedSet.has(code) || (a.link_doctype && a.link_doctype !== "Lead")) return;
+        if (!places.has(code)) places.set(code, []);
+        const mine = places.get(code);
+        if (!mine.some((x) => x.name === c.name)) mine.push({ name: c.name, kind: c.kind });
       });
     const by = (arr, key) => {
       const m = new Map();

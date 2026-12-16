@@ -105,9 +105,9 @@ const CSS = `
 @keyframes dhpFade{from{opacity:0}to{opacity:1}}
 `;
 
-function Composer({ authToken, doctor, code, onSent }) {
-  const [text, setText] = useState("");
-  const [file, setFile] = useState(null);
+function Composer({ authToken, doctor, code, onSent, draft = null }) {
+  const [text, setText] = useState(() => draft?.text || "");
+  const [file, setFile] = useState(() => draft?.file || null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const pick = useRef(null);
@@ -160,7 +160,7 @@ function Composer({ authToken, doctor, code, onSent }) {
   );
 }
 
-function Sheet({ data, authToken, doctor, code, onClose }) {
+function Sheet({ data, authToken, doctor, code, onClose, draft = null }) {
   const messages = data?.messages ?? [];
   const first = !messages.length;
   const listRef = useRef(null);
@@ -189,7 +189,7 @@ function Sheet({ data, authToken, doctor, code, onClose }) {
           </button>
         </div>
         {first ? (
-          <Composer authToken={authToken} doctor={doctor} code={code} />
+          <Composer authToken={authToken} doctor={doctor} code={code} draft={draft} onSent={draft ? onClose : undefined} />
         ) : (
           <>
             <div className="dhp-list" ref={listRef}>
@@ -214,7 +214,7 @@ function Sheet({ data, authToken, doctor, code, onClose }) {
               ))}
             </div>
             <div className="dhp-foot">
-              <Composer authToken={authToken} doctor={doctor} code={code} />
+              <Composer authToken={authToken} doctor={doctor} code={code} draft={draft} />
             </div>
           </>
         )}
@@ -248,6 +248,22 @@ export function DoctorHelpCard({ authToken }) {
       <style>{CSS}</style>
       {open ? <Sheet data={data} authToken={authToken} doctor="" code="" onClose={() => setOpen(false)} /> : null}
     </div>
+  );
+}
+
+/**
+ * The same Help drawer opened from elsewhere with a message already written
+ * (e.g. a visiting card that can't be saved, the user 16 Dec 2026).
+ * `draft`: { text, file? }. The rep can still edit it before Send.
+ */
+export function DoctorHelpSheet({ authToken, doctor, code, draft, onClose }) {
+  const data = useHelp(authToken);
+  if (!authToken) return null;
+  return (
+    <>
+      <style>{CSS}</style>
+      <Sheet data={data} authToken={authToken} doctor={doctor} code={code} draft={draft} onClose={onClose} />
+    </>
   );
 }
 

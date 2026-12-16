@@ -27,7 +27,8 @@ export const STATUSES = [
 
 /* ----------------------------------------------------------- the store */
 // { status, sets: { planned:Set, visited:Set } | null, key }
-let state = { status: "toplan", sets: null, key: "" };
+// Opens on All (the user, 2026-12-16; was To plan).
+let state = { status: "all", sets: null, key: "" };
 const subs = new Set();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f) => {
@@ -44,7 +45,7 @@ export function setStatusSets(key, sets) {
   emit();
 }
 export function resetDoctorStatus() {
-  state = { status: "toplan", sets: null, key: "" };
+  state = { status: "all", sets: null, key: "" };
   emit();
 }
 const get = () => state;

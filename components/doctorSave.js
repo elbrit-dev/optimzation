@@ -337,6 +337,50 @@ export function clinicAddressDoc(code, place) {
 /* ------------------------------------------------ doctor requests (approval) */
 
 /**
+ * WRITE: one clinic / hospital and its pharmacies straight into ERP's Address
+ * (the user, 16 Dec 2026), through the "Doctor Clinic Save" server script
+ * (erp/server-scripts/doctor_clinic_save.py, API save_doctor_clinic):
+ * the clinic as an Address of type Clinic / Hospital, each pharmacy ticked as
+ * one of type Pharma, both linked to the doctor (Links -> Lead). One call:
+ * all saved, or nothing.
+ *   draft       the clinic sheet's draft { name, kind, addr, ll, pl, pharmacies }
+ *   address     Edit: the clinic's ERP Address name ("" for Add)
+ *   pharmacyRow doctorPharmacies.js pharmacyRow (passed in: no import cycle)
+ * -> { address, status, pharmacies: [{ address, status }], unlinked }
+ */
+export async function saveClinicToErp(creds, { code, draft, address = "", pharmacyRow }) {
+  if (!code) throw new SaveError("The doctor is missing, so nothing can be saved.");
+  const d = draft || {};
+  const pl = d.pl || {};
+  const ll = Array.isArray(d.ll) ? d.ll : Array.isArray(pl.ll) ? pl.ll : null;
+  if (!ll) throw new SaveError("Pin the clinic on the map first.");
+  const name = String(d.name ?? "").trim();
+  if (!name) throw new SaveError("Type the clinic's name first.");
+  const line1 = String(pl.line1 || pl.street || "").trim() || String(d.addr ?? "").split(",")[0].trim();
+  const clinic = compact({
+    address_title: name.slice(0, 140),
+    address_type: d.kind === "Hospital" ? "Hospital" : "Clinic",
+    address_line1: line1.slice(0, 240),
+    address_line2: String(pl.line2 ?? "").trim().slice(0, 240),
+    city: String(pl.city ?? "").trim(),
+    state: String(pl.state ?? "").trim(),
+    pincode: String(pl.pin ?? "").trim(),
+    latitude: num(ll[0]),
+    longitude: num(ll[1]),
+    google_place_id: String(pl.placeId ?? "").trim(),
+  });
+  const pharmacies = (Array.isArray(d.pharmacies) ? d.pharmacies : []).map((ph) => pharmacyRow(ph, ""));
+  const json = await rest(
+    connOf(creds),
+    "/api/method/save_doctor_clinic",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doctor: code, address, clinic, pharmacies }) },
+    "clinics",
+    { says: true, missing: "This ERP can't save clinics yet (Doctor Clinic Save is missing). Ask the ERP team." },
+  );
+  return json?.message ?? {};
+}
+
+/**
  * ERP's "Visiting Cards" doctype (live ERP, made 11-12 Dec 2026): one record
  * per thing a rep sends about a doctor, waiting for approval. Nothing reaches
  * the doctor (Lead) or ERP's Address until it is approved and applied there.
@@ -620,6 +664,41 @@ async function uploadPhoto(creds, blob, fileName) {
 }
 
 /**
+ * WRITE: a checked visiting card (the user, 16 Dec 2026). The photo is
+ * uploaded (private), then the "Doctor Card Save" server script
+ * (erp/server-scripts/doctor_card_save.py, API save_doctor_card) sets the
+ * doctor's speciality (Lead.custom_specialty) when the card gave one on the
+ * Specialty list, and keeps the card as a "Visiting Cards" record linked to
+ * the doctor: photo, degree, the speciality read, the old speciality and the
+ * fingerprints ("Applied", or "Pending" with no speciality to set).
+ * -> { name, status, old_speciality, speciality, changed }
+ */
+export async function saveDoctorCard(creds, { code, cardName, speciality = "", degree = "", detected = null, sourceType = "Visiting card", photo = null, prints = {} }) {
+  if (!isBound(creds)) throw new SaveError("This page has no ERP login, so nothing can be saved.");
+  if (!code) throw new SaveError("The doctor is missing, so nothing can be saved.");
+  const card_image = photo?.blob ? await uploadPhoto(creds, photo.blob, photo.name || "visiting-card.jpg") : "";
+  const json = await rest(
+    connOf(creds),
+    "/api/method/save_doctor_card",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        compact({
+          doctor: code, card_name: cardName, speciality, degree, source_type: sourceType, card_image, ...prints,
+          // What the card reader saw, kept beside what the rep entered.
+          detected_speciality: detected?.speciality || "",
+          detected_degree: detected?.degree || "",
+        }),
+      ),
+    },
+    "visiting cards",
+    { says: true, missing: "This ERP can't save visiting cards yet (Doctor Card Save is missing). Ask the ERP team." },
+  );
+  return json?.message ?? {};
+}
+
+/**
  * Send one request (see REQUEST_DOCTYPE) as the signed-in user, with its
  * photo when there is one (`photo`: { blob, name }). -> ERP's record ({ name, … }).
  */
@@ -665,10 +744,27 @@ export async function findSameRequest(creds, prints = {}) {
  * READ: this doctor's visiting card already sent (not rejected), so a doctor
  * gets one card only -> { name, status } | null. Never throws.
  */
+/**
+ * A saved card's (private) photo from ERP -> a blob URL, or "" when it can't
+ * be read. Through the app's file route (pages/api/erp/claim-file.js, the
+ * user's own token): ERP sends no CORS header on /private/files.
+ */
+export async function fetchCardPhoto(creds, path) {
+  if (!isBound(creds) || !path) return "";
+  try {
+    const q = new URLSearchParams({ endpoint: String(creds.erpUrl || ""), path: String(path) });
+    const res = await fetch(`/api/erp/claim-file?${q}`, { headers: { "x-erp-token": String(creds.authToken || "") } });
+    if (!res.ok) return "";
+    return URL.createObjectURL(await res.blob());
+  } catch {
+    return "";
+  }
+}
+
 export async function findDoctorCard(creds, code) {
   if (!isBound(creds) || !code) return null;
   const q = new URLSearchParams({
-    fields: JSON.stringify(["name", "status"]),
+    fields: JSON.stringify(["name", "status", "card_image"]),
     filters: JSON.stringify([
       ["doctor", "=", String(code)],
       ["source_type", "=", "Visiting card"],
