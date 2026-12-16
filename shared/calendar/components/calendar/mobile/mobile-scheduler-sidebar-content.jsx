@@ -17,17 +17,16 @@ const VIEW_OPTIONS = [
   { label: "Month", value: "month" },
 ];
 
-/* The hamburger "Scheduler" menu: Agenda / Week / Month, then whose
-   calendars to view.
+/* The "Scheduler" menu (opened by ☰ and by the header's people chip):
+   Agenda / Week / Month, then whose calendars to view.
 
-   The people part is the desktop filter's own list (UserSelect, "sheet"
-   mode), the same one the eye button opens: the same people (the desktop
-   visibility rule, so a CRM Manager sees all 452, not 24), you first, then
-   the selected, then A-Z, search and designation / department filters fixed
-   at the top, only the names scrolling, and Just me / Done at the bottom. It
-   used to be a second copy with its own rules: a shorter list, "+" buttons,
-   an "Everyone" button that sent an empty selection, and a "Now viewing"
-   bar over the last row. Done closes the menu. */
+   The people part is UserSelect in "sheet" mode (SchedulerPeoplePicker):
+   the same people as the desktop filter (the desktop visibility rule, so
+   a CRM Manager sees all 452, not 24), you first, then the people shown,
+   then A-Z, search and designation / department filters fixed at the top,
+   only the names scrolling. Normal mode picks one person, Multi-select
+   ticks several; nothing changes on the calendar until "View schedule",
+   which also closes the menu (onClose). */
 export function MobileSchedulerSidebarContent({ onClose }) {
   const { view, setView, setMobileLayer, enableGoogleCalendarSync } = useCalendar();
 

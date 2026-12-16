@@ -8,7 +8,17 @@ import {
   PopoverTrigger,
 } from "@calendar/components/ui/popover";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
-import { Check, ChevronDown, Info, Loader2, Minus, UserRound } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Info,
+  Loader2,
+  Minus,
+  Search,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
 import {
   memo,
   useCallback,
@@ -93,7 +103,12 @@ const MENU_EDGE_GAP = 12;
    the rows, with its own scroll, and opens upward when there is no room
    below. Only one is open at a time (the parent holds which). An outside
    press, Esc, or Tab away closes it; Esc closes only it, not the panel.
-   `touch` (the phone sheet) makes the box and every option 44 px tall. */
+
+   PHONE ONLY (`touch`, the Scheduler's people picker): the box and every
+   option are 44 px tall, a chosen filter turns the box light blue,
+   `counts(option)` puts how many people each option has on the right (0
+   greyed out), and `searchable` adds a small search box above the options
+   (the department list). The laptop panel passes none of these. */
 function FilterMenu({
   name,
   label,
@@ -104,12 +119,17 @@ function FilterMenu({
   openMenu,
   setOpenMenu,
   touch = false,
+  counts = null,
+  searchable = false,
+  searchLabel = "Search",
 }) {
   const open = openMenu === name;
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
   const listRef = useRef(null);
   const [placement, setPlacement] = useState({ up: false, maxHeight: MENU_MAX_HEIGHT });
+  // The search box's text (phone department list). Empty on each opening.
+  const [menuQuery, setMenuQuery] = useState("");
 
   useEffect(() => {
     if (!open) return undefined;
@@ -153,13 +173,19 @@ function FilterMenu({
       const below = viewBottom - rect.bottom - MENU_EDGE_GAP;
       const above = rect.top - viewTop - MENU_EDGE_GAP;
       const rowHeight = touch ? MENU_TOUCH_ROW_HEIGHT : MENU_ROW_HEIGHT;
-      const wanted = Math.min(MENU_MAX_HEIGHT, (options.length + 1) * rowHeight + 10);
+      // The search box, when there is one, is about one more row.
+      const searchRows = searchable ? 1 : 0;
+      const wanted = Math.min(
+        MENU_MAX_HEIGHT,
+        (options.length + 1 + searchRows) * rowHeight + 10
+      );
       const up = below < wanted && above > below;
       setPlacement({
         up,
         maxHeight: Math.max(96, Math.min(MENU_MAX_HEIGHT, up ? above : below)),
       });
     }
+    if (searchable) setMenuQuery("");
     setOpenMenu(name);
   };
 
@@ -182,6 +208,65 @@ function FilterMenu({
       event.preventDefault();
       next.focus();
     }
+  };
+
+  // The options. "All …" stays on top while searching, so a filter can
+  // always be cleared from here.
+  const renderOptions = () => {
+    const query = searchable ? menuQuery.trim().toLowerCase() : "";
+    const shownOptions = query
+      ? options.filter((option) => option.toLowerCase().includes(query))
+      : options;
+
+    return (
+      <>
+        {["all", ...shownOptions].map((option) => {
+          const selected = option === value;
+          const text = option === "all" ? allLabel : option;
+          const count = counts ? counts(option) : null;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              tabIndex={-1}
+              title={text}
+              onClick={() => choose(option)}
+              className={cn(
+                "flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm leading-5 outline-none hover:bg-accent focus:bg-accent",
+                touch && "min-h-11 items-center py-2",
+                touch &&
+                  "rounded-[8px] px-2.5 text-[14px] hover:bg-[#f1f5f9] focus:bg-[#f1f5f9] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1465c2]",
+                touch && selected && "font-medium text-[#1465c2]",
+                touch && !selected && count === 0 && "text-[#94a3b8]"
+              )}
+            >
+              <span className="line-clamp-2 min-w-0 flex-1 break-words">{text}</span>
+              {count !== null ? (
+                <span
+                  className={cn(
+                    "shrink-0 text-[13px] tabular-nums text-[#64748b]",
+                    count === 0 && "text-[#cbd5e1]"
+                  )}
+                >
+                  {count}
+                </span>
+              ) : null}
+              {selected ? (
+                <Check className={touch ? "size-4 shrink-0" : "mt-0.5 size-4 shrink-0"} />
+              ) : touch && count !== null ? (
+                // Keeps the counts in one column, with or without a tick.
+                <span aria-hidden="true" className="size-4 shrink-0" />
+              ) : null}
+            </button>
+          );
+        })}
+        {query && shownOptions.length === 0 ? (
+          <p className="px-2.5 py-2.5 text-[13px] text-[#64748b]">No match</p>
+        ) : null}
+      </>
+    );
   };
 
   return (
@@ -213,16 +298,29 @@ function FilterMenu({
           "flex h-9 w-full items-center justify-between gap-1 rounded-md border border-input bg-background px-2.5 text-sm shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
           touch && "h-11",
           open && "ring-1 ring-ring",
-          value === "all" ? "text-muted-foreground" : "font-medium text-foreground"
+          value === "all" ? "text-muted-foreground" : "font-medium text-foreground",
+          // Phone: white box, 12 px corners; a chosen filter is light blue
+          // with blue text.
+          touch &&
+            "rounded-[12px] border-[#e2e8f0] bg-white px-3 text-[14px] shadow-none hover:bg-[#f8fafc] focus-visible:ring-2 focus-visible:ring-[#1465c2] motion-reduce:transition-none",
+          touch && open && "ring-2 ring-[#1465c2]/30",
+          touch &&
+            (value === "all"
+              ? "text-[#64748b]"
+              : "border-[#d6e5f7] bg-[#eef4fc] text-[#1465c2] hover:bg-[#eef4fc]")
         )}
       >
         <span className="min-w-0 truncate">{value === "all" ? allLabel : value}</span>
         <ChevronDown
-          className={cn("size-4 shrink-0 opacity-50 transition-transform", open && "rotate-180")}
+          className={cn(
+            "size-4 shrink-0 opacity-50 transition-transform",
+            open && "rotate-180",
+            touch && value !== "all" && "opacity-80"
+          )}
         />
       </button>
 
-      {open ? (
+      {open && !searchable ? (
         <div
           ref={listRef}
           role="listbox"
@@ -232,33 +330,54 @@ function FilterMenu({
           className={cn(
             "absolute inset-x-0 z-50 overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-lg",
             SLIM_SCROLLBAR,
+            placement.up ? "bottom-full mb-1" : "top-full mt-1",
+            touch && "rounded-[12px] border-[#e2e8f0] bg-white text-[#0f172a]"
+          )}
+        >
+          {renderOptions()}
+        </div>
+      ) : null}
+
+      {/* Phone department list: a small search box over the options. It
+          sits outside the listbox (which holds options only) and does not
+          take the focus on opening, so the keyboard does not pop up. */}
+      {open && searchable ? (
+        <div
+          style={{ maxHeight: placement.maxHeight }}
+          className={cn(
+            "absolute inset-x-0 z-50 flex flex-col overflow-hidden rounded-[12px] border border-[#e2e8f0] bg-white text-[#0f172a] shadow-lg",
             placement.up ? "bottom-full mb-1" : "top-full mt-1"
           )}
         >
-          {["all", ...options].map((option) => {
-            const selected = option === value;
-            const text = option === "all" ? allLabel : option;
-            return (
-              <button
-                key={option}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                tabIndex={-1}
-                title={text}
-                onClick={() => choose(option)}
-                className={cn(
-                  "flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm leading-5 outline-none hover:bg-accent focus:bg-accent",
-                  touch && "min-h-11 items-center py-2"
-                )}
-              >
-                <span className="line-clamp-2 min-w-0 flex-1 break-words">{text}</span>
-                {selected ? (
-                  <Check className={touch ? "size-4 shrink-0" : "mt-0.5 size-4 shrink-0"} />
-                ) : null}
-              </button>
-            );
-          })}
+          <div className="relative shrink-0 border-b border-[#eef2f6] p-1.5">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#94a3b8]"
+            />
+            <input
+              type="search"
+              value={menuQuery}
+              onChange={(event) => setMenuQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown") return;
+                event.preventDefault();
+                listRef.current?.querySelector('[role="option"]')?.focus();
+              }}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              // 16 px text: a smaller one makes iPhone zoom in.
+              className="h-10 w-full rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] pl-8 pr-2 text-base text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:border-[#1465c2] focus-visible:ring-2 focus-visible:ring-[#1465c2]/25"
+            />
+          </div>
+          <div
+            ref={listRef}
+            role="listbox"
+            aria-label={label}
+            onKeyDown={onListKeyDown}
+            className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-1", SLIM_SCROLLBAR)}
+          >
+            {renderOptions()}
+          </div>
         </div>
       ) : null}
     </div>
@@ -657,9 +776,9 @@ function RowAvatar({ user }) {
 }
 
 /* Every row is exactly this tall (the list below draws only the rows in
-   view and works out where they go from it): 48 px on a phone, 44 on a
-   laptop. */
-const ROW_HEIGHT_TOUCH = 48;
+   view and works out where they go from it): 56 px on a phone (the
+   Scheduler's two-line rows, see SheetRow), 44 on a laptop. */
+const ROW_HEIGHT_TOUCH = 56;
 const ROW_HEIGHT_POINTER = 44;
 const ROW_OVERSCAN = 6;
 const ROW_VIEWPORT_GUESS = 480;
@@ -766,7 +885,15 @@ const EmployeeRow = memo(function EmployeeRow({ user, checked, isYou, touch, onT
 
    A soft white fade lies over the top edge once the list is scrolled (the
    names slide under the filters instead of being cut off), and over the
-   bottom edge while there are more names below. The fades let taps through. */
+   bottom edge while there are more names below. The fades let taps through.
+
+   The phone Scheduler draws its own rows (`renderRow`, one SheetRow with
+   its key per person) and has no line above the list (`wrapClassName`).
+   It also passes `swipeIgnore` ("y"): the side menu's drawer then starts
+   no swipe from the list, so a mouse click reaches the row (the drawer
+   otherwise captured the pointer on mouse-down and the click landed on
+   it), a vertical finger drag scrolls the list, and a sideways finger
+   swipe still closes the menu. */
 function EmployeeRowList({
   users,
   listRef,
@@ -777,6 +904,9 @@ function EmployeeRowList({
   onTap,
   onKey,
   emptyText,
+  renderRow = null,
+  wrapClassName = "border-t",
+  swipeIgnore,
 }) {
   const rowHeight = touch ? ROW_HEIGHT_TOUCH : ROW_HEIGHT_POINTER;
   const [range, setRange] = useState({
@@ -852,9 +982,10 @@ function EmployeeRowList({
     "pointer-events-none absolute left-0 right-1.5 z-10 h-3.5 from-white to-transparent transition-opacity duration-150 motion-reduce:transition-none";
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col border-t">
+    <div className={cn("relative flex min-h-0 flex-1 flex-col", wrapClassName)}>
       <div
         ref={listRef}
+        data-base-ui-swipe-ignore={swipeIgnore}
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overscroll-contain p-1",
           SLIM_SCROLLBAR,
@@ -864,17 +995,21 @@ function EmployeeRowList({
         {users.length ? (
           <div className="relative" style={{ height: users.length * rowHeight }}>
             <div style={{ transform: `translateY(${start * rowHeight}px)` }}>
-              {rows.map((user) => (
-                <EmployeeRow
-                  key={user.id}
-                  user={user}
-                  checked={isAllChecked || checkedIdSet.has(user.id)}
-                  isYou={user.id === LOGGED_IN_USER.id}
-                  touch={touch}
-                  onTap={onTap}
-                  onKey={onKey}
-                />
-              ))}
+              {rows.map((user) =>
+                renderRow ? (
+                  renderRow(user)
+                ) : (
+                  <EmployeeRow
+                    key={user.id}
+                    user={user}
+                    checked={isAllChecked || checkedIdSet.has(user.id)}
+                    isYou={user.id === LOGGED_IN_USER.id}
+                    touch={touch}
+                    onTap={onTap}
+                    onKey={onKey}
+                  />
+                )
+              )}
             </div>
           </div>
         ) : (
@@ -926,21 +1061,129 @@ const fromCalendarSelection = (ids) =>
 const toCalendarSelection = (selection) => selection ?? [];
 const isNobody = (selection) => Array.isArray(selection) && selection.length === 0;
 
+/* WHO CAN BE PICKED: the people the logged-in user may view. Admin / IT /
+   GM / CEO see everyone's Other Work, so they can pick anyone; everybody
+   else gets the people under them. Empty while the lists are loading.
+   Shared by the laptop panel, the phone Scheduler and the phone header's
+   people chip. */
+export function usePickerVisibleUsers() {
+  const { users = [], usersLoading, elbritRoleEdges, elbritRoleLoading } = useCalendar();
+
+  return useMemo(() => {
+    if (usersLoading || elbritRoleLoading) return [];
+    if (seesAllOtherWork(users)) return users;
+    const allowedEmployeeIds = new Set(resolveVisibleEmployeeIds(elbritRoleEdges, users));
+    return users.filter((user) => allowedEmployeeIds.has(user.id));
+  }, [users, usersLoading, elbritRoleEdges, elbritRoleLoading]);
+}
+
+/* The picker's list: each visible person with their department, HQ, the
+   grey line under the name and what the search matches; the same list A→Z;
+   every id; and the designation / department choices. */
+function usePickerPeople() {
+  const { elbritRoleEdges } = useCalendar();
+  const visibleUsers = usePickerVisibleUsers();
+
+  // Department and HQ of each seat, from the role profiles already loaded.
+  const roleInfoById = useMemo(() => {
+    const nextMap = new Map();
+
+    elbritRoleEdges?.forEach(({ node }) => {
+      if (!node?.role_id) return;
+      nextMap.set(node.role_id, {
+        department: node.sales_team__name ?? null,
+        hq: node.hq ?? null,
+      });
+    });
+
+    return nextMap;
+  }, [elbritRoleEdges]);
+
+  const enrichedVisibleUsers = useMemo(() => {
+    return visibleUsers.map((user) => {
+      const info = roleInfoById.get(user.roleId);
+      const department = info?.department ?? null;
+      const hq = info?.hq ?? null;
+
+      return {
+        ...user,
+        department,
+        hq,
+        // The grey line under the name: designation, then HQ (or the
+        // department when the seat has no HQ), so look-alike names differ.
+        detail: [user.role, hq || department].filter(Boolean).join(" · "),
+        // What the search box matches, lower-cased once. Fields are joined
+        // by a line break, which cannot be typed, so a search never matches
+        // across two fields.
+        searchText: [user.name, user.email, user.role, user.roleId, department, hq]
+          .filter(Boolean)
+          .join("\n")
+          .toLowerCase(),
+      };
+    });
+  }, [roleInfoById, visibleUsers]);
+
+  // A→Z once per list, not on every keystroke or tick.
+  const sortedVisibleUsers = useMemo(
+    () =>
+      [...enrichedVisibleUsers].sort((left, right) =>
+        NAME_COLLATOR.compare(left.name ?? "", right.name ?? "")
+      ),
+    [enrichedVisibleUsers]
+  );
+
+  const allVisibleIds = useMemo(
+    () => enrichedVisibleUsers.map((user) => user.id),
+    [enrichedVisibleUsers]
+  );
+
+  const designationOptions = useMemo(() => {
+    return [...new Set(enrichedVisibleUsers.map((user) => user.role).filter(Boolean))]
+      .sort((left, right) => left.localeCompare(right));
+  }, [enrichedVisibleUsers]);
+
+  const departmentOptions = useMemo(() => {
+    return [...new Set(enrichedVisibleUsers.map((user) => user.department).filter(Boolean))]
+      .sort((left, right) => left.localeCompare(right));
+  }, [enrichedVisibleUsers]);
+
+  return {
+    enrichedVisibleUsers,
+    sortedVisibleUsers,
+    allVisibleIds,
+    designationOptions,
+    departmentOptions,
+  };
+}
+
 /* mode:
    "popover" (default) — the desktop header's button and its panel.
    "inline"            — the panel on its own, always open.
-   "sheet"             — the panel filling a phone sheet (the eye button's
-                         bottom sheet, the Scheduler menu): 44 px targets,
-                         Done calls onDone. "All" and "All departments" pick
-                         every person in the list by name there. */
+   "sheet"             — the phone Scheduler's people picker (see
+                         SchedulerPeoplePicker): its own look and rules,
+                         nothing reaches the calendar until "View
+                         schedule"; onDone closes the Scheduler. */
 export function UserSelect({ mode = "popover", onDone }) {
+  if (mode === "sheet") return <SchedulerPeoplePicker onDone={onDone} />;
+  return <PanelUserSelect mode={mode} />;
+}
+
+/* The laptop panel (and the inline one): ticks go to the calendar 300 ms
+   after the last one, Just me / Done at the bottom. */
+function PanelUserSelect({ mode }) {
   const {
-    users = [],
     usersLoading,
     selectedUserId,
-    filterEventsBySelectedUser,elbritRoleEdges,
+    filterEventsBySelectedUser,
     elbritRoleLoading,
   } = useCalendar();
+  const {
+    enrichedVisibleUsers,
+    sortedVisibleUsers,
+    allVisibleIds,
+    designationOptions,
+    departmentOptions,
+  } = usePickerPeople();
 
   // UI-only checkbox state (see fromCalendarSelection), starting from the
   // calendar's so the panel never opens on a wrong count for a moment.
@@ -963,7 +1206,6 @@ export function UserSelect({ mode = "popover", onDone }) {
   // The scrolling names list, so Just me can take it back to the top.
   const namesListRef = useRef(null);
   const shouldForceSingleFallback = mode === "inline";
-  const isSheet = mode === "sheet";
 
   /* A TICK SHOWS AT ONCE; THE CALENDAR FOLLOWS LATER.
 
@@ -1036,16 +1278,6 @@ export function UserSelect({ mode = "popover", onDone }) {
   // Leaving the page with a change still waiting: send it rather than lose it.
   useEffect(() => flushSend, [flushSend]);
 
-  // A phone sheet is drawn afresh each time it opens: that is its opening,
-  // for the Undo toast (see viewOnlyUndo). The ref keeps React's
-  // development double run of effects from counting it twice.
-  const sheetOpenedRef = useRef(false);
-  useEffect(() => {
-    if (!isSheet || sheetOpenedRef.current) return;
-    sheetOpenedRef.current = true;
-    viewOnlyPanelOpened();
-  }, [isSheet]);
-
   useEffect(() => {
     // A change is waiting to be sent, so the panel is ahead of the calendar:
     // keep it (the waiting send wins) instead of going back to the old list.
@@ -1088,101 +1320,13 @@ export function UserSelect({ mode = "popover", onDone }) {
     if (namesListRef.current) namesListRef.current.scrollTop = 0;
   };
 
-  // 🔒 Trigger shows only first 4
-  // const visibleUsers = users.slice(0, 4);
-  const visibleUsers = useMemo(() => {
-
-    if (usersLoading || elbritRoleLoading) return [];
-
-    // Admin / IT / GM / CEO see everyone's Other Work, so they can pick anyone.
-    if (seesAllOtherWork(users)) return users;
-
-    const allowedEmployeeIds =
-      resolveVisibleEmployeeIds(elbritRoleEdges, users);
-
-
-    return users.filter(u => allowedEmployeeIds.includes(u.id));
-  }, [
-    users,
-    usersLoading,
-    elbritRoleEdges,
-    elbritRoleLoading,
-  ]);
-
-  // Department and HQ of each seat, from the role profiles already loaded.
-  const roleInfoById = useMemo(() => {
-    const nextMap = new Map();
-
-    elbritRoleEdges?.forEach(({ node }) => {
-      if (!node?.role_id) return;
-      nextMap.set(node.role_id, {
-        department: node.sales_team__name ?? null,
-        hq: node.hq ?? null,
-      });
-    });
-
-    return nextMap;
-  }, [elbritRoleEdges]);
-
-  const enrichedVisibleUsers = useMemo(() => {
-    return visibleUsers.map((user) => {
-      const info = roleInfoById.get(user.roleId);
-      const department = info?.department ?? null;
-      const hq = info?.hq ?? null;
-
-      return {
-        ...user,
-        department,
-        hq,
-        // The grey line under the name: designation, then HQ (or the
-        // department when the seat has no HQ), so look-alike names differ.
-        detail: [user.role, hq || department].filter(Boolean).join(" · "),
-        // What the search box matches, lower-cased once. Fields are joined
-        // by a line break, which cannot be typed, so a search never matches
-        // across two fields.
-        searchText: [user.name, user.email, user.role, user.roleId, department, hq]
-          .filter(Boolean)
-          .join("\n")
-          .toLowerCase(),
-      };
-    });
-  }, [roleInfoById, visibleUsers]);
-
-  // A→Z once per list, not on every keystroke or tick.
-  const sortedVisibleUsers = useMemo(
-    () =>
-      [...enrichedVisibleUsers].sort((left, right) =>
-        NAME_COLLATOR.compare(left.name ?? "", right.name ?? "")
-      ),
-    [enrichedVisibleUsers]
-  );
-
-  const allVisibleIds = useMemo(
-    () => enrichedVisibleUsers.map((user) => user.id),
-    [enrichedVisibleUsers]
-  );
-
   useEffect(() => {
     everyoneCountRef.current = allVisibleIds.length;
   }, [allVisibleIds]);
 
-  // "Everyone" for the All box and "All departments". The desktop sends an
-  // empty list (no filter). The phone sheet names every person in the list
-  // instead; with nobody in the list it falls back to you.
-  const everyoneSelection = () => {
-    if (!isSheet) return null;
-    return allVisibleIds.length ? allVisibleIds : [LOGGED_IN_USER.id];
-  };
-
-  const designationOptions = useMemo(() => {
-    return [...new Set(enrichedVisibleUsers.map((user) => user.role).filter(Boolean))]
-      .sort((left, right) => left.localeCompare(right));
-  }, [enrichedVisibleUsers]);
-
-  const departmentOptions = useMemo(() => {
-    return [...new Set(enrichedVisibleUsers.map((user) => user.department).filter(Boolean))]
-      .sort((left, right) => left.localeCompare(right));
-  }, [enrichedVisibleUsers]);
+  // "Everyone" for the All box and "All departments": an empty list (no
+  // filter) for the calendar.
+  const everyoneSelection = () => null;
 
   // Picking a department drives the calendar, not just the list: select a
   // department → show that whole team's events (auto-select all its employees).
@@ -1344,14 +1488,6 @@ export function UserSelect({ mode = "popover", onDone }) {
     else flushSend();
   };
 
-  // Done in the phone sheet: a change still waiting goes to the calendar
-  // now, then the sheet closes.
-  const finishSheet = () => {
-    setOpenMenu(null);
-    flushSend();
-    onDone?.();
-  };
-
   // What Undo goes back to if the next change is "only them": the start of
   // an Undo run still going, else what is in view now (nobody ticked was
   // never sent, so then the calendar's own selection).
@@ -1363,8 +1499,7 @@ export function UserSelect({ mode = "popover", onDone }) {
   };
 
   const closePanel = () => {
-    if (isSheet) finishSheet();
-    else if (mode === "popover") handlePanelOpenChange(false);
+    if (mode === "popover") handlePanelOpenChange(false);
   };
 
   /* "ONLY THEM": a double tap on a row, or Enter on it.
@@ -1469,28 +1604,15 @@ export function UserSelect({ mode = "popover", onDone }) {
   const hasDesignations = designationOptions.length > 0;
   const hasDepartments = departmentOptions.length > 0;
 
-  // Both footer buttons. Phone: two equal halves, 40 px tall to the eye,
-  // with an invisible 2 px strip above and below (::before) so the finger
-  // target is still 44 px. Laptop: compact 32 px buttons.
-  const footerButtonClass = (touch) =>
-    cn(
-      "text-sm font-semibold motion-reduce:transition-none",
-      touch
-        ? "relative h-10 w-full rounded-[10px] px-4 before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-['']"
-        : "h-8 min-w-20 rounded-lg px-3.5"
-    );
+  // Both footer buttons: compact 32 px buttons.
+  const footerButtonClass = () =>
+    cn("text-sm font-semibold motion-reduce:transition-none", "h-8 min-w-20 rounded-lg px-3.5");
 
   // Search, filters, the list and Just me / Done: the same panel in the
-  // popover, the inline mode and the phone sheet. `touch` (the sheet) makes
-  // every control a 44 px finger target; only the names list scrolls.
-  const renderPanel = ({ onDone: onPanelDone, listClassName, touch = false } = {}) => (
+  // popover and the inline mode (the phone has SchedulerPeoplePicker).
+  const renderPanel = ({ onDone: onPanelDone, listClassName } = {}) => (
     <>
-      <div
-        className={cn(
-          "relative z-20 shrink-0 space-y-2 p-2 pb-1.5",
-          touch && "px-3 pb-1 pt-1"
-        )}
-      >
+      <div className={cn("relative z-20 shrink-0 space-y-2 p-2 pb-1.5")}>
         <Input
           value={search}
           onChange={(event) => {
@@ -1499,8 +1621,7 @@ export function UserSelect({ mode = "popover", onDone }) {
           }}
           placeholder="Search employees…"
           aria-label="Search employees"
-          // 16 px text on the phone: a smaller one makes iPhone zoom in.
-          className={touch ? "h-11 text-base md:text-base" : "h-9"}
+          className="h-9"
         />
 
         {hasDesignations || hasDepartments ? (
@@ -1520,7 +1641,6 @@ export function UserSelect({ mode = "popover", onDone }) {
                 onChange={handleDesignationChange}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
-                touch={touch}
               />
             ) : null}
             {hasDepartments ? (
@@ -1533,43 +1653,25 @@ export function UserSelect({ mode = "popover", onDone }) {
                 onChange={handleDepartmentChange}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
-                touch={touch}
               />
             ) : null}
           </div>
         ) : null}
 
-        <p
-          className={cn(
-            "px-1 text-xs leading-4 text-muted-foreground",
-            touch && "text-[13px] leading-5"
-          )}
-        >
-          {/* "Click" with a mouse, "Tap" on a phone or a screen with no
-              mouse (the laptop panel can be on a touch screen too). */}
-          {touch ? (
-            TOUCH_HINT
-          ) : (
-            <>
-              <span className="[@media(hover:none)]:hidden">
-                Click to select · double-click a name to view only them
-              </span>
-              <span className="hidden [@media(hover:none)]:inline">{TOUCH_HINT}</span>
-            </>
-          )}
+        <p className={cn("px-1 text-xs leading-4 text-muted-foreground")}>
+          {/* "Click" with a mouse, "Tap" on a screen with no mouse (the
+              laptop panel can be on a touch screen too). */}
+          <span className="[@media(hover:none)]:hidden">
+            Click to select · double-click a name to view only them
+          </span>
+          <span className="hidden [@media(hover:none)]:inline">{TOUCH_HINT}</span>
         </p>
 
-        <div
-          className={cn(
-            "flex min-h-7 items-center justify-between gap-2 px-1",
-            touch && "min-h-11"
-          )}
-        >
+        <div className={cn("flex min-h-7 items-center justify-between gap-2 px-1")}>
           {shouldShowAllOption ? (
             <label
               className={cn(
-                "flex cursor-pointer select-none items-center gap-2.5 text-sm font-medium",
-                touch && "min-h-11 pr-6"
+                "flex cursor-pointer select-none items-center gap-2.5 text-sm font-medium"
               )}
             >
               <AllCheckbox state={allState} onToggle={toggleAllRows} />
@@ -1590,7 +1692,7 @@ export function UserSelect({ mode = "popover", onDone }) {
         className={listClassName}
         isAllChecked={isAllChecked}
         checkedIdSet={checkedIdSet}
-        touch={touch}
+        touch={false}
         onTap={onRowTap}
         onKey={onRowKey}
         emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
@@ -1600,9 +1702,7 @@ export function UserSelect({ mode = "popover", onDone }) {
         className={cn(
           // A very light shadow above it instead of a line. Above the list
           // (relative z-10), so the names slide under it.
-          "relative z-10 shrink-0 p-2 shadow-[0_-6px_14px_-10px_rgb(15_23_42/0.25)]",
-          // Clear of the phone's home bar.
-          touch && "px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          "relative z-10 shrink-0 p-2 shadow-[0_-6px_14px_-10px_rgb(15_23_42/0.25)]"
         )}
       >
         {/* Read out when it appears; the calendar keeps what it shows. */}
@@ -1610,8 +1710,7 @@ export function UserSelect({ mode = "popover", onDone }) {
           {nobodySelected ? (
             <p
               className={cn(
-                "flex items-center gap-1.5 px-1 pb-2 text-xs font-medium leading-4 text-foreground",
-                touch && "text-[13px] leading-5"
+                "flex items-center gap-1.5 px-1 pb-2 text-xs font-medium leading-4 text-foreground"
               )}
             >
               <Info aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
@@ -1619,12 +1718,8 @@ export function UserSelect({ mode = "popover", onDone }) {
             </p>
           ) : null}
         </div>
-        {/* Phone: side by side, equal widths. Laptop: both on the right. */}
-        <div
-          className={
-            touch ? "grid grid-cols-2 gap-2.5" : "flex items-center justify-end gap-2"
-          }
-        >
+        {/* Both on the right. */}
+        <div className="flex items-center justify-end gap-2">
           {/* A soft secondary button: light grey fill, dark slate text, no
               outline. Greyed out (already "just you") it keeps its shape,
               only paler, instead of fading to an outline. */}
@@ -1633,7 +1728,7 @@ export function UserSelect({ mode = "popover", onDone }) {
             variant="secondary"
             size="sm"
             className={cn(
-              footerButtonClass(touch),
+              footerButtonClass(),
               "gap-1.5 bg-muted text-slate-700 shadow-none hover:bg-muted hover:brightness-95 active:brightness-90 [&_svg]:size-3.5",
               "disabled:bg-muted/70 disabled:text-slate-400 disabled:opacity-100"
             )}
@@ -1647,7 +1742,7 @@ export function UserSelect({ mode = "popover", onDone }) {
             <Button
               type="button"
               size="sm"
-              className={cn(footerButtonClass(touch), "shadow-none active:bg-primary/80")}
+              className={cn(footerButtonClass(), "shadow-none active:bg-primary/80")}
               disabled={nobodySelected}
               onClick={onPanelDone}
             >
@@ -1660,9 +1755,6 @@ export function UserSelect({ mode = "popover", onDone }) {
   );
 
   if (usersLoading) {
-    if (isSheet) {
-      return <p className="px-4 py-6 text-sm text-muted-foreground">Loading employees…</p>;
-    }
     return (
       <div className="w-full rounded-md border px-3 py-2 text-sm text-muted-foreground">
         Loading employees…
@@ -1674,15 +1766,6 @@ export function UserSelect({ mode = "popover", onDone }) {
     return (
       <div className="flex w-full flex-col rounded-lg bg-background">
         {renderPanel({ listClassName: "max-h-[min(30rem,70vh)]" })}
-      </div>
-    );
-  }
-
-  // The phone sheet: the panel fills the sheet, and only the names scroll.
-  if (isSheet) {
-    return (
-      <div className="flex min-h-0 w-full flex-1 flex-col">
-        {renderPanel({ onDone: finishSheet, touch: true })}
       </div>
     );
   }
@@ -1774,5 +1857,928 @@ export function UserSelect({ mode = "popover", onDone }) {
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   THE PHONE SCHEDULER'S PEOPLE PICKER (UserSelect mode="sheet").
+
+   Two modes, switched by "Multi-select" in the bar above the list:
+     Normal (off)  no tick boxes; a tap picks that ONE person (light blue
+                   row, a blue check on the right).
+     Multi  (on)   tick boxes slide in on the left; a tap ticks / unticks;
+                   the bar's left side becomes "Select all" for the list
+                   in view (search and filters included).
+   Turning Multi-select off goes back to you only; the people it unticked
+   come back with Undo (a dark toast over the footer, 6 s). The footer's ×
+   ("Clear selection") does the same.
+
+   NOTHING REACHES THE CALENDAR UNTIL "VIEW SCHEDULE": the picks live in
+   this panel only. View schedule sends them (with "Loading calendars…" for
+   a big pick) and closes the Scheduler; the X, a swipe or the back button
+   closes it with the calendar unchanged. The one exception is the double
+   tap (Enter from the keyboard): only that person, at once, closing, with
+   the calendar's own "Showing only … · Undo" toast, as before.
+
+   The Scheduler's drawer unmounts when it closes, so this starts afresh
+   from what the calendar shows each time it opens: more than one person
+   (or everyone) → Multi-select with them ticked; otherwise Normal with
+   that person. You first, then those people A→Z, then everyone else A→Z;
+   picking does not move rows. */
+
+const CLEARED_UNDO_MS = 6000;
+
+const faceFontSize = (size) => (size >= 30 ? 12 : size >= 24 ? 10 : 9);
+
+/* A person's circle: their picture when they have one, else the app's own
+   coloured circle with white initials (the same colour everywhere). */
+export function PersonFace({ user, size = 34, className, style }) {
+  const box = { width: size, height: size, fontSize: faceFontSize(size), ...style };
+  const color = getAvatarColorBySeed(user?.name || user?.id);
+
+  if (user?.picturePath) {
+    return (
+      <Avatar aria-hidden="true" className={cn("shrink-0", className)} style={box}>
+        <AvatarImage src={user.picturePath} alt="" />
+        <AvatarFallback className={cn("font-semibold text-white", color)}>
+          {getFirstLetters(user.name)}
+        </AvatarFallback>
+      </Avatar>
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      style={box}
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full font-semibold leading-none text-white",
+        color,
+        className
+      )}
+    >
+      {getFirstLetters(user?.name)}
+    </span>
+  );
+}
+
+/* A few faces in a row, each overlapping the one before by `overlap` px,
+   with a ring in the colour behind them so they stay apart. `narrowMax`:
+   at most that many below 380 px wide. */
+export function FaceStack({ users, size, overlap, ringClassName, narrowMax = Infinity }) {
+  if (!users.length) return null;
+  return (
+    <span aria-hidden="true" className="flex shrink-0 items-center">
+      {users.map((user, index) => (
+        <PersonFace
+          key={user.id}
+          user={user}
+          size={size}
+          className={cn("ring-2", ringClassName, index >= narrowMax && "max-[379px]:hidden")}
+          style={index > 0 ? { marginLeft: -overlap } : undefined}
+        />
+      ))}
+    </span>
+  );
+}
+
+/* The tick box: 20 px, 6 px corners, a grey 1.5 px border; ticked, solid
+   blue with a white tick; "mixed" (Select all, some ticked), a blue dash. */
+function TickBox({ state }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-5 shrink-0 items-center justify-center rounded-[6px] border-[1.5px] transition-colors duration-150 motion-reduce:transition-none",
+        state === "on"
+          ? "border-[#1465c2] bg-[#1465c2] text-white"
+          : state === "mixed"
+          ? "border-[#1465c2] bg-white text-[#1465c2]"
+          : "border-[#b8c3d1] bg-white"
+      )}
+    >
+      {state === "on" ? <Check strokeWidth={3} className="size-3.5" /> : null}
+      {state === "mixed" ? <Minus strokeWidth={3} className="size-3.5" /> : null}
+    </span>
+  );
+}
+
+const SHEET_EASE = "ease-[cubic-bezier(.22,1,.36,1)]";
+
+/* "Multi-select" and its switch, one 44 px target: a 38×22 track (grey
+   off, blue on) and an 18 px white thumb that slides 16 px, with a small
+   blue check in it when on. */
+function MultiSelectSwitch({ on, onToggle }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      className="-mr-1 flex h-11 shrink-0 items-center gap-2.5 rounded-[12px] pl-2 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2]"
+    >
+      <span className="text-[13.5px] font-semibold text-[#334155]">Multi-select</span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-[240ms] motion-reduce:transition-none",
+          SHEET_EASE,
+          on ? "bg-[#1465c2]" : "bg-[#cbd5e1]"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute left-[2px] top-[2px] flex size-[18px] items-center justify-center rounded-full bg-white shadow-[0_1px_2px_rgba(15,23,42,0.25)] transition-transform duration-[240ms] motion-reduce:transition-none",
+            SHEET_EASE,
+            on && "translate-x-4"
+          )}
+        >
+          <Check
+            strokeWidth={3.5}
+            className={cn(
+              "size-[11px] text-[#1465c2] transition-opacity duration-[240ms] motion-reduce:transition-none",
+              on ? "opacity-100" : "opacity-0"
+            )}
+          />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+// While searching, the letters of the name that match are bold.
+function markMatch(name, query) {
+  if (!query || !name) return name;
+  const at = name.toLowerCase().indexOf(query);
+  if (at < 0) return name;
+  return (
+    <>
+      {name.slice(0, at)}
+      <strong className="font-bold">{name.slice(at, at + query.length)}</strong>
+      {name.slice(at + query.length)}
+    </>
+  );
+}
+
+/* One person in the phone Scheduler: 56 px, one target. Face (34 px),
+   name (+ grey "(you)"), and "Designation · HQ" under it. Picked: a light
+   blue row with 12 px corners; in Normal also a blue check on the right.
+   In Multi-select a tick box slides in on the left and the text moves
+   right. A tap picks / ticks; a double tap (Enter) shows only them now
+   (the panel works both out). The press tint, the flash layer, no text
+   selection and no double-tap zoom work as in the laptop rows. */
+const SheetRow = memo(function SheetRow({ user, picked, isYou, multi, query, onTap, onKey }) {
+  const who = [`${user.name || "This employee"}${isYou ? " (you)" : ""}`, user.detail]
+    .filter(Boolean)
+    .join(", ");
+  const state = multi ? (picked ? "ticked" : "not ticked") : picked ? "picked" : "not picked";
+
+  return (
+    <div
+      role={multi ? "checkbox" : "radio"}
+      aria-checked={picked}
+      aria-label={`${who}, ${state}. Enter: view only them now.`}
+      tabIndex={0}
+      onClick={(event) => onTap(user, event.currentTarget)}
+      onKeyDown={(event) => onKey(user, event)}
+      onPointerDown={pressRow}
+      onPointerUp={releaseRow}
+      onPointerCancel={releaseRow}
+      onPointerLeave={releaseRow}
+      className={cn(
+        "relative isolate flex h-14 w-full cursor-pointer touch-manipulation select-none items-center rounded-[12px] px-2.5",
+        "transition-colors duration-150 data-[pressed]:transition-none motion-reduce:transition-none",
+        picked
+          ? "bg-[#eef4fc] data-[pressed]:bg-[#e0ebf9]"
+          : "hover:bg-[#f8fafc] data-[pressed]:bg-[#f1f5f9]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1465c2]"
+      )}
+    >
+      <span
+        data-flash=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 rounded-[12px] bg-[#1465c2]/20 opacity-0"
+      />
+
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex shrink-0 items-center overflow-hidden transition-[width,opacity] duration-[240ms] motion-reduce:transition-none",
+          SHEET_EASE,
+          multi ? "w-8 opacity-100" : "w-0 opacity-0"
+        )}
+      >
+        <TickBox state={picked ? "on" : "off"} />
+      </span>
+
+      <PersonFace user={user} size={34} />
+
+      <div className="ml-3 min-w-0 flex-1">
+        <p className="truncate text-[14.5px] font-medium leading-5 text-[#0f172a]">
+          {markMatch(user.name, query)}
+          {isYou ? (
+            <span className="ml-1 text-[13px] font-normal text-[#5b6b80]">(you)</span>
+          ) : null}
+        </p>
+        {user.detail ? (
+          <p className="truncate text-[12.5px] leading-[17px] text-[#5b6b80]">{user.detail}</p>
+        ) : null}
+      </div>
+
+      {!multi && picked ? (
+        <Check
+          aria-hidden="true"
+          strokeWidth={2.5}
+          className="ml-2 size-[22px] shrink-0 text-[#1465c2]"
+        />
+      ) : null}
+    </div>
+  );
+});
+
+/* "3 people cleared · Undo", just above the footer: dark, 14 px corners,
+   52 px tall, 12 px from the sides. Faces of the people cleared (up to 3)
+   and a 2 px line along the bottom that runs down with the 6 s; then it
+   goes. The time stands still while it holds the focus (or the mouse is
+   on it). In: up 8 px and fade in; out: fade. With reduced motion it does
+   not slide and the line is left out; the 6 s still run. Undo is a 44 px
+   target. offer: { faces, text, restore }, a new object each time. */
+function ClearedUndoToast({ offer, onUndo, onTimeUp }) {
+  // What is drawn: the offer, or the last one while it fades out.
+  const [shown, setShown] = useState(offer);
+  if (offer && offer !== shown) setShown(offer);
+  const leaving = !offer && shown !== null;
+
+  const toastRef = useRef(null);
+  const lineRef = useRef(null);
+  const staleLineRef = useRef(null);
+  const onTimeUpRef = useRef(onTimeUp);
+  const holdRef = useRef({ pointer: false, focus: false });
+  const syncClockRef = useRef(null);
+
+  useEffect(() => {
+    onTimeUpRef.current = onTimeUp;
+  }, [onTimeUp]);
+
+  // In, and the 6 s, from each new offer.
+  useEffect(() => {
+    if (!offer) return undefined;
+    holdRef.current = { pointer: false, focus: false };
+    staleLineRef.current?.cancel();
+    staleLineRef.current = null;
+
+    toastRef.current?.animate?.(
+      prefersReducedMotion()
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+      { duration: 200, easing: "ease-out" }
+    );
+
+    let left = CLEARED_UNDO_MS;
+    let since = 0;
+    let timer = null;
+    const line = lineRef.current?.animate
+      ? lineRef.current.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], {
+          duration: CLEARED_UNDO_MS,
+          easing: "linear",
+          fill: "forwards",
+        })
+      : null;
+
+    const run = () => {
+      line?.play();
+      if (timer !== null) return;
+      since = Date.now();
+      timer = setTimeout(() => onTimeUpRef.current?.(), left);
+    };
+    const hold = () => {
+      line?.pause();
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      left = Math.max(0, left - (Date.now() - since));
+    };
+    const sync = () => {
+      const { pointer, focus } = holdRef.current;
+      if (pointer || focus) hold();
+      else run();
+    };
+    syncClockRef.current = sync;
+    sync();
+
+    return () => {
+      clearTimeout(timer);
+      syncClockRef.current = null;
+      // Stopped where it is, not snapped back, while the toast fades out.
+      line?.pause();
+      staleLineRef.current = line;
+    };
+  }, [offer]);
+
+  // Out: fade, then drop it. A new offer during the fade brings it back.
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const toast = toastRef.current;
+    if (!toast?.animate) {
+      setShown(null);
+      return undefined;
+    }
+    const fade = toast.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 150,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    fade.onfinish = () => setShown(null);
+    return () => {
+      fade.onfinish = null;
+      fade.cancel();
+    };
+  }, [leaving]);
+
+  const setHold = (key, value) => {
+    holdRef.current = { ...holdRef.current, [key]: value };
+    syncClockRef.current?.();
+  };
+
+  return (
+    // Always there, so a screen reader reads the toast out when it appears.
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none absolute inset-x-3 bottom-full mb-2"
+    >
+      {shown ? (
+        <div
+          ref={toastRef}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") setHold("pointer", true);
+          }}
+          onPointerLeave={() => setHold("pointer", false)}
+          onFocus={() => setHold("focus", true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setHold("focus", false);
+          }}
+          className={cn(
+            "pointer-events-auto relative flex h-[52px] items-center gap-2.5 overflow-hidden rounded-[14px] bg-[#0f172a] pl-3 pr-1 text-white shadow-[0_14px_30px_-12px_rgba(15,23,42,0.6)]",
+            leaving && "pointer-events-none"
+          )}
+        >
+          <FaceStack users={shown.faces} size={26} overlap={7} ringClassName="ring-[#0f172a]" />
+          <p className="min-w-0 flex-1 truncate text-[14px] font-medium leading-5">{shown.text}</p>
+          <button
+            type="button"
+            tabIndex={leaving ? -1 : undefined}
+            onClick={onUndo}
+            className="h-11 shrink-0 cursor-pointer rounded-[10px] px-3.5 text-[14px] font-bold text-[#8ab6ea] transition-colors duration-150 hover:bg-white/10 active:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 motion-reduce:transition-none"
+          >
+            Undo
+          </button>
+          {prefersReducedMotion() ? null : (
+            <span
+              ref={lineRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[#8ab6ea]/80"
+            />
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SchedulerPeoplePicker({ onDone }) {
+  const { usersLoading, selectedUserId, filterEventsBySelectedUser, elbritRoleLoading } =
+    useCalendar();
+  const {
+    enrichedVisibleUsers,
+    sortedVisibleUsers,
+    allVisibleIds,
+    designationOptions,
+    departmentOptions,
+  } = usePickerPeople();
+  const youId = LOGGED_IN_USER.id;
+
+  // What the calendar showed when the Scheduler opened (empty = everyone).
+  const [openedWith] = useState(() => (Array.isArray(selectedUserId) ? selectedUserId : []));
+  const [multi, setMulti] = useState(() => openedWith.length !== 1);
+  // The picks, in the order picked; null = everyone in the list (the
+  // calendar's empty list) until something changes.
+  const [picked, setPicked] = useState(() => (openedWith.length ? openedWith : null));
+  // Who goes on top of the list (after you), fixed for this opening.
+  const [pinnedIds] = useState(() => new Set(openedWith));
+  const [search, setSearch] = useState("");
+  const [designationFilter, setDesignationFilter] = useState("all");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  // Which filter list is open ("designation" | "department" | null).
+  const [openMenu, setOpenMenu] = useState(null);
+  // The "… cleared · Undo" toast (see ClearedUndoToast), or null.
+  const [undoOffer, setUndoOffer] = useState(null);
+  const namesListRef = useRef(null);
+  // The last tap on a row, to tell a double tap.
+  const lastTapRef = useRef(null);
+  // A row is flashing "only them" and the Scheduler is about to close.
+  const closingRef = useRef(false);
+
+  // The Scheduler opening, for the calendar's "Showing only" toast (see
+  // viewOnlyUndo). The ref keeps React's development double run of
+  // effects from counting it twice.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
+    viewOnlyPanelOpened();
+  }, []);
+
+  const byId = useMemo(
+    () => new Map(enrichedVisibleUsers.map((user) => [user.id, user])),
+    [enrichedVisibleUsers]
+  );
+  // With nobody but you in the list there is nothing to multi-select.
+  const canMulti = allVisibleIds.length > 1;
+  const isMulti = multi && canMulti;
+
+  // The picks as shown: Multi, any number (everyone while null); Normal,
+  // exactly one (you when there is nobody else).
+  const effective = useMemo(() => {
+    if (isMulti) return picked ?? allVisibleIds;
+    if (picked?.length === 1) return picked;
+    return [picked?.length ? picked[picked.length - 1] : youId];
+  }, [isMulti, picked, allVisibleIds, youId]);
+  const effectiveSet = useMemo(() => new Set(effective), [effective]);
+
+  const query = search.trim().toLowerCase();
+
+  const filteredUsers = useMemo(
+    () =>
+      sortedVisibleUsers.filter(
+        (user) =>
+          (!query || user.searchText.includes(query)) &&
+          (designationFilter === "all" || user.role === designationFilter) &&
+          (departmentFilter === "all" || user.department === departmentFilter)
+      ),
+    [sortedVisibleUsers, query, designationFilter, departmentFilter]
+  );
+
+  // You first, then the people shown when it opened, then A→Z.
+  const orderedUsers = useMemo(() => {
+    const you = [];
+    const pinned = [];
+    const rest = [];
+    for (const user of filteredUsers) {
+      if (user.id === youId) you.push(user);
+      else if (pinnedIds.has(user.id)) pinned.push(user);
+      else rest.push(user);
+    }
+    return you.concat(pinned, rest);
+  }, [filteredUsers, pinnedIds, youId]);
+
+  // Each filter option's head count, within the search and the OTHER
+  // filter (so a designation shows how many there are in the department
+  // chosen). Worked out only while a filter list is open.
+  const filterCounts = useMemo(() => {
+    if (openMenu === null) return null;
+    const designation = new Map();
+    const department = new Map();
+    let designationAll = 0;
+    let departmentAll = 0;
+    for (const user of sortedVisibleUsers) {
+      if (query && !user.searchText.includes(query)) continue;
+      if (departmentFilter === "all" || user.department === departmentFilter) {
+        designationAll += 1;
+        if (user.role) designation.set(user.role, (designation.get(user.role) ?? 0) + 1);
+      }
+      if (designationFilter === "all" || user.role === designationFilter) {
+        departmentAll += 1;
+        if (user.department) {
+          department.set(user.department, (department.get(user.department) ?? 0) + 1);
+        }
+      }
+    }
+    return {
+      designation: (option) => (option === "all" ? designationAll : designation.get(option) ?? 0),
+      department: (option) => (option === "all" ? departmentAll : department.get(option) ?? 0),
+    };
+  }, [openMenu, sortedVisibleUsers, query, designationFilter, departmentFilter]);
+
+  // "Select all": ticked when everyone in view is, a dash when some are.
+  const inViewState = useMemo(() => {
+    let ticked = 0;
+    for (const user of filteredUsers) if (effectiveSet.has(user.id)) ticked += 1;
+    if (filteredUsers.length > 0 && ticked === filteredUsers.length) return "all";
+    return ticked > 0 ? "some" : "none";
+  }, [filteredUsers, effectiveSet]);
+
+  const scrollNamesToTop = () => {
+    if (namesListRef.current) namesListRef.current.scrollTop = 0;
+  };
+
+  // The toast's words and faces for the people a change unticked; Undo
+  // puts `restore` back, in Multi-select.
+  const offerUndo = (clearedIds, restore) => {
+    const faces = clearedIds
+      .slice(-3)
+      .reverse()
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+    const text =
+      clearedIds.length === 1
+        ? `${byId.get(clearedIds[0])?.name || "1 person"} cleared`
+        : `${clearedIds.length} people cleared`;
+    setUndoOffer({ faces, text, restore });
+  };
+
+  // A tap: Normal picks that one person; Multi ticks / unticks them.
+  const pickRow = (id) => {
+    setUndoOffer(null);
+    if (!isMulti) {
+      setPicked([id]);
+      return;
+    }
+    setPicked((prev) => {
+      const base = prev ?? allVisibleIds;
+      return base.includes(id) ? base.filter((value) => value !== id) : [...base, id];
+    });
+  };
+
+  // On: the person picked stays ticked. Off: back to you only; whoever
+  // else was ticked comes back with Undo.
+  const toggleMulti = () => {
+    lastTapRef.current = null;
+    if (!isMulti) {
+      setUndoOffer(null);
+      setPicked(effective);
+      setMulti(true);
+      return;
+    }
+    const others = effective.filter((id) => id !== youId);
+    setMulti(false);
+    setPicked([youId]);
+    if (others.length) offerUndo(others, effective);
+    else setUndoOffer(null);
+  };
+
+  // Footer × in Multi-select: nobody ticked, with Undo.
+  const clearPicks = () => {
+    lastTapRef.current = null;
+    if (!effective.length) return;
+    offerUndo(effective, effective);
+    setPicked([]);
+  };
+
+  // Footer × in Normal: back to you.
+  const backToYou = () => {
+    lastTapRef.current = null;
+    setUndoOffer(null);
+    setPicked([youId]);
+  };
+
+  const undoClear = () => {
+    if (!undoOffer) return;
+    const { restore } = undoOffer;
+    setUndoOffer(null);
+    setMulti(true);
+    setPicked(restore);
+  };
+
+  // Select all: ticks everyone in view (search and filters included), or
+  // unticks them all when they all are. Everyone by name, never the
+  // calendar's empty "everyone" list.
+  const toggleInView = () => {
+    lastTapRef.current = null;
+    setUndoOffer(null);
+    const ids = orderedUsers.map((user) => user.id);
+    if (inViewState === "all") {
+      const drop = new Set(ids);
+      setPicked(effective.filter((id) => !drop.has(id)));
+      return;
+    }
+    setPicked([...effective, ...ids.filter((id) => !effectiveSet.has(id))]);
+  };
+
+  const close = () => {
+    setOpenMenu(null);
+    onDone?.();
+  };
+
+  // View schedule: the picks go to the calendar (unless it shows exactly
+  // them already), and the Scheduler closes.
+  const viewSchedule = () => {
+    if (!effective.length || closingRef.current) return;
+    const calendarIds = Array.isArray(selectedUserId) ? selectedUserId : [];
+    const shownNow = calendarIds.length ? calendarIds : allVisibleIds;
+    const same =
+      shownNow.length === effective.length && shownNow.every((id) => effectiveSet.has(id));
+    if (!same) {
+      // A change of its own: the Undo for an earlier "only" is over.
+      endViewOnlyUndo();
+      sendToCalendar(filterEventsBySelectedUser, effective, allVisibleIds.length);
+    }
+    close();
+  };
+
+  /* "ONLY THEM", NOW: a double tap on a row, or Enter on it. Only that
+     person goes to the calendar at once, the row flashes, the Scheduler
+     closes and the calendar's toast offers Undo back to what it showed
+     (or to the start of an Undo run still going). Already the only one
+     on the calendar: it just closes. */
+  const viewOnly = (user, row) => {
+    lastTapRef.current = null;
+    const calendarIds = Array.isArray(selectedUserId) ? selectedUserId : [];
+    if (calendarIds.length === 1 && calendarIds[0] === user.id) {
+      close();
+      return;
+    }
+    const run = readViewOnlyRun();
+    const undoBefore = run ? run.before : fromCalendarSelection(selectedUserId);
+
+    // The row stays picked while it flashes.
+    setUndoOffer(null);
+    if (isMulti) {
+      setPicked((prev) => {
+        const base = prev ?? allVisibleIds;
+        return base.includes(user.id) ? base : [...base, user.id];
+      });
+    } else {
+      setPicked([user.id]);
+    }
+
+    sendToCalendar(filterEventsBySelectedUser, [user.id], allVisibleIds.length);
+    closingRef.current = true;
+    row
+      ?.querySelector("[data-flash]")
+      ?.animate?.([{ opacity: 0 }, { opacity: 1, offset: 0.4 }, { opacity: 0 }], {
+        duration: FLASH_MS,
+        easing: "ease-out",
+      });
+    setTimeout(() => {
+      closingRef.current = false;
+      offerViewOnlyUndo({
+        before: undoBefore,
+        everyoneCount: allVisibleIds.length,
+        name: user.name || "1 employee",
+      });
+      close();
+    }, FLASH_MS);
+  };
+
+  // A tap picks / ticks at once. A second tap on the SAME row within
+  // DOUBLE_TAP_MS is a double tap: only them, now. Timed here, not from
+  // the browser's click count, so mouse and touch behave the same.
+  const tapRow = (user, row) => {
+    if (closingRef.current) return;
+    const now = performance.now();
+    const last = lastTapRef.current;
+    if (last && last.id === user.id && now - last.at <= DOUBLE_TAP_MS) {
+      viewOnly(user, row);
+      return;
+    }
+    lastTapRef.current = { id: user.id, at: now };
+    pickRow(user.id);
+  };
+
+  // The keyboard: Space picks / ticks, Enter shows only them now.
+  const keyRow = (user, event) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.repeat || closingRef.current) return;
+    lastTapRef.current = null;
+    if (event.key === " ") pickRow(user.id);
+    else viewOnly(user, event.currentTarget);
+  };
+
+  // The rows get one function each for good (they are memoized on them),
+  // which call the latest tapRow / keyRow.
+  const rowHandlersRef = useRef({ tapRow, keyRow });
+  useEffect(() => {
+    rowHandlersRef.current = { tapRow, keyRow };
+  });
+  const onRowTap = useCallback((user, row) => rowHandlersRef.current.tapRow(user, row), []);
+  const onRowKey = useCallback((user, event) => rowHandlersRef.current.keyRow(user, event), []);
+
+  if (usersLoading) {
+    return <p className="px-4 py-6 text-sm text-muted-foreground">Loading employees…</p>;
+  }
+
+  const total = allVisibleIds.length;
+  const inView = filteredUsers.length;
+  const narrowed = inView !== total;
+  const hasDesignations = designationOptions.length > 0;
+  const hasDepartments = departmentOptions.length > 0;
+
+  // The footer pill: the last 3 picked (newest first), and who.
+  const footerFaces = effective
+    .slice(-3)
+    .reverse()
+    .map((id) => byId.get(id))
+    .filter(Boolean);
+  let footerLabel;
+  let footerClear = null;
+  if (isMulti) {
+    footerLabel = effective.length ? (
+      <>
+        <span className="font-bold">{effective.length}</span> selected
+      </>
+    ) : (
+      <span className="text-[#64748b]">No one selected</span>
+    );
+    if (effective.length) footerClear = { label: "Clear selection", onClick: clearPicks };
+  } else {
+    const one = effective[0];
+    footerLabel = one === youId ? "You" : byId.get(one)?.name || "1 person";
+    if (one !== youId) footerClear = { label: "Back to you", onClick: backToYou };
+  }
+
+  return (
+    <div className="relative flex min-h-0 w-full flex-1 flex-col">
+      {/* Above the list (and the footer), so an open filter list lies
+          over them. */}
+      <div className="relative z-30 shrink-0 space-y-3 px-3 pb-2 pt-1">
+        <Input
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            scrollNamesToTop();
+          }}
+          placeholder="Search employees…"
+          aria-label="Search employees"
+          // 16 px text: a smaller one makes iPhone zoom in.
+          className="h-11 text-base md:text-base"
+        />
+
+        {hasDesignations || hasDepartments ? (
+          <div
+            className={cn(
+              "relative grid gap-2",
+              hasDesignations && hasDepartments ? "grid-cols-2" : "grid-cols-1"
+            )}
+          >
+            {hasDesignations ? (
+              <FilterMenu
+                name="designation"
+                label="Designation"
+                allLabel="All designations"
+                value={designationFilter}
+                options={designationOptions}
+                onChange={(next) => {
+                  setDesignationFilter(next);
+                  scrollNamesToTop();
+                }}
+                openMenu={openMenu}
+                setOpenMenu={setOpenMenu}
+                touch
+                counts={filterCounts?.designation ?? null}
+              />
+            ) : null}
+            {hasDepartments ? (
+              <FilterMenu
+                name="department"
+                label="Department"
+                allLabel="All departments"
+                value={departmentFilter}
+                options={departmentOptions}
+                onChange={(next) => {
+                  setDepartmentFilter(next);
+                  scrollNamesToTop();
+                }}
+                openMenu={openMenu}
+                setOpenMenu={setOpenMenu}
+                touch
+                counts={filterCounts?.department ?? null}
+                searchable
+                searchLabel="Search departments"
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* The bar: how many people (or Select all) and Multi-select. */}
+        <div
+          className={cn(
+            "flex h-[52px] items-center justify-between gap-2 rounded-[14px] border pl-3.5 pr-2 transition-colors duration-[240ms] motion-reduce:transition-none",
+            SHEET_EASE,
+            isMulti ? "border-[#d6e5f7] bg-[#eef4fc]" : "border-[#e2e8f0] bg-[#f8fafc]"
+          )}
+        >
+          {isMulti ? (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={
+                inViewState === "all" ? true : inViewState === "some" ? "mixed" : false
+              }
+              disabled={inView === 0}
+              onClick={toggleInView}
+              className="-ml-1.5 flex h-11 min-w-0 items-center gap-3 rounded-[12px] px-1.5 text-[14.5px] font-semibold text-[#0f172a] transition-opacity duration-200 starting:opacity-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] disabled:opacity-50 motion-reduce:transition-none"
+            >
+              <TickBox
+                state={inViewState === "all" ? "on" : inViewState === "some" ? "mixed" : "off"}
+              />
+              <span className="truncate">
+                Select all
+                {narrowed ? (
+                  <span className="ml-1 font-normal text-[#5b6b80]">({inView})</span>
+                ) : null}
+              </span>
+            </button>
+          ) : (
+            <p className="flex min-w-0 items-center gap-2 text-[14.5px] text-[#334155] transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none">
+              <Users aria-hidden="true" className="size-[18px] shrink-0 text-[#64748b]" />
+              <span className="truncate">
+                {narrowed ? (
+                  <>
+                    <span className="font-bold text-[#0f172a]">{inView}</span> of {total} people
+                  </>
+                ) : (
+                  <>
+                    <span className="font-bold text-[#0f172a]">{total}</span> people
+                  </>
+                )}
+              </span>
+            </p>
+          )}
+          {canMulti ? <MultiSelectSwitch on={isMulti} onToggle={toggleMulti} /> : null}
+        </div>
+      </div>
+
+      <EmployeeRowList
+        users={orderedUsers}
+        listRef={namesListRef}
+        className="px-2 pb-2 pt-0.5"
+        wrapClassName=""
+        swipeIgnore="y"
+        isAllChecked={false}
+        checkedIdSet={effectiveSet}
+        touch
+        onTap={onRowTap}
+        onKey={onRowKey}
+        renderRow={(user) => (
+          <SheetRow
+            key={user.id}
+            user={user}
+            picked={effectiveSet.has(user.id)}
+            isYou={user.id === youId}
+            multi={isMulti}
+            query={query}
+            onTap={onRowTap}
+            onKey={onRowKey}
+          />
+        )}
+        emptyText={elbritRoleLoading ? "Loading employees…" : "No employees found"}
+      />
+
+      {/* The footer: who is picked, and View schedule. Clear of the
+          phone's home bar. */}
+      <div className="relative z-20 shrink-0 border-t border-[#eef2f6] bg-white px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <ClearedUndoToast
+          offer={undoOffer}
+          onUndo={undoClear}
+          onTimeUp={() => setUndoOffer(null)}
+        />
+
+        {/* Below 380 px: 2 faces and a little less padding, so "3
+            selected" is not cut. */}
+        <div className="flex items-center gap-2 min-[380px]:gap-3">
+          <div
+            className={cn(
+              "flex h-10 min-w-0 items-center gap-1.5 rounded-full bg-[#eef4fc] text-[14px] font-medium text-[#0f172a] shadow-[inset_0_0_0_1px_#d6e5f7] min-[380px]:gap-2",
+              footerFaces.length ? "pl-[9px]" : "pl-4",
+              footerClear ? "pr-1" : "pr-4"
+            )}
+          >
+            <FaceStack
+              users={footerFaces}
+              size={22}
+              overlap={4}
+              ringClassName="ring-[#eef4fc]"
+              narrowMax={2}
+            />
+            <span className="min-w-0 truncate">{footerLabel}</span>
+            {footerClear ? (
+              <button
+                type="button"
+                aria-label={footerClear.label}
+                title={footerClear.label}
+                onClick={footerClear.onClick}
+                className="relative flex size-8 shrink-0 items-center justify-center rounded-full text-[#64748b] transition-colors duration-150 before:absolute before:-inset-1.5 before:content-[''] hover:bg-[#d6e5f7]/60 active:bg-[#d6e5f7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] motion-reduce:transition-none"
+              >
+                <X aria-hidden="true" strokeWidth={2.25} className="size-4" />
+              </button>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            disabled={!effective.length}
+            onClick={viewSchedule}
+            className="ml-auto h-11 shrink-0 rounded-[12px] bg-[#1465c2] px-4 text-[14px] min-[380px]:px-5 font-semibold text-white shadow-[0_6px_14px_-6px_rgba(20,101,194,0.55)] transition-colors duration-150 hover:bg-[#115bb0] active:bg-[#0f519d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1465c2] focus-visible:ring-offset-2 disabled:bg-[#e2e8f0] disabled:text-[#94a3b8] disabled:shadow-none motion-reduce:transition-none"
+          >
+            View schedule
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
