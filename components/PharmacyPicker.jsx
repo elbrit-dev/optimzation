@@ -51,17 +51,18 @@ const CSS = `
 .pkp-chip button{width:24px;height:24px;border:0;background:none;color:#475467;display:grid;place-items:center;cursor:pointer;flex:none;border-radius:50%}
 .pkp-cards{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pkp-cards::-webkit-scrollbar{display:none}
-.pkp-card{flex:none;width:168px;scroll-snap-align:start;display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid #e4e7ec;border-radius:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
+.pkp-card{position:relative;flex:none;width:150px;box-sizing:border-box;scroll-snap-align:start;display:flex;flex-direction:column;gap:2px;padding:7px 9px 8px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:#1e2a5a}
+.pkp-top{display:flex;align-items:center;gap:5px;margin-bottom:1px;padding-right:58px}
+.pkp-card .pkp-n{width:20px;height:20px}
 .pkp-card.on{border-color:#12805c;background:#f3faf6}
 .pkp-card.on .pkp-n{background:#12805c;border-color:#12805c;color:#fff}
 .pkp-card.on .pkp-ck{background:#12805c;border-color:#12805c}
 .pkp-card:focus-visible{outline:2px solid #1e2a5a;outline-offset:1px}
-.pkp-sel{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:700;letter-spacing:.02em;color:#12805c;background:#dcf3e6;border-radius:5px;padding:1px 6px}
-.pkp-ft{display:flex;align-items:center;gap:6px;margin-top:4px;min-height:24px}
-.pkp-btn{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;border:1px solid #d0d5dd;border-radius:8px;padding:3px 9px;color:#1e2a5a;background:#fff;white-space:nowrap}
+
+.pkp-btn{position:absolute;top:-1px;right:-1px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;border:1px solid #e4e7ec;border-radius:0 10px 0 9px;padding:4px 8px;color:#1e2a5a;background:#fff;white-space:nowrap}
 .pkp-card.on .pkp-btn{background:#12805c;border-color:#12805c;color:#fff}
-.pkp-nm{font-size:13px;font-weight:600;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.pkp-ad{font-size:11px;color:#667085;line-height:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pkp-nm{font-size:13px;font-weight:600;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pkp-ad{font-size:11px;color:#667085;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
 
 function Tick() {
@@ -330,8 +331,11 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           <div role="group" aria-label="Pharmacies found" className="pkp-cards">
             {(sr.results ?? []).map((r) => (
               <button key={r.placeId} type="button" className="pkp-card" onClick={() => pickSearched(r)}>
-                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span className="pkp-n" style={{ borderStyle: "dashed" }}><Plus size={12} aria-hidden="true" /></span>
+                <span className="pkp-btn">
+                  <Plus size={12} strokeWidth={2.4} aria-hidden="true" /> Add
+                </span>
+                <span className="pkp-top">
+                  <span className="pkp-n" style={{ borderStyle: "dashed" }}><Plus size={11} aria-hidden="true" /></span>
                   <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>{r.dist || ""}</span>
                 </span>
                 <span className="pkp-nm">{r.name}</span>
@@ -348,24 +352,21 @@ export default function PharmacyPicker({ center, name, picked = [], onChange, li
           const m = Number.isFinite(ph.m) ? ph.m : metresBetween(center, ph.ll);
           return (
             <button key={ph.placeId} type="button" className={"pkp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => toggle(ph)}>
-              {on ? (
-                <span className="pkp-sel">
-                  <Tick /> Selected
-                </span>
-              ) : null}
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className="pkp-btn">
+                {on ? <Tick /> : <Plus size={12} strokeWidth={2.4} aria-hidden="true" />}
+                {on ? "Added" : "Add"}
+              </span>
+              <span className="pkp-top">
                 <span className="pkp-n">{n}</span>
                 <span style={{ fontSize: 11, fontWeight: 600, color: "#667085" }}>{metresText(m)}</span>
               </span>
-              <span className="pkp-nm">{ph.name}</span>
+              <span className="pkp-nm" title={ph.name}>{ph.name}</span>
               <span className="pkp-ad">{ph.line1 || ph.street || ph.addr}</span>
-              <span className="pkp-ft">
-                {linked?.has?.(ph.placeId) ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Linked</span> : Number.isFinite(m) && m > PHARMACY_RADIUS_M ? <span className="pkp-tag" style={{ marginLeft: 0, alignSelf: "flex-start" }}>Outside {PHARMACY_RADIUS_M} m</span> : null}
-                <span className="pkp-btn">
-                  {on ? <Tick /> : <Plus size={12} strokeWidth={2.4} aria-hidden="true" />}
-                  {on ? "Added" : "Add"}
-                </span>
-              </span>
+              {linked?.has?.(ph.placeId) ? (
+                <span className="pkp-tag" style={{ marginLeft: 0, marginTop: 3, alignSelf: "flex-start", background: "#dcf3e6", color: "#12805c" }}>Linked</span>
+              ) : Number.isFinite(m) && m > PHARMACY_RADIUS_M ? (
+                <span className="pkp-tag" style={{ marginLeft: 0, marginTop: 3, alignSelf: "flex-start" }}>Outside {PHARMACY_RADIUS_M} m</span>
+              ) : null}
             </button>
           );
         })}

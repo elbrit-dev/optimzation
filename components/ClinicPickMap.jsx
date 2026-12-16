@@ -64,25 +64,27 @@ export default function ClinicPickMap({ me, home = null, visits = null, focus = 
           const el = document.createElement("div");
           el.className = "cpm-visit";
           el.textContent = String(i + 1);
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: v.ll[0], lng: v.ll[1] }, content: el, title: v.date ? `Visit ${i + 1} · ${v.date}` : `Visit ${i + 1}`, zIndex: 800 - i }));
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: v.ll[0], lng: v.ll[1] }, content: el, title: v.date ? `Visit ${i + 1} · ${v.date}` : `Visit ${i + 1}`, zIndex: 1100 - i }));
         });
         (spots ?? []).forEach((p, i) => {
           if (!Array.isArray(p.ll)) return;
           const el = document.createElement("div");
-          el.className = "cpm-pin cpm-spot";
-          el.innerHTML = `<span>${esc(p.name)}</span>${PIN_SVG}`;
+          // A small red dot, no label (the user, 16 Dec 2026): the doctor's
+          // visits stay on top and in view; the names are in the card row.
+          el.className = "cpm-spot";
+          el.title = p.name;
           el.addEventListener("click", (e) => {
             e.stopPropagation();
             spotRef.current?.(i);
           });
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 850 + i }));
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 700 + i }));
         });
         const pts = (picks ?? []).filter((p) => Array.isArray(p.ll));
         pts.forEach((p, i) => {
           const el = document.createElement("div");
           el.className = "cpm-pin" + (i === pts.length - 1 ? " last" : "");
           el.innerHTML = `<span>${esc(p.name)}</span>${PIN_SVG}`;
-          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 1000 + i }));
+          drawn.push(new AdvancedMarkerElement({ map: g.map, position: { lat: p.ll[0], lng: p.ll[1] }, content: el, title: p.name, zIndex: 1200 + i }));
         });
         drawnRef.current = drawn;
         tapRef.current?.remove?.();
@@ -206,7 +208,6 @@ const CSS = `
 .cpm-pin{display:flex;flex-direction:column;align-items:center;transform:translateY(4px)}
 .cpm-pin span{max-width:150px;margin-bottom:2px;padding:2px 7px;border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.25);font:600 11px/1.3 Inter,system-ui,sans-serif;color:#1e2a5a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cpm-pin:not(.last):not(.cpm-home):not(.cpm-spot){opacity:.75}
-.cpm-spot{cursor:pointer}
-.cpm-spot span{max-width:120px;font-size:10px}
+.cpm-spot{cursor:pointer;width:12px;height:12px;border-radius:50%;background:#d92d20;border:2px solid #fff;box-shadow:0 1px 3px rgba(16,24,40,.35)}
 .cpm-visit{width:20px;height:20px;border-radius:50%;background:#1e2a5a;color:#fff;font:700 10.5px/20px Inter,system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35)}
 `;
