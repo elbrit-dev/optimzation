@@ -346,6 +346,12 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       needWrites();
       return call('POST', 'survey_team', { body: { action: 'removed', jobs: JSON.stringify(jobs || []) } });
     },
+    /* 15 Dec 2026 · which team (department) each of these people is in, as Primary groups them: { employee: department }.
+       As the signed-in person, read only; whoever the ERP does not let them see is left out */
+    teamDepartments: async (ids) => {
+      const rows = await call('POST', 'frappe.client.get_list', { body: { doctype: 'Employee', fields: ['name', 'department'], filters: { name: ['in', ids] }, limit_page_length: 0 } });
+      return Object.fromEntries((Array.isArray(rows) ? rows : []).map((r) => [r.name, r.department || '']));
+    },
     rxMatch: ({ campaign, name = '', q = '', response = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim(), ...(response ? { response } : {}) } }),
     async rxSend({ campaign, doctor, how = 'ai', read = '', files = [] }) {
       needWrites();

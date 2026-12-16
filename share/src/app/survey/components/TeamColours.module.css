@@ -1,0 +1,46 @@
+/* THE TEAM VIEW'S COLOURS ARE PRIMARY'S (16 Dec 2026, user: "I don't like the dark theme, make the colours same as Primary"): the
+   values of components/features/drill/Drill.module.css and primary-rail/levels.jsx, for this screen only. share/ cannot import
+   from there, so they stand here once; every class and token used on the screen reads them from this box.
+   The rule is Primary's too: progress is always one green, whatever the number; the word of a status carries its own colour. */
+.primary {
+  /* --ink, --muted, --faint, --line, --soft */
+  --ds-text-heading: #0b1220;
+  --color-heading: #0b1220;
+  --ds-text-secondary: #5b6576;
+  --color-ds-secondary: #5b6576;
+  --ds-text-muted: #8a93a3;
+  --color-ds-muted: #8a93a3;
+  --border-default: #e4e7ec;
+  --color-line: #e4e7ec;
+  --border-subtle: #f0f2f5;
+  --color-line-subtle: #f0f2f5;
+  --surface-sunken: #f7f8fa;
+  --color-sunken: #f7f8fa;
+
+  /* --blue: what is open, what can be tapped */
+  --brand-primary: #2563eb;
+  --color-brand: #2563eb;
+  --brand-text: #2563eb;
+  --color-brand-text: #2563eb;
+  --brand-tint: #eef3ff;
+  --color-brand-tint: #eef3ff;
+  --brand-tint-weak: #f7f9ff;
+  --color-brand-tint-weak: #f7f9ff;
+
+  /* --green on the track of its bars: how far */
+  --team-progress: #16a34a;
+  --team-track: #eceff3;
+  --team-rest: #c4cad4; /* the part that is not, where it has to be seen: Primary's grey line */
+
+  /* a status: its word and dot, and the tint of its initials (Primary's ahead / behind / far behind / none) */
+  --status-approved: #067647;
+  --color-approved-text: #067647;
+  --status-pending: #b54708;
+  --status-rejected: #b42318;
+  --color-danger-text: #b42318;
+  --team-done: #dcfce7;
+  --team-going: #fef0c7;
+  --team-none: #fee4e2;
+  --team-plain: #eef2f6;
+  --team-plain-ink: #344054;
+}
