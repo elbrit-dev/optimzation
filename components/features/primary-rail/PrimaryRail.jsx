@@ -11,19 +11,15 @@
    pieces' (../drill); what is Primary's lives in levels.jsx (the
    rules per level) and cards.jsx (what a card shows). */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Drill, useDrill } from '../drill';
 import { scopeOf, startPath } from './data';
 import { peopleScope } from './people';
 import { paceOf } from './format';
 import { LEVELS, PEOPLE_LEVELS } from './levels';
-import { ChipNote, DailyCard, ScopeCtx } from './cards';
-import sty from './PrimaryRail.module.css';
+import { ChipNote, DailyCard, Glossary, ScopeCtx } from './cards';
+import ByPick, { BY_MODES as MODES } from './ByPick';
 
-const MODES = [
-  { id: 'team', label: 'By team', top: 'All teams' },
-  { id: 'people', label: 'By employee', top: 'All employees' },
-];
 const KEEP = 'pr.by';
 const peopleStart = (root) => root?.start || [];
 
@@ -48,7 +44,7 @@ function RailView({ mode, onMode, range, onError }) {
     envKey: `${mode}|${from}|${to}`,
     start: people ? peopleStart : startPath,
     rootLabel: m.top,
-    cacheTag: people ? 'pr4p' : 'pr4',
+    cacheTag: people ? 'pr5p' : 'pr4',
     onError,
   });
   const toScope = useCallback((path) => (people ? peopleScope(env, path) : scopeOf(path)), [people, env]);
@@ -60,6 +56,7 @@ function RailView({ mode, onMode, range, onError }) {
           <Drill.RailToggle />
           <Drill.Crumbs lead={lead} />
           <Drill.Refresh />
+          <Glossary />
         </Drill.Path>
         <Drill.Body>
           <Drill.Rail />
@@ -75,50 +72,5 @@ function RailView({ mode, onMode, range, onError }) {
         </Drill.Body>
       </Drill>
     </ScopeCtx.Provider>
-  );
-}
-
-/* "All teams ▾": a small pill; its menu flips By team / By employee. Picking
-   the view you are in takes you back to its top. */
-function ByPick({ mode, onMode, top, here }) {
-  const [open, setOpen] = useState(null); // null shut, else where the menu sits
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(null); };
-    const esc = (e) => { if (e.key === 'Escape') setOpen(null); };
-    const shut = () => setOpen(null);
-    document.addEventListener('pointerdown', off);
-    document.addEventListener('keydown', esc);
-    window.addEventListener('scroll', shut, true);
-    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', esc); window.removeEventListener('scroll', shut, true); };
-  }, [open]);
-  const m = MODES.find((x) => x.id === mode);
-  const choose = (id) => {
-    setOpen(null);
-    if (id !== mode) onMode(id);
-    else top?.onClick();
-  };
-  return (
-    <span className={sty.byPick} ref={ref}>
-      <button type="button" className={sty.byBtn} data-here={here ? '1' : '0'} aria-haspopup="menu" aria-expanded={!!open} onClick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setOpen((x) => (x ? null : { top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 248)) }));
-      }}>
-        {top ? top.label : m.label}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-      </button>
-      {open && (
-        <span className={sty.byMenu} role="menu" style={{ top: open.top, left: open.left }}>
-          {MODES.map((x) => (
-            <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === mode} onClick={() => choose(x.id)}>
-              <span>{x.label}</span>
-              <small>{x.id === 'team' ? 'Team › HQ › Customer' : 'SM › RBM › ABM › BE'}</small>
-              {x.id === mode && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>}
-            </button>
-          ))}
-        </span>
-      )}
-    </span>
   );
 }

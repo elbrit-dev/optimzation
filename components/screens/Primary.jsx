@@ -5,8 +5,8 @@
    SmartDataTables ("UAT v2") in a modern skin. The month and the view switch
    sit in the page header (ReportScreen). */
 
-import { ReportScreen } from '../features/report-screen';
-import { Glossary, PrimaryRail } from '../features/primary-rail';
+import { PageSwitch, ReportScreen } from '../features/report-screen';
+import { PrimaryRail } from '../features/primary-rail';
 import { PrimaryTable } from '../features/primary-table';
 import LoginHelpForm from '../LoginHelpForm';
 
@@ -28,6 +28,7 @@ const HELP = (
 );
 
 export default function PrimaryScreen() {
-  // The "?" (what the words mean) sits by the title (the user, 16 Dec 2026).
-  return <ReportScreen title={<span style={{ display: 'inline-flex', alignItems: 'center' }}>Primary<Glossary /></span>} views={VIEWS} help={HELP} compactOnScroll />;
+  // The "?" (what the words mean) sits by the refresh, in the cards' path row;
+  // the title flips to Secondary (16 Dec 2026).
+  return <ReportScreen title={<PageSwitch here="/primary" />} views={VIEWS} help={HELP} compactOnScroll />;
 }

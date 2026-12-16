@@ -94,9 +94,10 @@ const addUp = (objs) => {
   for (const o of objs) for (const [k, v] of Object.entries(o || {})) if (typeof v === 'number' || (v && typeof v === 'object' && 'value' in v)) out[k] = (out[k] || 0) + val(v);
   return out;
 };
-async function runScoped(input, scope) {
+/* `runner`: another report's run (Secondary's people view, 16 Dec 2026). */
+export async function runScopedWith(runner, input, scope) {
   const sets = filterSets(scope);
-  const one = (f) => run({ ...input, ...(f.length ? { dimension_filters: [...f, ...(input.dimension_filters || [])] } : {}) });
+  const one = (f) => runner({ ...input, ...(f.length ? { dimension_filters: [...f, ...(input.dimension_filters || [])] } : {}) });
   if (sets.length === 1) return one(sets[0]);
   const rs = await Promise.all(sets.map(one));
   const per = new Map();
@@ -116,6 +117,8 @@ async function runScoped(input, scope) {
     period: [...per.values()].sort((a, b) => a.period.localeCompare(b.period)).map(({ parts, ...p }) => ({ ...addUp(parts), ...p })),
   };
 }
+
+const runScoped = (input, scope) => runScopedWith(run, input, scope);
 
 const levelOf = (scope) => (scope.customer ? 'bills' : scope.hq ? 'customers' : scope.team ? 'hqs' : 'teams');
 
@@ -285,9 +288,12 @@ export async function fetchLevel({ from, to, scope, live = false, pace = null })
    customer its bills. A bill carries its customer's name. The same HQ can sit
    under two teams, so on all teams it is read team first.
    → { f, bills, kids: [{ name, dim, f, bills, kids }] } */
-export async function fetchDay({ date, scope }) {
-  // A manager's pairs (people view) read team first, like all teams.
-  const dims = scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : scope.team ? ['HQ', 'CUSTOMER', 'INVOICE'] : ['DEPARTMENT', 'HQ', 'CUSTOMER', 'INVOICE'];
+export async function fetchDay({ date, scope, people = null }) {
+  // A manager's pairs (people view) read team first, like all teams; with
+  // `people` (the page's SMs / RBMs... and their pairs) always team first, to
+  // be put back as Person > Customer > bills (the user, 16 Dec 2026).
+  const dims = people?.length || (!scope.customer && !scope.hq && !scope.team) ? ['DEPARTMENT', 'HQ', 'CUSTOMER', 'INVOICE']
+    : scope.customer ? ['INVOICE'] : scope.hq ? ['CUSTOMER', 'INVOICE'] : ['HQ', 'CUSTOMER', 'INVOICE'];
   const r = await runScoped({
     date_range: { from_date: date, to_date: date },
     group_by: dims, metrics: METRICS, options: { include_today_totals: false },
@@ -311,6 +317,7 @@ export async function fetchDay({ date, scope }) {
       if (dims[d] === 'CUSTOMER') cust = name;
     }
   }
+  if (people?.length) root.kids = byPerson(root, people);
   const tidy = (x) => {
     x.kids.forEach(tidy);
     x.kids.sort((a, b) => b.f.inc - a.f.inc);
@@ -321,12 +328,34 @@ export async function fetchDay({ date, scope }) {
   return root;
 }
 
+/* Team > HQ > bills put back as Person > Customer > bills: each person takes
+   the HQs of their pairs (a shared HQ shows under each of its BEs). */
+const addF = (a, b) => { for (const k of Object.keys(a)) a[k] += b[k] || 0; };
+function byPerson(root, people) {
+  const hq = new Map();
+  for (const t of root.kids) for (const h of t.kids) hq.set(`${t.name}|${h.name}`, h);
+  return people.map((p) => {
+    const custs = new Map();
+    for (const k of p.pairs || []) {
+      for (const b of hq.get(k)?.bills || []) {
+        const c = custs.get(b.customer) || { name: b.customer, dim: 'CUSTOMER', f: figs({}), kids: [], bills: [] };
+        addF(c.f, b.f);
+        c.bills.push(b);
+        custs.set(b.customer, c);
+      }
+    }
+    const node = { name: p.name, label: p.label, dim: 'PERSON', f: figs({}), kids: [...custs.values()], bills: [] };
+    node.kids.forEach((c) => addF(node.f, c.f));
+    return node;
+  }).filter((n) => n.kids.length);
+}
+
 /* What sold: brands (or, with by 'CUSTOMER', customers) for a scope, read
-   when the summary's details open. */
-export async function fetchProducts({ from, to, scope, by = 'BRAND' }) {
+   when the summary's details open. `full`: every figure (a person's peek). */
+export async function fetchProducts({ from, to, scope, by = 'BRAND', full = false }) {
   const r = await runScoped({
     date_range: { from_date: from, to_date: to },
-    group_by: [by], metrics: ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
+    group_by: [by], metrics: full ? [...METRICS, 'QTY'] : ['INC_PRIMARY', 'GROSS_PRIMARY', 'CREDIT_NOTE', 'QTY'],
     options: { include_today_totals: false },
   }, scope);
   // Several reads (a manager's pairs) can name one brand twice: add them up.

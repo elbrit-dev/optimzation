@@ -33,3 +33,9 @@ export function periodLabel(from, to) {
   const pace = paceOf(from, to);
   return pace.live ? `${base} · Day ${pace.gone} of ${pace.total}` : base;
 }
+
+/* Last whole month: where Secondary opens (it is entered after the month). */
+export function lastMonth() {
+  const d = new Date();
+  return [iso(new Date(d.getFullYear(), d.getMonth() - 1, 1)), iso(new Date(d.getFullYear(), d.getMonth(), 0))];
+}

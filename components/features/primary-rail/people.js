@@ -74,17 +74,29 @@ const PAIR_METRICS = ['TARGET_VALUE', ...METRICS, 'QTY'];
 const offersOf = (n) => val(n.prod_offer) + val(n.inv_offer) + val(n.claim);
 const point = (date, n) => ({ date, inc: val(n.inc_primary), gross: val(n.gross_primary), ret: val(n.credit_note), offers: offersOf(n) });
 
+/* Which report the people view reads (16 Dec 2026): Sales here; Secondary
+   passes its own as env.src (same shape: id, run, metrics, figs, cmp metric,
+   and the customers / items read on one pair). */
+const SALES = {
+  id: 's', run, metrics: PAIR_METRICS, figs, point, cmp: ['INC_PRIMARY', 'inc_primary'],
+  customers: (env, scope) => fetchLevel({ from: env.from, to: env.to, scope, live: env.pace.live, pace: env.pace }),
+};
+const srcOf = (env) => env?.src || SALES;
+
 const pairsMemo = new Map();
-function loadPairs({ from, to, pace }) {
-  const key = `${getToken()}|${from}|${to}`;
+function loadPairs(env) {
+  const { from, to, pace } = env;
+  const src = srcOf(env);
+  const { run, figs } = src;
+  const key = `${src.id}|${getToken()}|${from}|${to}`;
   const hit = pairsMemo.get(key);
   if (hit && Date.now() - hit.at < 30e3) return hit.p;
   const date_range = { from_date: from, to_date: to };
   const p = (async () => {
     const cmpR = compareRange(from, to, pace);
     const [root, cmp] = await Promise.all([
-      run({ date_range, group_by: ['DEPARTMENT', 'HQ'], metrics: PAIR_METRICS, options: { period_data_by: 'DEPARTMENT' } }),
-      run({ date_range: { from_date: cmpR.from_date, to_date: cmpR.to_date }, group_by: ['DEPARTMENT', 'HQ'], metrics: ['INC_PRIMARY'], options: { include_today_totals: false } }).catch(() => null),
+      run({ date_range, group_by: ['DEPARTMENT', 'HQ'], metrics: src.metrics, options: { period_data_by: 'DEPARTMENT' } }),
+      run({ date_range: { from_date: cmpR.from_date, to_date: cmpR.to_date }, group_by: ['DEPARTMENT', 'HQ'], metrics: [src.cmp[0]], options: { include_today_totals: false } }).catch(() => null),
     ]);
     const pairs = new Map();
     const hqsOf = new Map();
@@ -98,21 +110,21 @@ function loadPairs({ from, to, pace }) {
     }
     // Each department's HQs day by day (the report splits by one dimension only).
     await Promise.all([...hqsOf.keys()].filter(known).map(async (d) => {
-      const r = await run({ date_range, dimension_filters: [{ dimension: 'DEPARTMENT', operator: 'IN', values: [d] }], group_by: ['HQ'], metrics: PAIR_METRICS, options: { period_data_by: 'HQ', include_today_totals: false } });
+      const r = await run({ date_range, dimension_filters: [{ dimension: 'DEPARTMENT', operator: 'IN', values: [d] }], group_by: ['HQ'], metrics: src.metrics, options: { period_data_by: 'HQ', include_today_totals: false } });
       for (const per of r.period) {
-        for (const b of per.breakdown || []) pairs.get(pk(d, text(b.label)))?.days.push(point(String(per.period || ''), b));
+        for (const b of per.breakdown || []) pairs.get(pk(d, text(b.label)))?.days.push(src.point(String(per.period || ''), b));
       }
     }));
     const cmpBy = {};
     let cd = '';
     for (const n of cmp?.rows || []) {
-      if (depth(n) === 0) cd = text(n.label); else cmpBy[pk(cd, text(n.label))] = val(n.inc_primary);
+      if (depth(n) === 0) cd = text(n.label); else cmpBy[pk(cd, text(n.label))] = val(n[src.cmp[1]]);
     }
     return {
       pairs, hqsOf,
-      total: figs(root.totals), today: figs(root.today),
-      days: root.period.map((x) => point(String(x.period || ''), x)),
-      cmp: cmp ? { label: cmpR.label, total: val(cmp.totals.inc_primary), by: cmpBy } : null,
+      figs, total: figs(root.totals), today: figs(root.today || {}),
+      days: root.period.map((x) => src.point(String(x.period || ''), x)),
+      cmp: cmp ? { label: cmpR.label, total: val(cmp.totals[src.cmp[1]]), by: cmpBy } : null,
     };
   })();
   p.catch(() => pairsMemo.delete(key));
@@ -168,15 +180,17 @@ export const personName = (key) => NAMES.get(key) || key;
 export function registerPeople(data, env) {
   if (!data?.reg) return;
   for (const [k, v] of Object.entries(data.reg.names || {})) NAMES.set(k, v);
-  for (const [k, v] of Object.entries(data.reg.scopes || {})) SCOPES.set(`${env.from}|${env.to}|${k}`, v);
+  for (const [k, v] of Object.entries(data.reg.scopes || {})) SCOPES.set(`${srcOf(env).id}|${env.from}|${env.to}|${k}`, v);
 }
 function labelOf(n) {
   if (!n.seat) return n.label;
   return n.seat.holders.length ? n.seat.holders.join(', ') : `Vacant · ${n.seat.name}`;
 }
 
+/* Any day / month point: every number but the date added up. */
+const blank = (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, k === 'date' ? v : 0]));
 function sumPairs(keys, data) {
-  const f = figs({});
+  const f = data.figs({});
   const by = new Map();
   let cmp = 0;
   for (const k of keys) {
@@ -184,12 +198,13 @@ function sumPairs(keys, data) {
     if (!p) continue;
     for (const m of Object.keys(f)) f[m] += p.f[m] || 0;
     for (const d of p.days) {
-      const a = by.get(d.date) || { date: d.date, inc: 0, gross: 0, ret: 0, offers: 0 };
-      by.set(d.date, { date: d.date, inc: a.inc + d.inc, gross: a.gross + d.gross, ret: a.ret + d.ret, offers: a.offers + d.offers });
+      const a = by.get(d.date) || blank(d);
+      for (const m of Object.keys(d)) if (m !== 'date') a[m] = (a[m] || 0) + (Number(d[m]) || 0);
+      by.set(d.date, a);
     }
     cmp += data.cmp?.by?.[k] || 0;
   }
-  const days = data.days.map((d) => by.get(d.date) || { date: d.date, inc: 0, gross: 0, ret: 0, offers: 0 });
+  const days = data.days.map((d) => by.get(d.date) || blank(d));
   return { f, days, cmp };
 }
 
@@ -200,7 +215,7 @@ function sumPairs(keys, data) {
 const SCOPES = new Map();
 export function peopleScope(env, path) {
   if (!path.length) return {};
-  const s = SCOPES.get(`${env.from}|${env.to}|${path.slice(0, 4).join('|')}`);
+  const s = SCOPES.get(`${srcOf(env).id}|${env.from}|${env.to}|${path.slice(0, 4).join('|')}`);
   if (!s) return { pairs: [] };
   return path.length > 4 ? { ...s, customer: path[4] } : s;
 }
@@ -252,7 +267,7 @@ export async function fetchPeopleLevel(path, env) {
     const one = n.pairs.size === 1 ? data.pairs.get([...n.pairs][0]) : null;
     return {
       name: n.key, label, grade: n.seat?.grade || '', seat: n.seat?.name || '', level: at,
-      f, days, cmp, nPairs: n.pairs.size,
+      f, days, cmp, nPairs: n.pairs.size, pairs: [...n.pairs],
       dept: one?.dept || '', hq: one?.hq || '',
       hqs: new Set([...n.pairs].map((k) => data.pairs.get(k)?.hq)).size,
       teams: [...new Set([...n.pairs].map((k) => data.pairs.get(k)?.dept))],
@@ -270,7 +285,7 @@ export async function fetchPeopleLevel(path, env) {
   if (here) {
     const s = sumPairs(here.pairs, data);
     total = s.f; days = s.days; cmpTotal = s.cmp;
-    today = days.find((d) => d.date === todayISO()) || figs({});
+    today = days.find((d) => d.date === todayISO()) || data.figs({});
   } else {
     total = data.total; days = data.days; cmpTotal = data.cmp?.total; today = data.today;
   }
@@ -304,7 +319,7 @@ export async function fetchPeopleCustomers(path, env) {
   const be = walkPath(tree, data, path.slice(0, 4), reg);
   const p = data.pairs.get([...be.pairs][0]);
   const scope = { team: p.dept, hq: p.hq, ...(path[4] ? { customer: path[4] } : {}) };
-  const page = await fetchLevel({ from: env.from, to: env.to, scope, live: env.pace.live, pace: env.pace });
+  const page = await srcOf(env).customers(env, scope);
   // The customers page has no target of its own: the HQ's.
   registerPeople({ reg }, env);
   return { ...page, reg, total: path.length === 4 && !page.total.target ? { ...page.total, target: p.f.target } : page.total };

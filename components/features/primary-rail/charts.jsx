@@ -73,7 +73,10 @@ function niceMax(v) {
    -- they are often the same, and two equal bars side by side only doubled the
    noise; the grey left above the green is what returns took. Offers are the
    thin orange bar beside it; returns the flowing red line with a soft fill. */
-export function SalesBars({ points, todayISO = null, size = 'big' }) {
+/* `series` / `line` rename and recolour the bars and the line (Secondary:
+   sales in target, primary beside, closing stock as the line). */
+const RET_LINE = { l: 'Returns', c: RED, bad: true };
+export function SalesBars({ points, todayISO = null, size = 'big', series = SERIES, line: lineDef = RET_LINE }) {
   const pts = useMemo(() => (points || []).filter((p) => !todayISO || String(p.date).length !== 10 || p.date <= todayISO), [points, todayISO]);
   const monthly = pts.length > 0 && String(pts[0].date).length === 7;
   const card = size === 'card';
@@ -110,10 +113,10 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
       {!card && (
         <div className={sty.sbRead}>
           <b>{fullDay(at.date)}</b>
-          {SERIES.map((s) => (
+          {series.map((s) => (
             <span key={s.k}><i style={{ background: s.c }} />{s.l}<em style={at[s.k] < 0 ? { color: RED } : undefined}>{short(at[s.k] || 0)}</em></span>
           ))}
-          <span><i className={sty.sbRetKey} />Returns<em style={at.ret ? { color: RED } : undefined}>{short(at.ret)}</em></span>
+          <span><i className={sty.sbRetKey} style={lineDef.bad ? undefined : { borderTopColor: lineDef.c }} />{lineDef.l}<em style={at.ret && lineDef.bad ? { color: RED } : undefined}>{short(at.ret)}</em></span>
         </div>
       )}
       <div className={sty.sbFrame}>
@@ -129,20 +132,20 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
             <div className={sty.sbPlot}>
               {hasRet && (
                 <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <path d={`${line} L${xy[n - 1][0]},${100 - zero} L${xy[0][0]},${100 - zero} Z`} fill={RED} fillOpacity="0.07" stroke="none" />
+                  <path d={`${line} L${xy[n - 1][0]},${100 - zero} L${xy[0][0]},${100 - zero} Z`} fill={lineDef.c} fillOpacity="0.07" stroke="none" />
                 </svg>
               )}
               {pts.map((p, j) => {
                 const Col = card ? 'span' : 'button';
                 return (
                   <Col key={p.date} {...(card ? {} : { type: 'button', onClick: () => setPick(j), onMouseEnter: () => setPick(j), 'aria-pressed': j === i })}
-                    className={sty.sbCol} data-on={!card && j === i ? '1' : '0'} title={`${fullDay(p.date)} · Inc. ${short(p.inc)} · Sales ${short(p.gross)}`}>
+                    className={sty.sbCol} data-on={!card && j === i ? '1' : '0'} title={`${fullDay(p.date)} · ${series[0].l} ${short(p.inc)} · ${series[1].l} ${short(p.gross)}`}>
                     <span className={sty.sbUp} style={{ bottom: `${zero}%` }}>
                       <span className={sty.sbPair}>
                         <span className={sty.sbSales} style={{ height: h(p.gross) }} />
-                        {p.inc > 0 && <span className={sty.sbInc} style={{ height: h(p.inc), background: SERIES[0].c }} />}
+                        {p.inc > 0 && <span className={sty.sbInc} style={{ height: h(p.inc), background: series[0].c }} />}
                       </span>
-                      <span className={sty.sbOff} style={{ height: h(p.offers) }} />
+                      <span className={sty.sbOff} style={{ height: h(p.offers), ...(series[2]?.c !== SERIES[2].c ? { background: series[2].c } : {}) }} />
                     </span>
                     {low > 0 && (
                       <span className={sty.sbDown} style={{ top: `${100 - zero}%` }}>
@@ -156,10 +159,10 @@ export function SalesBars({ points, todayISO = null, size = 'big' }) {
               {low > 0 && <span className={sty.sbZeroLine} style={{ bottom: `${zero}%` }} aria-hidden="true" />}
               {hasRet && (
                 <svg className={sty.sbLine} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <path d={line} fill="none" stroke={RED} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+                  <path d={line} fill="none" stroke={lineDef.c} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
                 </svg>
               )}
-              {hasRet && pts.map((p, j) => (p.ret ? <span key={p.date} className={sty.sbDot} style={{ left: `${xy[j][0]}%`, bottom: `${up(p.ret)}%` }} /> : null))}
+              {hasRet && pts.map((p, j) => (p.ret ? <span key={p.date} className={sty.sbDot} style={{ left: `${xy[j][0]}%`, bottom: `${up(p.ret)}%`, ...(lineDef.bad ? {} : { borderColor: lineDef.c }) }} /> : null))}
             </div>
             <div className={sty.sbAxis}>
               {pts.map((p, j) => (

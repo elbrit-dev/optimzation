@@ -47,9 +47,9 @@ function tiny(v) {
 
 /* Sales, returns and offers of one row (inc. primary = sales + returns -
    breakage; offers are shown, not taken off). */
-function MiniFigs({ f, bills, inc = false, last = '' }) {
+function MiniFigs({ f, bills, inc, last = '' }) {
   const cells = [
-    (inc || (bills == null && !f.target)) && ['Inc.', f.inc],
+    (inc ?? (bills == null && !f.target)) && ['Inc.', f.inc],
     ['Sales', f.gross],
     ['Returns', f.ret],
     ['Offers', f.offers],
@@ -385,7 +385,7 @@ function HqPeekBody({ f, team, hq, ctx }) {
    A person's card opens to the people right under them (an SM's RBMs...), a
    BE's to their customers; a row opens that person's peek. */
 
-function PersonMeta({ k }) {
+export function PersonMeta({ k }) {
   const place = k.level === 3 && k.hq
     ? `${hqLabel(k.hq)} · ${shortTeam(k.dept)}`
     : `${k.teams.length === 1 ? shortTeam(k.teams[0]) : `${k.teams.length} teams`} · ${k.hqs} HQ${k.hqs === 1 ? '' : 's'}`;
@@ -455,8 +455,50 @@ function PersonRow({ p, g, ctx, to }) {
       >
         <PersonMeta k={p} />
         <PeekFigures f={p.f} days={p.days} pace={pace} />
+        <PersonCustomers p={p} to={to} ctx={ctx} />
       </Peek>
     </>
+  );
+}
+
+/* A person's customers in their peek (the user, 16 Dec 2026): a BE's are
+   their HQ's page (with the not-billed); a manager's, every customer across
+   their HQs, by inc. Drawn (and read) only while the peek is open. */
+function PersonCustomers({ p, to, ctx }) {
+  return p.level === 3 ? <BeCustomers to={to} ctx={ctx} /> : <TeamCustomers to={to} ctx={ctx} />;
+}
+function BeCustomers({ to, ctx }) {
+  const entry = useSubPage(ctx, to);
+  return (
+    <PeekSection title="Customers" count={entry?.data?.kids?.length}>
+      <CustomerRows entry={entry} onRetry={() => ctx.need(to, true)} />
+    </PeekSection>
+  );
+}
+function TeamCustomers({ to, ctx }) {
+  const [all, setAll] = useState(false);
+  const toScope = useToScope();
+  const { from, to: upto } = ctx.env;
+  const load = useCallback(() => fetchProducts({ from, to: upto, scope: toScope(to), by: 'CUSTOMER', full: true }), [from, upto, to, toScope]);
+  const st = useAsync(load);
+  const rows = useMemo(() => (st.data || []).slice().sort((a, b) => b.f.inc - a.f.inc), [st.data]);
+  const shown = all ? rows : rows.slice(0, 10);
+  return (
+    <PeekSection title="Customers" count={st.data ? rows.length : undefined}>
+      {st.status === 'loading' && <Skeleton lines={3} />}
+      {st.status === 'error' && <Retry onClick={st.retry} />}
+      {st.status === 'ready' && !rows.length && <Muted>Nothing billed</Muted>}
+      {shown.length > 0 && (
+        <FoldList>
+          {shown.map((c) => (
+            <Fold key={c.name} title={c.name} value={short(c.f.inc)} valueColor={neg(c.f.inc)} below={<MiniFigs f={c.f} inc={false} />} />
+          ))}
+        </FoldList>
+      )}
+      {rows.length > 10 && (
+        <button type="button" className={sty.more} onClick={() => setAll((x) => !x)}>{all ? 'Show less' : `All ${rows.length}`}</button>
+      )}
+    </PeekSection>
   );
 }
 
@@ -933,6 +975,9 @@ export function DailyCard() {
       .filter((k) => hit(k.v)).sort((x, y) => y.v.inc - x.v.inc);
     return { ...t, kids, n: kids.length };
   }, [live, date, data]);
+  // By employee: the peek groups by the page's people, then customers.
+  const people = useMemo(() => (PERSON_LV.has(levelId) && (data?.kids || []).every((k) => k.pairs)
+    ? data.kids.map((k) => ({ name: k.name, label: k.label, pairs: k.pairs })) : null), [levelId, data]);
   if (dr.status !== 'ready' || !day) return null;
   const [one, many] = DAY_NOUN[levelId] || ['row', 'rows'];
   const label = (k) => k.label || (levelId === 'teams' ? shortTeam(k.name) : levelId === 'hqs' ? hqLabel(k.name) : k.name);
@@ -969,7 +1014,7 @@ export function DailyCard() {
           tint={day.inc < 0 ? RED : GREEN}
           pills={<><b className={sty.peekAmt} style={{ color: neg(day.inc) }}>{short(day.inc)}</b><span className={sty.peekOf}>{day.n} {day.n === 1 ? one : many} billed</span></>}
         >
-          <DayBills date={date} path={dr.path} day={day} focus={open || ''} />
+          <DayBills date={date} path={dr.path} day={day} focus={open || ''} people={people} many={cap(many)} />
         </Peek>
       )}
     </article>
@@ -979,6 +1024,7 @@ export function DailyCard() {
 /* One team, HQ or customer in today's peek: closed it shows its totals; open,
    the level below it (a team's HQs) or its bills with date and value. */
 const DAY_LABEL = { DEPARTMENT: shortTeam, HQ: hqLabel, CUSTOMER: (x) => x };
+const PERSON_LV = new Set(['sms', 'rbms', 'abms', 'bes']);
 function DayNode({ node, date, focus }) {
   const [open, setOpen] = useState(!!focus && node.name === focus);
   const ref = useRef(null);
@@ -989,7 +1035,7 @@ function DayNode({ node, date, focus }) {
   return (
     <div ref={ref} className={sty.dayNode}>
       <Fold
-        title={(DAY_LABEL[node.dim] || ((x) => x))(node.name)}
+        title={node.label || (DAY_LABEL[node.dim] || ((x) => x))(node.name)}
         badge={<small className={sty.count}>{n} {n === 1 ? 'bill' : 'bills'}</small>}
         value={short(node.f.inc)}
         valueColor={neg(node.f.inc)}
@@ -1010,9 +1056,9 @@ function DayNode({ node, date, focus }) {
    all teams Team > HQ > bills (an HQ can sit under two teams), a team HQ >
    bills, an HQ Customer > bills -- a customer's own bills as they are.
    `focus`: the strip's card that was tapped, opened and scrolled to. */
-function DayBills({ date, path, day, focus }) {
+function DayBills({ date, path, day, focus, people, many }) {
   const toScope = useToScope();
-  const load = useCallback(() => fetchDay({ date, scope: toScope(path) }), [date, path, toScope]);
+  const load = useCallback(() => fetchDay({ date, scope: toScope(path), people }), [date, path, toScope, people]);
   const st = useAsync(load);
   const root = st.data;
   const top = root?.kids?.[0]?.dim;
@@ -1029,7 +1075,7 @@ function DayBills({ date, path, day, focus }) {
       {st.status === 'error' && <Retry onClick={st.retry} />}
       {root && !root.count && <Muted>No bills</Muted>}
       {root && root.kids.length > 0 && (
-        <PeekSection title={top === 'DEPARTMENT' ? 'Teams' : top === 'HQ' ? 'HQs' : 'Customers'} count={root.kids.length}>
+        <PeekSection title={top === 'PERSON' ? many : top === 'DEPARTMENT' ? 'Teams' : top === 'HQ' ? 'HQs' : 'Customers'} count={root.kids.length}>
           <FoldList>{root.kids.map((k) => <DayNode key={k.name} node={k} date={date} focus={focus} />)}</FoldList>
         </PeekSection>
       )}
