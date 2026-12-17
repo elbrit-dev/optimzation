@@ -185,3 +185,22 @@ export async function sendLockReason(reason, conn = nrConn) {
 
 /* the days that block the Planner: not reported, not sent */
 export const blockingDays = (data) => (data?.field ? (data.days || []).filter((d) => d.state === "none").map((d) => d.date) : []);
+
+/* ---------- days off after an outstation day (11 Dec 2026, the user) ----------
+   A weekly off / holiday / leave whose last working day before it was outstation: the
+   rep says where they were (stayed on there / went home / another HQ), once, from the
+   day after. It counts at once, no approval; "home" ends the trip that evening (the
+   ERP's Back to HQ mark) and re-prices the month. The Planner stays blocked until each
+   is answered, after the non-reported days. The ERP works them out (action=status, dayoff).
+   [{ date, kind, before: { date, town, type }, after: { date, town, type } | null, home }] */
+export const dayOffDays = (data) => (data?.field ? data.dayoff || [] : []);
+
+/* choice: stayed | home | hq (hq: a Territory) -> the new status */
+export async function sendDayOff({ date, choice, hq = null }) {
+  const r = await call({ action: "dayoff_answer", date, choice, ...(hq ? { hq } : {}) }, nrConn);
+  if (r.status) {
+    Object.assign(nr, { status: "ready", data: r.status, at: Date.now() });
+    nrEmit();
+  }
+  return r;
+}
