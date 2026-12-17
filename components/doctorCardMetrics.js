@@ -165,15 +165,45 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
   return { roi, need, supTotal, svcTotal, firstT, last3, recent, lastT, issue, issues };
 }
 
+/**
+ * May this reader see Service and ROI? RBM and above only (grade.js,
+ * SERVICE_MIN_RANK; the user, 17 Dec 2026: not BE, not ABM). The same org read
+ * the doctor page makes, cached once per login. Unknown reader -> no.
+ */
+export function readSeesService({ erpUrl, authToken }) {
+  const conn = makeConn({ url: erpUrl, token: authToken });
+  return cached(conn, "doctor-sees-service", async () => {
+    const [{ fetchOrg }, { viewerFromOrg }] = await Promise.all([
+      import("./DoctorDetail/lib/source"),
+      import("./DoctorDetail/lib/loadDoctor"),
+    ]);
+    return viewerFromOrg(await fetchOrg(conn)).canSeeService === true;
+  }).catch(() => false);
+}
+
+/** useState version of readSeesService: false until known. */
+export function useSeesService({ erpUrl, authToken }) {
+  const [sees, setSees] = useState(false);
+  useEffect(() => {
+    if (!erpUrl || !authToken) return undefined;
+    let alive = true;
+    readSeesService({ erpUrl, authToken }).then((v) => { if (alive) setSees(v); });
+    return () => { alive = false; };
+  }, [erpUrl, authToken]);
+  return sees;
+}
+
 /** Card numbers for these doctors, cached per doctor: Map(code -> metrics). */
 export function readCardMetrics({ erpUrl, authToken, codes }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const list = [...new Set(codes.filter(Boolean))].sort();
-  return cached(conn, `doctor-card-metrics-6|${list.join(",")}`, async () => {
+  return cached(conn, `doctor-card-metrics-7|${list.join(",")}`, async () => {
     const since = isoDaysAgo(730);
+    // BE and ABM: no service read at all, so no ROI (below).
+    const sees = await readSeesService({ erpUrl, authToken });
     const [support, service, visits, pobs, addresses] = await Promise.all([
       rows(conn, SUPPORT_Q, [IN("doctor", list)], (d) => d.DoctorSupports),
-      rows(conn, SERVICE_Q, [IN("doctor", list)], (d) => d.DoctorServices).catch(() => null),
+      sees ? rows(conn, SERVICE_Q, [IN("doctor", list)], (d) => d.DoctorServices).catch(() => null) : Promise.resolve(null),
       rows(conn, VISIT_Q, [IN("custom_doctor", list), { fieldname: "starts_on", operator: "GTE", value: since }], (d) => d.Events),
       rows(conn, POB_Q, [IN("custom_doctorvisit", list), { fieldname: "transaction_date", operator: "GTE", value: since }], (d) => d.Quotations).catch(() => []),
       readGeoAddresses(conn, list).catch(() => []),
@@ -214,7 +244,7 @@ export function readCardMetrics({ erpUrl, authToken, codes }) {
     list.forEach((code) => {
       const m = { ...metricsOf({ support: sup.get(code), service: svc.get(code), visits: vis.get(code), pobs: pob.get(code) }), clinics: places.get(code) ?? [] };
       if (service == null) {
-        // A login that may not read service gets no ROI rather than a wrong one.
+        // A login that may not read service (or a BE / ABM) gets no ROI rather than a wrong one.
         const issues = m.issues.filter((x) => x.kind !== "roi" && x.kind !== "below");
         out.set(code, { ...m, roi: null, need: 0, issues, issue: issues[0] ?? null, noService: true });
       } else out.set(code, m);
