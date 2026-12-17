@@ -68,8 +68,11 @@
 #        and stays blocked until each is answered (after the non-reported days are sent).
 #        [{ date, kind, before: { date, town }, after: { date, town } | null, home }]
 #   action=dayoff_answer  date, choice (stayed | home | hq), hq (a Territory, for hq)
-#       counts at once, no approval (the user, 11 Dec 2026): a Completed Task "Day off · ..." in the
-#       Expense claim project records it. "home" also puts the "Back to HQ" mark (the Event HR's
+#       counts at once, no approval (the user, 11 Dec 2026): a "Day Off" Event on that day records it
+#       (17 Dec 2026, was a Task): event_category "Day Off" -- never "Other", so the day engine never
+#       reads it as other work on an off day -- all day, NO participant rows (the visit-day queries
+#       join Employee participants), custom_employee_id = the rep, owner Administrator (the rep can't
+#       re-save it from the Planner as Other Work), the answer as JSON in <pre> in the description. "home" also puts the "Back to HQ" mark (the Event HR's
 #       Back to HQ page makes) on the outstation day before, and re-prices the rep's month (engine run,
 #       mode Save) -- the trip ends that evening and the journey home is paid. -> { ok, status }
 #        state: none (not sent) | open (with the manager) | lop (rejected); reported days are left out
@@ -113,6 +116,7 @@ def main():
     # days off after an outstation day (11 Dec 2026, the user): asked from this date on
     DAYOFF_FROM = "2026-12-01"
     DAYOFF_PREFIX = "Day off · "
+    DAYOFF_CATEGORY = "Day Off"
     DAYOFF_KINDS = ["off", "holiday", "leave"]
     DAYOFF_AWAY = ["OS", "OS-HQ", "OS-EQ"]
     HR_DEPTS = ["HR - ELPL"]                      # who unlocks: these designations in these departments
@@ -585,6 +589,10 @@ def main():
                                                  "description": ["like", "%&quot;employee&quot;: &quot;" + e.name + "&quot;%"]},
                                 fields=["exp_start_date", "description"], limit_page_length=0):
             answered[str(t.exp_start_date)] = task_data(t.description).get("choice") or "stayed"
+        for ev in frappe.get_all("Event", filters={"custom_employee_id": e.name, "event_category": DAYOFF_CATEGORY, "status": ["!=", "Cancelled"],
+                                                   "starts_on": ["between", [lo + " 00:00:00", hi + " 23:59:59"]]},
+                                 fields=["starts_on", "description"], limit_page_length=0):
+            answered[str(ev.starts_on)[:10]] = task_data(ev.description).get("choice") or "stayed"
         back = {}
         for ev in frappe.get_all("Event", filters={"custom_employee_id": e.name, "event_category": "Other", "custom_other_type": "Back to HQ",
                                                    "starts_on": ["between", [lo + " 00:00:00", hi + " 23:59:59"]]}, fields=["starts_on"], limit_page_length=0):
@@ -1046,9 +1054,25 @@ def main():
                 "hq": hq if choice == "hq" else None, "before": x.get("before"), "after": x.get("after"), "home": x.get("home"), "by": user}
         body = ("<p><b>" + esc(e.employee_name) + " (" + esc(e.name) + ")</b> · " + esc(x.get("kind") or "Day off") + " " + esc(label)
                 + ": " + esc(said) + ".</p>" + "<pre>" + esc(json.dumps(data, indent=1)) + "</pre>")
-        t = frappe.get_doc({"doctype": "Task", "subject": subject, "project": PROJECT, "status": "Completed", "priority": "Low",
-                            "exp_start_date": day, "exp_end_date": day, "completed_by": user, "completed_on": today,
-                            "description": body}).insert(ignore_permissions=True)
+        # the rep's seat details for the Event, from his latest event (as the Back to HQ mark)
+        ref = frappe.get_all("Event", filters={"custom_employee_id": e.name, "custom_role_profile": ["is", "set"]},
+                             fields=["custom_role_profile", "custom_reporting_to", "custom_department", "custom_reporting_emp"],
+                             order_by="starts_on desc", limit_page_length=1)
+        ref = ref[0] if ref else {}
+        seat_hq = frappe.db.get_value("Role Profile", e.custom_role_profile, "custom_territory") if e.custom_role_profile else None
+        where_hq = hq if choice == "hq" else (seat_hq if choice == "home" else None)
+        if where_hq and not frappe.db.exists("Territory", where_hq):
+            where_hq = None
+        t = frappe.get_doc({"doctype": "Event", "subject": subject, "event_category": DAYOFF_CATEGORY, "event_type": "Public",
+                            "starts_on": day + " 00:00:00", "ends_on": day + " 23:59:59", "all_day": 1, "status": "Completed",
+                            "color": "#7C3AED" if choice != "home" else "#059669",
+                            "custom_employee_id": e.name, "custom_role_profile": ref.get("custom_role_profile"),
+                            "custom_reporting_to": ref.get("custom_reporting_to"), "custom_department": ref.get("custom_department"),
+                            "custom_reporting_emp": ref.get("custom_reporting_emp"), "custom_hq_territory": where_hq,
+                            "description": body})
+        t.insert(ignore_permissions=True)
+        # insert() stamps the rep as owner; Administrator keeps him from re-saving it as Other Work
+        frappe.db.set_value("Event", t.name, "owner", "Administrator", update_modified=False)
         recalc = None
         if choice == "home":
             bday = x["before"]["date"]
@@ -1056,10 +1080,6 @@ def main():
             if not (fx_lock and bday[:7] <= fx_lock):
                 if not frappe.get_all("Event", filters={"custom_employee_id": e.name, "event_category": "Other", "custom_other_type": "Back to HQ",
                                                         "starts_on": ["between", [bday + " 00:00:00", bday + " 23:59:59"]]}, limit_page_length=1):
-                    ref = frappe.get_all("Event", filters={"custom_employee_id": e.name, "custom_role_profile": ["is", "set"]},
-                                         fields=["custom_role_profile", "custom_reporting_to", "custom_department", "custom_reporting_emp"],
-                                         order_by="starts_on desc", limit_page_length=1)
-                    ref = ref[0] if ref else {}
                     why = "went home for the day off " + label
                     frappe.get_doc({"doctype": "Event", "subject": ("Back to HQ: " + why)[:140], "event_category": "Other", "custom_other_type": "Back to HQ",
                                     "event_type": "Public", "starts_on": bday + " 20:00:00", "all_day": 1, "status": "Completed",
@@ -1075,7 +1095,7 @@ def main():
                 except Exception as ex:
                     frappe.log_error("Field Non-Reported Day: engine run not queued for " + t.name + ": " + str(ex)[:300], "Field Non-Reported Day API")
                     recalc = {"error": "engine run not queued — the nightly run will pick it up"}
-        frappe.response["message"] = {"ok": 1, "task": t.name, "recalc": recalc, "status": my_status(e)}
+        frappe.response["message"] = {"ok": 1, "event": t.name, "task": t.name, "recalc": recalc, "status": my_status(e)}
 
     elif action == "lock_reason":
         e = field_emp(emp.name) if emp else None
