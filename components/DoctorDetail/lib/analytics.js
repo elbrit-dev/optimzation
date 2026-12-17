@@ -166,14 +166,14 @@ export function monthWindow(pools, range, at = now()) {
 /* ------------------------------------------------------------------- ROI */
 
 /**
- * The totals in view, and the latest ROI: the profit from the last service's
- * month onward over the service given from that point. ROI is
- * (support - service) / service; the round the doctor is in now is
- * ../../doctorRoi.js roiRound.
+ * The totals in view and two ROIs (support / service, ../../doctorRoi.js):
+ * till date, all support over all service; latest, the support from the last
+ * service's month onward over every rupee of service from that point.
  */
 export function computeRoi(support, service) {
   const supTotal = sum(support);
   const svcTotal = sum(service);
+  const tillDate = roiOf(supTotal, svcTotal);
 
   let latest = null;
   let latestSub = "No service in this view";
@@ -186,7 +186,7 @@ export function computeRoi(support, service) {
     latest = roiOf(earned, spent);
     latestSub = null; // the caller formats this with its own date helper
   }
-  return { latest, latestService: service[0] ?? null, latestSub, supTotal, svcTotal };
+  return { tillDate, latest, latestService: service[0] ?? null, latestSub, supTotal, svcTotal };
 }
 
 export function sum(rows) {

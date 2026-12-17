@@ -471,6 +471,7 @@ async function main() {
   check('no service means no ROI, not a division by zero', () => {
     const roi = an.computeRoi([{ t: 1, amt: 500 }], []);
     assert.equal(roi.tillDate, null);
+    assert.equal(roi.latest, null);
     assert.equal(fmt.roiText(roi.tillDate), '—');
   });
 

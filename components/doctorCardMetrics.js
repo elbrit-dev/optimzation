@@ -6,7 +6,7 @@
  *
  * Same rules as the doctor detail page: support is each month's
  * custom_total_amount, service every Doctor Service row's service_amount, and
- * ROI is the round the doctor is in now (doctorRoi.js).
+ * ROI till date = support / service (doctorRoi.js).
  * The detail page also narrows rows to the reader's own part of the tree; the
  * card shows what ERP returns to the reader's login.
  */
@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cached, makeConn } from "./features/support-report/data/erpClient";
 import { askChecked } from "./erpChecked";
-import { ROI_LOW, roiRound, roiText } from "./doctorRoi";
+import { ROI_LOW, needOf, roiOf, roiText } from "./doctorRoi";
 import { initialsOf } from "./doctorRow";
 import { PLACE_TYPES, clinicFromAddress } from "./doctorLocations";
 
@@ -95,8 +95,6 @@ async function rows(conn, query, filter, pick) {
   return (pick(data)?.edges ?? []).map((e) => e.node);
 }
 
-const monthOf = (d) => String(d ?? "").slice(0, 7);
-
 /** A visit that happened: completed, or an employee stamped as attending. */
 function made(ev) {
   if (String(ev?.status ?? "").trim().toLowerCase() === "completed") return true;
@@ -129,12 +127,9 @@ export function ago(t, now = Date.now()) {
 export function metricsOf({ support = [], service = [], visits = [], pobs = [] }, now = Date.now()) {
   const supTotal = support.reduce((a, r) => a + num(r.custom_total_amount), 0);
   const svcTotal = service.reduce((a, r) => a + num(r.service_amount), 0);
-  const round = roiRound(
-    support.map((r) => ({ month: monthOf(r.date), amt: r.custom_total_amount })),
-    service.map((r) => ({ month: monthOf(r.service_date ?? r.date), amt: r.service_amount })),
-  );
-  const { roi, need } = round;
-  const reached = round.state === "reached";
+  // ROI till date: all support over all service (doctorRoi.js).
+  const roi = roiOf(supTotal, svcTotal);
+  const need = needOf(supTotal, svcTotal);
   const firstT = support.map((r) => time(r.date)).filter((t) => t != null).sort((a, b) => a - b)[0] ?? null;
 
   const pobByEvent = new Map();
@@ -164,7 +159,7 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
   if (lastT == null) issues.push({ kind: "visit", text: "No visit yet" });
   else if (months >= 4) issues.push({ kind: "visit", text: `No visit for ${months} months` });
   if (last3.length && last3.every((v) => !v.pob)) issues.push({ kind: "pob", text: "No POB lately" });
-  if (roi != null && !low && !reached) issues.push({ kind: "below", text: "Below target ROI" });
+  if (roi != null && !low && need > 0) issues.push({ kind: "below", text: "Below target ROI" });
   const issue = issues[0] ?? null;
 
   return { roi, need, supTotal, svcTotal, firstT, last3, recent, lastT, issue, issues };
