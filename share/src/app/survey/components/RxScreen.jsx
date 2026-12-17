@@ -1142,9 +1142,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         }
         let up;
         try {
-          up = await api.uploadFile(file);
+          up = await api.uploadFile(file, undefined, { onSlow: () => patch(it.id, { slow: 1 }) });
         } catch (e) {
           patch(it.id, {
+            slow: 0,
             step: 'error',
             err: e?.message || 'The photo could not be sent. Check your connection.',
           });
@@ -1169,6 +1170,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             temp: up.file_url,
             doc: up.file_doc || '',
             job: st.job,
+            slow: 0,
             step: 'reading',
             since: Date.now(),
           });
@@ -2564,7 +2566,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         : it.claim?.status === 'rejected'
           ? ['text-danger-text', 'times-circle', `Survey Center: ${it.claim.words || 'not allowed'}`]
           : st === 'reading'
-        ? ['text-brand-text', 'info-circle', 'Reading…']
+        ? it.step === 'upload'
+          ? it.slow
+            ? ['text-pending-text', 'info-circle', 'Slow connection, trying another way']
+            : ['text-ds-secondary', 'clock', 'The AI reads it next']
+          : ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
           ? ['text-danger-text', 'times-circle', 'Didn’t upload']
           : st === 'dup'

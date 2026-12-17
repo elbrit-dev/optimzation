@@ -29,6 +29,11 @@ import { erpErrorMessage } from '@/app/secondary-entry/data/writes';
 
 export const CSRF_MESSAGE =
   'The ERP refused this as a browser-session request without its security token (CSRFTokenError). The app should send your own ERP token — sign in again; if it keeps happening, tell IT the app is calling the ERP with cookies instead of a token.';
+const SLOW_MESSAGE = 'The connection is too slow right now. Try again.';
+/* an upload that stands still: the second way starts after this (plus a little for a bigger file), and both are given up after */
+const UPLOAD_QUIET_MS = 8000;
+const UPLOAD_GIVE_UP_MS = 45000;
+const UPLOAD_SECOND_MAX = 25 * 1024 * 1024; /* what our server takes */
 const OFFLINE_MESSAGE =
   'Could not reach the ERP. Check your connection; if you are online, the ERP may not be allowing this app (CORS — see SURVEYS_CONTEXT.md §5.3).';
 const PROD_BLOCKED = 'Sending to the production ERP is switched off here — test on UAT.';
@@ -109,21 +114,86 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
     },
 
     /* XMLHttpRequest, not fetch: only XHR reports upload progress. Private,
-       as the person (§4) — survey_submit_response refuses anyone else's. */
-    async uploadFile(file, onProgress) {
+       as the person (§4) — survey_submit_response refuses anyone else's.
+       17 Dec 2026 (user: "it was kept at reading for 2 mins") · one connection that hung held a 96 KB photo for 74 s: the
+       upload had no limit. A file that stops moving (a few seconds, longer for a big one) now goes a SECOND WAY too, through
+       our own server (pages/api/survey/ai-job action=upload), and whichever arrives first is used. Neither → an error with
+       Try again, never an endless wait. onSlow: told once when the second way starts. */
+    async uploadFile(file, onProgress, { onSlow } = {}) {
       needAuth();
       needWrites();
       const base = await origin();
       const Req = XHR ?? XMLHttpRequest;
       return new Promise((resolve, reject) => {
+        const stops = [];
+        let over = false;
+        let open = 0; /* the ways still trying */
+        let second = false;
+        let quiet = null;
+        let last = null;
+        const end = (fn, v) => {
+          if (over) return;
+          over = true;
+          clearTimeout(quiet);
+          clearTimeout(last);
+          fn(v);
+          stops.forEach((stop) => stop());
+        };
+        const limit = () => {
+          clearTimeout(last);
+          last = setTimeout(() => end(reject, new Error(SLOW_MESSAGE)), UPLOAD_GIVE_UP_MS);
+        };
+        const arrived = (m) => {
+          if (over) return;
+          onProgress?.(1);
+          end(resolve, { file_url: m.file_url, file_name: m.file_name, file_size: m.file_size ?? file.size, file_doc: m.name || m.file_doc || '' });
+        };
+        /* this way is lost (no connection): the other one, else the error */
+        const lost = (e) => {
+          open -= 1;
+          if (over) return;
+          if (!second && file.size <= UPLOAD_SECOND_MAX) other();
+          else if (!open) end(reject, e);
+        };
+        const other = () => {
+          if (second || over) return;
+          second = true;
+          open += 1;
+          clearTimeout(quiet);
+          limit();
+          onSlow?.();
+          const ctl = new AbortController();
+          stops.push(() => ctl.abort());
+          const form = new FormData();
+          form.append('action', 'upload');
+          form.append('file', file, file.name);
+          doFetch('/api/survey/ai-job', { method: 'POST', headers: { 'x-erp-token': auth, 'x-erp-endpoint': base }, body: form, signal: ctl.signal })
+            .then(async (res) => {
+              const json = await res.json().catch(() => null);
+              if (res.ok && json?.file_url) arrived(json);
+              else lost(new Error(json?.error || `The file could not be sent (HTTP ${res.status}).`));
+            })
+            .catch(() => lost(new Error(OFFLINE_MESSAGE)));
+        };
+        const moving = () => {
+          if (over) return;
+          if (second) return limit();
+          clearTimeout(quiet);
+          if (file.size <= UPLOAD_SECOND_MAX) quiet = setTimeout(other, Math.min(30000, UPLOAD_QUIET_MS + file.size / 200));
+        };
+
         const xhr = new Req();
+        open += 1;
+        stops.push(() => xhr.abort?.());
         xhr.open('POST', `${base}/api/method/upload_file`);
         xhr.setRequestHeader('Authorization', auth);
         xhr.setRequestHeader('Accept', 'application/json');
         xhr.upload.onprogress = (e) => {
+          if (over) return;
+          moving();
           if (e.lengthComputable) onProgress?.(e.loaded / e.total);
         };
-        xhr.onerror = () => reject(new Error(OFFLINE_MESSAGE));
+        xhr.onerror = () => lost(new Error(OFFLINE_MESSAGE));
         xhr.onload = () => {
           let json = null;
           try {
@@ -132,16 +202,15 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
             /* a proxy error page; the status says enough */
           }
           if (xhr.status < 200 || xhr.status >= 300 || json?.exc_type || json?.exception || !json?.message?.file_url) {
-            reject(new Error(surveyErrorMessage(json, xhr.status)));
+            end(reject, new Error(surveyErrorMessage(json, xhr.status))); /* the ERP said no: the other way would get the same */
             return;
           }
-          onProgress?.(1);
-          const m = json.message;
-          resolve({ file_url: m.file_url, file_name: m.file_name, file_size: m.file_size ?? file.size, file_doc: m.name || '' });
+          arrived(json.message);
         };
         const form = new FormData();
         form.append('file', file, file.name);
         form.append('is_private', '1');
+        moving();
         xhr.send(form);
       });
     },
@@ -264,7 +333,18 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
         if (pdf.text) form.append('text', pdf.text);
         else for (const p of pdf.pages || []) form.append('page', p, p.name);
       }
-      const res = await doFetch('/api/survey/ai-job', { method: 'POST', headers: { 'x-erp-token': auth, 'x-erp-endpoint': base }, body: form, signal: AbortSignal.timeout(120000) });
+      const ask = (ms) => doFetch('/api/survey/ai-job', { method: 'POST', headers: { 'x-erp-token': auth, 'x-erp-endpoint': base }, body: form, signal: AbortSignal.timeout(ms) });
+      /* 17 Dec 2026 · a photo starts in 2-3 s: one that hangs is asked once more (again: the check already made for this
+         upload is given back, never a second one). A PDF's pages take longer: one long wait, as before. */
+      const photo = Boolean(file_doc) && !form.has('text') && !form.has('page');
+      let res;
+      try {
+        res = await ask(photo ? 30000 : 120000);
+      } catch (e) {
+        if (!photo) throw e;
+        form.append('again', '1');
+        res = await ask(45000);
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `The AI check could not start (HTTP ${res.status}).`);
       return json;
