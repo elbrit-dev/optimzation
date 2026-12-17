@@ -298,7 +298,9 @@ const VISIT_QUERY = `
   }
 `;
 
+// 5,000, not 1,000: a doctor seen by a whole team since April 2023 can pass
+// a thousand visits, and the oldest would silently drop off.
 export async function fetchVisits(conn, id, since) {
-  const rows = await list(conn, VISIT_QUERY, { f: [...EQ("custom_doctor", id), ...FROM("starts_on", since)], first: 1000 }, (d) => d.Events);
+  const rows = await list(conn, VISIT_QUERY, { f: [...EQ("custom_doctor", id), ...FROM("starts_on", since)], first: 5000 }, (d) => d.Events);
   return rows.sort((a, b) => String(b.starts_on ?? "").localeCompare(String(a.starts_on ?? "")));
 }

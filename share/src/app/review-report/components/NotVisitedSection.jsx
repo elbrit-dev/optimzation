@@ -24,11 +24,11 @@ const label = (id) => NOT_VISITED_KINDS.find((k) => k.id === id)?.label;
 const who = (x) => `${String(x.name ?? '').split(' / ')[0]}${x.tier ? ` (${x.tier})` : ''}`;
 const day = (d) => `${Number(d.slice(8, 10))} ${monthShort(d.slice(0, 7))}`;
 /* v: the doctor's docvisits (undefined loading, false failed); prev = the
-   last done visit before the month, anyone's, 12 months back. */
+   last done visit before the month, anyone's, back to April 2023. */
 const lastText = (v) => (v === undefined ? 'loading…' : v === false ? '—'
-  : v.prev ? `${day(v.prev[0])} · ${v.prev[1] ?? ''}${v.prev[2] ? ` (${v.prev[2]})` : ''}` : 'none in 12 months');
+  : v.prev ? `${day(v.prev[0])} · ${v.prev[1] ?? ''}${v.prev[2] ? ` (${v.prev[2]})` : ''}` : 'none since Apr 2023');
 const lastHead = (v) => (v === undefined ? 'Last visit…' : v === false ? 'Last visit unknown'
-  : v.prev ? `Last visited ${day(v.prev[0])}${v.prev[1] ? ` · ${String(v.prev[1]).split(' ')[0]}` : ''}` : 'No visit in 12 months');
+  : v.prev ? `Last visited ${day(v.prev[0])}${v.prev[1] ? ` · ${String(v.prev[1]).split(' ')[0]}` : ''}` : 'No visit since Apr 2023');
 
 function NotVisitedCard({ r, v, when, onOpen }) {
   return (

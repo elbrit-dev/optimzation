@@ -30,6 +30,8 @@ export function financialYearStart(at = now()) {
  * scripts). The page OPENS on all time (since this floor).
  */
 export const DATA_FROM = { y: 2023, m: 3 };
+/** The same floor as an ERP date, for reads elsewhere (doctor cards, visit report). */
+export const DATA_FROM_ISO = "2023-04-01";
 export function dataFloor() {
   return new Date(DATA_FROM.y, DATA_FROM.m, 1).getTime();
 }

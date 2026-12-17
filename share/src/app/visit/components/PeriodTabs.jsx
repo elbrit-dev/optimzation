@@ -26,9 +26,8 @@ import FyMonthPicker from '@/components/FyMonthPicker';
  * of months; the source splits a long window by date (liveSource.js), and
  * periodWindow / periodSuffix already take a first and last month.
  *
- * LOCKED TO THE CURRENT FINANCIAL YEAR (Apr–Mar), the day as the months.
- * `min` is 1 April of the FY the dataset's today falls in, so earlier days,
- * months, quarters and years are greyed out and "Last FY" is not offered.
+ * FROM 1 APRIL 2023 (the doctor pages' data floor), the day as the months:
+ * earlier days and months are greyed out. Was the current FY only.
  *
  * `maxDate` is the DATASET's today, not the browser's. Later days and months
  * are greyed out: there is nothing to report on a period that has not
@@ -44,11 +43,10 @@ const ITEMS = [
   { id: 'month', label: 'Month' },
 ];
 
-// 1 April of the Indian FY that `date` falls in.
-function fyStart(date) {
-  const d = date ?? new Date();
-  return new Date(d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1, 3, 1);
-}
+// Visits go back to 1 April 2023 (the doctor pages' data floor). Was the
+// current FY's 1 April only.
+const VISITS_FROM = new Date(2023, 3, 1);
+const VISITS_FROM_FY = 2023;
 
 /* Stacked by default; `inline` puts the tabs and the picker on one row from
    @2xl, for the report's top bar where the height is what is scarce. A
@@ -62,7 +60,8 @@ export function PeriodTabs({ value, range, dayRange, maxDate, onChange, onRangeC
       </div>
       {value === 'month' ? (
         <FyMonthPicker
-          min={fyStart(maxDate)}
+          minFy={VISITS_FROM_FY}
+          min={VISITS_FROM}
           max={maxDate ?? undefined}
           value={range}
           onChange={onRangeChange}
@@ -71,7 +70,8 @@ export function PeriodTabs({ value, range, dayRange, maxDate, onChange, onRangeC
       ) : (
         <FyMonthPicker
           mode="date"
-          min={fyStart(maxDate)}
+          minFy={VISITS_FROM_FY}
+          min={VISITS_FROM}
           max={maxDate ?? undefined}
           value={dayRange}
           onChange={onDayChange}

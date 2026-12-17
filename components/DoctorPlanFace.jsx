@@ -315,7 +315,9 @@ function Bar({ w, h = 11, r = 4 }) {
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const shortDate = (t) => {
   const d = new Date(t);
-  return `${d.getDate()} ${MON[d.getMonth()]}`;
+  // Visits reach back to April 2023: an older year is shown ("5 Mar 24").
+  const yr = d.getFullYear() === new Date().getFullYear() ? "" : ` ${String(d.getFullYear()).slice(2)}`;
+  return `${d.getDate()} ${MON[d.getMonth()]}${yr}`;
 };
 // First support, short: "8m", "1.5y" ("<1m" this month).
 const since = (t) => {

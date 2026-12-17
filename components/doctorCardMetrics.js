@@ -17,6 +17,7 @@ import { askChecked } from "./erpChecked";
 import { ROI_LOW, roiRound, roiText } from "./doctorRoi";
 import { initialsOf } from "./doctorRow";
 import { PLACE_TYPES, clinicFromAddress } from "./doctorLocations";
+import { DATA_FROM_ISO } from "./DoctorDetail/lib/analytics";
 
 const CHUNK = 40;
 const DAY = 24 * 60 * 60 * 1000;
@@ -81,7 +82,6 @@ const time = (d) => {
   const t = d ? new Date(String(d).slice(0, 10)).getTime() : NaN;
   return Number.isFinite(t) ? t : null;
 };
-const isoDaysAgo = (days) => new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
 const IN = (fieldname, values) => ({ fieldname, operator: "IN", values });
 
 /**
@@ -96,6 +96,15 @@ async function rows(conn, query, filter, pick) {
 }
 
 const monthOf = (d) => String(d ?? "").slice(0, 7);
+
+/* Visits since April 2023 for 40 doctors can pass ERP's 5,000-row page, so
+   they are read GROUP doctors at a time and joined. */
+const GROUP = 8;
+async function byGroups(codes, read) {
+  const parts = [];
+  for (let i = 0; i < codes.length; i += GROUP) parts.push(codes.slice(i, i + GROUP));
+  return (await Promise.all(parts.map(read))).flat();
+}
 
 /** A visit that happened: completed, or an employee stamped as attending. */
 function made(ev) {
@@ -174,13 +183,15 @@ export function metricsOf({ support = [], service = [], visits = [], pobs = [] }
 export function readCardMetrics({ erpUrl, authToken, codes }) {
   const conn = makeConn({ url: erpUrl, token: authToken });
   const list = [...new Set(codes.filter(Boolean))].sort();
-  return cached(conn, `doctor-card-metrics-6|${list.join(",")}`, async () => {
-    const since = isoDaysAgo(730);
+  return cached(conn, `doctor-card-metrics-7|${list.join(",")}`, async () => {
+    // Visits and POB from the data floor (1 April 2023), the same floor as
+    // the doctor detail page — was the last 730 days.
+    const since = DATA_FROM_ISO;
     const [support, service, visits, pobs, addresses] = await Promise.all([
       rows(conn, SUPPORT_Q, [IN("doctor", list)], (d) => d.DoctorSupports),
       rows(conn, SERVICE_Q, [IN("doctor", list)], (d) => d.DoctorServices).catch(() => null),
-      rows(conn, VISIT_Q, [IN("custom_doctor", list), { fieldname: "starts_on", operator: "GTE", value: since }], (d) => d.Events),
-      rows(conn, POB_Q, [IN("custom_doctorvisit", list), { fieldname: "transaction_date", operator: "GTE", value: since }], (d) => d.Quotations).catch(() => []),
+      byGroups(list, (part) => rows(conn, VISIT_Q, [IN("custom_doctor", part), { fieldname: "starts_on", operator: "GTE", value: `${since} 00:00:00` }], (d) => d.Events)),
+      byGroups(list, (part) => rows(conn, POB_Q, [IN("custom_doctorvisit", part), { fieldname: "transaction_date", operator: "GTE", value: since }], (d) => d.Quotations)).catch(() => []),
       readGeoAddresses(conn, list).catch(() => []),
     ]);
     // Each clinic under every doctor (Lead) it is linked to, newest first.

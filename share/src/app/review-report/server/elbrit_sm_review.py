@@ -97,6 +97,7 @@ WHOLE_SALES_PROFILES = ["IT", "CEO"]   # User.role_profile_name
 WHOLE_SALES_SEATS = ["Admin"]          # Employee.custom_role_profile (the CEO's)
 CHUNK = 500
 BASELINE_MONTHS = 3
+VISITS_FROM = "2023-04"   # doctor visit history reaches back to April 2023
 ENTRY_DUE_DAY = 8       # the review's own; Ring Nav's is 13
 ALL_PARTS = ["tree", "sales", "secondary", "doctors", "service", "effort", "products"]
 MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
@@ -1007,7 +1008,7 @@ else:
     #   doctors {id: {"last":   [BE, ABM, RBM, SM] last done visit date by level,
     #                 "months": [[month, level, n]] done visits per month,
     #                 "prev":   [date, name, tier] last done visit before `month`
-    #                           (12 months back), anyone's}}
+    #                           (back to VISITS_FROM, April 2023), anyone's}}
     if "docvisits" in parts:
         vm = form.get("month") or ""
         if not valid_month(vm) or mi.get(vm) is None:
@@ -1049,9 +1050,7 @@ else:
                                            e.get("status") == "Active"]
                 if e.get("user_id"):
                     by_user[str(e.get("user_id")).lower()] = e.get("name")
-            start = add_months(fy_start, -BASELINE_MONTHS)
-            if add_months(vm, -12) < start:
-                start = add_months(vm, -12)
+            start = VISITS_FROM
             for d in docs:
                 out[d] = {"last": [None, None, None, None], "months": {}, "prev": None}
             for r in frappe.db.sql("""
@@ -1077,7 +1076,7 @@ else:
                 info = emp_info.get(who)
                 d = str(r.get("d"))[:10]
                 m = r.get("m")
-                if m < vm and m >= add_months(vm, -12) and (o["prev"] is None or d > o["prev"][0]):
+                if m < vm and (o["prev"] is None or d > o["prev"][0]):
                     o["prev"] = [d, info[0] if info else who, info[1] if info else None]
                 if not info or not info[2]:
                     continue       # levels count Active people only, as before
