@@ -34,3 +34,27 @@ env:
   - variable: NEXT_PUBLIC_SETTLEMENT
     value: "1"
     availability: [BUILD, RUNTIME]
+
+  # Doctor page, doctor popup and visit planner on live (17 Dec 2026, the user).
+  # Google map: the browser key (Secret Manager, not in git) and the map's style
+  # id "elbrit-one-doctor-map" (elbrit-vault; medical places only).
+  - variable: NEXT_PUBLIC_GOOGLE_MAPS_KEY
+    secret: google-maps-key
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
+    value: 6b511e761926ec40e2eb9f84
+    availability: [BUILD, RUNTIME]
+  # Visiting card reading (Cloudflare Workers AI; /api/doctors/read-card).
+  - variable: CLOUDFLARE_AI_TOKEN
+    secret: cloudflare-ai-token
+    availability: [RUNTIME]
+  # Clinics + pharmacies to ERP Address, Plan visit, Inactivate: saves on.
+  - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_DOCTOR_PLAN_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_DOCTOR_INACTIVATE_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
