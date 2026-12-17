@@ -16,7 +16,8 @@
 #
 # Input (JSON body):
 #   doctor        the Lead code (DR-574)
-#   card_name     the doctor's name as printed on the card
+#   card_name     the doctor's name on the card, in English letters (17 Dec
+#                 2026: read from an Indian script when printed so)
 #   speciality    a Specialty code read from the card (CARDIO), or ""
 #   degree        the degrees as printed ("MBBS, MD")
 #   source_type   "Visiting card" | "Address board" | "Letterhead" | "Prescription pad" | "Other"
@@ -42,34 +43,71 @@ def clean(value, size):
     return str(value).strip()[:size]
 
 
-def words(s):
-    # "Dr. K. Balasubramanian" -> ["balasubramanian"]: 3+ letter words, no Dr
-    out = []
-    w = ""
+def name_parts(s):
+    # "Dr. G.C. Hiremath" -> (["hiremath"], ["g", "c"]): 3+ letter words, initials
+    titles = ["dr", "drs", "mr", "mrs", "ms", "miss", "prof", "doctor", "smt"]
+    words = []
+    initials = []
+    t = ""
     for ch in (s or "").lower() + " ":
         if "a" <= ch <= "z":
-            w = w + ch
+            t = t + ch
+            continue
+        if t and t not in titles:
+            if len(t) >= 3:
+                words.append(t)
+            else:
+                for c in t:
+                    initials.append(c)
+        t = ""
+    return [words, initials]
+
+
+def swap_first(s, pats, to):
+    # left to right, the first of `pats` found at each place -> `to` (a regex a|b|c)
+    out = ""
+    i = 0
+    while i < len(s):
+        hit = None
+        for p in pats:
+            if s[i:i + len(p)] == p:
+                hit = p
+                break
+        if hit:
+            out = out + to
+            i = i + len(hit)
         else:
-            if len(w) >= 3 and w != "dr":
-                out.append(w)
-            w = ""
+            out = out + s[i]
+            i = i + 1
     return out
 
 
-def letters(s):
-    t = ""
-    for ch in (s or "").lower():
+def fold_name(w):
+    # the same folding as lib/doctorNameMatch.js foldName
+    s = ""
+    for ch in (w or "").lower():
         if "a" <= ch <= "z":
-            t = t + ch
-    if t.startswith("dr"):
-        t = t[2:]
-    return t
+            s = s + ch
+    for a, b in [["x", "ks"], ["tch", "ks"], ["ph", "f"], ["w", "v"], ["zh", "l"], ["z", "j"], ["q", "k"], ["ck", "k"],
+                 ["th", "t"], ["dh", "d"], ["bh", "b"], ["kh", "k"], ["gh", "g"], ["jh", "j"], ["sh", "s"],
+                 ["b", "p"], ["g", "k"], ["d", "t"]]:
+        s = s.replace(a, b)
+    s = swap_first(s, ["ee", "ii", "ie"], "i")
+    s = swap_first(s, ["oo", "ou"], "u")
+    s = swap_first(s, ["au", "ov"], "o")
+    if len(s) > 1:
+        s = s[0] + s[1:].replace("ya", "a")
+    if s.endswith("y"):
+        s = s[:-1] + "i"
+    out = ""
+    for ch in s:
+        if not out or out[-1] != ch:
+            out = out + ch
+    return out
 
 
 def lev(a, b):
     # Levenshtein edit distance
-    if abs(len(a) - len(b)) > 3:
-        return 99
     prev = list(range(len(b) + 1))
     for i in range(1, len(a) + 1):
         cur = [i]
@@ -80,43 +118,70 @@ def lev(a, b):
     return prev[len(b)]
 
 
-def slip_for(w):
-    # letters a misread may get wrong: 0 under 5, 1 from 5, 2 from 9
-    if len(w) >= 9:
-        return 2
-    if len(w) >= 5:
-        return 1
-    return 0
+def vowel_swap(fa, fb, n):
+    for i in range(len(fa)):
+        if fa[i] == fb[i]:
+            continue
+        if fa[i] in "aeiou" and fb[i] in "aeiou":
+            return True
+        return n >= 9 and i > 0
+    return False
+
+
+def same_word(a, b, joined):
+    fa = fold_name(a)
+    fb = fold_name(b)
+    if not fa or not fb:
+        return False
+    if fa == fb:
+        return True
+    n = min(len(a), len(b))
+    d = lev(fa, fb)
+    if d == 1 and n >= 5:
+        if len(fa) != len(fb):
+            if fa[0] == fb[0] or fa[1:] == fb or fb[1:] == fa:
+                return True
+        elif vowel_swap(fa, fb, n):
+            return True
+    if d == 2 and not joined and n >= 9 and abs(len(fa) - len(fb)) == 2 and fa[:3] == fb[:3]:
+        return True
+    return len(a) >= 6 and fb.startswith(fa) and len(fb) - len(fa) <= 5
 
 
 def name_matches(doctor_name, card_name):
-    # Same rule as the app (DoctorVisitingCard.jsx cardNameMatches): the
-    # doctor's MAIN name (longest word) must be on the card, within a slip;
-    # also as two words on the card, or two of the doctor's words as one.
-    mine = words(doctor_name)
-    theirs = words(card_name)
-    if not mine:
-        a = letters(doctor_name)
-        return bool(a) and a == letters(card_name)
-    if not theirs:
+    # The same rule as the app (lib/doctorNameMatch.js doctorNameMatches):
+    # every name word of the ERP name on the card, Indian spellings folded.
+    mine = name_parts(doctor_name)
+    theirs = name_parts(card_name)
+    A = mine[0]
+    B = theirs[0]
+    if not A:
+        a = "".join(mine[1])
+        return bool(a) and a == "".join(theirs[1]) + "".join(B)
+    if not B:
         return False
-    main = mine[0]
-    for w in mine:
-        if len(w) > len(main):
-            main = w
-    slip = slip_for(main)
-    for t in theirs:
-        if lev(main, t) <= slip:
-            return True
-    for k in range(len(theirs) - 1):
-        if lev(main, theirs[k] + theirs[k + 1]) <= slip:
-            return True
-    for k in range(len(mine) - 1):
-        two = mine[k] + mine[k + 1]
-        for t in theirs:
-            if lev(two, t) <= max(1, slip_for(two)):
-                return True
-    return False
+    full = [False for x in A]
+    for k in range(len(A)):
+        a = A[k]
+        fa = fold_name(a)
+        for b in B:
+            if same_word(a, b, False):
+                full[k] = True
+        for i in range(len(B) - 1):
+            if same_word(a, B[i] + B[i + 1], True):
+                full[k] = True
+            tail = fold_name(B[i + 1])
+            if len(B[i]) >= 4 and len(B[i + 1]) >= 5 and len(fa) > len(tail) and fa.startswith(fold_name(B[i])[:4]) and fa.endswith(tail):
+                full[k] = True
+        if k + 1 < len(A):
+            for b in B:
+                if same_word(a + A[k + 1], b, True):
+                    full[k] = True
+                    full[k + 1] = True
+    missing = [A[k] for k in range(len(A)) if not full[k]]
+    if not missing:
+        return True
+    return len(missing) == 1 and len(missing) < len(A) and len(theirs[1]) > 0 and theirs[1][0] == missing[0][0]
 
 
 body = frappe.form_dict
@@ -141,7 +206,8 @@ if source not in SOURCES:
 if not card_name:
     frappe.throw("The doctor's name from the card is missing.")
 
-# The name check again (the app checks first), the same Levenshtein rule.
+# The name check again (the app checks first), the same rule as
+# lib/doctorNameMatch.js (17 Dec 2026: every ERP name word, spellings folded).
 if not name_matches(lead.get("lead_name"), card_name):
     frappe.throw("This card is for \"" + card_name + "\", not " + (lead.get("lead_name") or doctor) + ".")
 

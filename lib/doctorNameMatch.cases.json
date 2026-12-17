@@ -1,0 +1,219 @@
+{
+ "about": "lib/doctorNameMatch.js and erp/server-scripts/doctor_card_save.py name_matches must give these answers (17 Dec 2026). 'same' = the card is this doctor's; 'different' = refuse.",
+ "same": [
+  [
+   "Dr Gowtham srinath T",
+   "Dr. T.GAUTHAM SRINATH"
+  ],
+  [
+   "Dr G C Heremat",
+   "Dr. G.C.HIREMATH"
+  ],
+  [
+   "Dr Manikumaran",
+   "DR R MANIKANDA KUMARAN"
+  ],
+  [
+   "Dr C.Bhagya Lakshmi",
+   "Dr. C. BHAGYA LAKXMI,"
+  ],
+  [
+   "Dr Baskar",
+   "Dr. R. Baskaran"
+  ],
+  [
+   "Jayashri Sajjanar",
+   "Dr Jyashree Sajjanar"
+  ],
+  [
+   "Dr Achutkumar Pattar",
+   "Dr. A. M. Pattar"
+  ],
+  [
+   "Dr K. Rajesh",
+   "Dr. K. RAJESHKUMAR DARGARH"
+  ],
+  [
+   "Dr Jegatheesan",
+   "Dr Jagadeesan"
+  ],
+  [
+   "Dr PRASAD",
+   "DR.S.PRASATH,M.D.D.V,"
+  ],
+  [
+   "Dr SARATH KRISHNAN",
+   "Dr Sharath Krishnan"
+  ],
+  [
+   "Dr S.Vinothkumar",
+   "Dr S Vinothkumar"
+  ],
+  [
+   "Dr Yuvaraj",
+   "Dr. Uvaraj Muruganandam"
+  ],
+  [
+   "Dr Ramesh Kumar",
+   "Dr. M. Rameshkumar"
+  ],
+  [
+   "Dr Vishwas K",
+   "Dr. Vishwas L"
+  ],
+  [
+   "Dr E Thiyarajan",
+   "Dr. E. THIYAGARAJAN"
+  ],
+  [
+   "Dr Samuvel",
+   "Dr. SAMUEL VIJAY SINGH"
+  ],
+  [
+   "Dr Gopala Krishnan",
+   "Dr. S.GOPALAKRISHNAN"
+  ],
+  [
+   "Dr Deepa Jayanthi",
+   "Dr. R. DHEEBA JAYANTHI"
+  ],
+  [
+   "Dr Meenakshi Aravind",
+   "Dr.Mrs. MEENATCHI ARVIND,"
+  ],
+  [
+   "Dr CHANDRU SUNDAR MURTHY",
+   "Dr. Chanduru Sundaramoorthy"
+  ],
+  [
+   "Dr Mathan",
+   "Dr S Madhan"
+  ],
+  [
+   "Dr Vijay Hanchilal",
+   "Dr. Vijay Hanchinal"
+  ],
+  [
+   "Dr Senthamilselvi",
+   "Dr R Senthamizhselvi"
+  ],
+  [
+   "Dr Sunil Kalyani",
+   "Dr. Sunil Kalyane"
+  ],
+  [
+   "Dr ASWATHY",
+   "Dr. Aswathi V"
+  ],
+  [
+   "Dr A K",
+   "Dr. A. K."
+  ]
+ ],
+ "different": [
+  [
+   "Dr Gowtham srinath T",
+   "Dr. T.A. THANGAVEL"
+  ],
+  [
+   "Dr K. Rajesh",
+   "Dr. AARTI DARGARH"
+  ],
+  [
+   "Dr Ramesh",
+   "Dr Rajesh"
+  ],
+  [
+   "Dr Suresh Kumar",
+   "Dr Senthil Kumar"
+  ],
+  [
+   "Dr Priya",
+   "Dr Divya"
+  ],
+  [
+   "Dr S. Kumar",
+   "Dr R. Kumaran"
+  ],
+  [
+   "Dr Anand",
+   "Dr Aravind"
+  ],
+  [
+   "Dr Mohan",
+   "Dr Madan"
+  ],
+  [
+   "Dr Lakshmi Priya",
+   "Dr Lakshmi Narayanan"
+  ],
+  [
+   "Dr Ravi Shankar",
+   "Dr Ravi Kiran"
+  ],
+  [
+   "Dr Balaji",
+   "Dr Bala Murugan"
+  ],
+  [
+   "Dr Kumar",
+   "Dr Kumaresan"
+  ],
+  [
+   "Dr Senthil Kumar",
+   "Dr Sakthi Kumar"
+  ],
+  [
+   "Dr Arun",
+   "Dr Varun"
+  ],
+  [
+   "Dr Ganesh",
+   "Dr Dinesh"
+  ],
+  [
+   "Dr Mahesh",
+   "Dr Mukesh"
+  ],
+  [
+   "Dr MEGANATHAN",
+   "Dr. S. Jeganathan"
+  ],
+  [
+   "Dr GOKULAKRISHNAN",
+   "Dr. S.GOPALAKRISHNAN"
+  ],
+  [
+   "Dr R.Rangarajan",
+   "Dr. C. Ranganathan"
+  ],
+  [
+   "Dr C Senthil",
+   "Dr. Shanti Srinivasan"
+  ],
+  [
+   "Dr V R Sureshkumar",
+   "Dr.PUNITHA SURESH"
+  ],
+  [
+   "Dr DR SAKTHIKUMAR",
+   "Dr. Sathish Kumar"
+  ],
+  [
+   "Dr Rajkumar V.S",
+   "DR. RAMANATHAN RAMKUMAR,"
+  ],
+  [
+   "Dr MALINI",
+   "Dr.YAZHINI.K."
+  ],
+  [
+   "Dr Senthilvelan",
+   "Dr. Shanti Srinivasan"
+  ],
+  [
+   "Dr A K",
+   "Dr A B"
+  ]
+ ]
+}

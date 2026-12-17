@@ -2,7 +2,7 @@
 //
 // POST { image: "data:image/...;base64,..." }
 //      Authorization: the signed-in rep's own ERP token ("token key:secret")
-// -> 200 { readable, reason, fields, printed } | 503 { off: true } (no AI set up here)
+// -> 200 { readable, reason, fields, printed, doctors } | 503 { off: true } (no AI set up here)
 //
 // The Add doctor wizard's "Take photo" / "Upload": the visiting card is read by
 // Gemma 4 on Cloudflare (lib/cardReader.js) and the details come back to fill
@@ -33,7 +33,7 @@ export default async function handler(req, res) {
 
   try {
     const r = await readVisitingCard(bytes);
-    return res.status(200).json({ readable: r.readable, reason: r.reason, fields: r.fields, printed: r.printed, kind: r.kind });
+    return res.status(200).json({ readable: r.readable, reason: r.reason, fields: r.fields, printed: r.printed, doctors: r.doctors, kind: r.kind });
   } catch (e) {
     console.error("Visiting card read failed:", e?.message || e);
     return res.status(502).json({ error: "The card couldn't be read just now" });
