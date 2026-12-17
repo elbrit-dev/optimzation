@@ -4,21 +4,23 @@
      laptop and monitor   a lavender ribbon left of Impersonate, as tall as the
                           header and never lower, so it never covers a page's
                           own buttons (checked on Planner, Doctor and Report)
-     phone                a lavender halo and a "UAT" badge on the centre (home) button
+     phone                a small sideways ribbon in the top bar, just left of
+                          Impersonate, its point facing Impersonate
      every tab            "UAT · <page>" in the browser tab title
    It is a marker only: it never takes a click.
 
    Intro: the ribbon opens as a night sky with twinkling stars, then a "sunrise"
-   turns it lavender (about 3 s). On a phone the halo glows twice instead.
-   It waits until the Elbrit loading screen has gone and the header (or the phone
-   bar) is on screen, so people see the whole effect. It plays once per browser
+   turns it lavender (about 3 s). On a phone a sparkle appears beside Impersonate,
+   the ribbon unrolls from there toward the logo as a night sky, turns lavender and
+   gets one soft shine (about 3.4 s).
+   It waits until the Elbrit loading screen has gone and the header is on screen,
+   so people see the whole effect. It plays once per browser
    tab, and again after 2+ hours away; other times the ribbon just drops in softly.
    Nothing moves when the device asks for reduced motion.
 
    Hooks it looks for (added in AppShell.jsx and Navigation.jsx):
      [data-uat-header]   the top header bar
      [data-uat-actions]  the Impersonate + avatar group at its right
-     [data-nav-key="home"] the centre button of the phone bottom bar
 
    Test on localhost: in the browser console run
      localStorage.setItem('elb_uat_preview', '1')
@@ -40,6 +42,10 @@ const CONFIG = {
   minHeight: 56,
   maxHeight: 108,
   tallFrom: 78, // a taller header (monitors) gets a slightly larger badge and word
+  // phone ribbon: normal size, and a shorter "UAT"-only size when the top bar is narrow
+  side: { w: 72, h: 26, gap: 10 },
+  sideSmall: { w: 52, h: 24, gap: 8 },
+  sideRoom: 10, // smallest space kept between the logo and the phone ribbon
 };
 
 export function isUatSite() {
@@ -119,20 +125,68 @@ to{-webkit-mask-position:0 calc(var(--elb-uat-nh) * -1);mask-position:0 calc(var
 55%{opacity:.45;transform:scale(.7) rotate(6deg)}80%{opacity:1;transform:scale(1) rotate(0)}100%{opacity:.85;transform:scale(.92) rotate(0)}}
 @keyframes elbUatDot{from{opacity:.2}to{opacity:.95}}
 
-/* phone: lavender halo + "UAT" badge on the centre (home) button of the bottom bar */
-@media (max-width:768px){
-html.elb-uat [data-nav-key="home"]>div:first-child{position:relative;line-height:0}
-html.elb-uat [data-nav-key="home"]>div:first-child::after{content:"";position:absolute;inset:-5px;border-radius:50%;
-border:2.5px solid #8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.16),0 0 16px rgba(139,92,246,.45);pointer-events:none}
-html.elb-uat [data-nav-key="home"]>div:first-child::before{content:"UAT";position:absolute;z-index:1;top:-12px;right:-14px;
-padding:2px 6px;border-radius:999px;font:800 9.5px/1.2 Inter,"Work Sans",system-ui,sans-serif;letter-spacing:.06em;color:#fff;
-background:linear-gradient(180deg,#8b5cf6,#7c3aed);border:2px solid #fff;box-shadow:0 2px 5px rgba(124,58,237,.35);pointer-events:none}
-html.elb-uat.elb-uat-glow [data-nav-key="home"]>div:first-child::after{animation:elbUatHalo 800ms 200ms ease-in-out 2}
-}
-@keyframes elbUatHalo{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.1);opacity:.65}}
+/* phone: small sideways ribbon in the top bar, point facing Impersonate */
+.elb-uat-side,.elb-uat-side *{box-sizing:border-box}
+.elb-uat-side{position:fixed;left:0;top:0;width:72px;height:26px;z-index:900;pointer-events:none;
+font-family:Inter,"Work Sans",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;
+filter:drop-shadow(0 4px 7px rgba(var(--elb-uat-rgb),.30)) drop-shadow(0 1px 1.5px rgba(15,23,42,.16))}
+.elb-uat-side[hidden]{display:none!important}
+.elb-uat-side.is-waiting{visibility:hidden}
+.elb-uat-side.is-enter{animation:elbUatSIn 380ms both var(--elb-uat-ease)}
+.elb-uat-side.is-small{width:52px;height:24px}
+.elb-uat-s-fold{position:absolute;left:0;bottom:-5px;width:6px;height:5px;background:#5b21b6;clip-path:polygon(0 0,100% 0,100% 100%);transform-origin:top}
+.elb-uat-s-shape{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%)}
+.elb-uat-s-edge{position:absolute;inset:0;background:var(--elb-uat-600);opacity:.6}
+.elb-uat-s-body{position:absolute;top:1px;bottom:1px;left:0;right:1.5px;overflow:hidden;background:linear-gradient(90deg,var(--elb-uat-50) 0%,var(--elb-uat-100) 62%,var(--elb-uat-300) 100%)}
+.elb-uat-s-weave{position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(124,58,237,.12) 0 1px,transparent 1px 5px);
+-webkit-mask-image:linear-gradient(90deg,transparent 0 76%,#000 90%);mask-image:linear-gradient(90deg,transparent 0 76%,#000 90%)}
+.elb-uat-s-sheen{position:absolute;inset:0;opacity:.7;background:linear-gradient(170deg,transparent 30%,rgba(255,255,255,.6) 48%,transparent 62%);
+-webkit-mask-image:linear-gradient(90deg,transparent 0 72%,#000 86%);mask-image:linear-gradient(90deg,transparent 0 72%,#000 86%)}
+.elb-uat-s-top{position:absolute;left:0;right:0;top:0;height:1.5px;background:rgba(255,255,255,.75)}
+.elb-uat-s-cap{position:absolute;left:0;top:0;bottom:0;width:9px;z-index:2;background:linear-gradient(90deg,var(--elb-uat-400),var(--elb-uat-500));
+box-shadow:inset 1px 0 0 rgba(255,255,255,.35),inset -1px 0 0 rgba(46,16,101,.18)}
+.elb-uat-s-cap::after{content:"";position:absolute;top:4px;bottom:4px;left:4px;border-left:1px dashed rgba(255,255,255,.6)}
+.elb-uat-s-stitch{position:absolute;z-index:2;left:12px;right:13px;height:0;border-top:1.1px dashed rgba(124,58,237,.42)}
+.elb-uat-s-stitch.is-t{top:3px}.elb-uat-s-stitch.is-b{bottom:3px}
+.elb-uat-s-content{position:absolute;top:0;bottom:0;left:9px;right:10px;display:flex;align-items:center;justify-content:center;gap:4px}
+.elb-uat-s-badge{flex:none;width:16px;height:16px;border-radius:50%;background:#fff;border:1.3px solid var(--elb-uat-600);display:grid;place-items:center;box-shadow:0 1px 3px rgba(var(--elb-uat-rgb),.3)}
+.elb-uat-s-badge svg{display:block;width:9px;height:9px}
+.elb-uat-s-word{font-size:12.5px;font-weight:900;letter-spacing:.03em;line-height:1;color:var(--elb-uat-ink);padding-top:.5px}
+.is-small .elb-uat-s-badge{display:none}
+.is-small .elb-uat-s-word{font-size:12px}
+/* opening effect: sparkle beside Impersonate, unroll toward the logo, night sky, lavender, one shine */
+.elb-uat-s-night,.elb-uat-s-gleam,.elb-uat-s-spark,.elb-uat-s-ring{display:none}
+.elb-uat-side.is-intro .elb-uat-s-night{display:block;position:absolute;inset:0;z-index:1;
+background:radial-gradient(70% 140% at 105% 50%,rgba(124,58,237,.6) 0%,transparent 70%),linear-gradient(90deg,#0c1532 0%,#142147 45%,#231a63 100%);
+-webkit-mask-image:linear-gradient(90deg,#000 0 50%,transparent 58% 100%);mask-image:linear-gradient(90deg,#000 0 50%,transparent 58% 100%);
+-webkit-mask-size:200% 100%;mask-size:200% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+animation:elbUatSRise 900ms 1900ms both cubic-bezier(.45,0,.55,1)}
+.elb-uat-s-night .elb-uat-s-word{color:#fff}
+.elb-uat-s-night .elb-uat-star{animation:elbUatStar 1300ms both ease-in-out;filter:drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 3px rgba(165,180,252,.8))}
+.elb-uat-s-night .elb-uat-dot{animation:elbUatDot 1000ms both ease-in-out 4 alternate}
+.elb-uat-side.is-intro .elb-uat-s-edge,.elb-uat-side.is-intro .elb-uat-s-body{animation:elbUatSOpen 820ms 220ms both cubic-bezier(.33,1,.68,1)}
+.elb-uat-side.is-intro .elb-uat-s-fold{animation:elbUatSFold 240ms 1000ms both cubic-bezier(.34,1.56,.64,1)}
+.elb-uat-side.is-intro .elb-uat-s-gleam{display:block;position:absolute;inset:0;z-index:3;opacity:0;
+background:linear-gradient(105deg,transparent 38%,rgba(255,255,255,.8) 50%,transparent 62%);background-size:260% 100%;background-repeat:no-repeat;
+animation:elbUatSGleam 650ms 2780ms both ease-in-out}
+.elb-uat-side.is-intro .elb-uat-s-spark{display:block;position:absolute;left:100%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;z-index:4;opacity:0;
+filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px rgba(167,139,250,.95));animation:elbUatSSpark 900ms both cubic-bezier(.22,1,.36,1)}
+.elb-uat-side.is-intro .elb-uat-s-spark svg{display:block;width:100%;height:100%;overflow:visible}
+.elb-uat-side.is-intro .elb-uat-s-ring{display:block;position:absolute;left:100%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;
+border:1.5px solid rgba(167,139,250,.95);box-shadow:0 0 8px rgba(var(--elb-uat-rgb),.6);opacity:0;animation:elbUatSRing 700ms 80ms both ease-out}
+@keyframes elbUatSSpark{0%{opacity:0;transform:scale(.2) rotate(-45deg)}30%{opacity:1;transform:scale(1.3) rotate(0)}62%{opacity:1;transform:scale(1) rotate(18deg)}100%{opacity:0;transform:translateX(-5px) scale(.35) rotate(45deg)}}
+@keyframes elbUatSRing{0%{opacity:.95;transform:scale(.2)}100%{opacity:0;transform:scale(1.25)}}
+@keyframes elbUatSOpen{
+0%{clip-path:polygon(100% 50%,100% 50%,100% 50%,100% 50%,100% 50%)}
+18%{clip-path:polygon(calc(100% - 10px) 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,calc(100% - 10px) 100%)}
+100%{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%)}}
+@keyframes elbUatSIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
+@keyframes elbUatSFold{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes elbUatSRise{from{-webkit-mask-position:0 0;mask-position:0 0}to{-webkit-mask-position:100% 0;mask-position:100% 0}}
+@keyframes elbUatSGleam{0%{opacity:1;background-position:115% 0}85%{opacity:1}100%{opacity:0;background-position:-15% 0}}
 
-@media (prefers-reduced-motion:reduce){.elb-uat-wrap *,html.elb-uat [data-nav-key="home"]>div:first-child::after{animation:none!important;transition:none!important}.elb-uat-night{display:none}}
-@media print{.elb-uat-wrap{display:none!important}}
+@media (prefers-reduced-motion:reduce){.elb-uat-wrap *,.elb-uat-side *{animation:none!important;transition:none!important}.elb-uat-night,.elb-uat-s-night,.elb-uat-s-spark,.elb-uat-s-ring,.elb-uat-s-gleam{display:none!important}}
+@media print{.elb-uat-wrap,.elb-uat-side{display:none!important}}
 `;
 
 const FLASK =
@@ -144,6 +198,19 @@ const CONTENT_HTML =
   '</svg></span>' +
   '<span class="elb-uat-word">UAT</span>' +
   '</span>';
+
+const SIDE_CONTENT_HTML =
+  '<span class="elb-uat-s-content">' +
+  '<span class="elb-uat-s-badge"><svg viewBox="0 0 24 24" fill="none" stroke="#6D28D9" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+  FLASK +
+  '</svg></span>' +
+  '<span class="elb-uat-s-word">UAT</span>' +
+  '</span>';
+// Phone ribbon night sky. Stars: [x, y, size, rotation]. Dots: [x, y, size]. y is for a 26px ribbon.
+const SIDE_NIGHT = {
+  normal: { stars: [[66, 13, 6, -15], [29, 21.5, 3.5, 10]], dots: [[38, 1.6, 1.1], [52, 22.5, 1.1], [45, 1.8, 1], [22, 22.8, 1], [57, 2, 1], [62, 20, 1]] },
+  small: { stars: [[46, 12, 6, -15], [16, 20, 3.5, 10]], dots: [[24, 1.6, 1.1], [34, 21.5, 1], [42, 2, 1]] },
+};
 
 // Night-sky intro, from the ERP ribbon's slim size (108px tall).
 // Stars: [x, y, size, delay ms, rotation]. Dots: [x, y, size]. The y values are fitted to the ribbon's height.
@@ -195,17 +262,36 @@ export function startUatMarker() {
   document.body.appendChild(wrap);
   const body = wrap.querySelector('.elb-uat-body');
 
+  const side = document.createElement('div');
+  side.className = 'elb-uat-side is-waiting'; // shown once the loading screen has gone
+  side.hidden = true;
+  side.setAttribute('role', 'img');
+  side.setAttribute('aria-label', 'UAT test server');
+  side.innerHTML =
+    '<span class="elb-uat-s-fold"></span><span class="elb-uat-s-edge elb-uat-s-shape"></span>' +
+    '<span class="elb-uat-s-body elb-uat-s-shape"><span class="elb-uat-s-weave"></span><span class="elb-uat-s-sheen"></span><span class="elb-uat-s-top"></span>' +
+    '<span class="elb-uat-s-cap"></span><span class="elb-uat-s-stitch is-t"></span><span class="elb-uat-s-stitch is-b"></span>' +
+    SIDE_CONTENT_HTML +
+    '<span class="elb-uat-s-night"></span><span class="elb-uat-s-gleam"></span></span>' +
+    '<span class="elb-uat-s-ring"></span>' +
+    `<span class="elb-uat-s-spark"><svg viewBox="-12 -12 24 24" aria-hidden="true" focusable="false"><path d="${STAR_PATH}" fill="#fff"/><path d="${STAR_PATH}" fill="#ede9fe" transform="rotate(45) scale(.45)"/><circle r="1.8" fill="#fff"/></svg></span>`;
+  document.body.appendChild(side);
+  const sideNight = side.querySelector('.elb-uat-s-night');
+
   // ---- layout: as tall as the header (less a small gap), left of the Impersonate + avatar group
   function layout() {
     const vw = document.documentElement.clientWidth;
     const phone = vw <= CONFIG.phoneMax;
     wrap.hidden = phone;
-    if (phone) {
-      state.mode = 'phone';
-      return;
-    }
     const header = document.querySelector('[data-uat-header]');
     const actions = document.querySelector('[data-uat-actions]');
+    if (phone) {
+      if (state.mode !== 'phone') finishRibbonIntro();
+      state.mode = 'phone';
+      layoutSide(header, actions);
+      return;
+    }
+    side.hidden = true;
     const hr = header && header.getBoundingClientRect();
     const h = hr && hr.height > 20
       ? Math.max(CONFIG.minHeight, Math.min(CONFIG.maxHeight, Math.round(hr.bottom - CONFIG.gapBelowHeader)))
@@ -222,6 +308,36 @@ export function startUatMarker() {
     }
     wrap.style.right = right + 'px';
   }
+  // Phone: the ribbon sits in the top bar, its point 10px left of the Impersonate +
+  // avatar group, centred on it. A narrow bar gets the shorter "UAT"-only ribbon;
+  // if even that would come too close to the logo, or there is no top bar (sign-in),
+  // nothing shows.
+  function layoutSide(header, actions) {
+    const hr = header && header.getBoundingClientRect();
+    const ar = actions && actions.getBoundingClientRect();
+    if (!hr || hr.height < 20 || !ar || ar.width <= 0) {
+      side.hidden = true;
+      return;
+    }
+    const logo = header.querySelector('img') || header.firstElementChild;
+    const logoRight = logo && logo !== actions ? logo.getBoundingClientRect().right : hr.left;
+    const room = ar.left - logoRight;
+    const big = CONFIG.side, small = CONFIG.sideSmall;
+    let size = null;
+    if (room >= big.w + big.gap + CONFIG.sideRoom) size = big;
+    else if (room >= small.w + small.gap + CONFIG.sideRoom) size = small;
+    if (!size) {
+      side.hidden = true;
+      return;
+    }
+    const isSmall = size === small;
+    if (side.classList.contains('is-small') !== isSmall) finishSideIntro();
+    side.classList.toggle('is-small', isSmall);
+    side.hidden = false;
+    side.style.left = Math.round(ar.left - size.gap - size.w) + 'px';
+    side.style.top = Math.round((ar.top + ar.bottom) / 2 - size.h / 2) + 'px';
+  }
+
   let queued = false;
   function queueLayout() {
     if (queued) return;
@@ -287,11 +403,33 @@ export function startUatMarker() {
     fallback = window.setTimeout(done, 3800);
     night.addEventListener('animationend', done);
   }
-  function playPhoneGlow() {
-    html.classList.remove('elb-uat-glow');
-    void html.offsetWidth;
-    html.classList.add('elb-uat-glow');
-    window.setTimeout(() => html.classList.remove('elb-uat-glow'), 2200);
+  function buildSideNight() {
+    const set = side.classList.contains('is-small') ? SIDE_NIGHT.small : SIDE_NIGHT.normal;
+    const fy = side.classList.contains('is-small') ? 24 / 26 : 1;
+    let out = '';
+    set.stars.forEach(([cx, cy, size, rot], i) => {
+      out +=
+        `<span class="elb-uat-star" style="left:${cx - size / 2}px;top:${cy * fy - size / 2}px;width:${size}px;height:${size}px;animation-delay:${560 + i * 260}ms">` +
+        `<svg viewBox="-12 -12 24 24" style="transform:rotate(${rot}deg)" aria-hidden="true" focusable="false"><path d="${STAR_PATH}" fill="#fff"/><circle r="1.6" fill="#fff"/></svg></span>`;
+    });
+    set.dots.forEach(([cx, cy, size], i) => {
+      out += `<i class="elb-uat-dot" style="left:${cx}px;top:${cy * fy}px;width:${size}px;height:${size}px;animation-delay:${(i * 190) % 600}ms"></i>`;
+    });
+    return out + SIDE_CONTENT_HTML;
+  }
+  let sideTimer = 0;
+  function finishSideIntro() {
+    window.clearTimeout(sideTimer);
+    side.classList.remove('is-intro');
+    sideNight.innerHTML = '';
+  }
+  function playSideIntro() {
+    if (side.hidden) return;
+    finishSideIntro();
+    sideNight.innerHTML = buildSideNight();
+    void side.offsetWidth; // restart the animations on a replay
+    side.classList.add('is-intro');
+    sideTimer = window.setTimeout(finishSideIntro, 3600);
   }
   function markActive() {
     if (store) store.setItem(KEY_ACTIVE, String(Date.now()));
@@ -304,19 +442,21 @@ export function startUatMarker() {
     store.setItem(KEY_PLAYED, '1');
     markActive();
     layout();
-    if (state.mode === 'phone') playPhoneGlow();
+    if (state.mode === 'phone') playSideIntro();
     else playRibbonIntro();
   }
   function dropIn() {
-    if (state.mode === 'phone' || reducedMotion()) return;
-    wrap.classList.remove('is-enter');
-    void wrap.offsetWidth;
-    wrap.classList.add('is-enter');
-    window.setTimeout(() => wrap.classList.remove('is-enter'), 500);
+    if (reducedMotion()) return;
+    const el = state.mode === 'phone' ? side : wrap;
+    el.classList.remove('is-enter');
+    void el.offsetWidth;
+    el.classList.add('is-enter');
+    window.setTimeout(() => el.classList.remove('is-enter'), 500);
   }
   function reveal() {
     layout();
     wrap.classList.remove('is-waiting');
+    side.classList.remove('is-waiting');
     if (store && (!store.getItem(KEY_PLAYED) || awayTooLong())) playIntro();
     else {
       markActive();
@@ -324,14 +464,13 @@ export function startUatMarker() {
     }
   }
   // Wait for the Elbrit loading screen to go (body gets "loaded") and for the
-  // header, or the phone's bottom bar, to be on screen; then a short pause so
+  // header to be on screen; then a short pause so
   // the loading screen's fade is nearly done. Pages without the app header
   // (sign-in) go ahead 1.2 s after the loading screen; nothing waits past 10 s.
   function whenScreenReady(done) {
     const started = Date.now();
     let splashGoneAt = 0;
     const anchorOnScreen = () => {
-      if (document.documentElement.clientWidth <= CONFIG.phoneMax) return !!document.querySelector('[data-nav-key="home"]');
       const header = document.querySelector('[data-uat-header]');
       return !!header && header.getBoundingClientRect().height > 20;
     };
