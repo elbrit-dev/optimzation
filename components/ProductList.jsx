@@ -207,9 +207,9 @@ function BrandCard({ b, onOpen, extras }) {
       aria-label={`${b.brand}, ${STOCK_LABEL[st].toLowerCase()}`}
     >
       {/* Line 1: the variant on show's logo (ERP Item.image, else the initials)
-          with the stock on the right. Line 2: the name and strip, with the
-          area on the right, under the stock. No variant count: the pills below
-          are the variants. */}
+          with the stock on the right. Line 2: the name, then the strip
+          and the variant count as two tags alike, with the area on the right,
+          under the stock. */}
       <div className="pl-top">
         <div className="pl-top-row">
           <ProductMark name={active?.item_name} init={b.init} tone={b.tone} className="pl-av" />
@@ -225,6 +225,7 @@ function BrandCard({ b, onOpen, extras }) {
             <h3 className="pl-name" title={b.brand}>{b.brand}</h3>
             {strip ? <span className="pl-strip" title={`${strip.slice(2)} per strip`}>{strip}</span> : null}
           </div>
+          {b.all.length > 1 ? <div className="pl-cnt"><span className="pl-strip">{b.all.length} variants</span></div> : null}
           <p className="pl-meta">
             {extras ? <span className="pl-type">{b.therapy}</span> : <span className="pl-sk" style={{ width: 72, height: 20, borderRadius: 6 }} aria-hidden="true" />}
           </p>
@@ -692,7 +693,11 @@ const CSS = `
 .pl-nrow{flex:0 1 auto;display:flex;align-items:center;gap:6px;min-width:0}
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
-.pl-meta{flex:none;display:flex;align-items:center;margin:0;white-space:nowrap}
+/* The count is the one to go where a card is too narrow for all of the line
+   (the pills below show the variants): it wraps out of its one line whole. */
+.pl-cnt{flex:0 1000 auto;min-width:0;display:flex;flex-wrap:wrap;height:20px;overflow:hidden;white-space:nowrap}
+.pl-cnt::before{content:"";width:0;height:20px}
+.pl-meta{flex:none;display:flex;align-items:center;margin:0 0 0 auto;white-space:nowrap}
 .pl-type{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cbd3e9;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
@@ -735,6 +740,8 @@ const CSS = `
 .pl-box{height:44px}
 .pl-vrow{margin:10px 0 8px}
 }
+/* Small phones: the brand line a little tighter, so the variant count still fits. */
+@media (max-width:389px){.pl-id,.pl-nrow{gap:4px}.pl-strip,.pl-type{padding:0 5px}.pl-name{font-size:15px}}
 @media (min-width:768px){
 .pl{padding:0 24px 40px}
 .pl-head{margin:0 -24px;padding:16px 24px 14px}
