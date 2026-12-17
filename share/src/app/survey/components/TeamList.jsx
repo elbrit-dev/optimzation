@@ -1,21 +1,16 @@
 "use client";
 
-/* THE PAGE'S LISTS (16 Dec 2026):
- *     Board     at every step over a person: who has not submitted, who is in progress, by name, two in a row (a few people: a
- *               line each). On a phone one card with a sliding switch for the two; with room both at once; the one tapped
- *               at the foot of the side list (completed too). Over the names, how far those people are together. The names are to read; the first few, "See all" opens the rest
+/* WHAT ONE PERSON SENT (16 Dec 2026; the people over them are TeamTree's):
  *     Rx        the prescriptions, as the items of an order (Blinkit): a doctor once, then a row for each prescription with the top
  *               of its own photo, "Prescription 2", the day on it, and the quantity in the green box of the card it opens.
  *               Found is the rule, so only what is NOT is said. Only on a person's own page: they send them, so it is the last step. On a computer the
  *               one tapped stays open beside the list */
 
-import { useState } from "react";
 import { Icon, cx } from "@/design-system";
-import { WARN, dayOf, fullDate, hqName } from "../data/teamModel";
+import { WARN, dayOf, fullDate } from "../data/teamModel";
 import { usePhotos, useSeen } from "./TeamPhotos";
-import { Avatar, Count } from "./TeamSide";
-import { Bar, CARD, HEAD, PILL, Slide, Sum, TITLE } from "./TeamStat";
-import { farOf, plural } from "./teamDrill";
+import { CARD, HEAD, TITLE } from "./TeamStat";
+import { plural } from "./teamDrill";
 
 const REST = "color-mix(in srgb, var(--border-default) 75%, var(--surface-card))";
 const FOCUS = "outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]";
@@ -94,13 +89,15 @@ function Doctor({ x, v, openKey, onOpen }) {
 }
 function Rx({ x, list, openKey = null, onOpen }) {
   return (
-    <section aria-label="Prescriptions" className={cx("@container/rx", CARD)}>
+    <section aria-label="Prescriptions" className="flex shrink-0 flex-col gap-2 pt-1.5">
       <header className={HEAD}>
         <h3 className={TITLE}>Prescriptions</h3>
       </header>
-      {list.map((v) => (
-        <Doctor key={v.r.id} x={x} v={v} openKey={openKey} onOpen={onOpen} />
-      ))}
+      <div className={cx("@container/rx", CARD)}>
+        {list.map((v) => (
+          <Doctor key={v.r.id} x={x} v={v} openKey={openKey} onOpen={onOpen} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -112,7 +109,9 @@ function Answers({ x, list }) {
         const ok = r.status === "sent";
         return (
           <li key={r.id} className="flex min-h-12 min-w-0 items-center gap-2.5 px-3 py-1.5">
-            <Icon name={ok ? "check-circle" : "clock"} size="14px" className={cx("shrink-0", ok ? "text-approved-text" : "text-ds-muted")} />
+            <span aria-hidden="true" className={cx("grid shrink-0 place-items-center", ok ? "text-approved-text" : "text-ds-secondary")}>
+              <Icon name={ok ? "check-circle" : "clock"} size="14px" />
+            </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-14 font-semibold leading-5 text-heading">{r.name}</span>
               {ok ? <span className="truncate text-12 leading-4 text-ds-secondary">{[plural(r.answers, "answer"), r.photos ? plural(r.photos, "photo") : ""].filter(Boolean).join(" · ")}</span> : null}
@@ -129,94 +128,6 @@ export function Uploads({ d, openKey = null, onOpen }) {
   const list = d.answersOf(rep);
   if (!list.length) return <Empty icon="camera" title={x.self ? "Nothing sent yet" : `${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
   return x.kind === "rx" ? <Rx key={rep} x={x} list={list} openKey={openKey} onOpen={(v) => onOpen({ rep, key: v.key })} /> : <Answers x={x} list={list} />;
-}
-
-/* ---- the people of a status, two in a row (user: "an easy way for the not submitted and in progress"). To read: a name takes you
-   nowhere. Who has not submitted: the name and the HQ. Who is in progress: how many of how many, and that as a thin bar ---- */
-const FEW = 8;
-function Person({ x, v, big, p: { m, s } }) {
-  const [sent, of] = farOf(x, s, true);
-  const n = of == null ? sent : Math.min(sent, of);
-  return (
-    <li data-person={m.id} className="@container/cell min-w-0">
-      <div className={cx("flex min-w-0 py-1.5", big ? "items-center gap-2.5" : "items-start gap-2")}>
-        <Avatar name={m.name} tone={v.tone} size={big ? 38 : 28} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className={cx("line-clamp-2 text-heading [overflow-wrap:anywhere]", big ? "text-14 font-semibold leading-[19px]" : "text-13 font-medium leading-[17px]")}>{m.name}</span>
-          <span className="flex min-w-0 items-baseline justify-between gap-1.5 text-12 leading-4 text-ds-secondary">
-            <span className={cx("truncate", n > 0 && "hidden @[160px]/cell:inline")}>{hqName(m)}</span>
-            {n ? (
-              <span className="shrink-0 whitespace-nowrap tabular-nums">
-                <b className="font-bold text-heading">{n}</b>
-                {of == null ? " sent" : ` of ${of}`}
-                {sent > n ? `, ${sent - n} extra` : ""}
-              </span>
-            ) : null}
-          </span>
-          {n && of ? <Bar p={(n / of) * 100} className="mt-1 h-1" /> : null}
-          {s.waiting ? <span className={cx("text-11 font-semibold leading-[15px]", WARN)}>{plural(s.waiting, "photo")} not sent</span> : null}
-        </div>
-      </div>
-    </li>
-  );
-}
-function People({ x, v, big }) {
-  const [all, setAll] = useState(false);
-  const long = v.rows.length > FEW + 1;
-  const cut = long && !all;
-  return (
-    <>
-      <ul className={cx("m-0 grid list-none gap-x-2 p-0 px-3 pb-2 pt-0.5 @[290px]/group:px-3.5 @[320px]/group:gap-x-4", !big && "@[230px]/group:grid-cols-2 @[640px]/group:grid-cols-3")}>
-        {(cut ? v.rows.slice(0, FEW) : v.rows).map((p) => (
-          <Person key={p.id} x={x} v={v} big={big} p={p} />
-        ))}
-      </ul>
-      {long ? (
-        <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cx("flex h-10 w-full items-center justify-center gap-1.5 border-t border-line-subtle text-13 font-semibold text-brand-text transition-colors hover:bg-sunken", FOCUS)}>
-          {all ? "Show less" : `See all ${v.rows.length}`}
-          <Icon name={all ? "chevron-up" : "chevron-down"} size="9px" />
-        </button>
-      ) : null}
-    </>
-  );
-}
-/* Which lists show. As it starts, who is not completed: narrow, one card with a sliding switch for the two, so neither stands under
-   the other; with room (both) beside each other. One asked for, on the switch or at the foot of the side list: that list. It changes
-   the names and the line over them, NOTHING else (user: "switching here changes every stat, fix that") */
-export function Board({ d, both, asked, onAsk }) {
-  const { x, board } = d;
-  const main = board.filter((v) => v.id !== "done" || board.length === 1);
-  const one = board.find((v) => v.id === asked);
-  const shown = one ? [one] : both ? main : [main[0]];
-  const at = main.indexOf(shown[0]);
-  const tabs = !both && main.length > 1 && at >= 0;
-  const back = both && one && (main.length > 1 || at < 0);
-  const big = (at < 0 ? shown : main).every((v) => v.rows.length <= 3); /* a few people: a line each, larger */
-  const sums = board.length > 1 && (x.kind !== "rx" || x.target > 0); /* one list only: the card on top says it */
-  return (
-    <div data-board="" className={cx("shrink-0", both && shown.length > 1 ? "grid grid-cols-2 items-start gap-3" : "", !both && CARD)}>
-      {tabs ? (
-        <Slide label="Reps" attr="data-tab-status" items={main.map((v) => ({ id: v.id, label: v.label, controls: `reps-${v.id}`, count: <Count v={v} n={v.rows.length} tight /> }))} at={at} onPick={onAsk} />
-      ) : null}
-      {shown.map((v) => (
-        <section key={v.id} id={`reps-${v.id}`} aria-label={v.label} className={cx("@container/group min-w-0", both && CARD)}>
-          {tabs ? null : (
-            <header className={HEAD}>
-              <h3 className={TITLE}>{v.label}</h3>
-              <Count v={v} n={v.rows.length} />
-              {back ? (
-                <button type="button" onClick={() => onAsk(null)} className={cx("-my-1 -mr-2 ml-auto h-8 rounded-lg px-2 text-13 font-semibold text-brand-text transition-colors hover:bg-sunken", FOCUS)}>
-                  Back
-                </button>
-              ) : null}
-            </header>
-          )}
-          {sums ? <Sum x={x} s={v.s} /> : null}
-          <People x={x} v={v} big={big} />
-        </section>
-      ))}
-    </div>
-  );
 }
 
 /* ---- nothing to show: say so ---- */

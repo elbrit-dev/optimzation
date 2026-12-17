@@ -3505,6 +3505,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             onReported={(t, p) => {
               if (p?.claim) for (const id of p.itemIds || [p.itemId]) patch(id, { claim: { ticket: t.name, status: 'open' } });
             }}
+            onPhoto={
+              survey.state === 'missed'
+                ? null
+                : (t) => {
+                    /* not uploaded: from its chat straight to a new photo (tablet not on it: the photo is still here, to send anyway) */
+                    setReport(null);
+                    setOpenTk(null);
+                    if (t.claim?.type !== 'notfound') setCamera({ redo: null, session: [] });
+                  }
+            }
           />
         </section>
 

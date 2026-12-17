@@ -4,16 +4,29 @@
  *     By team     All teams › a team › a manager › a person     a survey of one team starts inside it
  *     By person   All people › (a manager ›) a person           the managers by post; the people with them once they are few
  *
- * THE PAGE, the same at every step: the KPIs, who has not submitted, who is in progress. The last step is one person: what they
- * sent; prescriptions are nowhere above that (user: "they are sent by the BE, so it is the last level"). The names on the page are
- * to read (user: "clicking on a not submitted or submitted person shouldn't take me there"): the side list and the path are the
- * only way through. The three at the foot of the side list say whose names the page
- * shows, where you are. The card on top is always everyone in the place: nothing but a move changes it (user: "I don't need the
- * stats to change"). Someone who sends themselves (a BE) is on their own page
- * from the start. Grouping only: every number is teamModel's. */
+ * THE PAGE, the same at every step: the KPIs, then the people as a tree of drop-downs (17 Dec 2026, user: "in a tree structure with
+ * drop-downs, as Primary"; TeamTree), then their issues as the same tree. A team drops to its ABMs, an ABM to their BEs by how far they
+ * are. The last step is one person: what they sent; prescriptions are nowhere above that (user: "they are sent by the BE, so it is the
+ * last level"). The card on top is always everyone in the place: nothing but a move changes it (user: "I don't need the stats to
+ * change"). Someone who sends themselves (a BE) is on their own page from the start. Grouping only: every number is teamModel's. */
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { BY_ID, KIDS, LEAVES, REPS, ROOT, ROWS, SURVEYS, repStateOf, statsFor } from "../data/teamModel";
+
+/* how wide it is right now (0: not on the page yet) */
+export function useWidth(ref) {
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = () => setW(el.clientWidth);
+    fit();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [ref]);
+  return w;
+}
 
 /* ---- words: always how many of how many (user: x/x, no percentages) ---- */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -127,11 +140,48 @@ export function useTeamDrill(sid, rev = 0) {
     const next = rep ? null : mode.id === "team" && !trail.some((g) => g.kind === "team") && many(sc, teamOf) ? "team" : "rep";
     const step = next ? depth : depth - 1;
 
+    /* ---- the list on the page, as a tree: each step drops down to who is inside it. By team: the teams where there are several, then the
+       ones who lead the reps themselves (the ABMs; the RBM over them stands in the side list), then the reps. By person: every manager
+       down the line; one who only passes on to a single manager is left out, they would say the same twice ---- */
+    const leads = (reps, boss) => {
+      const held = new Map();
+      const loose = [];
+      reps.forEach((id) => {
+        const up = BY_ID.get(id).reportsTo;
+        if (!up || up === boss || up === ROOT || !BY_ID.has(up)) loose.push(id);
+        else held.set(up, [...(held.get(up) || []), id]);
+      });
+      const over = (id) => ([...held.keys()].some((k) => BY_ID.get(k).reportsTo === id) ? id : BY_ID.get(id).reportsTo);
+      const heads = new Set([...held.keys()].map(over));
+      const kids = [...held].map(([id, l]) => {
+        const g = person(BY_ID.get(id), l);
+        const h = heads.size > 1 ? BY_ID.get(over(id)) : null; /* several RBMs: the ABMs of each under their name */
+        return { ...g, head: h ? { id: h.id, name: h.name, tier: h.tier } : null, kids: [], loose: l };
+      });
+      return { kids, loose };
+    };
+    const branch = (boss, reps) => {
+      const here = new Set(reps);
+      const kids = KIDS(boss).filter((m) => !m.rep).map((m) => [m, LEAVES(m.id).filter((id) => here.has(id))]).filter(([, l]) => l.length);
+      const loose = KIDS(boss).filter((m) => m.rep && here.has(m.id)).map((m) => m.id);
+      if (kids.length === 1 && !loose.length) return branch(kids[0][0].id, reps);
+      return { loose, kids: kids.map(([m, l]) => ({ ...person(m, l), head: null, ...branch(m.id, l) })) };
+    };
+    const tree = rep
+      ? { kids: [], loose: [] }
+      : mode.id === "person"
+        ? branch(sc.boss, sc.reps)
+        : next === "team"
+          ? { loose: [], kids: teams(sc).map((g) => ({ ...g, head: null, ...leads(g.reps, sc.boss) })) }
+          : leads(sc.reps, sc.boss);
+
     /* ---- the side bar (user: "don't give the other ABMs, follow Primary"): the place you are in, then only what is inside it.
        A person has nothing inside: there the people stay, the one picked marked ---- */
     const place = scopes[step];
     const gone = new Set(trail.slice(0, step).map((g) => g.id));
-    const inside = (next === "team" ? teams(place) : mode.id === "team" || place.reps.length > FEW ? staff(place) : people(place)).filter((g) => !gone.has(g.id)).map((g) => ({ ...g, step, current: g.kind === "rep" && g.id === rep }));
+    /* By team: only who is directly inside (user: "I need only the RBM there"): a team its RBM, the RBM their ABMs, an ABM their BEs */
+    const direct = (list) => list.filter((g) => !list.some((b) => b.kind === "boss" && b.id === BY_ID.get(g.id)?.reportsTo));
+    const inside = (next === "team" ? teams(place) : mode.id === "team" ? direct(staff(place).filter((g) => !gone.has(g.id))) : place.reps.length > FEW ? staff(place) : people(place)).filter((g) => !gone.has(g.id)).map((g) => ({ ...g, step, current: g.kind === "rep" && g.id === rep }));
     /* the reps of the place by how far they are */
     const counts = { done: 0, progress: 0, todo: 0 };
     place.reps.forEach((id) => {
@@ -140,7 +190,7 @@ export function useTeamDrill(sid, rev = 0) {
     const over = inside.filter((g) => g.kind !== "rep");
     const rank = (g) => STATUSES.findIndex((v) => v.id === stateOf(g.id));
     const reps = inside.filter((g) => g.kind === "rep").sort((a, b) => rank(a) - rank(b));
-    /* By team the RBM and the ABMs stand together, their post under the name; By person a heading for each post */
+    /* By team the post stands under the name; By person a heading for each post */
     const sections = [
       ...(mode.id === "team"
         ? [{ title: "", groups: over, post: true }]
@@ -161,13 +211,11 @@ export function useTeamDrill(sid, rev = 0) {
       return { id, m, name: m.name, s, n: sentIn(x, s, true), state: stateOf(id) };
     };
     const asPath = (list) => list.map((g) => ({ kind: g.kind, id: g.id }));
-    /* the grouping the path starts with */
-    const first = trail[0]?.kind === "team" ? "team" : mode.id;
     return {
       x,
       modes,
       mode,
-      root: modes.find((m) => m.id === first).all,
+      root: mode.all,
       trail,
       depth,
       at,
@@ -175,13 +223,9 @@ export function useTeamDrill(sid, rev = 0) {
       all: { name: step ? trail[step - 1].name : (mode.id === "person" && !reps.length && over.length ? "managers" : mode.all.replace(/^All /, "")), n: inside.length, s: statsFor(sid, place.reps), on: !rep },
       sections: sections.filter((v) => v.groups.length),
       own,
-      /* the page, at every step over a person: the people by status, only the ones there are (user: "I need details about who has not
-         sent"). Which of them show: TeamList's Board */
-      board: rep
-        ? null
-        : STATUSES.map((v) => ({ ...v, rows: sc.reps.filter((id) => stateOf(id) === v.id).map(rowOf).sort(mostSent) }))
-            .filter((v) => v.rows.length)
-            .map((v) => ({ ...v, s: statsFor(sid, v.rows.map((w) => w.id)) })),
+      /* the page, at every step over a person: the people inside, as a tree (TeamTree) */
+      tree,
+      stateOf,
       rep,
       answersOf,
       uploadsOf: (id) => answersOf(id).flatMap((v) => v.items),
@@ -193,10 +237,8 @@ export function useTeamDrill(sid, rev = 0) {
       where: `${sid}|${mode.id}|${trail.map((g) => g.id).join("/")}`,
       step,
       level: `${sid}|${mode.id}|${trail.slice(0, step).map((g) => g.id).join("/")}`,
-      reset: () => {
-        setModeId("team");
-        setPath([]);
-      },
+      /* another survey: from its top, in the same grouping */
+      reset: () => setPath([]),
       /* another grouping of the same place: only the person, whom the new one is about to show, is let go */
       setMode: (id) => {
         if (id === mode.id) return;
@@ -205,11 +247,9 @@ export function useTeamDrill(sid, rev = 0) {
       },
       /* to a circle, whatever its step (the one you are in again: it closes) */
       go: (g) => setPath([...asPath(trail.slice(0, g.step)), ...(g.current ? [] : asPath([g]))]),
-      /* back up, keeping the first n steps; all the way: to the grouping the path starts with */
-      up: (n) => {
-        if (!n) setModeId(first);
-        setPath(asPath(trail.slice(0, n)));
-      },
+      /* back up, keeping the first n steps. The path never changes the grouping (user: "By person, then I click the path on top and it
+         changes to the team; make sure it does not"): only its own button does */
+      up: (n) => setPath(asPath(trail.slice(0, n))),
     };
   }, [sid, modeId, path, rev]); // eslint-disable-line react-hooks/exhaustive-deps
 }

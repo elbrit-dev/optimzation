@@ -66,7 +66,7 @@ export function ownSurveys(list, id, taken = new Set()) {
         },
         team: {
           me: { id: who, name },
-          people: [{ id: who, name, designation: me.designation || "", tier: "", hq: "", reports_to: null, rep: 1 }],
+          people: [{ id: who, name, designation: me.designation || "", tier: /business executive/i.test(me.designation || "") ? "BE" : "", hq: "", reports_to: null, rep: 1 }],
           rows: { [who]: rows },
           waiting: c?.photos ? { [who]: { photos: c.photos, last: "" } } : {},
         },

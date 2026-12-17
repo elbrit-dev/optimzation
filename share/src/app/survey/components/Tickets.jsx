@@ -5,8 +5,8 @@
  *   MyIssues       the rep's Survey page: one small button (where things stand, a bubble); it opens the sheet
  *   HelpSheet      ONE sheet: your issues (by kind), an issue's chat, or the "Ask Survey Center to check" form opened
  *                  from a flagged photo (Report is on the photo where the problem happens)
- *   TicketChat     the issue: its photo (and the one it repeats), the messages, a reply box with small tags
- *   IssueStats     a manager's team view: the team's issues in this survey; it opens the same sheet
+ *   IssueRow       one issue in a list, the same wherever issues are listed (here, and in the team view: TeamIssues.jsx)
+ *   TicketChat     the issue as a chat (Chat, Actions): also on the team view's swipe card (TeamIssuePeek.jsx)
  *   issueBubble    one number: red = needs you, green = resolved and not read yet
  *
  * A duplicate prescription the AI stops is an issue on its own — nobody reports it. Data: api.tickets / api.ticketGet /
@@ -15,6 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, Sheet, cx } from '@/design-system';
+import { Bubble } from './Bubble';
+import { Chips, FOCUS } from './Chips';
 
 /* what a problem can be about (none chosen: Other); `ph` helps write it */
 export const KINDS = [
@@ -39,7 +41,6 @@ export const TYPES = {
   app: { label: 'App problem', icon: 'mobile' },
   other: { label: 'Other', icon: 'comment' },
 };
-const TYPE_ORDER = ['dup', 'ai', 'screen', 'notrx', 'nf', 'read', 'doctor', 'q', 'app', 'other'];
 const FLAG_TYPE = { ai_generated: 'ai', screen_photo: 'screen', not_prescription: 'notrx', cut_off: 'read', blurred: 'read', unreadable: 'read' };
 /* a claim (the report form) → its type */
 const claimTypeOf = (cl) => (!cl ? '' : /dup/.test(cl.type || '') ? 'dup' : /nf|notfound/.test(cl.type || '') ? 'nf' : cl.type === 'unread' ? 'read' : FLAG_TYPE[(cl.codes || [])[0]] || '');
@@ -132,7 +133,6 @@ export const teamSide = (items, people) => (items || []).filter((t) => (t.role =
 /* 16 Dec 2026 (user: "they don't know where to see the progress; once it's uploaded or rejected they don't know") · the issues
    with how far each one is stand on the survey's page (TeamIssues.jsx): the rep's own, or those of a manager's people */
 const isDone = (t) => ['Closed', 'Resolved'].includes(t.status);
-const issueStage = (t) => (isDone(t) ? (t.unread && outcomeNo(t) ? 'you' : 'done') : needsMe(t) ? 'you' : t.seen_at ? 'seen' : 'sent');
 /* only your own issues (a manager's list also has the team's; Survey Center's has everyone's). me: the list's own `me`: someone of
    Survey Center who answers a survey is 'center' on their own issue too */
 const isMine = (t, me) => t.role === 'rep' || (t.employee ? Boolean(me?.employee) && t.employee === me.employee : Boolean(t.mine));
@@ -149,23 +149,26 @@ export const endWord = (t) => {
   return h === 'Uploaded for you' ? 'Uploaded' : h === 'Resolved' ? 'Answered' : h;
 };
 /* ONE LOOK for an issue, in the list and on the issue itself (16 Dec 2026, user: "make it in a better UI"): one word for where it is, in
-   its colour, with a round mark to find it by. Red: not uploaded, or your reply is needed · green: done · amber: being looked at · grey: sent */
-const TONES = {
+   its colour, with a round mark to find it by. Red: not uploaded · green: done · amber: being looked at, or a reply is needed · grey: sent.
+   The same mark and colour for whoever looks (17 Dec 2026, user: "the issues look different in some places") */
+export const TONES = {
   red: { bg: '#fee4e2', ink: '#b42318', fill: '#d92d20' },
   green: { bg: '#dcfce7', ink: '#067647', fill: '#16a34a' },
   amber: { bg: '#fef0c7', ink: '#b54708', fill: '#dc6803' },
-  grey: { bg: '#eef2f6', ink: '#344054', fill: '#5b6576' },
+  grey: { bg: '#e4e9f0', ink: '#344054', fill: '#5b6576' },
 }; /* (Primary's own, as in TeamColours.module.css: the issue also opens where that box is not, on the photo screen) */
+/* a question for the rep: to them it is a reply they owe, to everyone over them one they wait for */
+export const waitWord = (rep) => (rep ? 'Reply needed' : 'Waiting for reply');
 export function lookOf(t) {
   const st = standing(t);
   if (isDone(t)) return { word: st === 'up' && t.outcome?.no ? 'Partly uploaded' : endWord(t), at: t.done_at, ...(st === 'no' ? { tone: TONES.red, icon: 'times' } : { tone: TONES.green, icon: 'check' }) };
-  if (st === 'you') return t.role === 'rep' ? { word: 'Reply needed', tone: TONES.red, icon: 'comment', at: t.last_at } : { word: 'Waiting for a reply', tone: TONES.amber, icon: 'comment', at: t.last_at };
+  if (st === 'you') return { word: waitWord(t.role === 'rep'), tone: TONES.amber, icon: 'comment', at: t.last_at };
   return t.seen_at ? { word: 'Being checked', tone: TONES.amber, icon: 'clock', at: t.seen_at } : { word: 'Sent', tone: TONES.grey, icon: 'send', at: t.created };
 }
-export function Mark({ look, solid = false }) {
+export function Mark({ look, solid = false, small = false }) {
   return (
-    <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full" style={solid ? { background: look.tone.fill, color: '#fff' } : { background: look.tone.bg, color: look.tone.ink }}>
-      <Icon name={look.icon} size="15px" />
+    <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full", small ? "size-8" : "size-10")} style={solid ? { background: look.tone.fill, color: '#fff' } : { background: look.tone.bg, color: look.tone.ink }}>
+      <Icon name={look.icon} size={small ? "13px" : "15px"} />
     </span>
   );
 }
@@ -201,134 +204,85 @@ export function issueBubble(items, { team = false, own = true } = {}) {
   if (green) return { n: green, tone: 'green', label: `${green} issue${green === 1 ? '' : 's'} resolved, not read yet` };
   return null;
 }
-export { isDone, isMine, mineOnly };
-export function Bubble({ b, className }) {
-  if (!b) return null;
+export { Bubble, isDone, isMine, mineOnly };
+
+/* ---------------------------------------------------------------- the list of issues
+   17 Dec 2026 (user: "the issues look different in some places, make them the same"): the same here and in the team view — Open and
+   Closed, a round mark in the colour of where it is, the doctor and when, where it is and why */
+/* a clock time or a day; within the hour how long ago */
+const atOf = (v) => when(v).replace(/^(\d+)m$/, '$1 min');
+export function IssueRow({ t, rep, onPick }) {
+  const look = lookOf(t);
+  const fresh = rep && isDone(t) && Boolean(t.unread); /* (a manager has not "read" most of them: nothing is new to them) */
+  const who = t.doctor_name || t.subject;
+  /* one fact more: why, or what Survey Center asks */
+  const fact = isDone(t) ? reasonOf(t).replace(/^.+ found · (quantity \d+)$/, 'Found · $1') || typeOf(t) : standing(t) === 'you' && t.last_text ? `“${t.last_text}”` : typeOf(t);
   return (
-    <span
-      role="img"
-      aria-label={b.label}
-      title={b.label}
-      className={cx('pointer-events-none grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none text-white tabular-nums ring-2 ring-surface', b.tone === 'red' ? 'bg-danger-fill' : b.tone === 'open' ? 'bg-[var(--team-going)] !text-[var(--status-pending)]' : 'bg-success', className)}
-    >
-      {b.n > 99 ? '99+' : b.n}
-    </span>
+    <li className="group/row">
+      <button type="button" data-issue={t.name} onClick={() => onPick(t)} aria-label={`${who}. ${look.word}${fact ? `, ${fact}` : ''}. ${atOf(look.at)}${fresh ? '. New' : ''}. Open`} className={cx('flex w-full min-w-0 touch-manipulation items-center gap-2.5 pl-3.5 text-left transition-colors duration-150 hover:bg-sunken active:bg-sunken', FOCUS)}>
+        <Mark look={look} small />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-t border-line-subtle py-2.5 pr-3.5 group-first/row:border-t-transparent">
+          <span className="flex min-w-0 items-start gap-2">
+            <b className={cx('line-clamp-2 min-w-0 flex-1 text-14 leading-[18px] text-heading [overflow-wrap:anywhere]', fresh ? 'font-bold' : 'font-semibold')}>{who}</b>
+            <span className="flex shrink-0 items-center gap-1.5 text-12 leading-[18px] tabular-nums text-ds-secondary">
+              {atOf(look.at)}
+              <Icon name="chevron-right" size="10px" />
+            </span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5 text-13 leading-[18px]">
+            <span className="shrink-0 font-semibold" style={{ color: look.tone.ink }}>{look.word}</span>
+            {fact ? <span className="min-w-0 flex-1 truncate text-ds-secondary">{fact}</span> : null}
+            {fresh ? <i aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-brand" /> : null}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }
-
-/* ---------------------------------------------------------------- the list of issues (the sheet)
-   13 Dec 2026: chips for what needs you and for each kind of issue the survey has (Duplicate found, AI generated, Tablet
-   not found…; only the ones there are), two lines a row, the rest on request; a search once there are many. Needs you
-   first, then open, then resolved; the newest first in each. */
-const countStages = (items) => {
-  const n = { all: items.length, you: 0, open: 0, done: 0 };
-  items.forEach((t) => {
-    const st = issueStage(t);
-    n[st === 'sent' || st === 'seen' ? 'open' : st] += 1;
-  });
-  return n;
-};
-const RANK = { you: 0, sent: 1, seen: 1, done: 2 };
-function IssueList({ api, items, onOpen, first = 5, more = 5, searchFrom = 9, pad = 'px-3', team = false }) {
-  const neg = pad === 'px-4' ? '-mx-4' : '-mx-3';
-  const [f, setF] = useState('all');
-  const [q, setQ] = useState('');
-  const [shownN, setShownN] = useState(first);
-  const n = countStages(items);
-  const byType = {};
-  items.forEach((t) => {
-    const k = issueType(t);
-    byType[k] = (byType[k] || 0) + 1;
-  });
-  const chips = [
-    { k: 'all', label: 'All', v: items.length },
-    ...(n.you ? [{ k: 'you', label: team ? 'New' : 'Needs you', v: n.you, hot: !team }] : []),
-    ...TYPE_ORDER.filter((k) => byType[k]).map((k) => ({ k, label: TYPES[k].label, icon: TYPES[k].icon, v: byType[k] })),
-  ];
-  const kinds = Object.keys(byType).length > 1 || n.you ? 2 : 1; /* one kind and nothing that needs you: no chips */
-  const filt = chips.some((x) => x.k === f) ? f : 'all'; /* the last one of a filter was read or resolved: back to All */
-  const inF = (t) => filt === 'all' || (filt === 'you' ? issueStage(t) === 'you' : issueType(t) === filt);
-  const words = q.trim().toLowerCase();
-  const list = [...items]
-    .sort((a, b) => RANK[issueStage(a)] - RANK[issueStage(b)] || String(b.last_at || '').localeCompare(String(a.last_at || '')))
-    .filter(inF)
-    .filter((t) => !words || [t.subject, t.doctor_name, t.kind, t.flag, TYPES[issueType(t)].label, ...(t.tags || []), t.last_text].join(' ').toLowerCase().includes(words));
-  const shown = list.slice(0, shownN);
-  const left = list.length - shown.length;
-  const pick = (k) => {
-    setF(k);
-    setShownN(first);
-  };
+/* what a list shows first: all of it, from seven on the first five */
+const FEW = 5;
+export function IssueRows({ l, rep, onPick }) {
+  const [all, setAll] = useState(false);
+  const long = l.length > FEW + 1;
   return (
-    <div className="flex flex-col">
-      {items.length >= searchFrom || kinds > 1 ? (
-        <div className={cx('flex flex-col gap-1.5 pb-2', pad)}>
-          {items.length >= searchFrom ? (
-            <label className="flex h-8 items-center gap-2 rounded-full bg-sunken px-3 text-ds-muted focus-within:ring-2 focus-within:ring-brand-fill">
-              <Icon name="search" size="var(--fs-11, 11px)" className="shrink-0" />
-              <input
-                type="search"
-                value={q}
-                onChange={(e) => {
-                  setQ(e.target.value);
-                  setShownN(first);
-                }}
-                placeholder="Doctor, date or issue"
-                aria-label="Search your issues"
-                className="min-w-0 flex-1 bg-transparent text-13 text-heading outline-none placeholder:text-ds-muted"
-              />
-            </label>
-          ) : null}
-          {kinds > 1 ? (
-            <div role="group" aria-label="Show" className={cx('flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', neg, pad)}>
-              {chips.map((x) => {
-                const on = filt === x.k;
-                const hot = x.hot;
-                return (
-                  <button
-                    key={x.k}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => pick(x.k)}
-                    className={cx(
-                      'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-12 font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-fill',
-                      on ? (hot ? 'bg-danger-fill text-white' : 'bg-heading text-surface') : 'bg-sunken text-ds-secondary hover:text-heading',
-                    )}
-                  >
-                    {x.icon ? <Icon name={x.icon} size="var(--fs-11, 11px)" className={on ? '' : 'text-ds-muted'} /> : null}
-                    {x.label}
-                    <span className={cx('tabular-nums', on ? 'opacity-80' : hot ? 'text-danger-text' : 'text-ds-muted')}>{x.v}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {shown.length ? (
-        <ul aria-label="Your issues" className="m-0 flex list-none flex-col divide-y divide-line border-t border-line p-0">
-          {shown.map((t) => (
-            <li key={t.name}>
-              <IssueLine api={api} t={t} pad={pad} onOpen={() => onOpen(t)} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className={cx('m-0 border-t border-line py-4 text-center text-12 text-ds-muted', pad)}>{words ? `Nothing for “${q.trim()}”` : 'Nothing here'}</p>
-      )}
-      {left > 0 ? (
-        <button type="button" onClick={() => setShownN((v) => v + more)} className="flex h-9 items-center justify-center gap-1 border-t border-line text-12 font-semibold text-brand-text hover:bg-sunken">
-          Show {Math.min(more, left)} more
-          <span className="font-normal text-ds-muted">· {left} left</span>
-        </button>
-      ) : shownN > first && list.length > first ? (
-        <button type="button" onClick={() => setShownN(first)} className="flex h-9 items-center justify-center gap-1 border-t border-line text-12 font-semibold text-ds-secondary hover:bg-sunken">
-          Show fewer
-          <Icon name="chevron-up" size="var(--fs-10, 10px)" />
+    <>
+      <ul className="m-0 list-none p-0">
+        {(long && !all ? l.slice(0, FEW) : l).map((t) => (
+          <IssueRow key={t.name} t={t} rep={rep} onPick={onPick} />
+        ))}
+      </ul>
+      {long ? (
+        <button type="button" data-more="" onClick={() => setAll(!all)} className={cx('flex h-10 w-full items-center justify-center gap-1.5 border-t border-line-subtle text-13 font-semibold text-brand-text transition-colors hover:bg-sunken', FOCUS)}>
+          {all ? 'Show less' : `See all ${l.length}`}
         </button>
       ) : null}
-    </div>
+    </>
   );
+}
+const newest = (a, b) => String(b.last_at || '').localeCompare(String(a.last_at || ''));
+/* open or closed: which of them show, in order. For a rep it starts where something waits for them (a question: open; an answer not read
+   yet: closed); what comes later is a bubble on the other chip, the list does not change under the reader */
+export function useIssueTabs(items, rep) {
+  const [pick, setPick] = useState(null);
+  const [held] = useState(() => new Set()); /* new since the list was opened: it keeps its place once it is read */
+  const all = items || [];
+  const open = all.filter((t) => !isDone(t));
+  const done = all.filter(isDone);
+  const asks = rep ? open.filter((t) => standing(t) === 'you') : [];
+  const fresh = rep ? done.filter((t) => t.unread) : [];
+  fresh.forEach((t) => held.add(t.name));
+  if (rep && all.length && pick == null) setPick(!asks.length && (fresh.length || !open.length) ? 'closed' : 'open');
+  const which = pick === 'closed' && done.length ? 'closed' : open.length ? 'open' : 'closed';
+  const rank = (t) => (!isDone(t) && standing(t) === 'you' ? 0 : held.has(t.name) ? 1 : isDone(t) ? 3 : 2);
+  const shown = [...(which === 'open' ? open : done)].sort((a, b) => rank(a) - rank(b) || newest(a, b));
+  /* what is new behind the chip that is not the one shown: red, it needs you; green, good news */
+  const newIn = (id) => {
+    const n = id === which ? 0 : id === 'open' ? asks.length : fresh.length;
+    const red = id === 'open' || fresh.some((t) => standing(t) === 'no');
+    return n ? { n, tone: red ? 'red' : 'green', label: id === 'open' ? `${n} need${n === 1 ? 's' : ''} your reply` : `${n} new answer${n === 1 ? '' : 's'}` } : null;
+  };
+  const chips = [{ id: 'open', label: 'Open', n: open.length }, { id: 'closed', label: 'Closed', n: done.length }].filter((v) => v.n).map((v) => ({ ...v, news: newIn(v.id) }));
+  return { which, shown, chips: <Chips small label="Issues to show" at={which} onPick={setPick} items={chips} /> };
 }
 
 /* where an issue stands: Sent → Seen (who) → Resolved, each with its time */
@@ -339,7 +293,6 @@ const outcomeNo = (t) => {
 };
 /* 13 Dec 2026 (user: "resolved should be green, with the reason — uploaded…; if not: not uploaded, upload again —
    everything should be there"): what the decision means for you, in a few words */
-const upWords = (s) => String(s || '').replace(/\s*·\s*not sent$/, ' · not uploaded').replace(/\s*·\s*sent$/, ' · uploaded');
 function doneReason(t) {
   const oc = t?.outcome || {};
   const res = String(t?.resolution || '');
@@ -351,87 +304,10 @@ function doneReason(t) {
   if (oc.ok) return { icon: 'check-circle', head: 'Allowed', why: label, next: 'you can send it now' };
   return { icon: 'check-circle', head: 'Resolved', why: res && res !== 'Resolved' ? res : '', next: '' };
 }
-/* a clock time or a day; within the hour how long ago */
-const agoOf = (v) => when(v).replace(/^now$/, 'just now').replace(/^(\d+)m$/, '$1 min ago');
-/* when, on the issue itself: a day has its time too (Sent and Seen are often the same day) */
-const stampOf = (v) => {
-  const a = agoOf(v);
-  return /^\d+ [A-Z]/.test(a) ? `${a}, ${erpDate(v).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : a;
-};
-
-/* one issue in a list: the photo · what it is about · when; then one coloured word for where it is and a few words */
-function IssueLine({ api, t, onOpen, pad = 'px-3' }) {
-  const st = issueStage(t);
-  const ty = issueType(t);
-  const src = useTicketPhoto(api, t.name, t.photo);
-  const r = isDone(t) ? doneReason(t) : null;
-  const ai = t.source === 'AI fingerprint';
-  /* a manager reads the team's issues: whose turn it is, never "Reply needed" (that's the rep's) */
-  const team = t.role && t.role !== 'rep';
-  const rep1 = String(t.employee_name || 'the rep').split(' ')[0];
-  const look = r
-      ? { label: r.head === 'Uploaded for you' ? 'Uploaded' : r.head, icon: r.icon, cls: r.no ? (st === 'you' ? 'bg-danger-fill text-white' : 'bg-danger-wash text-danger-text') : 'bg-success-wash text-approved-text' }
-      : team && t.status === 'Waiting on employee'
-        ? { label: `Waiting for ${rep1}`, icon: 'clock', cls: 'bg-warning-wash text-warning' }
-        : team && st === 'you'
-          ? { label: 'New', icon: 'comment', cls: 'bg-brand-tint text-brand-text' }
-          : st === 'you'
-        ? { label: t.status === 'Waiting on employee' ? 'Reply needed' : 'New reply', icon: 'exclamation-circle', cls: 'bg-danger-fill text-white' }
-        : st === 'seen'
-          ? { label: 'Seen', icon: 'eye', cls: 'bg-brand-tint text-brand-text' }
-          : ai
-            ? { label: 'From the AI', icon: 'microchip-ai', cls: 'bg-sunken text-ds-secondary' }
-            : { label: 'Sent', icon: 'check', cls: 'bg-sunken text-ds-secondary' };
-  const dated = (t.tags || []).find((x) => /^Dated /.test(x)) || '';
-  const say = r
-    ? [r.why, st === 'you' ? r.next : ''].filter(Boolean).join(' · ')
-    : st === 'you'
-      ? `${t.last_by ? `${t.last_by.split(' ')[0]}: ` : ''}${t.last_text || (t.status === 'Waiting on employee' ? 'a question for you' : 'a reply')}`
-      : st === 'seen'
-        ? `${t.seen_by ? `by ${t.seen_by.split(' ')[0]} · ` : ''}being checked`
-        : ai
-          ? 'Survey Center sees it'
-          : 'not seen yet';
-  const rest = [team && !look.label.includes(rep1) ? rep1 : '', say, st === 'you' ? '' : dated].filter(Boolean).join(' · ');
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`${TYPES[ty].label}: ${t.subject}. ${look.label}${rest ? `, ${rest}` : ''}. Open the chat`}
-      className={cx('flex w-full items-center gap-2.5 py-2 text-left outline-none transition-colors hover:bg-sunken focus-visible:bg-sunken active:bg-sunken', pad)}
-    >
-      <span className="relative block size-9 shrink-0">
-        <span className="block size-full overflow-hidden rounded-lg bg-sunken ring-1 ring-line">
-          {src ? <img src={src} alt="" className="size-full object-cover" /> : <Icon name={TYPES[ty].icon} size="var(--fs-14, 14px)" className="absolute inset-0 m-auto text-ds-secondary" />}
-        </span>
-        {src ? (
-          <span title={TYPES[ty].label} className="absolute -bottom-1 -right-1 grid size-[18px] place-items-center rounded-full bg-surface text-heading shadow-sm ring-1 ring-line">
-            <Icon name={TYPES[ty].icon} size="9px" />
-          </span>
-        ) : null}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cx('min-w-0 flex-1 truncate text-13 leading-[18px] text-heading', t.unread || st === 'you' ? 'font-bold' : 'font-semibold')}>{t.subject}</span>
-          {t.unread ? <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand-fill px-1 text-[10px] font-bold text-on-brand tabular-nums">{t.unread}</span> : null}
-          <span className="shrink-0 text-[10.5px] tabular-nums text-ds-muted">{when(t.last_at)}</span>
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4">
-          <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px font-semibold', look.cls)}>
-            <Icon name={look.icon} size="9px" />
-            {look.label}
-          </span>
-          <span className={cx('min-w-0 truncate', st === 'you' ? 'font-medium text-danger-text' : r?.no ? 'text-danger-text' : 'text-ds-secondary')}>{rest}</span>
-        </span>
-      </span>
-      <Icon name="chevron-right" size="var(--fs-10, 10px)" className="shrink-0 text-ds-muted" />
-    </button>
-  );
-}
-
 /* ---------------------------------------------------------------- the sheet */
 
-export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitle = '', start = null, preset = null, onReported = null, only = '', people = null, own = true }) {
+/* onPhoto(t): the way to a new photo, for one that was not uploaded (null: there is none here) */
+export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitle = '', start = null, preset = null, onReported = null, only = '', people = null, own = true, onPhoto = null }) {
   /* null: your issues · 'new': the report form · else the issue's chat */
   const [view, setView] = useState(null);
   const [listed, setListed] = useState(false);
@@ -443,6 +319,8 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
   }, [open, start]);
   const { data, loading, error, reload } = useTickets(api, { campaign, enabled: open });
   const items = only === 'manager' ? teamSide(data?.items, people) : only ? mineOnly(data?.items, data?.me) : data?.items || [];
+  const rep = only !== 'manager';
+  const tabs = useIssueTabs(items, rep);
   const toList = () => {
     setListed(true);
     setView(null);
@@ -481,21 +359,13 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
             onOpen={(n) => setView(n)}
           />
         ) : view ? (
-          <TicketChat api={api} name={view} seed={items.find((t) => t.name === view)} onBack={toList} />
+          <TicketChat api={api} name={view} seed={items.find((t) => t.name === view)} onBack={toList} onPhoto={onPhoto} />
         ) : (
           <>
             <Sheet.Header>
-              <div className="flex min-w-0 flex-col">
-                <Sheet.Title>{only === 'manager' ? (own ? "Your team's issues" : 'Issues') : 'Your issues'}</Sheet.Title>
-                <p className="m-0 truncate text-12 text-ds-muted">
-                  {campaignTitle || 'Your surveys'}
-                  {items.length
-                    ? (() => {
-                        const c = countStages(items);
-                        return ` · ${[c.you ? (only === 'manager' ? `${c.you} new` : `${c.you} need${c.you === 1 ? 's' : ''} you`) : '', c.open ? `${c.open} open` : '', c.done ? `${c.done} resolved` : ''].filter(Boolean).join(' · ')}`;
-                      })()
-                    : ''}
-                </p>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                <Sheet.Title>{rep ? 'Your issues' : own ? "Your team's issues" : 'Issues'}</Sheet.Title>
+                {items.length ? tabs.chips : null}
               </div>
               <Sheet.Close />
             </Sheet.Header>
@@ -509,8 +379,8 @@ export function HelpSheet({ open, onOpenChange, api, campaign = '', campaignTitl
               ) : error && !data ? (
                 <p className="m-0 rounded-xl bg-danger-wash p-3 text-13 text-danger-text">{error}</p>
               ) : items.length ? (
-                <div className="-mx-4 -mt-1">
-                  <IssueList api={api} items={items} onOpen={(t) => setView(t.name)} first={8} more={8} pad="px-4" team={only === 'manager'} />
+                <div className="overflow-hidden rounded-2xl border border-line">
+                  <IssueRows key={tabs.which} l={tabs.shown} rep={rep} onPick={(t) => setView(t.name)} />
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
@@ -1183,20 +1053,20 @@ function Thumb({ api, ticket, url, label, onZoom, big = false }) {
   );
 }
 
-/* a photo of the issue; its name stands under it, nothing on it. A tap makes it as large as it can be */
-function CasePhoto({ api, ticket, x, onZoom, small = false }) {
+/* a photo of the issue; its name stands under it, nothing on it (bare: the only one, no name). A tap makes it as large as it can be */
+function CasePhoto({ api, ticket, x, onZoom, bare = false }) {
   const src = useTicketPhoto(api, ticket, x.photo);
   return (
-    <button type="button" onClick={() => src && onZoom(src)} title="Make it larger" aria-label={`${x.label || 'Photo'}: open the photo`} className={cx('group flex min-w-0 cursor-zoom-in touch-manipulation flex-col gap-1 text-left outline-none', small && 'shrink-0')}>
-      <span className={cx('relative block w-full overflow-hidden rounded-xl bg-surface ring-1 ring-black/10 transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-brand-fill', small ? 'h-14 !w-[60px]' : 'h-[clamp(76px,14dvh,116px)]')}>
+    <button type="button" onClick={() => src && onZoom(src)} title="Make it larger" aria-label={`${x.label || 'Photo'}: open the photo`} className={cx('group flex min-w-0 cursor-zoom-in touch-manipulation flex-col gap-1 text-left outline-none')}>
+      <span className={cx('relative block w-full overflow-hidden rounded-xl bg-surface ring-1 ring-black/10 transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-brand-fill', bare ? 'h-[clamp(96px,20dvh,168px)]' : 'h-[clamp(76px,14dvh,116px)]')}>
         {src ? <img src={src} alt="" className="absolute inset-0 size-full object-cover object-[50%_12%]" /> : <PhotoFill src={src} />}
-        {small && src ? (
-          <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-white/95 text-[#0b1220]">
-            <Icon name="search-plus" size="10px" />
+        {bare && src ? (
+          <span aria-hidden="true" className="absolute bottom-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-white/90 text-[#0b1220] shadow-sm">
+            <Icon name="search-plus" size="12px" />
           </span>
         ) : null}
       </span>
-      {small ? null : (
+      {bare ? null : (
         <span className={cx('flex px-0.5 text-12 leading-4 text-heading', x.pick ? 'flex-col' : 'items-center justify-between gap-1.5')}>
           <span className="truncate font-medium">{x.label}</span>
           {x.pick ? <span className="font-semibold" style={{ color: x.pick === 'reject' ? TONES.red.ink : TONES.green.ink }}>{x.pick === 'reject' ? 'Not uploaded' : x.pick === 'send' ? 'Uploaded' : 'Allowed'}</span> : src ? <Icon name="search-plus" size="11px" className="shrink-0 text-ds-secondary" /> : null}
@@ -1227,126 +1097,234 @@ export const photosOf = (t) => {
 };
 /* what was written. A row of the list has only how many (the ERP's `messages` is a number there); they come with the issue itself */
 export const msgsOf = (t) => (Array.isArray(t?.messages) ? t.messages : []);
-/* the question that waits for the rep: it stands on the card, so the line below only says who asked and when */
-const askOf = (t) => {
-  if (t.status !== 'Waiting on employee') return null;
-  const m = msgsOf(t).filter((x) => x.kind !== 'event').at(-1);
-  return m ? (m.role !== 'rep' && m.text ? m : null) : t.last_text ? { text: t.last_text } : null;
+/* what it is about, in a few words */
+const typeOf = (t) => (issueType(t) === 'other' ? t.flag || (t.claim?.flags || [])[0] || (t.kind === 'Other' ? '' : t.kind) || '' : TYPES[issueType(t)].label);
+/* what is left for the rep to do once it is answered (a new photo: the button says it) */
+const nextOf = (t) => {
+  if (t.role !== 'rep' || !isDone(t)) return '';
+  const r = doneReason(t);
+  return r.head === 'Allowed' ? 'You can send it now' : r.no && (t.claim_type || t.claim?.type) === 'notfound' ? 'Send it anyway, or take a new photo' : '';
 };
-/* under the word: the question that waits; else why (or what was found), and to the rep what is left to do (a new photo: the button says it) */
-export function sayOf(t) {
-  const done = isDone(t);
-  const of = photosOf(t).find((x) => x.of)?.of;
-  const type = issueType(t) === 'other' ? t.flag || (t.claim?.flags || [])[0] || (t.kind === 'Other' ? '' : t.kind) : TYPES[issueType(t)].label;
-  const r = done ? doneReason(t) : null;
-  const ask = askOf(t);
-  const next = !r || t.role !== 'rep' || (r.head === 'Uploaded for you' && t.outcome?.no) ? '' : r.head === 'Uploaded for you' ? 'Nothing more to do' : r.head === 'Allowed' ? 'You can send it now' : r.no && (t.claim_type || t.claim?.type) === 'notfound' ? 'Send it anyway, or take a new photo' : '';
-  const say = [done ? reasonOf(t) || type : type, !done && of?.other && of.survey_title ? `Already sent in ${of.survey_title}` : '', next].filter(Boolean);
-  return { ask: ask ? `“${ask.text}”` : '', say: say.join('. ') + (say.length > 1 ? '.' : '') };
-}
-function AnswerCard({ api, t, onZoom }) {
-  const look = lookOf(t);
-  const photos = photosOf(t);
-  const { ask, say } = sayOf(t);
-  return (
-    <section aria-label={look.word} className="flex flex-col gap-3 rounded-2xl p-3" style={{ background: `color-mix(in srgb, ${look.tone.bg} 55%, #fff)` }}>
-      <div className="flex min-h-14 items-center gap-3">
-        <Mark look={look} solid />
-        <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <b className="text-[17px] font-bold leading-6" style={{ color: look.tone.ink }}>
-            {look.word === 'Sent' ? 'Sent to Survey Center' : look.word}
-          </b>
-          {ask || say ? <span className="text-13 leading-[18px] text-heading [overflow-wrap:anywhere]">{ask || say}</span> : null}
-        </div>
-        {photos.length === 1 ? <CasePhoto small api={api} ticket={t.name} x={photos[0]} onZoom={onZoom} /> : null}
-      </div>
-      {photos.length > 1 ? (
-        <div className={cx('grid gap-2.5', photos.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
-          {photos.map((x, i) => (
-            <CasePhoto key={x.job || x.record || i} api={api} ticket={t.name} x={x} onZoom={onZoom} />
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
+/* under the doctor's name: what it is about, while it is open. (How it was answered, and why, stands in the chat) */
+export const sayOf = (t) => {
+  if (isDone(t)) return '';
+  const of = photosOf(t).find((x) => x.of?.other && x.of.survey_title)?.of;
+  return [typeOf(t), of ? `Already sent in ${of.survey_title}` : ''].filter(Boolean).join('. ');
+};
 
-/* WHAT HAPPENED, one line down, as a delivery is followed: sent, seen, what was written, closed; what is still to come in grey. The
-   messages stand where they belong in it, so nothing (a time, who saw it) is said a second time */
+/* ---------------------------------------------------------------- THE CHAT
+   17 Dec 2026 (user: "the chat is not looking good, it's complicated, it goes from down to up, general things are not like that; make the
+   chat easy and understandable, like send, reply"). A chat as everyone knows it: yours on the right, theirs on the left under their name,
+   one below the other as they were written, the newest just over the box. In the middle stands only what nobody wrote: the day, and how
+   it ended. One tick: sent, two blue ones: seen; under your last message words say so. Nothing leaves its place (the question that waits
+   for you too), nothing is said twice. Survey Center's own page draws it the same way (src/studio/issues.js) */
+export const CHAT_BG = '#edf1f7';
+const WHO = { rep: ['', '#1d4ed8'], center: ['Survey Center', '#0e7490'], manager: ['Manager', '#6d28d9'], ai: ['', '#b54708'] };
 const firstOf = (v) => String(v || '').trim().split(' ')[0];
-function feedOf(t) {
-  const rep = t.role === 'rep';
-  const ask = askOf(t);
-  const done = isDone(t);
-  const key = (v) => String(v || '').slice(0, 16);
-  const ms = msgsOf(t).filter((m) => !(m.kind === 'event' && /^(In progress$|Waiting on employee$|Sent for )/.test(String(m.text || ''))));
-  const ends = (m) => m.kind === 'event' && Boolean(m.outcome || /^(Resolved|Closed)/.test(String(m.text || '')));
-  const isAi = (m) => m.kind === 'ai' || m.role === 'ai';
+const minuteOf = (v) => String(v || '').slice(0, 16);
+const clockOf = (v) => {
+  const d = erpDate(v);
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+};
+const dayWord = (v) => {
+  const d = erpDate(v);
+  if (!d || Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const ago = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+};
+/* who asked the rep something they have not answered yet */
+const askerOf = (t) => (t.status === 'Waiting on employee' ? firstOf(msgsOf(t).filter((m) => m.kind !== 'event' && m.role !== 'rep').at(-1)?.name || t.last_by) : '');
+
+/* the messages as they stand in the chat. A side is who speaks for whom, not who is signed in: someone of Survey Center who reports a
+   photo of their own is the rep there and Survey Center here */
+function chatOf(t) {
+  const all = msgsOf(t);
+  const first = all.findIndex((m) => m.kind !== 'event');
+  const ownReport = Boolean(t.employee_name) && t.raised_by_name === t.employee_name;
   const out = [];
-  const first = ms[0] && ms[0].kind !== 'event' ? ms[0] : null;
-  /* (whose it is stands under the doctor; one Survey Center opened for a rep says who wrote) */
-  const own = !first || first.role === 'rep' || (Boolean(t.me_user) && first.by === t.me_user);
-  out.push({ k: 'sent', at: t.created, m: first, mine: own && (rep || Boolean(first && t.me_user && first.by === t.me_user)), by: first?.name, label: first && isAi(first) ? 'Stopped by the AI' : own ? 'Sent' : first.name || 'Survey Center' });
-  (first ? ms.slice(1) : ms).forEach((m) => {
-    if (ends(m)) {
-      const last = out[out.length - 1];
-      if (last.end) return; /* resolved, then closed: one step */
-      const o = m.outcome || {};
-      out.push({ k: m.id, end: true, at: m.at, bad: Boolean((o.no || o.reject) && !(o.sent || o.ok || o.accept)), label: `Closed${m.name ? ` by ${firstOf(m.name)}` : ''}` });
-    } else if (m.kind === 'event') out.push({ k: m.id, at: m.at, label: m.text === 'Reopened' ? `Reopened${m.name ? ` by ${firstOf(m.name)}` : ''}` : [firstOf(m.name), m.text].filter(Boolean).join(': ') });
-    else {
-      const mine = Boolean(t.me_user) && m.by === t.me_user;
-      out.push({ k: m.id, at: m.at, m, mine, by: m.name, asked: m === ask, label: isAi(m) ? 'The AI' : mine ? 'You' : m === ask ? `${m.name || 'Survey Center'} asked` : m.name || 'Survey Center' });
+  let end = null;
+  all.forEach((m, i) => {
+    const text = String(m.text || '');
+    if (m.kind === 'event') {
+      if (m.outcome || /^(Resolved|Closed)/.test(text)) {
+        if (!end) out.push((end = { k: `e${m.id}`, type: 'end', at: m.at, by: firstOf(m.name), o: m.outcome || {} })); /* (resolved, then closed: once) */
+      } else if (text === 'Reopened') {
+        end = null;
+        out.push({ k: `e${m.id}`, type: 'note', at: m.at, text: `${firstOf(m.name) || 'Survey Center'} opened it again` });
+      } else if (!/^(In progress$|Waiting on employee$|Sent for )/.test(text)) out.push({ k: `e${m.id}`, type: 'note', at: m.at, text: [firstOf(m.name), text].filter(Boolean).join(': ') });
+      return;
     }
+    end = null;
+    const ai = m.kind === 'ai' || m.role === 'ai';
+    const role = ai ? 'ai' : i === first && m.role === 'center' && ownReport ? 'rep' : m.role;
+    const own = t.me_user ? m.by === t.me_user : m.role === t.role;
+    const mine = t.role === 'rep' ? own && role !== 'center' && role !== 'ai' : t.role === 'center' ? role === 'center' : own && !ai;
+    out.push({
+      k: `m${m.id ?? i}`,
+      type: 'msg',
+      at: m.at,
+      mine,
+      role,
+      by: m.by,
+      name: ai ? 'AI check' : m.name || (role === 'center' ? 'Survey Center' : 'Rep'),
+      text: ai ? shortAi(text) : text,
+      pics: [...(Array.isArray(m.files) ? m.files : []), ...(m.photo ? [m.photo] : [])],
+      first: i === first,
+      /* how many of them the other side has read (an older ERP: when they last looked, to the minute) */
+      seen: mine && (t.role !== 'rep' ? (t.rep_seen?.n || 0) > i : t.read_to != null ? t.read_to > i : Boolean(t.seen_at) && minuteOf(m.at) <= minuteOf(t.seen_at)),
+    });
   });
-  if (done && !out.some((x) => x.end)) out.push({ k: 'end', end: true, at: t.done_at, bad: outcomeNo(t), label: 'Closed' });
-  const seen = t.seen_at || t.seen_by;
-  if (seen) {
-    let i = 1;
-    while (i < out.length && !out[i].end && key(out[i].at) < key(t.seen_at)) i += 1;
-    /* who saw it and wrote at once: their message says it */
-    if (!(out[i]?.m && !out[i].mine && key(out[i].at) === key(t.seen_at) && firstOf(out[i].by) === firstOf(t.seen_by))) out.splice(i, 0, { k: 'seen', at: t.seen_at, label: `Seen${t.seen_by ? ` by ${t.seen_by}` : ''}` });
-  }
-  if (!done) {
-    const asks = t.status === 'Waiting on employee';
-    if (!seen && !asks && t.status !== 'In progress') out.push({ k: 'see', todo: true, label: 'Seen by Survey Center' });
-    out.push({ k: 'answer', todo: true, label: asks ? (rep ? 'Your reply' : `${firstOf(t.employee_name) || 'Their'}${t.employee_name ? '’s' : ''} reply`) : 'Answer' });
-  }
+  if (isDone(t) && !end) out.push({ k: 'end', type: 'end', at: t.done_at, by: '', o: t.outcome || {} });
+  const last = out.filter((x) => x.type === 'end').at(-1);
+  if (last && isDone(t)) last.now = true;
+  /* whose words: a colleague's on your side; on the other side everyone's, but not the rep's when they are alone there: the manager
+     reading it has their name on top */
+  const said = out.filter((x) => x.type === 'msg');
+  const many = new Set(said.filter((x) => !x.mine).map((x) => `${x.role}|${x.by}`)).size > 1;
+  said.forEach((x) => (x.named = x.mine ? Boolean(t.me_user) && x.by !== t.me_user : many || x.role !== 'rep' || t.role === 'rep'));
   return out;
 }
-export function Feed({ api, t, onZoom }) {
-  const list = feedOf(t);
+/* ✓ sent · ✓✓ seen */
+const Ticks = ({ seen }) => (
+  <svg width={seen ? 16 : 11} height="9" viewBox={seen ? '0 0 16 9' : '0 0 11 9'} fill="none" stroke={seen ? '#2563eb' : 'currentColor'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={seen ? 'Seen' : 'Sent'} className="shrink-0">
+    <path d="M1 4.9 3.9 7.8 10 1.2" />
+    {seen ? <path d="M7.3 7.1 8.3 7.8 15 1.2" /> : null}
+  </svg>
+);
+const Pill = ({ children }) => <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium leading-[14px] text-ds-secondary shadow-[0_1px_1px_rgba(16,24,40,0.06)]">{children}</span>;
+
+/* one message. The time stands in its corner, as in every chat: the end of the text leaves it room */
+function Said({ api, t, x, photos, onZoom }) {
+  const { mine, text, pics, wait } = x;
+  const [who, ink] = WHO[x.role] || WHO.center;
+  const stamp = (
+    <span className={cx('flex items-center gap-1 whitespace-nowrap text-[11px] leading-[14px] tabular-nums text-ds-secondary', text ? 'absolute bottom-1.5 right-2.5' : 'mt-1 justify-end')}>
+      {wait ? 'Sending…' : clockOf(x.at)}
+      {mine && !wait ? <Ticks seen={x.seen} /> : null}
+    </span>
+  );
   return (
-    <ol aria-label="What happened" className="m-0 flex list-none flex-col p-0">
+    <div data-said={mine ? 'me' : 'them'} className={cx('flex flex-col', mine ? 'items-end' : 'items-start')}>
+      <div className={cx('relative max-w-[86%] px-2.5 py-1.5 text-heading shadow-[0_1px_1px_rgba(16,24,40,0.08)]', mine ? 'bg-[#dbe7ff]' : 'bg-white', x.head ? (mine ? 'rounded-2xl rounded-tr-[5px]' : 'rounded-2xl rounded-tl-[5px]') : 'rounded-2xl')}>
+        {x.head && x.named ? (
+          <p className="m-0 mb-0.5 text-12 font-bold leading-4" style={{ color: ink }}>
+            {x.name}
+            {who && who !== x.name ? <span className="font-medium text-ds-secondary"> · {who}</span> : null}
+          </p>
+        ) : (
+          <span className="sr-only">{mine ? 'You: ' : `${x.name}: `}</span>
+        )}
+        {photos?.length ? <CasePhotos api={api} t={t} photos={photos} onZoom={onZoom} /> : null}
+        {pics?.length ? (
+          <span className="my-0.5 flex flex-wrap gap-1.5">
+            {pics.map((u) => (
+              <Thumb key={u} api={api} ticket={t.name} url={u} onZoom={onZoom} big />
+            ))}
+          </span>
+        ) : null}
+        {x.n ? (
+          <span className="flex items-center gap-1.5 text-14 leading-[21px]">
+            <Icon name="image" size="13px" />
+            {x.n === 1 ? 'Photo' : `${x.n} photos`}
+          </span>
+        ) : null}
+        {text ? (
+          <p className="m-0 whitespace-pre-wrap text-[15px] leading-[21px] [overflow-wrap:anywhere]">
+            {text}
+            <span aria-hidden="true" className="inline-block h-px" style={{ width: wait ? 66 : mine ? 60 : 40 }} />
+          </p>
+        ) : null}
+        {stamp}
+      </div>
+      {x.foot ? <span className="mr-1 mt-1 text-[11px] leading-[14px] text-ds-secondary">{x.foot}</span> : null}
+    </div>
+  );
+}
+/* what it is about, in the message that reported it, as a photo is sent with its words: one, or two beside each other to compare */
+function CasePhotos({ api, t, photos, onZoom }) {
+  const other = photos.find((x) => x.of?.other && x.of.survey_title)?.of;
+  return (
+    <div className={cx('mb-1.5 mt-0.5', photos.length > 1 ? 'w-[min(330px,68vw)]' : 'w-[min(200px,52vw)]')}>
+      <div className={cx('grid gap-1.5', photos.length > 2 ? 'grid-cols-3' : photos.length > 1 && 'grid-cols-2')}>
+        {photos.map((x, i) => (
+          <CasePhoto key={x.job || x.record || i} api={api} ticket={t.name} x={x} bare={photos.length < 2} onZoom={onZoom} />
+        ))}
+      </div>
+      {other ? <p className="m-0 mt-1 px-0.5 text-12 leading-4 text-ds-secondary">Already sent in {other.survey_title}</p> : null}
+    </div>
+  );
+}
+/* how it ended: the word of the list, why, and to the rep what they can do now */
+function Ended({ t, x }) {
+  const look = x.now ? lookOf(t) : { word: x.o.no && !x.o.sent && !x.o.ok ? 'Not uploaded' : x.o.sent ? 'Uploaded' : 'Closed', tone: x.o.no && !x.o.sent && !x.o.ok ? TONES.red : TONES.green, icon: x.o.no && !x.o.sent && !x.o.ok ? 'times' : 'check' };
+  const why = [x.now ? reasonOf(t) : x.o.label, x.now ? nextOf(t) : ''].filter(Boolean).join('. ');
+  return (
+    <div data-ended="" className="flex items-center gap-2.5 self-center rounded-2xl px-3 py-2 shadow-[0_1px_1px_rgba(16,24,40,0.08)]" style={{ background: look.tone.bg }}>
+      <Mark look={look} solid small />
+      <span className="flex min-w-0 flex-col">
+        <b className="text-14 font-bold leading-[18px]" style={{ color: look.tone.ink }}>{look.word}</b>
+        {why ? <span className="text-13 leading-[18px] text-heading [overflow-wrap:anywhere]">{why}</span> : null}
+        <span className="text-[11px] leading-[15px] text-ds-secondary">{[x.by, clockOf(x.at)].filter(Boolean).join(', ')}</span>
+      </span>
+    </div>
+  );
+}
+/* Always the whole chat (17 Dec 2026, user, of "3 earlier messages": "I don't need it to show something like this").
+   photos: in the first message (null: they stand elsewhere, on the swipe card) · pending: one on its way · got: the messages are here (a
+   row of the list knows only how many there are) */
+const ROOM = ['w-3/5', 'w-1/2', 'w-2/3', 'w-2/5', 'w-3/5', 'w-1/2', 'w-2/3', 'w-2/5'];
+export function Chat({ api, t, got = true, photos = null, pending = null, onZoom }) {
+  const all = chatOf(t);
+  const list = pending ? [...all, { k: 'now', type: 'msg', mine: true, wait: true, at: null, ...pending }] : all;
+  /* said in words only under the last one, when it is yours */
+  const last = list.at(-1);
+  if (last?.mine && !last.wait) {
+    const [at, by] = t.role === 'rep' ? [t.seen_at, firstOf(t.seen_by) || 'Survey Center'] : [t.rep_seen?.at, firstOf(t.employee_name)];
+    last.foot = last.seen ? `Seen by ${by}${at ? `, ${dayWord(at) === dayWord(last.at) ? clockOf(at) : `${dayWord(at)} ${clockOf(at)}`}` : ''}` : 'Sent, not seen yet';
+  }
+  if (!got && !all.some((x) => x.type === 'msg'))
+    return (
+      <div aria-busy="true" className="flex flex-col gap-3">
+        {ROOM.slice(0, Math.max(1, Number(t.messages) || 1)).map((w, i) => (
+          <span key={i} className={cx('h-9 animate-pulse rounded-2xl bg-white/80', w, (i % 2 === 0) === (t.role === 'rep') && 'self-end')} />
+        ))}
+      </div>
+    );
+  let day = '';
+  let was = '';
+  return (
+    <div role="log" aria-label="Messages" className="flex flex-col">
       {list.map((x, i) => {
-        const after = list[i + 1];
-        const ai = x.m && (x.m.kind === 'ai' || x.m.role === 'ai');
-        const text = x.m ? (ai ? shortAi(x.m.text) : x.asked ? '' : x.m.text) : '';
-        const pics = x.m ? [...(Array.isArray(x.m.files) ? x.m.files : []), ...(x.m.photo ? [x.m.photo] : [])] : [];
+        const d = x.at ? dayWord(x.at) : '';
+        const fresh = Boolean(d) && d !== day; /* a new day */
+        if (d) day = d;
+        /* one after the other from the same person: one name, close together */
+        const who = x.type !== 'msg' ? '' : x.mine ? `me|${x.wait ? t.me_user : x.by}` : `${x.role}|${x.by}`;
+        const head = fresh || !who || who !== was;
+        was = who;
         return (
-          <li key={x.k} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-3">
-            <span aria-hidden="true" className="flex flex-col items-center">
-              <i className={cx('mt-[5px] size-2.5 shrink-0 rounded-full', x.todo && 'border-2 border-line-strong bg-surface')} style={x.todo ? undefined : { background: x.bad ? TONES.red.fill : TONES.green.fill }} />
-              {after ? <i className={cx('-mb-[3px] mt-[2px] w-0.5 flex-1 rounded-full', after.todo && 'bg-line')} style={after.todo ? undefined : { background: 'color-mix(in srgb, #16a34a 35%, #fff)' }} /> : null}
-            </span>
-            <div className={cx('flex min-w-0 flex-col items-start gap-1.5', after ? (text || pics.length ? 'pb-4' : 'pb-3') : '')}>
-              <span className="flex w-full items-baseline justify-between gap-3 leading-5">
-                <span className={cx('min-w-0 text-13', x.todo ? 'text-ds-secondary' : 'font-semibold text-heading')}>{x.label}</span>
-                {x.at ? <span className="shrink-0 text-12 tabular-nums text-ds-secondary">{stampOf(x.at)}</span> : null}
+          <div key={x.k} className={cx('flex flex-col', i && (head ? 'mt-3' : 'mt-1'))}>
+            {fresh ? (
+              <span className="mb-2 self-center">
+                <Pill>{d}</Pill>
               </span>
-              {pics.length ? (
-                <span className="flex flex-wrap gap-1.5">
-                  {pics.map((u) => (
-                    <Thumb key={u} api={api} ticket={t.name} url={u} onZoom={onZoom} big />
-                  ))}
-                </span>
-              ) : null}
-              {text ? <span className={cx('max-w-full whitespace-pre-wrap rounded-xl px-3 py-2 text-14 leading-5 text-heading [overflow-wrap:anywhere]', x.mine && !ai ? 'bg-brand-tint' : 'bg-sunken')}>{text}</span> : null}
-            </div>
-          </li>
+            ) : null}
+            {x.type === 'msg' ? (
+              <Said api={api} t={t} x={{ ...x, head }} photos={x.first ? photos : null} onZoom={onZoom} />
+            ) : x.type === 'end' ? (
+              <Ended t={t} x={x} />
+            ) : (
+              <span className="self-center text-center">
+                <Pill>
+                  {x.text} · {clockOf(x.at)}
+                </Pill>
+              </span>
+            )}
+          </div>
         );
       })}
-    </ol>
+    </div>
   );
 }
 /* a photo as large as it can be */
@@ -1374,73 +1352,87 @@ function Zoom({ src, onClose }) {
   return createPortal(<BigPhoto src={src} onClose={onClose} className="fixed inset-0 z-[2000]" />, document.body);
 }
 
-/* what this person can do with it: write, take a new photo (closed, not uploaded), reopen. slim: on the swipe card's bar (the quick words
-   from the first tap in the box) · onWrite: the box is tapped */
-export const canDo = (t, can, onPhoto) => Boolean(can.reply || can.reopen || (onPhoto && t.role === 'rep' && isDone(t) && outcomeNo(t) && t.photo));
-export function Actions({ api, t, can, busy, err, act, onPhoto = null, choose = false, onChoose, slim = false, onWrite }) {
+/* WHAT THIS PERSON CAN DO: write (the box, a photo, and Send: a round blue button that is always there), take a new photo (closed, not
+   uploaded), resolve it (a manager: a small button over the box; of a duplicate, is it one or not), reopen. slim: on the swipe card's bar
+   (the quick words and Resolve from the first tap in the box) · onWrite: the box is tapped */
+export const canDo = (t, can, onPhoto) => Boolean(can.reply || can.resolve || can.reopen || (onPhoto && t.role === 'rep' && isDone(t) && outcomeNo(t) && t.photo));
+export function Actions({ api, t, can, busy, err, act, onPhoto = null, slim = false, onWrite }) {
+  const [choose, setChoose] = useState(false);
   const [text, setText] = useState('');
   const [writing, setWriting] = useState(false);
   const box = useGrow(text);
   const att = useAttach(api);
   const rep = t.role === 'rep';
+  const asker = rep ? askerOf(t) : '';
   const write = () => {
     setWriting(true);
     onWrite?.();
   };
+  const finish = async (resolution) => (await act({ action: 'status', status: 'Resolved', resolution })) && setChoose(false);
   const retake = !can.reply && canDo(t, {}, onPhoto);
+  const empty = !text.trim() && !att.urls.length;
   const send = async () => {
     const v = text.trim();
-    if ((!v && !att.urls.length) || att.busy || busy) return;
-    if (await act({ action: 'reply', text: v, files: JSON.stringify(att.urls) })) {
-      setText('');
-      att.clear();
-    }
+    if (empty || att.busy || busy) return;
+    setText(''); /* out of the box at once, as in every chat; back in it if it did not go through */
+    if (await act({ action: 'reply', text: v, files: JSON.stringify(att.urls) })) att.clear();
+    else setText((now) => [v, now].filter(Boolean).join('\n'));
   };
   return (
     <div className="flex flex-col gap-2">
-      {choose ? (
-        <div className="flex items-center gap-2">
-          <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Confirmed duplicate' })} className="h-10 flex-1 rounded-xl bg-success-wash text-13 font-semibold text-success">
-            It’s a duplicate
+      {can.resolve && (!slim || writing) ? (
+        choose ? (
+          <div className="flex items-center gap-1.5">
+            <button type="button" disabled={busy} onClick={() => finish('Confirmed duplicate')} className="h-9 flex-1 rounded-full bg-surface text-13 font-semibold text-danger-text outline-none ring-1 ring-line transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
+              It’s a duplicate
+            </button>
+            <button type="button" disabled={busy} onClick={() => finish('Not a duplicate')} className="h-9 flex-1 rounded-full bg-surface text-13 font-semibold text-approved-text outline-none ring-1 ring-line transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
+              Not a duplicate
+            </button>
+            <button type="button" onClick={() => setChoose(false)} aria-label="Cancel" className="relative grid size-9 shrink-0 place-items-center rounded-full text-ds-secondary outline-none before:absolute before:-inset-1 hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
+              <Icon name="times" size="12px" />
+            </button>
+          </div>
+        ) : (
+          <button type="button" disabled={busy} onClick={() => (t.kind === 'Duplicate photo' ? setChoose(true) : finish('Resolved'))} className="relative inline-flex h-8 items-center gap-1.5 self-start rounded-full bg-surface px-3 text-13 font-semibold text-approved-text outline-none ring-1 ring-line transition-colors before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
+            <Icon name="check" size="11px" />
+            Resolve
           </button>
-          <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Resolved', resolution: 'Not a duplicate' })} className="h-10 flex-1 rounded-xl bg-sunken text-13 font-semibold text-heading">
-            Not a duplicate
-          </button>
-          <button type="button" onClick={() => onChoose(false)} aria-label="Cancel" className="grid size-10 place-items-center rounded-xl text-ds-muted">
-            <Icon name="times" />
-          </button>
-        </div>
-      ) : can.reply ? (
+        )
+      ) : null}
+      {can.reply ? (
         <>
           {att.list.length ? <AttachTiles att={att} small /> : null}
-          {rep && (!slim || writing) ? <TagRow tags={chatTags(t)} text={text} onText={setText} label="Tap to add" /> : null}
-          <div className="flex items-end gap-0.5 rounded-[24px] bg-sunken p-0.5 ring-1 ring-line transition-shadow focus-within:ring-brand-fill">
-            <label
-              title="Add a photo"
-              className={cx('grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ds-secondary transition-colors hover:text-heading focus-within:ring-2 focus-within:ring-brand-fill', att.full && 'pointer-events-none opacity-40')}
-            >
-              <Icon name="camera" size="var(--fs-18, 18px)" />
-              <PhotoInput att={att} label="Add a photo" />
-            </label>
-            <textarea
-              ref={box}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              onFocus={write}
-              onClick={write}
-              rows={1}
-              aria-label="Write a message"
-              placeholder="Message…"
-              className="min-h-[44px] flex-1 resize-none overflow-hidden border-0 bg-transparent px-1 py-2.5 text-16 leading-6 text-heading outline-none placeholder:text-ds-muted"
-            />
-            <button type="button" onClick={send} disabled={(!text.trim() && !att.urls.length) || busy || att.busy} aria-label="Send" className="m-0.5 grid size-10 shrink-0 place-items-center rounded-full bg-brand-fill text-on-brand transition-transform active:scale-95 disabled:bg-transparent disabled:text-ds-muted">
-              <Icon name="send" />
+          {rep && (slim ? writing : asker || writing) ? <TagRow tags={chatTags(t)} text={text} onText={setText} label="Tap to add" /> : null}
+          <div className="flex items-end gap-2">
+            <div className="flex min-w-0 flex-1 items-end rounded-[23px] bg-surface ring-1 ring-line transition-shadow focus-within:ring-2 focus-within:ring-brand-fill">
+              <textarea
+                ref={box}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                onFocus={write}
+                onClick={write}
+                rows={1}
+                aria-label="Write a message"
+                placeholder={asker ? `Reply to ${asker}…` : `Message ${rep ? 'Survey Center' : firstOf(t.employee_name) || 'the rep'}…`}
+                className="min-h-[44px] min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2.5 pl-4 pr-1 text-16 leading-6 text-heading outline-none placeholder:text-ds-muted"
+              />
+              <label
+                title="Add a photo"
+                className={cx('grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ds-secondary transition-colors hover:text-heading focus-within:ring-2 focus-within:ring-brand-fill', att.full && 'pointer-events-none opacity-40')}
+              >
+                <Icon name="camera" size="var(--fs-18, 18px)" />
+                <PhotoInput att={att} label="Add a photo" />
+              </label>
+            </div>
+            <button type="button" onClick={send} disabled={empty || busy || att.busy} aria-label="Send" title="Send" className="grid size-11 shrink-0 touch-manipulation place-items-center rounded-full bg-brand-fill text-on-brand outline-none transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-fill focus-visible:ring-offset-2 active:scale-95 disabled:opacity-40 motion-reduce:transition-none">
+              <Icon name="send" size="17px" />
             </button>
           </div>
         </>
@@ -1453,7 +1445,7 @@ export function Actions({ api, t, can, busy, err, act, onPhoto = null, choose = 
             </button>
           ) : null}
           {can.reopen ? (
-            <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Open' })} className="h-9 rounded-full bg-sunken px-3.5 text-12 font-semibold text-heading outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
+            <button type="button" disabled={busy} onClick={() => act({ action: 'status', status: 'Open' })} className="h-11 rounded-full bg-sunken px-5 text-14 font-semibold text-heading outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
               Reopen
             </button>
           ) : null}
@@ -1467,18 +1459,44 @@ export function Actions({ api, t, can, busy, err, act, onPhoto = null, choose = 
     </div>
   );
 }
+/* a message on its way stands in the chat at once (pending), until the ERP has it */
+export function useAct(api, name, keep) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [pending, setPending] = useState(null);
+  const act = async (body) => {
+    setBusy(true);
+    setErr('');
+    if (body.action === 'reply') setPending({ text: body.text, n: JSON.parse(body.files || '[]').length });
+    try {
+      keep(await api.ticketDo({ ticket: name, ...body }));
+      return true;
+    } catch (e) {
+      setErr(e?.message || 'That did not go through. Try again.');
+      return false;
+    } finally {
+      setPending(null);
+      setBusy(false);
+    }
+  };
+  return { act, busy, err, setErr, pending };
+}
+export const scrollerOf = (el) => {
+  let a = el?.parentElement;
+  while (a && !/auto|scroll/.test(window.getComputedStyle(a).overflowY)) a = a.parentElement;
+  return a || null;
+};
 
 /* on a phone nothing is drawn for scrolling; a short window on a computer has a thin bar, not the thick one */
 export const QUIET = '[scrollbar-color:var(--color-line-strong)_transparent] ![scrollbar-width:thin] max-md:![scrollbar-width:none] max-md:[&::-webkit-scrollbar]:!hidden';
-/* seed: what the list already knows, shown at once */
-export function TicketChat({ api, name, seed = null, onBack }) {
+/* THE ISSUE AS A CHAT, in the sheet: the doctor and where it stands on top, the messages under it, the box at the foot. It opens at its
+   newest message. seed: what the list already knows, shown at once */
+export function TicketChat({ api, name, seed = null, onBack, onPhoto = null }) {
   const [got, setT] = useState(null);
   const t = got || seed;
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [choose, setChoose] = useState(false); /* a duplicate: is it one or not */
   const [zoom, setZoom] = useState(null);
   const endRef = useRef(null);
+  const { act, busy, err, setErr, pending } = useAct(api, name, setT);
   const load = useCallback(async () => {
     try {
       setT(await (api.ticketGet ? api.ticketGet(name) : api.tickets({ action: 'get', ticket: name })));
@@ -1486,41 +1504,26 @@ export function TicketChat({ api, name, seed = null, onBack }) {
     } catch (e) {
       setErr(e?.message || 'Could not open this issue.');
     }
-  }, [api, name]);
+  }, [api, name, setErr]);
   useEffect(() => {
     load();
     const id = setInterval(load, 6000);
     return () => clearInterval(id);
   }, [load]);
-  const count = msgsOf(got).length;
-  /* it opens at its top, with the photo; a message that comes or goes out while it is open is brought into view */
-  const had = useRef(0);
+  const going = Boolean(pending);
+  const count = msgsOf(got).length + (going ? 1 : 0);
   useEffect(() => {
-    if (had.current && count > had.current) endRef.current?.scrollIntoView({ block: 'end' });
-    had.current = count;
-  }, [count]);
+    const sc = count ? scrollerOf(endRef.current) : null;
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }, [count, going]);
 
-  const act = async (body) => {
-    setBusy(true);
-    setErr('');
-    try {
-      setT(await api.ticketDo({ ticket: name, ...body }));
-      setChoose(false);
-      return true;
-    } catch (e) {
-      setErr(e?.message || 'That did not go through. Try again.');
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const resolve = () => (t?.kind === 'Duplicate photo' ? setChoose(true) : act({ action: 'status', status: 'Resolved', resolution: 'Resolved' }));
   const can = got?.can || {};
   const rep = t?.role === 'rep';
+  const look = t ? lookOf(t) : null;
   const shut = useCallback(() => setZoom(null), []);
   return (
     <>
-      <div className="ds-sheet__head !flex !items-center !gap-1 !border-b-0 !px-3 !pb-2 !pt-2">
+      <div className="ds-sheet__head !flex !items-center !gap-1 !px-3 !pb-2.5 !pt-2">
         {onBack ? (
           <button type="button" onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-full text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-fill">
             <Icon name="chevron-left" size="15px" />
@@ -1528,41 +1531,25 @@ export function TicketChat({ api, name, seed = null, onBack }) {
         ) : null}
         <div className={cx('flex min-w-0 flex-1 flex-col', !onBack && 'pl-1')}>
           <Sheet.Title className="!text-[17px] !font-bold !leading-6 [overflow-wrap:anywhere]" style={{ fontFamily: 'inherit' }}>
-            {t ? t.subject || t.doctor_name : 'Issue'}
+            {t ? t.doctor_name || t.subject : 'Issue'}
           </Sheet.Title>
-          {t && !rep && t.employee_name ? <span className="truncate text-13 leading-[18px] text-ds-secondary">{t.employee_name}</span> : null}
+          {t ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-13 leading-[18px]">
+              <i aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: look.tone.fill }} />
+              <b className="shrink-0 font-semibold" style={{ color: look.tone.ink }}>{look.word}</b>
+              <span className="min-w-0 truncate text-ds-secondary">{rep ? (isDone(t) ? '' : typeOf(t)) : t.employee_name}</span>
+            </span>
+          ) : null}
         </div>
-        {can.resolve && !choose ? (
-          <button type="button" disabled={busy} onClick={resolve} className="mr-1 h-9 shrink-0 rounded-full bg-success-wash px-3.5 text-12 font-semibold text-success outline-none focus-visible:ring-2 focus-visible:ring-brand-fill">
-            Resolve
-          </button>
-        ) : null}
-        <Sheet.Close className="!m-1 !size-8 bg-sunken !text-[12px] relative before:absolute before:-inset-1.5" />
+        <Sheet.Close className="relative !m-1 !size-8 bg-sunken !text-[12px] before:absolute before:-inset-1.5" />
       </div>
-      <Sheet.Body className={cx('!pt-1', QUIET)}>
-        {!t ? (
-          err ? (
-            <p className="m-0 rounded-xl bg-danger-wash p-3 text-13 text-danger-text">{err}</p>
-          ) : (
-            <div className="flex flex-col gap-3" aria-busy="true">
-              <span className="h-20 animate-pulse rounded-2xl bg-sunken" />
-              <span className="h-5 w-1/2 animate-pulse rounded-full bg-sunken" />
-              <span className="h-5 w-2/3 animate-pulse rounded-full bg-sunken" />
-            </div>
-          )
-        ) : (
-          <div className="flex flex-col gap-3.5 pb-1">
-            <AnswerCard api={api} t={t} onZoom={setZoom} />
-            <div className="px-1">
-              <Feed api={api} t={t} onZoom={setZoom} />
-            </div>
-            <span ref={endRef} className="-mt-3.5" />
-          </div>
-        )}
+      <Sheet.Body className={cx('min-h-[220px] !px-3 !py-3', QUIET)} style={{ background: CHAT_BG }}>
+        {t ? <Chat api={api} t={t} got={Boolean(got)} photos={photosOf(t)} pending={pending} onZoom={setZoom} /> : err ? <p className="m-0 rounded-xl bg-danger-wash p-3 text-13 text-danger-text">{err}</p> : <Chat api={api} t={{}} got={false} />}
+        <span ref={endRef} />
       </Sheet.Body>
-      {t && (choose || canDo(t, can) || err) ? (
-        <Sheet.Footer className="relative z-[1] !border-t-0 !bg-transparent !pt-1">{/* (the sheet is white already: over a white of its own Chrome drew a stray line above the button) */}
-          <Actions api={api} t={t} can={can} busy={busy} err={err} act={act} choose={choose} onChoose={setChoose} />
+      {t && (canDo(t, can, onPhoto) || err) ? (
+        <Sheet.Footer className="!px-3 !pt-2.5">
+          <Actions api={api} t={t} can={can} busy={busy} err={err} act={act} onPhoto={onPhoto ? () => onPhoto(t) : null} />
         </Sheet.Footer>
       ) : null}
       {zoom ? <Zoom src={zoom} onClose={shut} /> : null}

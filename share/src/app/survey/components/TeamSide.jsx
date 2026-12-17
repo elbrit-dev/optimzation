@@ -4,9 +4,9 @@
  * make it into one, the dropdown clean and compact"):
  *
  *     TeamTop    the side list's button, "By team ⌄", the path (every step in full)
- *     TeamSide   Primary's side list: "All" of where you are with how many are inside, then only those, by name and nothing else (user: "don't have
- *                the 37/40 in the sidebar"); a rep in the colour of the three at the foot. At the foot, always: Completed / In progress / Not submitted, with how many,
- *                as a standing switch: a tap shows those names on the page, where you are; the figures on top stay
+ *     TeamSide   Primary's side list: "All" of where you are with how many are inside, then only who is directly inside it: a team its
+ *                RBM, the RBM their ABMs, an ABM their BEs (user: "I need only the RBM there"). Names and nothing else (user: "don't have the 37/40 in the
+ *                sidebar"); a rep in the colour of how far they are (the filters over the list say the same colours)
  *
  * View only. */
 
@@ -14,8 +14,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Icon, Popover, cx } from "@/design-system";
 import { initialsOf } from "@/app/approval-layout/components/look";
 import C from "./TeamColours.module.css";
-import { PILL } from "./TeamStat";
-import { STATUSES, spoken } from "./teamDrill";
+import { spoken } from "./teamDrill";
 
 /* ---- a name as a round mark: a rep in the colour of their status, all others plain ---- */
 const TINT = {
@@ -37,36 +36,7 @@ const ITEM = "flex w-full shrink-0 touch-manipulation items-center outline-none 
 const ON = "bg-surface shadow-[inset_-3px_0_0_var(--brand-primary)]";
 const OFF = "hover:bg-[color-mix(in_srgb,var(--border-default)_35%,transparent)]";
 const NAME = "line-clamp-3 min-w-0 font-semibold text-heading";
-/* ---- how many, on the tint of the status: the same at the foot and over its list ---- */
-export const Count = ({ v, n, tight }) => (
-  <b className={cx(PILL, "h-5 text-12", !n ? "min-w-5 text-ds-muted" : tight ? "@[230px]/slide:min-w-5 @[230px]/slide:bg-[var(--wash)] @[230px]/slide:px-1.5" : "min-w-5 bg-[var(--wash)] px-1.5")} style={n ? { "--wash": v.wash, color: v.fill } : undefined}>
-    {n}
-  </b>
-);
-
-/* ---- the three at the foot, a switch standing up: they never move, whatever scrolls over them. A tap
-   shows those names on the page, with their own line; it takes you nowhere, and the card on top stays. Nobody in one: grey ---- */
-function Foot({ d, row, on, onPick }) {
-  const list = [...STATUSES].reverse();
-  const at = list.findIndex((v) => v.id === on);
-  return (
-    <div role="group" aria-label="Reps by status" className={cx("shrink-0 border-t border-line bg-[var(--team-track)] py-1", row ? "px-1" : "px-0.5")}>
-      <div className="relative grid">
-        <i aria-hidden="true" className={cx("absolute inset-x-0 top-0 h-1/3 rounded-lg bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.14)] transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none", at < 0 && "opacity-0")} style={{ transform: `translateY(${Math.max(0, at) * 100}%)` }} />
-        {list.map((v) => {
-          const n = d.counts[v.id];
-          return (
-            <button key={v.id} type="button" data-status={v.id} aria-pressed={v.id === on} aria-disabled={n ? undefined : true} title={n ? undefined : "Nobody here"} aria-label={`${v.label}, ${n}`} onClick={() => n && onPick(v.id)} className={cx("relative flex touch-manipulation items-center rounded-lg outline-none transition-colors duration-150 focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]", row ? "h-10 justify-between gap-2 px-2.5 text-13" : "h-[43px] flex-col-reverse justify-center gap-px text-[10.5px] leading-[13px] tracking-[-0.02em]", v.id === on ? cx("text-heading", row ? "font-semibold" : "font-medium") : n ? "font-medium text-ds-secondary hover:text-heading" : "cursor-default font-medium text-ds-muted")}>
-              <span className="whitespace-nowrap">{v.label}</span>
-              <Count v={v} n={n} />
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-export function TeamSide({ d, row = false, open = true, status, onStatus }) {
+export function TeamSide({ d, row = false, open = true }) {
   const { x, all, level, step } = d;
   const listRef = useRef(null);
   const was = useRef({ level, step });
@@ -109,7 +79,6 @@ export function TeamSide({ d, row = false, open = true, status, onStatus }) {
         </section>
       ))}
       </div>
-      <Foot d={d} row={row} on={status} onPick={onStatus} />
     </nav>
   );
 }
@@ -119,7 +88,7 @@ function GroupBy({ d }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen} backName="survey-group">
-      <Popover.Trigger aria-label={`${d.mode.label}. Change the grouping`} className={cx("inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-13 font-semibold text-heading outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand", open ? "border-brand bg-brand-tint-weak" : "border-line bg-surface hover:bg-sunken")}>
+      <Popover.Trigger aria-label={`${d.mode.label}. Change the grouping`} className={cx("relative inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 before:absolute before:inset-x-0 before:-inset-y-1.5 text-13 font-semibold text-heading outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand", open ? "border-brand bg-brand-tint-weak" : "border-line bg-surface hover:bg-sunken")}>
         <Icon name={d.mode.icon} size="12px" className="text-brand-text" />
         {d.mode.label}
         <Icon name="chevron-down" size="9px" className={cx("text-ds-secondary transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} />
@@ -139,7 +108,7 @@ function GroupBy({ d }) {
                     d.setMode(m.id);
                     setOpen(false);
                   }}
-                  className={cx("flex h-9 items-center gap-2 rounded-md px-2.5 text-left text-13 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand", on ? "bg-brand-tint-weak font-semibold text-brand-text" : "font-medium text-heading hover:bg-sunken")}
+                  className={cx("flex h-10 items-center gap-2 rounded-md px-2.5 text-left text-13 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand", on ? "bg-brand-tint-weak font-semibold text-brand-text" : "font-medium text-heading hover:bg-sunken")}
                 >
                   <Icon name={m.icon} size="12px" />
                   <span className="flex-1">{m.label}</span>
@@ -171,7 +140,7 @@ export function TeamTop({ d, width = 0, open, onToggle }) {
   const label = open ? "Hide the side list" : "Show the side list";
   return (
     <div className={cx("flex min-w-0 items-center gap-x-2 py-1", tight && "flex-wrap")}>
-      <button type="button" aria-pressed={open} aria-label={label} title={label} onClick={onToggle} className={cx("-ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand", open ? "text-ds-secondary hover:bg-sunken" : "bg-brand-tint text-brand-text")}>
+      <button type="button" aria-pressed={open} aria-label={label} title={label} onClick={onToggle} className={cx("relative -ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg outline-none before:absolute before:-inset-1.5 before:right-0 transition-colors focus-visible:ring-2 focus-visible:ring-brand", open ? "text-ds-secondary hover:bg-sunken" : "bg-brand-tint text-brand-text")}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M9 4v16" />
@@ -189,7 +158,7 @@ export function TeamTop({ d, width = 0, open, onToggle }) {
                   {g.name}
                 </span>
               ) : (
-                <button type="button" onClick={() => d.up(i)} title={g.name} aria-label={g.name} className={cx("rounded-md px-1 text-left text-13 font-medium text-brand-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand", wrap ? "leading-6" : "whitespace-nowrap leading-8")}>
+                <button type="button" onClick={() => d.up(i)} title={g.name} aria-label={g.name} className={cx("relative rounded-md px-1 text-left text-13 font-medium text-brand-text outline-none before:absolute before:inset-x-0 before:-inset-y-1 hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand", wrap ? "leading-6" : "whitespace-nowrap leading-8")}>
                   {i || here < 2 || width >= 760 || !g.name.startsWith("All ") ? g.name : "All"}
                 </button>
               )}

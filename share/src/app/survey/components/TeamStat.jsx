@@ -18,7 +18,7 @@
  *     green amber red   Completed / In progress / Not submitted (amber: also what is worth a look)
  *     blue              only what is open or can be tapped
  *
- * How far the reps are is under it, by name (TeamList), and counted at the foot of the side list. */
+ * How far the people are is under it, as a tree (TeamTree). */
 
 import { Icon, ProgressRing, cx } from "@/design-system";
 import { WARN } from "../data/teamModel";
@@ -29,8 +29,9 @@ const WITHOUT = "var(--team-rest)";
 const SENT = "var(--team-progress)"; /* how far: one colour, whatever the number */
 /* every card on the page: white, round, its name, then its rows (user: "modernize": no grey strips, no lines between the figures) */
 export const CARD = "shrink-0 overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]";
-export const HEAD = "flex min-h-10 items-center gap-2 px-3.5 pt-1.5";
-export const TITLE = "m-0 text-14 font-bold leading-5 text-heading";
+/* the name of a list, over its cards: Issues, Prescriptions */
+export const HEAD = "flex flex-wrap items-center gap-x-3 gap-y-1.5 px-0.5";
+export const TITLE = "m-0 text-16 font-bold leading-6 text-heading";
 /* a count on the tint of its status, or the quantity of a prescription on green */
 export const PILL = "inline-grid shrink-0 place-items-center rounded-full font-bold tabular-nums";
 
@@ -48,23 +49,6 @@ export const Bar = ({ p, className }) => (
     <i className="block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${p ? Math.max(3, Math.min(100, p)) : 0}%`, background: SENT }} />
   </span>
 );
-
-/* two lists in one place: a sliding switch, the count of each beside its word. small: in the line of a title */
-export function Slide({ label, attr, items, at, onPick, small = false }) {
-  return (
-    <div className={small ? "shrink-0" : "@container/slide"}>
-      <div role="tablist" aria-label={label} className={cx("relative grid grid-cols-2 bg-[var(--team-track)]", small ? "w-[168px] rounded-[10px] p-0.5" : "m-1 rounded-xl p-1 @[230px]/slide:m-1.5")}>
-        <i aria-hidden="true" className={cx("absolute bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.14)] transition-transform duration-200 ease-out motion-reduce:transition-none", small ? "inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg" : "inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg")} style={{ transform: `translateX(${at * 100}%)` }} />
-        {items.map((v, i) => (
-          <button key={v.id} type="button" role="tab" {...{ [attr]: v.id }} aria-selected={i === at} aria-controls={v.controls} onClick={() => onPick(v.id)} className={cx("relative flex min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg font-semibold outline-none transition-colors duration-150 before:absolute before:inset-x-0 focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]", small ? "h-7 text-12 before:-inset-y-2" : "h-9 text-11 before:-inset-y-1 @[230px]/slide:text-13 @[270px]/slide:gap-1.5", i === at ? "text-heading" : "text-ds-secondary hover:text-heading")}>
-            <span className="whitespace-nowrap">{v.label}</span>
-            {v.count}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /* ---- the first half: sent against needed, as one sentence. A survey without a target: the reps who sent ---- */
 const B = ({ ink, children }) => <b className={cx("font-bold tabular-nums", ink || "text-heading")}>{typeof children === "number" ? children.toLocaleString("en-IN") : children}</b>;
@@ -104,31 +88,6 @@ function Figure({ n, word, dot }) {
   );
 }
 
-/* how far the people of one list are, over their names: as each of them, for all of them (user: "I need it to show the stats", and
-   the card on top must not change) */
-export function Sum({ x, s }) {
-  const [n, of] = farOf(x, s);
-  const rx = x.kind === "rx";
-  const left = Math.max(0, of - n);
-  return (
-    <div data-sum="" className="px-3 pb-2 pt-1 @[290px]/group:px-3.5">
-      <p className="m-0 flex flex-wrap items-baseline justify-between gap-x-3 text-13 leading-5 text-ds-secondary">
-        <span className="whitespace-nowrap">
-          <B>{n}</B> of <span className="tabular-nums">{of.toLocaleString("en-IN")}</span> {rx ? "sent" : "done"}
-        </span>
-        {left ? (
-          <span className="whitespace-nowrap">
-            <B>{left}</B> {x.left < 0 ? (rx ? "not sent" : "not done") : rx ? "more needed" : "to do"}
-          </span>
-        ) : rx ? (
-          <b className="whitespace-nowrap font-semibold text-approved-text">Target reached</b>
-        ) : null}
-      </p>
-      <Bar p={(n / Math.max(1, of)) * 100} className="mt-1 h-1.5" />
-    </div>
-  );
-}
-
 /* what is waiting for YOU in a survey sent to you: a line each, a tap opens the survey */
 function Waiting({ d, onSurvey }) {
   const { x, s } = d;
@@ -139,7 +98,7 @@ function Waiting({ d, onSurvey }) {
     </button>
   ));
 }
-/* everyone in the place (or the one person): the same whatever list is open under it */
+/* everyone in the place (or the one person): the same whatever is filtered or open under it */
 export function Kpis({ d, onSurvey = null }) {
   const { x, s, rep } = d;
   const { n, of, line, title, how } = factsOf(d);

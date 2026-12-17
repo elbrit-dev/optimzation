@@ -9,32 +9,31 @@
  *     ┌──────────┬────────────────────────────────────────────┐
  *     │ All ③    │ ( 6 )  Prescriptions sent                  │         the KPIs of where you are (TeamStat): what was sent against
  *     │ (AR)     │ (/70)  64 more needed   4 days left        │         the target, and the survey's own tablet, in plain phrases
- *     │ (SG)     │ CALBRIT 60K in these 6: 6 have it …        │         the side list: names only
- *     │──────────│ Not submitted (4)                          │         who has not submitted, who is in progress: the same at
- *     │ 0 done   │ In progress (3)                            │         every step, to read
- *     │ 3 going  │                                            │         the side list and the path are the only way through;
- *     │ 4 not    │                                            │         the three at its foot: whose names the page shows
- *     └──────────┴────────────────────────────────────────────┘         a person: their prescriptions, a row each
+ *     │          │ ( All 7 )( Not submitted 4 )( In progress 3)│        the side list: only who is directly inside (a team: its RBM); names only
+ *     │          │ ┌ Suresh Gopal  ABM      4 of 30  ⌄ ┐      │         the people as a tree of drop-downs, with filters (TeamTree)
+ *     │          │ └ ▬▬▬▬───────────────────────────── ┘      │
+ *     │          │ ┌ Issues   ( Open 3 ) ( Closed 4 )  ┐      │         their issues, the same tree under it (TeamIssues)
+ *     │          │ └ Suresh Gopal  ABM            3  ⌄ ┘      │
+ *     └──────────┴────────────────────────────────────────────┘         a person: their issues, and their prescriptions, a row each
  *
  * A survey sent to the person looking (a BE; 16 Dec 2026) is their own page: no side list and no path, their name with "Take photos"
- * beside it, what they sent. The issues of the survey are behind a small button beside the surveys, on every page (TeamIssues). The side list and
- * the page each scroll on their own. Every number is teamModel's. */
+ * beside it, what they sent. The side list and the page each scroll on their own. Every number is teamModel's. */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, Popover, cx } from "@/design-system";
 import L from "@/app/approval-layout/components/look.module.css";
 import { API, ROOT, SURVEYS, WARN, dueText, showTree, statsOf } from "../data/teamModel";
 import { Issues } from "./TeamIssues";
-import { Board, Uploads } from "./TeamList";
+import { Uploads } from "./TeamList";
 import C from "./TeamColours.module.css";
 import { TeamPane, TeamPeek } from "./TeamPeek";
 import { TeamSide, TeamTop } from "./TeamSide";
 import { Bar, Far, Kpis } from "./TeamStat";
+import { TeamTree } from "./TeamTree";
 import { Bubble, isDone, isMine, issueBubble, useTickets } from "./Tickets";
-import { farOf, spoken, useTeamDrill } from "./teamDrill";
+import { farOf, spoken, useTeamDrill, useWidth } from "./teamDrill";
 
 const ROW = 760; /* from here the side bar has names beside its circles */
-const TWO = 640; /* the page this wide: not submitted and in progress beside each other */
 const WIDE = 1000; /* from here what is picked stays open beside the list */
 const BAR_KEY = "survey.team.sidebar"; /* the side bar shown or hidden, kept on this device */
 
@@ -95,19 +94,6 @@ function useFillRoom(ref) {
     };
   }, [ref]);
 }
-function useWidth(ref) {
-  const [w, setW] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const fit = () => setW(el.clientWidth);
-    fit();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
-    ro?.observe(el);
-    return () => ro?.disconnect();
-  }, [ref]);
-  return w;
-}
 /* a swipe to the left hides the side bar, to the right brings it back */
 function useSwipe(open, setOpen) {
   const from = useRef(null);
@@ -137,7 +123,7 @@ function useSwipe(open, setOpen) {
 const issuesOf = (v, tickets, people = v.people) => (tickets?.items || []).filter((t) => t.campaign === v.campaign && (v.self ? isMine(t, tickets.me) : people.has(t.employee)));
 function SurveyTabs({ sid, onChange, tickets }) {
   const strip = useRef(null);
-  /* on the others only: the open one has its Issues button. Yours: what is new for you. A team's: how many are still open (Survey Center closes them, the number goes by itself) */
+  /* (your own open one: the Issues card under it says it) Yours: what is new for you. A team's: how many are still open (Survey Center closes them, the number goes by itself) */
   const bubbleOf = (v) => {
     if (v.self) return issueBubble(issuesOf(v, tickets));
     const n = issuesOf(v, tickets).filter((t) => !isDone(t)).length;
@@ -187,7 +173,7 @@ function SurveyTabs({ sid, onChange, tickets }) {
           >
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className={cx("text-14 leading-5", on ? "font-bold text-brand-text" : "font-medium text-heading")}>{v.title}</span>
-              {on ? null : <Bubble b={bubbleOf(v)} className="shrink-0" />}
+              {on && v.self ? null : <Bubble b={bubbleOf(v)} className="shrink-0" />}
             </span>
             <span className="whitespace-nowrap text-12 leading-4 text-ds-secondary">
               <b className="font-bold tabular-nums text-heading">{n}</b>
@@ -213,7 +199,7 @@ function AllSurveys({ sid, onChange }) {
   };
   return (
     <Popover.Root open={open} onOpenChange={(o) => (o ? setOpen(true) : shut())} backName="survey-menu">
-      <Popover.Trigger aria-label={`All ${SURVEYS.length} surveys`} title={`All ${SURVEYS.length} surveys`} className="mx-2 grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand">
+      <Popover.Trigger aria-label={`All ${SURVEYS.length} surveys`} title={`All ${SURVEYS.length} surveys`} className="relative mx-2 grid size-8 shrink-0 place-items-center rounded-full border border-line before:absolute before:-inset-1.5 bg-surface text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand">
         <Icon name="chevron-down" size="13px" className={cx("transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />
       </Popover.Trigger>
       <Popover.Portal>
@@ -346,51 +332,36 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   const beside = width >= WIDE && rows.length > 0;
   const at = beside ? Math.max(0, rows.findIndex((v) => v.key === picked)) : -1;
 
-  /* whose names the page shows: asked for at the foot of the side list or on the switch over the names. Kept from place to place
-     (nobody like that there: as it starts), gone with another survey. The card on top never changes with it */
-  const [ask, setAsk] = useState(null); /* { sid, id, foot } */
-  const both = width - (d.own || !barOpen ? 0 : barW) - (row ? 24 : 16) >= TWO;
-  const lists = d.board || [];
-  const main = lists.filter((v) => v.id !== "done" || lists.length === 1);
-  /* on a phone the way on from Completed is the foot: with the side list hidden, as it starts */
-  const asked = ask?.sid === sid && lists.some((v) => v.id === ask.id) && (both || barOpen || main.some((v) => v.id === ask.id)) ? ask.id : null;
-  const status = asked || (both && main.length > 1 ? null : main[0]?.id) || null;
-  /* the issues of the people in the place (or your own), from a small button at the end of the surveys: no room on the page, always there */
-  const issues = <Issues key={sid} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} rep={x.self} named={!d.rep} look={look} onRead={ticketsAgain} onPhoto={toSurvey} />;
-  /* at the foot: from a person, back at the people it counts; the same one again lets go */
-  const onFoot = (id) => {
-    if (d.rep) d.up(d.depth - 1);
-    setAsk({ sid, id: id === asked && (both || id === "done") ? null : id, foot: true });
-  };
-  /* on a short screen the names stand below what can be seen: they come up. Where they can be seen, nothing moves */
-  useEffect(() => {
-    const page = listRef.current;
-    const el = ask?.foot ? page?.querySelector("[data-board]") : null;
-    if (!el) return;
-    const [p, b] = [page.getBoundingClientRect(), el.getBoundingClientRect()];
-    if (Math.min(b.bottom, p.bottom) - b.top < Math.min(b.height, 180) || b.top < p.top) page.scrollTo?.({ top: page.scrollTop + b.top - p.top - 8, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [ask]);
+  /* which of the people the tree shows. Kept from place to place (nobody like that there: all of them), gone with another survey. The
+     card on top never changes with it */
+  const [f, setF] = useState(null); /* { sid, id } */
+  const issues = <Issues key={`issues|${d.where}`} d={d} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} page={listRef} look={look} onRead={ticketsAgain} onPhoto={toSurvey} />;
 
   return (
     <div ref={rootRef} className={cx("flex w-full flex-col overflow-hidden bg-page text-heading", C.primary)}>
-      <header className={cx("flex shrink-0 items-center border-b border-line bg-surface pt-1", row ? "pl-1.5" : "pl-0.5")}>
+      <header className={cx("flex shrink-0 items-center border-b border-line bg-surface pt-1", row ? "pl-1.5 pr-3" : "pl-0.5")}>
         <h1 className="sr-only">Survey · {x.title}</h1>
         <button type="button" onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 place-items-center rounded-full text-heading outline-none transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand">
           <Icon name="chevron-left" size="sm" />
         </button>
         <SurveyTabs sid={sid} onChange={change} tickets={tickets} />
         {SURVEYS.length > 6 ? <AllSurveys sid={sid} onChange={change} /> : null}
-        {issues}
       </header>
       <div className="shrink-0 border-b border-line bg-surface px-3">{d.own ? <OwnTop d={d} onSurvey={toSurvey} /> : <TeamTop d={d} width={width} open={barOpen} onToggle={() => setBarOpen(!barOpen)} />}</div>
       <div {...swipe} className={cx("grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", slides && "transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none")} style={{ gridTemplateColumns: `${d.own ? "" : `${barOpen ? barW : 0}px `}${beside ? "minmax(300px, 390px) " : ""}minmax(0, 1fr)` }}>
-        {d.own ? null : <TeamSide d={d} row={row} open={barOpen} status={status} onStatus={onFoot} />}
+        {d.own ? null : <TeamSide d={d} row={row} open={barOpen} />}
         <div ref={listRef} data-page="" className={cx("flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain [scrollbar-width:thin]", row ? "p-3" : "p-2")}>
           <Kpis d={d} onSurvey={toSurvey} />
           {d.rep ? (
-            <Uploads d={d} openKey={beside ? rows[at].key : null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
+            <>
+              {issues}
+              <Uploads d={d} openKey={beside ? rows[at].key : null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
+            </>
           ) : (
-            <Board key={d.where} d={d} both={both} asked={asked} onAsk={(id) => setAsk({ sid, id })} />
+            <>
+              <TeamTree key={`tree|${d.where}`} d={d} f={f?.sid === sid ? f.id : null} onFilter={(id) => setF({ sid, id })} />
+              {issues}
+            </>
           )}
         </div>
         {beside ? <TeamPane d={d} rows={rows} at={at} onPick={setPicked} onZoom={(key) => setOpenUp({ rep: d.rep, key })} /> : null}

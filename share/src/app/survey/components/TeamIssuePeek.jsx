@@ -1,23 +1,26 @@
 "use client";
 
 /* AN ISSUE OPENED (16 Dec 2026, user: "for issues also, is a peek card view possible?") — the app's Blinkit swipe card, as a
- * prescription has it (TeamPeek), over the list of issues. Swipe, the arrows or the keyboard's go to the next issue, 2/5; pulled down,
+ * prescription has it (TeamPeek), out of its row on the page (TeamIssues). Swipe, the arrows or the keyboard's go to the next issue, 2/5; pulled down,
  * or ⌄, it goes back into its row.
  *
  *     ╭──────────────────────────╮
  *     │ ⌄                ‹ 1/5 › │   the photo; a duplicate's two one over the other, their names under them, to compare.
  *     │ [ photo      This photo] │   A tap: it fills the card, to zoom
  *     │ [ photo     Sent 13 Dec] │
- *     │ Dr Rekha Pai   ┌───────┐ │   who, why, and where it is in its colour, where a prescription has its quantity
- *     │ Duplicate      │not up.│ │
- *     │                └───────┘ │
- *     │ ● Sent          15 Dec   │   what happened, one line down (Tickets' Feed)
- *     │ ● Closed        40 min   │
- *     │ [    Take a new photo  ] │   the one thing to do: a new photo, or write
+ *     │ Dr Rekha Pai   ┌───────┐ │   who, what about, and where it is in its colour, where a prescription has its quantity
+ *     │ Karthik Raja   │not up.│ │
+ *     │ Duplicate found└───────┘ │
+ *     │ ┌──────────────┐         │   the chat (Tickets' Chat), all of it: the longer it is, the lower the photo
+ *     │ └──────────────┘         │
+ *     │         ┌──────────────┐ │
+ *     │         └──────────────┘ │
+ *     │ ( Message…       📷 ) (➤)│   the one thing to do: write, or a new photo
  *     ╰──────────────────────────╯
  *
- * A tap on the message box, or on what happened, fills the screen with it (user: "when I click message it should open in the full
- * view"): the conversation from under the doctor's name down to the box, over the phone's keyboard. Back at its top it is the card again.
+ * It opens at the newest message: a chat too long for the card is the full view at once, its end just over the box.
+ * A tap on the message box, or on the chat, fills the screen with it (user: "when I click message it should open in the full view"): the
+ * whole chat, from under the doctor's name down to the box, over the phone's keyboard. Back at its top it is the card again.
  *
  * Opening one reads it (the ERP's rule), so only the one in the middle is asked for; the ones beside it show what the list knows. */
 
@@ -27,7 +30,7 @@ import { PeekNoFile, PeekPhoto } from "@/app/approval-layout/components/PeekPhot
 import { PeekCards } from "./PeekCards";
 import C from "./TeamColours.module.css";
 import { Photo, Stepper } from "./TeamPeek";
-import { Actions, BigPhoto, Feed, canDo, isDone, lookOf, msgsOf, photosOf, sayOf } from "./Tickets";
+import { Actions, BigPhoto, Chat, canDo, isDone, lookOf, msgsOf, photosOf, sayOf, scrollerOf, useAct } from "./Tickets";
 
 /* the photos of one issue: the image once it is here, false when it cannot be shown */
 function usePics(api, ticket, urls) {
@@ -63,8 +66,8 @@ function Hero({ api, t, big, onBig }) {
   const many = photos.length > 1;
   const src = pics[photos[k].photo];
   return (
-    <Photo grown={grown}>
-      <div data-peek-photo="" className="relative flex grow flex-col [&>[data-peek-photo]]:grow">
+    <Photo grown={grown} low>
+      <div data-peek-photo="" className={cx("relative flex grow flex-col [&>[data-peek-photo]]:grow", !grown && (many ? "[&>[data-peek-photo]]:!min-h-[196px]" : "[&>[data-peek-photo]]:!min-h-[136px]"))}>
         <PeekPhoto photos={[{ id: `${t.name}:${k}`, src: src || null, alt: `${photos[k].label}: ${t.doctor_name || t.subject}`, label: src === false && !many ? "This photo could not be loaded" : undefined }]} index={0} grown={grown} onGrow={(on) => onBig(on ? k : null)} />
         {many ? (
           <div data-peek-swipe="" inert={grown} className={cx("absolute inset-0 bg-[#111317] px-2.5 pb-2 pt-[54px] transition-opacity duration-200", grown && "pointer-events-none opacity-0")}>
@@ -97,32 +100,42 @@ function Hero({ api, t, big, onBig }) {
 }
 /* where it is, in the corner where a prescription has its quantity */
 const Where = ({ look }) => (
-  <span className="flex max-w-[112px] shrink-0 flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-center" style={{ background: look.tone.bg, color: look.tone.ink }}>
+  <span className="flex w-[100px] shrink-0 flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-center" style={{ background: look.tone.bg, color: look.tone.ink }}>
     <Icon name={look.icon} size="16px" />
     <b className="text-12 font-bold leading-4">{look.word}</b>
   </span>
 );
-const scrollerOf = (el) => {
-  let a = el?.parentElement;
-  while (a && !/auto|scroll/.test(window.getComputedStyle(a).overflowY)) a = a.parentElement;
-  return a || null;
-};
-/* talk: the conversation fills the screen · bar: how tall what stands at the foot is (0: nothing there) */
-function Body({ api, t, bar, talk, onTalk, onZoom }) {
-  const { ask, say } = sayOf(t);
+/* me: the card in the middle · talk: the chat fills the screen · bar: how tall what stands at the foot is (0: nothing there) · pending: a message on its way */
+function Body({ api, t, me, got, bar, talk, pending, onTalk, onZoom }) {
+  const say = sayOf(t);
   const look = lookOf(t);
   const ref = useRef(null);
   const toEnd = (smooth) => {
     const sc = scrollerOf(ref.current);
     sc?.scrollTo({ top: sc.scrollHeight, behavior: smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
   };
-  /* to its end: as it opens, when a message comes or goes out, as the box grows, and as the keyboard takes its room */
-  const count = msgsOf(t).length;
-  const had = useRef(0);
+  /* is the newest message under the box (or under the card's edge)? The card always has a little to scroll, so its length says nothing */
+  const hidden = () => {
+    const box = ref.current?.closest("section");
+    const foot = box?.querySelector("[data-foot]");
+    return Boolean(box) && ref.current.getBoundingClientRect().bottom > (foot ? foot.getBoundingClientRect().top : box.getBoundingClientRect().bottom) - 6;
+  };
+  /* to its end: as the full view opens, when a message comes, goes out or has gone (a line more under it), as the box grows, and as the
+     keyboard takes its room */
+  const going = Boolean(pending);
+  const count = msgsOf(t).length + (going ? 1 : 0);
+  const had = useRef({ count: 0, going: false });
   useEffect(() => {
-    if (talk || (had.current && count > had.current)) toEnd(true);
-    had.current = count;
-  }, [talk, count, bar]);
+    const was = had.current;
+    if (talk || (was.count && (count > was.count || (was.going && !going)) && hidden())) toEnd(true);
+    had.current = { count, going };
+  }, [talk, count, going, bar]);
+  /* it opens at its newest message (after the card has been put at its top) */
+  useEffect(() => {
+    if (!me || !got) return undefined;
+    const id = window.setTimeout(() => hidden() && toEnd(false), 60);
+    return () => window.clearTimeout(id);
+  }, [me, got]);
   useEffect(() => {
     const sc = talk ? scrollerOf(ref.current) : null;
     if (!sc || typeof ResizeObserver === "undefined") return undefined;
@@ -144,23 +157,18 @@ function Body({ api, t, bar, talk, onTalk, onZoom }) {
         <div className="min-w-0 flex-1">
           {/* (filling the screen, the line on top has the name) */}
           <h2 className={cx("m-0 text-[20px] font-bold leading-[26px] tracking-[-0.01em] text-heading [overflow-wrap:anywhere]", talk && "hidden")}>{t.doctor_name || t.subject}</h2>
-          {t.role !== "rep" && t.employee_name ? <p className="m-0 text-13 leading-[18px] text-ds-secondary">{t.employee_name}</p> : null}
+          {t.employee_name ? <p className="m-0 text-13 leading-[18px] text-ds-secondary">{t.employee_name}</p> : null}
           {say ? <p className={cx("m-0 text-13 leading-[18px]", talk ? "font-semibold text-heading" : "text-ds-secondary")}>{say}</p> : null}
         </div>
         <Where look={look} />
       </div>
-      {ask ? (
-        <p className="m-0 rounded-2xl px-3.5 py-2.5 text-14 font-medium leading-5 text-heading [overflow-wrap:anywhere]" style={{ background: look.tone.bg }}>
-          {ask}
-        </p>
-      ) : null}
       <section
         onClick={(e) => {
-          if (!e.target.closest("button,a")) onTalk();
+          if (!talk && !e.target.closest("button,a")) onTalk();
         }}
-        className={cx("grow rounded-2xl border border-line bg-surface px-3.5 py-3", !talk && "cursor-pointer")}
+        className={cx("grow pt-1", !talk && "cursor-pointer")}
       >
-        <Feed api={api} t={t} onZoom={onZoom} />
+        <Chat api={api} t={t} got={got} pending={pending} onZoom={onZoom} />
       </section>
     </div>
   );
@@ -197,22 +205,19 @@ function Which({ photos, at, onPick }) {
   );
 }
 
-/* list: in the list's order · at: the issue that is open (its name; null: none) · root: the list, whose rows the cards come out of · look: the page's font */
+/* list: the ones a swipe away, in order · at: the issue that is open (its name; null: none) · root: the page, whose rows the cards come out of · look: the page's font */
 export function IssuePeek({ api, list, at, root, look, onAt, onRead, onPhoto = null }) {
   const [full, setFull] = useState({}); /* name → the whole issue, once it was opened */
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const [big, setBig] = useState(null); /* { id, k }: the photo that fills its card */
   const [zoom, setZoom] = useState(null); /* a photo from the messages */
-  const [choose, setChoose] = useState(false);
   const [talk, setTalk] = useState(null); /* the issue whose conversation fills the screen */
   const [tall, setTall] = useState(48);
   const keep = useCallback((t) => t?.name && setFull((v) => ({ ...v, [t.name]: t })), []);
+  const { act, busy, err, setErr, pending } = useAct(api, at, keep);
   useEffect(() => {
     if (!at) return undefined;
     let live = true;
     setErr("");
-    setChoose(false);
     const load = () =>
       api
         .ticketGet(at)
@@ -224,7 +229,7 @@ export function IssuePeek({ api, list, at, root, look, onAt, onRead, onPhoto = n
       live = false;
       clearInterval(id);
     };
-  }, [api, at, keep]);
+  }, [api, at, keep, setErr]);
   const entries = list.map((t) => {
     const f = full[t.name];
     return { id: t.name, got: Boolean(f), t: !f ? t : t.name === at ? { ...t, ...f } : { ...f, ...t, messages: f.messages, claim: f.claim } };
@@ -236,20 +241,6 @@ export function IssuePeek({ api, list, at, root, look, onAt, onRead, onPhoto = n
     setTalk(null);
     onAt(entries[n].id);
     onRead?.();
-  };
-  const act = async (body) => {
-    setBusy(true);
-    setErr("");
-    try {
-      keep(await api.ticketDo({ ticket: at, ...body }));
-      setChoose(false);
-      return true;
-    } catch (e) {
-      setErr(e?.message || "That did not go through. Try again.");
-      return false;
-    } finally {
-      setBusy(false);
-    }
   };
   /* until the issue itself is here: an open one can be written to */
   const canOf = (e) => (e.got ? e.t.can || {} : { reply: !isDone(e.t) });
@@ -292,20 +283,15 @@ export function IssuePeek({ api, list, at, root, look, onAt, onRead, onPhoto = n
       body={(e, me) => (
         /* the card stands outside the screen's box: its colours and font again */
         <div className={cx("contents", C.primary)} style={look?.style}>
-          <Body api={api} t={e.t} bar={canDo(e.t, canOf(e), onPhoto) ? (me ? tall : 48) : 0} talk={me && talk === e.id} onTalk={toTalk} onZoom={setZoom} />
+          <Body api={api} t={e.t} me={me} got={e.got} pending={me ? pending : null} bar={canDo(e.t, canOf(e), onPhoto) ? (me ? tall : 48) : 0} talk={me && talk === e.id} onTalk={toTalk} onZoom={setZoom} />
         </div>
       )}
       bar={(e, me) => {
         const can = canOf(e);
-        if (!canDo(e.t, can, onPhoto) && !(me && (err || can.resolve))) return null;
+        if (!canDo(e.t, can, onPhoto) && !(me && err)) return null;
         return (
           <Foot me={me} onTall={setTall} data-foot="" className={C.primary} style={look?.style}>
-            <Actions slim api={api} t={e.t} can={can} busy={busy || !e.got} err={me ? err : ""} act={act} onPhoto={onPhoto} choose={me && choose} onChoose={setChoose} onWrite={toTalk} />
-            {me && can.resolve && !choose ? (
-              <button type="button" disabled={busy} onClick={() => (e.t.kind === "Duplicate photo" ? setChoose(true) : act({ action: "status", status: "Resolved", resolution: "Resolved" }))} className="mt-2 h-10 w-full rounded-full bg-success-wash text-13 font-semibold text-success outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                Resolve
-              </button>
-            ) : null}
+            <Actions slim api={api} t={e.t} can={can} busy={busy || !e.got} err={me ? err : ""} act={act} onPhoto={onPhoto} onWrite={toTalk} />
           </Foot>
         );
       }}

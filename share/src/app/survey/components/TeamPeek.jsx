@@ -64,7 +64,7 @@ const LOOK = {
   solid: "bg-sunken text-heading",
 };
 export function Stepper({ at, n, look, onStep }) {
-  const btn = "grid size-9 place-items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-35";
+  const btn = "relative grid size-9 place-items-center rounded-full outline-none transition-colors before:absolute before:inset-x-0 before:-inset-y-1 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-35";
   return (
     <span className={cx("pointer-events-auto inline-flex h-9 shrink-0 items-center rounded-full", LOOK[look])}>
       <button type="button" aria-label="The one before" disabled={at === 0} onClick={() => onStep(at - 1)} className={btn}>
@@ -80,11 +80,12 @@ export function Stepper({ at, n, look, onStep }) {
   );
 }
 
-/* the photo takes all the room the words leave: here it IS what is looked at (and tapped, all but the foot) */
-export function Photo({ grown, children }) {
+/* the photo takes all the room the words leave: here it IS what is looked at (and tapped, all but the foot). low: it gives way to them, down
+   to a strip (an issue: its chat is read first) */
+export function Photo({ grown, low = false, children }) {
   return (
     <div style={{ display: "contents", "--ph": "var(--peek-h, 700px)" }}>
-      <div data-peek-photo="" className="flex grow flex-col [&>[data-peek-photo]]:grow" style={{ "--peek-h": grown ? "calc(var(--ph) + 112px)" : "var(--ph)" }}>
+      <div data-peek-photo="" className="flex grow flex-col [&>[data-peek-photo]]:grow" style={{ "--peek-h": grown ? "calc(var(--ph) + 112px)" : low ? "0px" : "var(--ph)" }}>
         {children}
       </div>
     </div>

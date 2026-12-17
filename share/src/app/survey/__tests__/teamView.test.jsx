@@ -47,7 +47,12 @@ const side = () => screen.getByRole('navigation', { name: 'Who the survey was se
 const circles = () => all('data-circle', side());
 const people = () => all('data-person');
 const uploads = () => all('data-peek');
-const tap = (id) => fireEvent.click(side().querySelector(`[data-circle="${id}"]`));
+/* only who is directly inside stands in the side list: an ABM is under their RBM */
+const tap = (id) => {
+  const at = (k) => side().querySelector(`[data-circle="${k}"]`);
+  if (!at(id) && at('RBM')) fireEvent.click(at('RBM'));
+  fireEvent.click(at(id));
+};
 const open = (attr, id) => fireEvent.click(document.querySelector(`[${attr}="${id}"]`));
 const stat = () => screen.getByRole('region', { name: 'KPIs' });
 const path = () => [...screen.getByRole('navigation', { name: 'Path' }).querySelectorAll('li')].map((n) => n.textContent.replace(/^All(?=All )/, ''));
@@ -64,13 +69,18 @@ const named = { ...api, teamDepartments: vi.fn(async (ids) => Object.fromEntries
 
 describe('the team view', () => {
   /* THE RULES (user, 15 Dec 2026): the side list as Primary's: "All" of where you are, then only what is inside it, never the
-     other ABMs; the one tapped goes away. The page: the KPIs, then (to read, nothing to tap) and each HQ; Completed / In progress / Not submitted stand at the
-     foot of the side list and say whose names the page shows; the names are to read: the side list and the path are the only way through. A BE: what
+     other ABMs; the one tapped goes away. The page: the KPIs, then the people as a tree of drop-downs with filters, as Primary (17 Dec 2026),
+     then their issues as the same tree. A BE: what
      they sent, a tap opens the Blinkit card */
   const two = { ...api, teamDepartments: async (ids) => Object.fromEntries(ids.map((id) => [id, ['B4', 'B5', 'B6', 'B7'].includes(id) ? 'Elbrit Coimbatore - ELPL' : 'CND Chennai - ELPL'])) };
   const allTile = () => side().querySelector('[data-all]');
   const picked = () => [...side().querySelectorAll('[data-circle][aria-pressed="true"]')].map((n) => n.dataset.circle);
-  const foot = () => [...side().querySelectorAll('[data-status]')].map((n) => `${n.dataset.status} ${n.querySelector('b').textContent}`);
+  /* the tree: what stands in it, its filters, a drop-down opened */
+  const chips = () => [...page().querySelectorAll('[data-tree] [data-chip]')].map((n) => n.textContent);
+  const chip = (id) => fireEvent.click(page().querySelector(`[data-tree] [data-chip="${id}"]`));
+  const branches = (root = page()) => all('data-branch', root);
+  const turn = (id) => fireEvent.click(page().querySelector(`[data-branch="${id}"] > button`));
+  const isOpen = (id) => page().querySelector(`[data-branch="${id}"] > button`).getAttribute('aria-expanded');
   const titles = () => [...side().querySelectorAll('section p')].map((n) => n.textContent);
   const page = () => document.querySelector('[data-page]');
   const list = (name) => {
@@ -104,21 +114,32 @@ describe('the team view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All teams' }));
     expect(path()).toEqual(['All teams']);
   });
-  it('the KPIs, and who has not submitted and who is in progress by name; under an ABM the side list is those people', async () => {
+  it('the side list: only the RBM, then their ABMs, then the BEs; on the page the ABMs, each a drop-down of their BEs by how far they are, to read', async () => {
     wide(900);
     named.teamDepartments.mockClear();
     render(<TeamView api={named} />);
     await ready();
     expect(named.teamDepartments).toHaveBeenCalledTimes(1);
     expect(path()).toEqual(['Elbrit Coimbatore']); /* one team starts inside it */
-    expect(circles()).toEqual(['RBM', 'AB2', 'AB1']);
-    expect(side().querySelector('[data-circle="AB2"]').textContent).toContain('ABM'); /* the post under the name */
-    expect(foot()).toEqual(['done 0', 'progress 3', 'todo 4']);
-    expect(list('Not submitted')).toEqual(['B2', 'B3', 'B6', 'B7']); /* who has not sent, at once */
-    expect(list('In progress')).toEqual(['B5', 'B1', 'B4']);
-    expect(list('Completed')).toBeNull();
-    expect(page().querySelector('section[aria-label="Not submitted"] header').textContent).toBe('Not submitted4');
+    expect([circles(), allTile().textContent]).toEqual([['RBM'], 'All1Elbrit Coimbatore']); /* user: "why do I get the ABMs also here, I need only the RBM" */
+    expect(side().querySelector('[data-circle="RBM"]').textContent).toContain('RBM'); /* the post under the name */
+    expect(side().querySelector('[data-status]')).toBeNull(); /* the filters say it, once */
+    expect(chips()).toEqual(['All7', 'Not submitted4', 'In progress3']); /* nobody completed: not offered */
+    expect(branches()).toEqual(['AB1', 'AB2']); /* not the RBM: in the side list. Who is furthest behind first */
+    expect(page().querySelector('[data-branch="AB2"]').textContent).toBe('EshaABM5 of 40Not submitted2In progress2Completed0');
+    expect(people()).toEqual([]); /* shut */
+    turn('AB2');
+    expect([isOpen('AB1'), isOpen('AB2')]).toEqual(['false', 'true']);
+    /* one list, from nothing sent to all of it (user: "I am tired of having them separated"): no headings */
+    expect([list('BEs'), page().querySelector('[data-branch="AB2"] h4')]).toEqual([['B6', 'B7', 'B4', 'B5'], null]);
+    expect(people().map((id) => page().querySelector(`[data-person="${id}"]`).textContent)).toEqual(['R6Rep 60 of 10Salem', 'R7Rep 70 of 10Salem', 'R4Rep 41 of 10Salem', 'R5Rep 54 of 10Salem']);
+    /* user: "inside the drop-down I don't want actionable things": names to read, a tap does nothing */
+    expect(page().querySelectorAll('[data-branch="AB2"] > div button, [data-branch="AB2"] > div a, [data-branch="AB2"] > div [tabindex]').length).toBe(0);
+    open('data-person', 'B5');
+    expect(path()).toEqual(['Elbrit Coimbatore']);
     expect(uploads()).toEqual([]); /* prescriptions only on the person's own page */
+    turn('AB2');
+    expect(people()).toEqual([]);
     expect(stat().textContent).toContain('6of 70Prescriptions sent');
     expect(says()).toMatch(/^64 more needed in [\d,]+ days$/);
     expect(figures()).toEqual(['6 Have it', "0 Don't have it", '12 Quantity']);
@@ -126,94 +147,71 @@ describe('the team view', () => {
     expect(stat().textContent).toContain('Target: 7 reps, 10 each');
     expect(stat().textContent).not.toMatch(/elbrit/i);
     expect(stat().querySelector('button, a, [tabindex]')).toBeNull(); /* to read, not to tap */
-    expect(page().querySelector('[data-person="B5"]').textContent).toBe('R5Rep 5Salem4 of 10'); /* one line a person */
     expect(document.body.textContent).not.toMatch(/\d%/);
     /* view only */
     expect(screen.queryByRole('button', { name: /approve|reject|send back/i })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
-    /* to read (user: "clicking on them shouldn't take me there, I need no actions there"): nothing to tap, and a tap does nothing */
-    expect(page().querySelectorAll('a, [tabindex], button:not([role=tab])').length).toBe(0);
-    open('data-person', 'B5');
-    expect(path()).toEqual(['Elbrit Coimbatore']);
-    expect(list('In progress')).toEqual(['B5', 'B1', 'B4']);
-    tap('AB2'); /* the side list is the way in */
+    tap('RBM');
+    expect([circles(), branches()]).toEqual([['AB2', 'AB1'], ['AB1', 'AB2']]);
+    tap('AB2'); /* the side list: their page, the BEs at once */
+    expect(path()).toEqual(['Elbrit Coimbatore', 'Chitra', 'Esha']);
     expect(circles()).toEqual(['B6', 'B7', 'B5', 'B4']);
-    expect(list('Not submitted')).toEqual(['B6', 'B7']);
-    expect(list('In progress')).toEqual(['B5', 'B4']);
+    expect([branches(), list('BEs')]).toEqual([[], ['B6', 'B7', 'B4', 'B5']]);
   });
-  /* user, 16 Dec 2026: "why is this part not working", then "I don't need the stats to change": the three at the foot say whose
-     names the page shows; the card on top is always everyone in the place */
-  const status = (id) => fireEvent.click(side().querySelector(`[data-status="${id}"]`));
-  const statusOn = () => [...side().querySelectorAll('[data-status][aria-pressed="true"]')].map((n) => n.dataset.status);
-  const lists = () => ['Not submitted', 'In progress', 'Completed'].filter((n) => list(n));
+  it('several teams: a team drops to its ABMs, an ABM to the BEs; the side list is the way to a BE’s own page, the path the way back', async () => {
+    wide(900);
+    render(<TeamView api={two} />);
+    await ready();
+    expect(branches()).toEqual(['CND Chennai', 'Elbrit Coimbatore']);
+    turn('Elbrit Coimbatore');
+    expect(branches()).toEqual(['CND Chennai', 'Elbrit Coimbatore', 'AB2']);
+    expect(isOpen('AB2')).toBe('false');
+    turn('AB2');
+    expect(list('BEs')).toEqual(['B6', 'B7', 'B4', 'B5']);
+    tap('Elbrit Coimbatore');
+    tap('AB2');
+    tap('B5');
+    expect(path()).toEqual(['All teams', 'Elbrit Coimbatore', 'Esha', 'Rep 5']);
+    expect(uploads().length).toBe(4);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { name: 'Elbrit Coimbatore' }));
+    expect(path()).toEqual(['All teams', 'Elbrit Coimbatore']);
+  });
   const someDone = { ...named, team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ ...opd.survey, reps: 7, mine: 0 }] } : { ...opd, rows: { ...opd.rows, B1: [row(10, 'A')], B4: [row(12, 'B')] } }), tickets: api.tickets };
-  const sums = () => [...page().querySelectorAll('[data-sum]')].map((n) => n.textContent);
-  const switchOf = () => page().querySelector('[role=tablist][aria-label="Reps"]');
-  it('on a phone: the foot and the switch open the same list; every figure in the card on top stays', async () => {
+  it('a filter leaves only who is meant and opens the way to them; the card on top never changes; it is kept from place to place', async () => {
     wide(400);
     render(<TeamView api={someDone} />);
     await ready();
-    const reps = () => within(switchOf()).getAllByRole('tab');
-    const [top, where] = [stat().textContent, path()];
-    const same = () => expect([stat().textContent, path()]).toEqual([top, where]);
-    expect(top).toContain('24of 70'); /* 10 + 10 + 4 */
-    expect(foot()).toEqual(['done 2', 'progress 1', 'todo 4']);
-    expect([lists(), statusOn(), sums()]).toEqual([['Not submitted'], ['todo'], ['0 of 40 sent40 more needed']]);
-    expect(reps().map((n) => n.textContent)).toEqual(['Not submitted4', 'In progress1']);
-    fireEvent.click(reps()[1]);
-    expect([lists(), statusOn(), sums()]).toEqual([['In progress'], ['progress'], ['4 of 10 sent6 more needed']]);
-    same();
-    status('done');
-    expect([lists(), statusOn(), sums(), switchOf()]).toEqual([['Completed'], ['done'], ['20 of 20 sentTarget reached'], null]); /* only them */
-    expect(list('Completed')).toEqual(['B4', 'B1']);
-    expect(page().querySelector('[data-person="B4"]').textContent).toBe('R4Rep 4Salem10 of 10, 2 extra'); /* how far, for them too */
-    expect(page().querySelector('[data-person="B1"]').textContent).toBe('R1Rep 1Erode10 of 10');
-    same();
-    status('progress');
-    expect([lists(), statusOn(), reps().map((n) => n.getAttribute('aria-selected'))]).toEqual([['In progress'], ['progress'], ['false', 'true']]);
-    same();
-    status('done');
-    status('done'); /* again: as it starts */
-    expect([lists(), statusOn()]).toEqual([['Not submitted'], ['todo']]);
-    status('done');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the side list' })); /* the way on from Completed goes: as it starts */
-    expect(lists()).toEqual(['Not submitted']);
-    same();
-  });
-  it('on a computer: both lists, each with how far it is; one asked for at the foot alone, and back; the card on top stays', async () => {
-    wide(900);
-    render(<TeamView api={someDone} />);
-    await ready();
     const top = stat().textContent;
-    const start = [['Not submitted', 'In progress'], []];
-    expect([lists(), statusOn()]).toEqual(start);
-    expect(sums()).toEqual(['0 of 40 sent40 more needed', '4 of 10 sent6 more needed']);
-    status('done');
-    expect([lists(), statusOn(), sums(), stat().textContent]).toEqual([['Completed'], ['done'], ['20 of 20 sentTarget reached'], top]);
-    fireEvent.click(within(page()).getByRole('button', { name: 'Back' }));
-    expect([lists(), statusOn()]).toEqual(start);
-    status('todo');
-    expect([lists(), statusOn(), stat().textContent]).toEqual([['Not submitted'], ['todo'], top]);
-    status('todo');
-    expect([lists(), statusOn()]).toEqual(start);
+    expect(top).toContain('24of 70'); /* 10 + 10 + 4 */
+    expect(chips()).toEqual(['All7', 'Not submitted4', 'In progress1', 'Completed2']);
+    chip('progress');
+    expect([branches(), isOpen('AB2'), people()]).toEqual([['AB2'], 'true', ['B5']]);
+    expect([stat().textContent, path()]).toEqual([top, ['Elbrit Coimbatore']]);
+    chip('done');
+    expect([branches(), people()]).toEqual([['AB1', 'AB2'], ['B1', 'B4']]);
+    expect(page().querySelector('[data-person="B4"]').textContent).toBe('R4Rep 410 of 10Salem2 extra');
+    turn('AB1'); /* shut by hand */
+    expect(people()).toEqual(['B4']);
+    tap('AB2');
+    expect([path().at(-1), chips()[2], people()]).toEqual(['Esha', 'In progress1', ['B4']]);
+    expect(stat().textContent).toContain('14of 40Prescriptions sent'); /* everyone under them */
+    chip('progress');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { name: 'Elbrit Coimbatore' }));
+    tap('AB1'); /* nobody in progress under them: all of them */
+    expect(people()).toEqual(['B2', 'B3', 'B1']);
+    chip('all');
+    expect(page().querySelector('[data-tree] [data-chip="all"]').getAttribute('aria-pressed')).toBe('true');
   });
-  it('the foot: kept from place to place; from a person back at the people it counts; nobody like that: as it starts', async () => {
+  it('the order: furthest behind first, furthest on first, by name', async () => {
     wide(900);
     render(<TeamView api={someDone} />);
     await ready();
-    status('done');
-    tap('AB2');
-    expect([path().at(-1), lists(), list('Completed')]).toEqual(['Esha', ['Completed'], ['B4']]);
-    expect(stat().textContent).toContain('14of 40Prescriptions sent'); /* everyone under them */
-    tap('B5');
-    expect([path().at(-1), statusOn()]).toEqual(['Rep 5', []]);
-    status('progress');
-    expect([path().at(-1), lists(), list('In progress')]).toEqual(['Esha', ['In progress'], ['B5']]);
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { name: 'Elbrit Coimbatore' }));
-    tap('AB1'); /* nobody in progress under them */
-    expect([lists(), side().querySelector('[data-status="progress"]').getAttribute('aria-disabled')]).toEqual([['Not submitted'], 'true']);
-    status('progress');
-    expect(lists()).toEqual(['Not submitted']);
+    const sort = () => screen.getByRole('button', { name: /^Sorted: / });
+    expect([sort().textContent, branches()]).toEqual(['Lowest first', ['AB1', 'AB2']]); /* 10 of 30, 14 of 40 */
+    fireEvent.click(sort());
+    expect([sort().textContent, branches()]).toEqual(['Highest first', ['AB2', 'AB1']]);
+    fireEvent.click(sort());
+    expect([sort().textContent, branches()]).toEqual(['A–Z', ['AB1', 'AB2']]);
   });
   it('the screen stands still: the page under it cannot be dragged while it is open, and can again after', async () => {
     wide(400);
@@ -281,8 +279,7 @@ describe('the team view', () => {
     expect(uploads()).toEqual([]);
     tap('AB2');
     expect(uploads()).toEqual([]);
-    expect(list('Not submitted')).toEqual(['B6', 'B7']);
-    expect(list('In progress')).toEqual(['B5', 'B4']);
+    expect(list('BEs')).toEqual(['B6', 'B7', 'B4', 'B5']);
     await group('By person'); /* also where the people stand in the side list */
     expect(uploads()).toEqual([]);
     tap('B5');
@@ -323,7 +320,7 @@ describe('the team view', () => {
     expect(says()).toMatch(/^10 more needed in /);
     expect(figures()).toEqual([]); /* nothing in: nothing to say of the tablet */
     tap('B6'); /* again: let go */
-    expect(path()).toEqual(['Elbrit Coimbatore', 'Esha']);
+    expect(path()).toEqual(['Elbrit Coimbatore', 'Chitra', 'Esha']);
   });
   it('on a computer the one picked stays open beside the list', async () => {
     wide(1300);
@@ -355,22 +352,39 @@ describe('the team view', () => {
     await group('By team');
     expect(path()).toEqual(['Elbrit Coimbatore', 'Esha']);
   });
+  it('a tap on the path never changes the grouping: By person stays By person, all the way up', async () => {
+    wide(900);
+    render(<TeamView api={two} />);
+    await ready();
+    const grouping = () => screen.getByRole('button', { name: /Change the grouping/ }).textContent.trim();
+    const crumb = (name) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { name }));
+    tap('Elbrit Coimbatore');
+    tap('AB2');
+    await group('By person');
+    expect([grouping(), path()]).toEqual(['By person', ['All people', 'Elbrit Coimbatore', 'Esha']]); /* the place is kept */
+    crumb('Elbrit Coimbatore');
+    expect([grouping(), path()]).toEqual(['By person', ['All people', 'Elbrit Coimbatore']]);
+    crumb('All people');
+    expect([grouping(), path(), circles()[0]]).toEqual(['By person', ['All people'], 'RBM']); /* people, not teams */
+    await group('By team');
+    expect([grouping(), path(), circles()]).toEqual(['By team', ['All teams'], ['Elbrit Coimbatore', 'CND Chennai']]);
+  });
   it('everyone is done: the ring is full and the other two are quiet', async () => {
     wide(900);
     const rows = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((i) => [`B${i}`, [row(10, `Z${i}`)]]));
     render(<TeamView api={{ ...named, team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ ...opd.survey, reps: 7, mine: 0 }] } : { ...opd, rows }), tickets: api.tickets }} />);
     await ready();
     expect(stat().textContent).toContain('70of 70Prescriptions sent');
-    expect(foot()).toEqual(['done 7', 'progress 0', 'todo 0']);
-    expect(page().querySelector('[role=tablist][aria-label="Reps"]')).toBeNull(); /* one list, no tabs */
-    expect(list('Completed').length).toBe(7);
+    expect(chips()).toEqual(['All7', 'Completed7']);
+    chip('done');
+    expect(people().length).toBe(7);
   });
   it('the teams cannot be read: each is named after its top manager, and all else works', async () => {
     wide(900);
     render(<TeamView api={{ ...api, teamDepartments: async () => Promise.reject(new Error('not allowed')) }} />);
     await ready();
     expect(path()).toEqual(["Chitra's team"]);
-    expect(circles()).toEqual(['RBM', 'AB2', 'AB1']);
+    expect(circles()).toEqual(['RBM']);
   });
   it('an ABM starts at their people', async () => {
     wide(900);
@@ -389,12 +403,10 @@ describe('the team view', () => {
     expect(circles()).toEqual(['RBM', 'AB1', 'AB2']); /* as many sent under both: by name */
     expect(allTile().textContent).toBe('All3managers');
     expect(stat().textContent).toContain('120of 240Prescriptions sent');
-    expect(foot()).toEqual(['done 12', 'progress 0', 'todo 12']);
-    expect(list('Not submitted').length).toBe(8);
-    fireEvent.click(screen.getByRole('button', { name: /See all 12/ })); /* the rest, in place, and shut again */
-    expect(list('Not submitted').length).toBe(12);
-    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
-    expect(list('Not submitted').length).toBe(8);
+    expect(chips()).toEqual(['All24', 'Not submitted12', 'Completed12']);
+    expect(branches()).toEqual(['AB1', 'AB2']); /* the RBM passes on to them: not a step of its own */
+    expect(screen.queryByRole('searchbox')).toBeNull(); /* however many (user: "I don't need this") */
+    expect([branches(), people()]).toEqual([['AB1', 'AB2'], []]);
     expect(path()).toEqual(['All people']);
   });
   it('a BE: their own page at once, no side list and no grouping', async () => {
@@ -438,35 +450,53 @@ describe('the team view', () => {
   const issue = (name, over) => ({ name, messages: 3, campaign: 'S1', employee: 'B1', employee_name: 'Rep 1', role: 'center', status: 'Open', created: '2026-12-15 10:00', last_at: `2026-12-15 10:0${name.slice(1)}`, doctor_name: `Dr ${name}`, claim_type: 'duplicate', photo: '/private/files/x.jpg', ...over });
   const said = (no) => ({ status: 'Closed', seen_at: '2026-12-15 10:05', done_at: '2026-12-15 10:09', outcome: no ? { no: 1, label: 'Duplicate' } : { sent: 1, label: 'Not a duplicate' } });
   const mk = (items) => ({ ...named, tickets: async () => ({ me: { employee: 'CTO' }, items, counts: {} }), ticketFile: async () => null });
-  /* a button beside the surveys, and the one panel it opens */
-  const issues = () => vi.waitFor(() => screen.getByRole('button', { name: /^Issues: / }));
+  /* under the people, as the same tree; one person's: the same title, chips and rows, over what they sent */
+  const panel = () => document.querySelector('section[data-issues]');
+  const issues = () => vi.waitFor(() => { expect(panel()).toBeTruthy(); return panel(); });
+  const which = () => [...panel().querySelectorAll('[data-chip]')].map((n) => `${n.textContent}${n.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+  const closed = () => fireEvent.click(panel().querySelector('[data-chip="closed"]'));
   const none = () => vi.waitFor(() => screen.getByLabelText('No issues'));
-  const panel = () => document.querySelector('[role=dialog][aria-label="Issues"]');
   const rows = () => [...(panel()?.querySelectorAll('[data-issue]') || [])].map((n) => n.dataset.issue);
   const iss = (id) => panel().querySelector(`[data-issue="${id}"]`);
-  const drop = async () => {
-    fireEvent.click(await issues());
-    await vi.waitFor(() => expect(panel()).toBeTruthy());
-  };
-  it('the issues of their reps, for head office too: a button with how many are open; one list, what waits first, what is closed last; another survey’s people are not in it', async () => {
+  /* who has any: the same card for a team, an ABM or a BE; shut it says how many are where */
+  const holders = () => [...panel().querySelectorAll('[data-holder]')].map((n) => n.querySelector(':scope > button').textContent);
+  const hold = (id) => fireEvent.click(panel().querySelector(`[data-holder="${id}"] > button`));
+  it('the issues under the people, the same tree: the ABMs who have any, then each BE’s own; open ones, then closed; another survey’s people are not in it', async () => {
     wide(1300);
-    render(<TeamView api={mk([issue('T1', { seen_at: '2026-12-15 10:05', seen_by: 'Sri' }), issue('T2', { employee: 'X9' }), issue('T3', { employee: 'B5', employee_name: 'Rep 5', unread: 2, ...said(true) }), issue('T4', { campaign: 'S2' }), issue('T6', { status: 'Waiting on employee', last_by: 'Sri Devi', last_text: 'Which doctor?' })])} />);
-    const button = await issues();
-    expect([panel(), button.textContent, button.getAttribute('aria-label')]).toEqual([null, '2Issues', 'Issues: 2 open, 1 closed']);
-    expect(within(tabs().getByRole('tab', { name: /OPD/ })).queryByRole('img')).toBeNull(); /* the open survey says it on the button, the others on their tab */
-    await drop();
-    expect(panel().textContent).toContain('2 open · 1 closed');
-    expect(rows()).toEqual(['T6', 'T1', 'T3']); /* one that waits for the rep first */
-    expect(rows().map((n) => iss(n).textContent)).toEqual(['Dr T615 DecWaiting for a replyRep 1', 'Dr T115 DecBeing checkedRep 1', 'Dr T315 DecNot uploadedRep 5']);
+    render(<TeamView api={mk([issue('T1', { seen_at: '2026-12-15 10:05', seen_by: 'Sri' }), issue('T2', { employee: 'X9' }), issue('T3', { employee: 'B5', employee_name: 'Rep 5', unread: 2, ...said(true) }), issue('T4', { campaign: 'S2' }), issue('T6', { status: 'Waiting on employee', last_by: 'Sri Devi', last_text: 'Which doctor?' }), issue('T7', { employee: 'B4' })])} />);
+    await issues();
+    expect(page().querySelector('[data-tree]').compareDocumentPosition(panel()) & 4).toBeTruthy(); /* under the people */
+    expect(within(tabs().getByRole('tab', { name: /OPD/ })).getByRole('img').getAttribute('aria-label')).toBe('3 open issues'); /* the tab says there are some */
+    expect([...panel().querySelectorAll('[data-chip]')].map((n) => n.textContent)).toEqual(['Open3', 'Closed1']);
+    expect([holders(), rows()]).toEqual([['DivyaABM2 openSent0Being checked1Waiting for reply1', 'EshaABM1 openSent1Being checked0Waiting for reply0'], []]); /* the same card as the people over it */
+    hold('AB1');
+    expect(holders()).toEqual(['DivyaABM2 open', 'Rep 1BE2 open', 'EshaABM1 openSent1Being checked0Waiting for reply0']); /* open: their BEs, open already; nothing is said twice */
+    expect(rows().map((n) => iss(n).textContent)).toEqual(['Dr T615 DecWaiting for reply“Which doctor?”', 'Dr T115 DecBeing checkedDuplicate found']); /* one that waits for the rep first */
+    fireEvent.click(panel().querySelector('[data-chip="closed"]'));
+    expect([holders(), rows()]).toEqual([['EshaABM1 closed', 'Rep 5BE1 closed'], ['T3']]); /* the only one: open at once */
     expect(iss('T3').getAttribute('aria-label')).not.toMatch(/New/); /* never to a manager */
-    fireEvent.click(button);
-    await vi.waitFor(() => expect(panel()).toBeNull());
-    tap('AB1'); /* the people in the place only */
-    expect((await issues()).getAttribute('aria-label')).toBe('Issues: 2 open');
+    tap('AB1'); /* the people in the place only, all of theirs at once */
+    await issues();
+    expect([holders(), rows()]).toEqual([['Rep 1BE2 open'], ['T6', 'T1']]);
+    tap('B1');
+    await issues();
+    expect([which(), rows(), holders()]).toEqual([['Open2*'], ['T6', 'T1'], ['Rep 1BE2 open']]); /* on their own page the same card */
+    hold('B1');
+    expect([rows(), holders()]).toEqual([[], ['Rep 1BE2 openSent0Being checked1Waiting for reply1']]);
     tap('B2');
-    await none();
+    await vi.waitFor(() => expect(panel()).toBeNull()); /* nothing: not said on somebody else's page */
   });
-  it.each([['a phone', 400], ['a computer', 1300]])('an issue opens as a swipe card over the list: the photos, the answer, what happened; the next one, and back to the list (%s)', async (where, px) => {
+  it('a BE with many issues: the first five, the rest in place', async () => {
+    wide(900);
+    render(<TeamView api={mk([1, 2, 3, 4, 5, 6, 7, 8].map((i) => issue(`T${i}`)))} />);
+    await issues();
+    expect(rows().length).toBe(5);
+    fireEvent.click(within(panel()).getByRole('button', { name: 'See all 8' }));
+    expect(rows().length).toBe(8);
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Show less' }));
+    expect(rows()).toEqual(['T8', 'T7', 'T6', 'T5', 'T4']);
+  });
+  it.each([['a phone', 400], ['a computer', 1300]])('an issue opens as a swipe card out of its row: the photos, the answer, what happened; the next one, and back (%s)', async (where, px) => {
     const was = window.matchMedia;
     window.matchMedia = (q) => ({ matches: /min-width: 768px/.test(q) && px >= 768, media: q, addEventListener() {}, removeEventListener() {} });
     try {
@@ -478,28 +508,29 @@ describe('the team view', () => {
         { id: 'b', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Resolved · Duplicate · not sent', at: '2026-12-15 10:09', outcome: { no: 1, label: 'Duplicate' } },
         { id: 'c', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Closed', at: '2026-12-15 10:09' },
       ];
-      const apiT = { ...mk([t, issue('T2', { role: 'manager' })]), ticketGet: vi.fn(async (n) => (n === 'T1' ? { ...t, ...more, messages } : { ...issue('T2', { role: 'manager' }), can: {}, messages: [] })) };
+      const apiT = { ...mk([t, issue('T2', { role: 'manager', ...said(false) }), issue('T5', { employee: 'B5' })]), ticketGet: vi.fn(async (n) => (n === 'T1' ? { ...t, ...more, messages } : { ...issue('T2', { role: 'manager', ...said(false) }), can: {}, messages: [] })) };
       render(<TeamView api={apiT} />);
-      await drop();
+      await issues();
+      fireEvent.click(panel().querySelector('[data-chip="closed"]'));
+      expect(rows()).toEqual(['T2', 'T1']);
       fireEvent.click(iss('T1'));
       const card = await screen.findByRole('dialog', { name: 'Dr T1' });
       const here = (q) => card.querySelector(`section[aria-hidden="false"] ${q}`); /* (by its label: the card's photo height is more than happy-dom's own style reader can follow) */
-      const happened = () => here('[aria-label="What happened"]');
-      await vi.waitFor(() => expect(happened().textContent).toContain('Not the same.'));
+      const chat = () => here('[aria-label="Messages"]');
+      await vi.waitFor(() => expect(chat().textContent).toContain('Not the same.'));
       expect(apiT.ticketGet.mock.calls.every(([n]) => n === 'T1')).toBe(true); /* opening reads it: the one beside it is not asked for */
-      expect(rows()).toEqual(['T2', 'T1']); /* the list stays under it */
       const says = card.querySelector('section[aria-hidden="false"]').textContent;
       expect(says).toContain('This photoSent 13 Dec');
-      expect(says).toContain('Dr T1Rep 1DuplicateNot uploaded');
-      expect([...happened().children].map((n) => n.textContent)).toEqual(['Sent15 Dec, 10:00Not the same.', 'Seen by Sri15 Dec, 10:05', 'Closed by Sri15 Dec, 10:09']); /* resolved and closed at once: one step */
+      expect(says).toContain('Dr T1Rep 1Not uploaded');
+      /* a chat, from its first message down to how it ended; resolved and closed at once: one line */
+      expect([...chat().children].map((n) => n.textContent)).toEqual(['15 DecRep 1: Not the same.10:00', 'Not uploadedDuplicateSri, 10:09']); /* (one person on the other side: named on top already) */
+      expect([...chat().querySelectorAll('[data-said]')].map((n) => n.dataset.said)).toEqual(['them']); /* to a manager it is the rep's */
       expect(here('textarea')).toBeNull(); /* closed: nothing to write */
       fireEvent.click(here('[aria-label="The one before"]'));
       await vi.waitFor(() => expect(document.querySelector('[role=dialog][aria-label="Dr T2"]')).toBeTruthy());
       fireEvent.click(here('[aria-label="Close: back to the list"]'));
       await vi.waitFor(() => expect(document.querySelector('[role=dialog][aria-label="Dr T2"]')).toBeNull(), { timeout: 2000 });
       expect(rows()).toEqual(['T2', 'T1']);
-      fireEvent.click(within(panel()).getByRole('button', { name: 'Close' }));
-      await vi.waitFor(() => expect(panel()).toBeNull());
     } finally {
       window.matchMedia = was;
     }
@@ -509,9 +540,93 @@ describe('the team view', () => {
     let give;
     const api1 = { tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketFile: async () => null, ticketGet: () => new Promise((r) => { give = r; }) };
     render(<HelpSheet open onOpenChange={() => {}} api={api1} start="T1" />);
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Sent' }).textContent).toContain('Sent to Survey Center'));
-    give({ ...t, can: { reply: 1 }, messages: [{ id: 1, kind: 'msg', role: 'rep', by: 'rep', name: 'Rep Nine', text: 'Please check.', at: '2026-12-15 10:00:12.123456' }] });
-    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'What happened' }).textContent).toBe('Sent15 Dec, 10:00Please check.Seen by Survey CenterAnswer'));
+    await vi.waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('Dr T1SentDuplicate found')); /* who, where it is, what about: known from the list */
+    expect(screen.queryByRole('textbox')).toBeNull();
+    give({ ...t, me_user: 'rep', can: { reply: 1 }, messages: [{ id: 1, kind: 'msg', role: 'rep', by: 'rep', name: 'Rep Nine', text: 'Please check.', at: '2026-12-15 10:00:12.123456' }] });
+    await vi.waitFor(() => expect(screen.getByRole('log', { name: 'Messages' }).textContent).toBe('15 DecYou: Please check.10:00Sent, not seen yet'));
+    expect(screen.getByRole('button', { name: 'This photo: open the photo' })).toBeTruthy(); /* the photo, in the message that reported it */
+  });
+  it('a chat as everyone knows it: yours on the right, theirs on the left under their name, in the order they were written', async () => {
+    const t = issue('T1', { role: 'rep', campaign: 'S7', employee: 'E9', employee_name: 'Rep Nine', raised_by_name: 'Rep Nine', me_user: 'rep@x', status: 'Waiting on employee', seen_at: '2026-12-15 10:06', seen_by: 'Sri', can: { reply: 1 } });
+    const m = (id, role, by, name, text, at, over) => ({ id, kind: 'msg', role, by, name, text, at: `2026-12-${at}`, ...over });
+    let messages = [
+      m(1, 'rep', 'rep@x', 'Rep Nine', 'Both medicines are on it', '14 09:30'),
+      m(2, 'rep', 'rep@x', 'Rep Nine', 'Please look', '14 09:31'),
+      { ...m(3, 'center', 'sri@x', 'Sri Devi', 'In progress', '15 10:05'), kind: 'event' }, /* (a status that changes nothing to read) */
+      m(4, 'center', 'sri@x', 'Sri Devi', 'Which doctor?', '15 10:06'),
+    ];
+    let sent;
+    const ticketDo = vi.fn((b) => new Promise((ok, no) => { sent = { ok: () => { messages = [...messages, m(5, 'rep', 'rep@x', 'Rep Nine', b.text, '15 10:09')]; ok({ ...t, status: 'In progress', messages }); }, no: () => no(new Error('No signal')) }; }));
+    render(<HelpSheet open onOpenChange={() => {}} api={{ tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketFile: async () => null, ticketGet: async () => ({ ...t, messages }), ticketDo }} start="T1" />);
+    const log = () => screen.getByRole('log', { name: 'Messages' });
+    const rows = () => [...log().children].map((n) => [n.querySelector('[data-said]')?.dataset.said, n.textContent]);
+    await vi.waitFor(() => expect(log().textContent).toContain('Which doctor?'));
+    expect(rows()).toEqual([
+      ['me', '14 DecYou: Both medicines are on it09:30'],
+      ['me', 'You: Please look09:31'],
+      ['them', '15 DecSri Devi · Survey CenterWhich doctor?10:06'], /* the question stands where it was asked */
+    ]);
+    /* Send: out of the box and into the chat at once; not through: back in the box, and it says so */
+    const box = screen.getByRole('textbox', { name: 'Write a message' });
+    expect(box.getAttribute('placeholder')).toBe('Reply to Sri…');
+    const send = () => screen.getByRole('button', { name: 'Send' });
+    expect(send().disabled).toBe(true);
+    fireEvent.change(box, { target: { value: 'Dr Rao' } });
+    fireEvent.click(send());
+    expect([box.value, rows().at(-1)]).toEqual(['', ['me', 'You: Dr RaoSending…']]);
+    sent.no();
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('No signal'));
+    expect([box.value, rows().length]).toEqual(['Dr Rao', 3]);
+    fireEvent.click(send());
+    sent.ok();
+    await vi.waitFor(() => expect(rows().at(-1)).toEqual(['me', 'You: Dr Rao10:09Sent, not seen yet'])); /* (seen at 10:06: before it) */
+    expect(box.value).toBe('');
+  });
+  it('someone who is both: their own report is the rep’s, what they wrote in Survey Center is Survey Center’s', async () => {
+    const t = issue('T1', { role: 'rep', employee: 'E9', employee_name: 'Rep Nine', raised_by_name: 'Rep Nine', me_user: 'both@x', can: { reply: 1 } });
+    const m = (id, role, text) => ({ id, kind: 'msg', role, by: 'both@x', name: 'Rep Nine', text, at: `2026-12-15 10:0${id}` });
+    const at = async (over, messages) => {
+      const { unmount } = render(<HelpSheet open onOpenChange={() => {}} api={{ tickets: async () => ({ items: [] }), ticketFile: async () => null, ticketGet: async () => ({ ...t, ...over, messages }) }} start="T1" />);
+      await vi.waitFor(() => expect(screen.getByRole('log', { name: 'Messages' })).toBeTruthy());
+      const said = [...document.querySelectorAll('[data-said]')].map((n) => n.dataset.said);
+      unmount();
+      return said;
+    };
+    const now = [m(1, 'rep', 'a'), m(2, 'center', 'b'), m(3, 'rep', 'c')];
+    expect(await at({}, now)).toEqual(['me', 'them', 'me']);
+    expect(await at({ role: 'center' }, now)).toEqual(['them', 'me', 'them']);
+    expect(await at({}, [m(1, 'center', 'a'), m(2, 'center', 'b')])).toEqual(['me', 'them']); /* (kept before the ERP told the two apart) */
+  });
+  it('seen: exactly what they have read, not what was written in the minute they looked', async () => {
+    const t = issue('T1', { role: 'rep', employee: 'E9', me_user: 'rep@x', can: { reply: 1 }, seen_at: '2026-12-15 10:05', seen_by: 'Sri' });
+    const messages = [1, 2].map((id) => ({ id, kind: 'msg', role: 'rep', by: 'rep@x', name: 'Rep Nine', text: `m${id}`, at: '2026-12-15 10:05:30' }));
+    const foot = async (over) => {
+      const { unmount } = render(<HelpSheet open onOpenChange={() => {}} api={{ tickets: async () => ({ items: [] }), ticketFile: async () => null, ticketGet: async () => ({ ...t, messages, ...over }) }} start="T1" />);
+      await vi.waitFor(() => expect(screen.getByRole('log', { name: 'Messages' })).toBeTruthy());
+      const says = [...document.querySelectorAll('[data-said]')].at(-1).textContent;
+      unmount();
+      return says;
+    };
+    expect(await foot({ read_to: 1 })).toBe('You: m210:05Sent, not seen yet');
+    expect(await foot({ read_to: 2 })).toBe('You: m210:05Seen by Sri, 10:05');
+    expect(await foot({})).toBe('You: m210:05Seen by Sri, 10:05'); /* (an older ERP does not say how far) */
+  });
+  it('the swipe card has the whole chat, however long', async () => {
+    wide(400);
+    const m = (id) => ({ id, kind: 'msg', role: id % 2 ? 'rep' : 'center', by: id % 2 ? 'rep' : 'sri@x', name: id % 2 ? 'Rep Nine' : 'Sri Devi', text: `Number ${id}, which goes on over more than one line of the card`, at: `2026-12-15 10:${10 + id}` });
+    const t = issue('T1', { role: 'rep', campaign: 'S7', employee: 'E9', me_user: 'rep', can: { reply: 1 } });
+    render(<TeamView api={be({ tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketGet: async () => ({ ...t, messages: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(m) }) })} />);
+    await issues();
+    fireEvent.click(iss('T1'));
+    const card = await screen.findByRole('dialog', { name: 'Dr T1' });
+    await vi.waitFor(() => expect(card.querySelectorAll('section[aria-hidden="false"] [data-said]').length).toBe(9));
+    expect(card.textContent).not.toMatch(/earlier/);
+  });
+  it('several on the other side are told apart by name', async () => {
+    const t = issue('T1', { role: 'rep', employee: 'E9', me_user: 'rep@x', can: { reply: 1 }, read_to: 3 });
+    const m = (id, role, by, name) => ({ id, kind: 'msg', role, by, name, text: `m${id}`, at: `2026-12-15 10:0${id}` });
+    render(<HelpSheet open onOpenChange={() => {}} api={{ tickets: async () => ({ items: [] }), ticketFile: async () => null, ticketGet: async () => ({ ...t, messages: [m(1, 'rep', 'rep@x', 'Rep Nine'), m(2, 'manager', 'boss@x', 'Boss One'), m(3, 'center', 'sri@x', 'Sri Devi'), m(4, 'center', 'sri@x', 'Sri Devi')] }) }} start="T1" />);
+    await vi.waitFor(() => expect([...screen.getByRole('log', { name: 'Messages' }).children].map((n) => n.textContent)).toEqual(['15 DecYou: m110:01', 'Boss One · Managerm210:02', 'Sri Devi · Survey Centerm310:03', 'Sri Devi: m410:04']));
   });
   it('a question that waits for the rep stands on the card, and only there', async () => {
     wide(400);
@@ -521,12 +636,13 @@ describe('the team view', () => {
       { id: 'b', kind: 'msg', role: 'center', by: 'c', name: 'Sri', text: 'Which doctor?', at: '2026-12-15 10:05' },
     ];
     render(<TeamView api={be({ tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketGet: async () => ({ ...t, messages }) })} />);
-    expect((await issues()).getAttribute('aria-label')).toBe('Issues: 1 needs your reply');
-    await drop();
+    await issues();
+    expect([which(), iss('T1').textContent]).toEqual([['Open1*'], 'Dr T115 DecReply needed“Which doctor?”']);
     fireEvent.click(iss('T1'));
     const card = await screen.findByRole('dialog', { name: 'Dr T1' });
-    await vi.waitFor(() => expect([...within(card).getByRole('list', { name: 'What happened' }).children].map((n) => n.textContent)).toEqual(['Sent15 Dec, 10:00Please check.', 'Sri asked15 Dec, 10:05', 'Your reply']));
-    expect(card.textContent.split('“Which doctor?”')).toHaveLength(2);
+    const chat = () => card.querySelector('section[aria-hidden="false"] [aria-label="Messages"]');
+    await vi.waitFor(() => expect([...chat().children].map((n) => n.textContent)).toEqual(['15 DecYou: Please check.10:00', 'Sri · Survey CenterWhich doctor?10:05']));
+    expect(card.textContent.split('Which doctor?')).toHaveLength(2); /* once, where it was asked */
     expect(card.textContent).toContain('Reply needed');
     /* a tap on the message box: the conversation fills the screen, the name only on the line on top */
     const me = () => card.querySelector('section[aria-hidden="false"]');
@@ -570,13 +686,11 @@ describe('the team view', () => {
     expect(within(stat()).getByRole('button', { name: '1 sent back to you' })).toBeTruthy();
     expect(uploads()).toEqual(['rx:A1:0', 'rx:A1:1']);
     expect([...document.querySelectorAll('[data-peek]')].map((n) => n.textContent)).toEqual(['Prescription 1Dated 14 Dec8Quantity', 'Prescription 2No P on itDated 14 Dec']); /* its name, the day on it, and the quantity */
-    expect((await issues()).getAttribute('aria-label')).toBe('Issues: 1 new answer');
-    await drop();
+    await issues();
+    expect(which()).toEqual(['Closed1*']);
     expect(iss('T1').textContent).toBe('Dr T115 DecNot uploadedDuplicate');
     expect(iss('T1').getAttribute('aria-label')).toBe('Dr T1. Not uploaded, Duplicate. 15 Dec. New. Open');
     expect(rows()).toEqual(['T1']); /* their own only */
-    fireEvent.click(await issues());
-    await vi.waitFor(() => expect(panel()).toBeNull());
     open('data-peek', 'rx:A1:0'); /* their own answer is read as theirs */
     await vi.waitFor(() => expect(api9.myFile).toHaveBeenCalledWith('A1', '/private/files/1.jpg'));
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' });
@@ -596,8 +710,26 @@ describe('the team view', () => {
     expect(path()).toEqual(['Elbrit Coimbatore']);
     fireEvent.click(tabs().getByRole('tab', { name: /Mine/ }));
     expect(screen.getByRole('button', { name: 'Take photos' })).toBeTruthy();
-    await drop();
+    await issues();
     expect(rows()).toEqual(['T1']);
+  });
+  it('a BE’s issues start where something waits for them, and the other chip says when there is more', async () => {
+    wide(400);
+    const own = (name, over) => issue(name, { campaign: 'S7', employee: 'E9', role: 'rep', ...over });
+    const ask = own('T2', { status: 'Waiting on employee', last_text: 'Which doctor?' });
+    const items = [own('T1'), own('T3', { unread: 1, ...said(true) }), own('T4', said(false))];
+    const at = (l) => be({ tickets: async () => ({ me: { employee: 'E9' }, items: l }) });
+    const { unmount } = render(<TeamView api={at(items)} />);
+    await issues();
+    expect([which(), rows()]).toEqual([['Open1', 'Closed2*'], ['T3', 'T4']]); /* an answer not read yet */
+    unmount();
+    render(<TeamView api={at([...items, ask])} />);
+    await issues();
+    expect([which(), rows()]).toEqual([['Open2*', 'Closed21'], ['T2', 'T1']]); /* a question first; the new answer is a bubble on the other chip */
+    expect(within(panel()).getByRole('img', { name: '1 new answer' }).className).toContain('bg-danger-fill'); /* not uploaded: red */
+    closed();
+    expect([which(), rows()]).toEqual([['Open21', 'Closed2*'], ['T3', 'T4']]);
+    expect(within(panel()).getByRole('img', { name: '1 needs your reply' })).toBeTruthy();
   });
   it('a survey without a target says how many were sent; the team cannot be read: their own still shows', async () => {
     wide(400);
@@ -616,17 +748,18 @@ describe('the team view', () => {
       const more = { ...mine, surveys: [{ ...mine.surveys[0], answers: { rx_photo: [photo(1), photo(2), photo(4)] } }] };
       render(<TeamView api={be({ getMyList: async () => (after ? more : mine), tickets: async () => ({ me: { employee: 'E9' }, items: [issue('T1', { campaign: 'S7', employee: 'E9', role: 'rep', ...(after ? { ...said(false), unread: seen ? 0 : 1 } : {}) })] }) })} />);
       await ready();
-      expect((await issues()).textContent).toBe('1Issues');
-      await drop();
+      await issues();
+      expect(which()).toEqual(['Open1*']);
       expect(iss('T1').textContent).toBe('Dr T115 DecSentDuplicate found');
       expect(stat().textContent).toContain('2of 10');
       after = true;
       await vi.advanceTimersByTimeAsync(21000);
       await vi.waitFor(() => expect(stat().textContent).toContain('3of 10'));
-      expect([iss('T1').textContent, (await issues()).getAttribute('aria-label')]).toEqual(['Dr T115 DecUploadedNot a duplicate', 'Issues: 1 new answer']); /* in the open list too */
+      expect([iss('T1').textContent, which()]).toEqual(['Dr T115 DecUploadedNot a duplicate', ['Closed1*']]); /* in the list too */
+      expect(iss('T1').getAttribute('aria-label')).toMatch(/New/);
       seen = true;
       await vi.advanceTimersByTimeAsync(21000);
-      await vi.waitFor(async () => expect((await issues()).getAttribute('aria-label')).toBe('Issues: 1 closed'));
+      await vi.waitFor(() => expect(iss('T1').getAttribute('aria-label')).not.toMatch(/New/));
     } finally {
       vi.useRealTimers();
     }
