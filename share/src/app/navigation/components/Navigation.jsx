@@ -377,6 +377,7 @@ const Navigation = ({
               return (
                 <motion.button
                   key={item.path || item.route || index}
+                  data-nav-key={item.iconKey}
                   onClick={() => handleItemClick(index)}
                   disabled={isDisabled}
                   className={`relative flex flex-col items-center justify-center flex-1 h-full rounded-lg transition-colors ${isDisabled

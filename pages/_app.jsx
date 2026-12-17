@@ -9,6 +9,7 @@ import { startConsoleCapture } from '../lib/consoleCapture';
 import { followSignedInUser } from '../lib/sentryUser';
 import PwaBackGuard from '../components/PwaBackGuard';
 import UpdateCheck from '../components/UpdateCheck';
+import UatMarker from '../components/UatMarker';
 import MaintenanceGate from '../components/MaintenanceGate';
 import DeviceCheckGate, { DONE_EVENT as DEVICE_CHECK_DONE } from '../components/DeviceCheckGate';
 import NonReportLockGate from '../components/NonReportLockGate';
@@ -227,6 +228,7 @@ function MyApp({ Component, pageProps }) {
 
         {/* A new release while the app is open: reload quietly or offer it. */}
         <UpdateCheck />
+        <UatMarker />
 
         <MaintenanceGate>
           {/* Once per launch, behind the splash: shows its checklist only when

@@ -253,14 +253,14 @@ export default function AppShell({ children, className, pageName = 'Approval', s
               sec: sty.freeBoxsec__mn01ZUko7C,
             })}
           >
-            <div className={v(sty.header, { chat: sty.headerchat, main: sty.headermain, profile: sty.headerprofile })}>
+            <div data-uat-header className={v(sty.header, { chat: sty.headerchat, main: sty.headermain, profile: sty.headerprofile })}>
               <img
                 alt=""
                 src={LOGO}
                 className={cx(sty.img__g4RoL, profile && sty.imgprofile__g4RoL9Ojp8)}
                 onClick={() => router.push('/')}
               />
-              <div className={cx(sty.freeBox___0Xqr3)}>
+              <div data-uat-actions className={cx(sty.freeBox___0Xqr3)}>
                 <ImpersonateSwitch
                   className={sty.impersonateSwitch}
                   allowedDepartments={IMPERSONATE_DEPARTMENTS}
