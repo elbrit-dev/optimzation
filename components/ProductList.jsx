@@ -208,8 +208,8 @@ function BrandCard({ b, onOpen, extras }) {
     >
       {/* Line 1: the variant on show's logo (ERP Item.image, else the initials)
           with the stock on the right. Line 2: the name and strip, with the
-          area and variant count on the right, under the stock. Where a card is
-          too narrow for all of it the count goes first (the pills show it). */}
+          area on the right, under the stock. No variant count: the pills below
+          are the variants. */}
       <div className="pl-top">
         <div className="pl-top-row">
           <ProductMark name={active?.item_name} init={b.init} tone={b.tone} className="pl-av" />
@@ -227,7 +227,6 @@ function BrandCard({ b, onOpen, extras }) {
           </div>
           <p className="pl-meta">
             {extras ? <span className="pl-type">{b.therapy}</span> : <span className="pl-sk" style={{ width: 72, height: 20, borderRadius: 6 }} aria-hidden="true" />}
-            {b.all.length > 1 ? <span>{b.all.length} variants</span> : null}
           </p>
         </div>
       </div>
@@ -693,8 +692,7 @@ const CSS = `
 .pl-nrow{flex:0 1 auto;display:flex;align-items:center;gap:6px;min-width:0}
 .pl-name{margin:0;min-width:0;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.005em;color:var(--pl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-strip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;background:#f1f4f6;color:#364153;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
-/* Gives way before the name does: the count wraps out of its one line, the area stays whole. */
-.pl-meta{flex:0 1000 auto;min-width:min-content;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;height:20px;margin:0;overflow:hidden;font-size:11.5px;font-weight:500;line-height:20px;color:var(--pl-mut);white-space:nowrap}
+.pl-meta{flex:none;display:flex;align-items:center;margin:0;white-space:nowrap}
 .pl-type{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:var(--pl-t1);box-shadow:inset 0 0 0 1px #cbd3e9;color:var(--pl-pd);font-size:11px;font-weight:700;letter-spacing:.02em}
 .pl-stock{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .pl-stock>span{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
