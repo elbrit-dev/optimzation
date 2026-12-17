@@ -13,6 +13,7 @@ import L from '@/app/approval-layout/components/look.module.css';
 import { PhotoPop, usePhotos } from './ReadMedia';
 import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
 import { RxFound, RxQty as RxQtyRead, RxTable, rxTotalRow } from './RxTable';
+import { rxDayRow, rxDayWords } from './RxDay';
 
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
@@ -3106,7 +3107,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
     const date = it ? rxDate(it) : '';
     const facts = e.r
       ? [b.by_name ? `Sent back by ${b.by_name}${b.by_role ? ` (${b.by_role})` : ''}` : 'Sent back by your manager']
-      : [e.g && n > 1 ? `${n} prescriptions` : '1 prescription', date ? `Dated ${date}` : ''].filter(Boolean);
+      : [e.g && n > 1 ? `${n} prescriptions` : '1 prescription', date ? `Dated ${rxDayWords(rxIso(date)) || date}` : ''].filter(Boolean);
     const found = it ? rxFound(it) : null;
     const read = it ? rxReadName(it) : '';
     const qty = it ? rxCount(it) : null;
@@ -3194,24 +3195,16 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
                   ),
                 }
               : null,
-            {
-              key: 't',
-              label: 'Date on it',
-              ok: date ? true : false,
-              value: (
-                <input
-                  type="date"
-                  value={iso}
-                  /* the same day as the AI read (whatever its writing) is no change; cleared is kept as "-" */
-                  onChange={(ev) => {
-                    const v = rxDmy(ev.target.value);
-                    patch(it.id, { date: !v ? (dateAi ? '-' : '') : rxIso(v) === rxIso(dateAi) ? '' : v });
-                  }}
-                  aria-label="Date on the prescription"
-                  className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"
-                />
-              ),
-            },
+            rxDayRow({
+              iso,
+              text: date,
+              today,
+              /* the same day as the AI read (whatever its writing) is no change; cleared is kept as "-" */
+              onChange: (day) => {
+                const v = rxDmy(day);
+                patch(it.id, { date: !v ? (dateAi ? '-' : '') : rxIso(v) === rxIso(dateAi) ? '' : v });
+              },
+            }),
             /* the doctor's several prescriptions: the total, last */
             e.g && n > 1
               ? rxTotalRow({
