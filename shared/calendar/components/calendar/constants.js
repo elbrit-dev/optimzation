@@ -111,8 +111,9 @@ export const TAGS = [
 ];
 
 // Saved to the Event's custom_other_type. Admin/Chemist Day are just the type on
-// a date; Conference/Meeting also take a title and description.
-export const OTHER_WORK_TYPES = ["Admin Day", "Chemist Day", "Conference", "Meeting"];
+// a date; Conference/Meeting also take a title and description. Camp and
+// Training (ERP options too) are planned on the Other work sheet.
+export const OTHER_WORK_TYPES = ["Admin Day", "Chemist Day", "Conference", "Meeting", "Camp", "Training"];
 export const OTHER_WORK_TYPES_WITH_DETAILS = ["Conference", "Meeting"];
 /**
  * Which event types the calendar offers.

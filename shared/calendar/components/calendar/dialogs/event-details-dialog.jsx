@@ -24,6 +24,8 @@ import {
   SyncErrorMessage,
   SyncStatusBadge,
 } from "@calendar/components/calendar/sync/sync-status-badge";
+import MeetingHost from "@calendar/components/calendar/meeting/MeetingHost";
+import { isMeeting } from "@calendar/lib/calendar/meetingPlan";
 
 export const ICONS = {
   owner: User,
@@ -43,6 +45,8 @@ export const getEventDetailsLayout = (tag) =>
 
 export function EventDetailsDialog({ event, children }) {
   const [open, setOpen] = useState(false);
+  // A meeting (Other Work › Meeting) opens its own page from here (step 10a).
+  const [meetingOpen, setMeetingOpen] = useState(false);
   const { employeeOptions, doctorOptions } = useCalendar();
 
   const enrichedParticipants = useMemo(() => {
@@ -61,6 +65,7 @@ export function EventDetailsDialog({ event, children }) {
 
   const LayoutComponent = getEventDetailsLayout(event.tags);
   return (
+    <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {isValidElement(children)
@@ -101,6 +106,20 @@ export function EventDetailsDialog({ event, children }) {
             <SyncErrorMessage event={eventWithOptions} />
           </div>
 
+          {isMeeting(event) && event.erpName && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setMeetingOpen(true);
+              }}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[10px] border border-[#1a4fd6] bg-[#eaf0ff] px-4 text-left text-sm font-medium text-[#1b2559]"
+            >
+              Who is coming, travel and attendance
+              <span className="shrink-0 text-[#1a4fd6]">Open meeting page</span>
+            </button>
+          )}
+
           <ErrorBoundary>
             <LayoutComponent
               event={eventWithOptions}
@@ -111,5 +130,7 @@ export function EventDetailsDialog({ event, children }) {
         </Drawer.Content>
       </DialogContent>
     </Dialog>
+    <MeetingHost event={meetingOpen ? event : null} onOpenChange={(next) => !next && setMeetingOpen(false)} />
+    </>
   );
 }

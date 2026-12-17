@@ -394,10 +394,14 @@ export function mapFormToErpEvent(values, options = {}) {
     // the permission HQ (custom_hq) untouched; everything else keeps custom_hq.
     [ERP_EVENT_FIELDS.hqWrite]: isOtherWork ? undefined : values.hqTerritory || "",
     [ERP_EVENT_FIELDS.hqTerritoryWrite]: isOtherWork ? values.hqTerritory || "" : undefined,
+    // Other Work keeps its place here too (the Other work sheet); a save that
+    // carries no place (the older form) leaves the saved one alone.
     [ERP_EVENT_FIELDS.meetingLocationWrite]:
       values.tags === TAG_IDS.MEETING
         ? values.meetingLocation || ""
-        : "",
+        : values.tags === TAG_IDS.OTHER
+          ? values.meetingLocation
+          : "",
     // Left out (undefined) for other event types so their saves don't touch it.
     [ERP_EVENT_FIELDS.otherTypeWrite]:
       values.tags === TAG_IDS.OTHER ? values.otherType || "" : undefined,

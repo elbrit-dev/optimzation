@@ -13,10 +13,11 @@
    A card still to send shows its DA against the trip's full limit ("₹4,150 /7,900")
    and a thin bar along its bottom; once sent, the plain amounts. */
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BedDouble, BookOpen, Car, CarTaxiFront, Fuel, MessageSquare, Plane, Plus, Receipt, RotateCcw, Train } from "lucide-react";
+import { BedDouble, BookOpen, Car, CarTaxiFront, CircleCheck, FileText, Fuel, MapPin, MessageSquare, Plane, Plus, Receipt, RotateCcw, Train } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
+import { FigureTile } from "@calendar/components/calendar/stack/stack-ui";
 import { ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
 import { AWAY_TYPES, inr } from "@calendar/lib/field-expenses/field-days";
@@ -34,6 +35,9 @@ export const spanLabel = (from, to) => (from === to ? `${day(from)} ${mon(from)}
 const errText = (e) => e?.message || String(e);
 
 /* ---------- the claim's state, one look for every card ---------- */
+/* a card's state -> the prototype's pill tones */
+const STATE_TONE = { fix: "bad", none: "bad", bills: "wait", wait: "wait", ok: "ok", idle: "quiet" };
+
 export const STATE = {
   fix: { label: "Fix & resend", edge: "border-l-red-600", pill: "bg-red-600 text-white", total: "text-red-600", act: true },
   none: { label: "Not claimed", edge: "border-l-pink-600", pill: "bg-pink-50 text-pink-700", total: "text-pink-600", act: true },
@@ -68,15 +72,8 @@ export function blocksOf(claimed, isLocalTrip) {
   return out.map((b) => ({ ...b, from: b.items[0].trip.from, to: b.items[b.items.length - 1].trip.to, id: b.items.map((x) => x.trip.id).join("+") }));
 }
 
-const CARD = "relative flex h-[118px] w-56 shrink-0 flex-col overflow-hidden rounded-[14px] border border-l-4 bg-white px-[11px] pb-[7px] pt-[9px] text-left shadow-sm active:opacity-80";
-const Tag = ({ tone, children }) => (
-  <span className={cn("shrink-0 rounded-[5px] px-1.5 text-[10px] font-extrabold leading-[17px]", tone)}>{children}</span>
-);
-const StatePill = ({ k, label }) => (
-  <span className={cn("ml-auto shrink-0 whitespace-nowrap rounded-full px-2 py-px text-[9.5px] font-bold", STATE[k].pill)}>{label || STATE[k].label}</span>
-);
 const Mark = ({ Icon, tone, title }) => (
-  <span title={title} aria-label={title} className={cn("grid h-[18px] w-5 place-items-center rounded-[5px]", tone)}>
+  <span title={title} aria-label={title} className={cn("grid h-[18px] w-5 shrink-0 place-items-center rounded-[5px]", tone)}>
     <Icon className="h-3 w-3" aria-hidden />
   </span>
 );
@@ -93,18 +90,6 @@ export function HelpChip({ s }) {
     </span>
   );
 }
-const Fig = ({ label, children }) => (
-  <span className="flex min-w-0 flex-col justify-end">
-    <small className="mb-0.5 truncate text-[8.5px] font-bold uppercase leading-[11px] tracking-wide text-gray-400">{label}</small>
-    <span className="flex h-[19px] items-center whitespace-nowrap text-[12px] font-extrabold text-gray-900">{children}</span>
-  </span>
-);
-const Meter = ({ p }) => (
-  <span className="absolute inset-x-0 bottom-0 h-[3px] bg-gray-100" aria-hidden>
-    <i className="block h-full bg-green-500" style={{ width: `${Math.max(2, Math.min(100, p))}%` }} />
-  </span>
-);
-
 /* an OS / EQ / HQ & EQ card */
 export function BlockCard({ block, onOpen }) {
   const f = useFieldExpenses();
@@ -129,56 +114,41 @@ export function BlockCard({ block, onOpen }) {
     reqs.some((q) => q.status === "approved") && { key: "c", Icon: Car, tone: "bg-green-50 text-green-700", title: "Own car approved" },
     reqs.some((q) => q.status === "pending") && { key: "w", Icon: Car, tone: "bg-amber-50 text-amber-700", title: "Car requested" },
   ].filter(Boolean);
-  let tag;
   let place;
   let note;
   if (block.kind === "os") {
-    tag = <Tag tone="bg-indigo-50 text-indigo-700">OS</Tag>;
     place = String(items[0].trip.name || "").split(" · ")[0] || "Outstation";
     const away = paid.filter((d) => AWAY_TYPES.has(d.dayType)).length;
     note = away ? `${away} day${away > 1 ? "s" : ""} away` : "";
   } else {
-    tag = <Tag tone="bg-slate-100 text-slate-600">{block.kind === "eq" ? "EQ" : "HQ & EQ"}</Tag>;
     const hq = paid.filter((d) => d.dayType === "HQ").length;
     const eq = paid.filter((d) => d.dayType === "EQ").length;
     place = block.kind === "eq" ? String(items[0].trip.name || "").split(" · ")[0] || "Ex-HQ" : "Local days";
     note = [hq ? `${hq} HQ` : null, eq ? `${eq} EQ` : null].filter(Boolean).join(" · ");
   }
+  const kind = block.kind === "os" ? "Outstation" : block.kind === "eq" ? "Ex-HQ" : "HQ & EX-HQ";
   return (
-    <button type="button" onClick={onOpen} className={cn(CARD, S.edge)} title={`${place} · ${spanLabel(block.from, block.to)} · ${S.label}`}>
-      <span className="flex items-center gap-1.5">
-        {tag}
-        <StatePill k={k} />
-      </span>
-      <span className="mt-1.5 flex items-center gap-1.5">
-        <b className="whitespace-nowrap text-[15px] font-extrabold tracking-tight text-gray-900">{spanLabel(block.from, block.to)}</b>
-        <span className="ml-auto flex items-center gap-1">
+    <FigureTile
+      title={place}
+      pill={S.label}
+      tone={STATE_TONE[k]}
+      onOpen={onOpen}
+      label={`${place}, ${spanLabel(block.from, block.to)}: ${S.label}, total ${inr(total)}. Open`}
+      line={
+        <>
+          <span className="min-w-0 flex-1">{[kind, spanLabel(block.from, block.to), note].filter(Boolean).join(" · ")}</span>
           {marks.map((m) => (
             <Mark key={m.key} Icon={m.Icon} tone={m.tone} title={m.title} />
           ))}
           <HelpChip s={help} />
-        </span>
-      </span>
-      <span className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
-        <b className="truncate text-[12.5px] font-bold text-gray-700">{place}</b>
-        {note && <small className="shrink-0 text-[10.5px] text-gray-400">{note}</small>}
-      </span>
-      <span className="mt-auto grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-3 border-t border-dashed border-gray-200 pt-1.5">
-        <Fig label="TA">{inr(ta)}</Fig>
-        <Fig label="DA">
-          {inr(da)}
-          {gap > 0 && <i className="ml-0.5 text-[10px] font-semibold not-italic text-gray-400">/{inr(da + gap).slice(1)}</i>}
-        </Fig>
-        <span className="flex min-w-0 flex-col items-end justify-end">
-          <small className="mb-0.5 text-[8.5px] font-bold uppercase leading-[11px] tracking-wide text-gray-400">Total</small>
-          <b className={cn("flex h-[19px] items-center text-[14px] font-extrabold", S.total)}>
-            {inr(total)}
-            <span className="ml-px text-gray-400">›</span>
-          </b>
-        </span>
-      </span>
-      {/* no progress bar on the trip card (27 Nov 2026) */}
-    </button>
+        </>
+      }
+      figs={[
+        ["TA", inr(ta)],
+        ["DA", gap > 0 ? `${inr(da)} / ${inr(da + gap).slice(1)}` : inr(da)],
+        ["Total", inr(total), S.act ? S.total : undefined],
+      ]}
+    />
   );
 }
 
@@ -188,40 +158,21 @@ export function HelpCard() {
   const list = f.helpAll || [];
   const s = helpSummary(list);
   const open = s.raised + s.prog;
-  const k = s.unread ? "bills" : open ? "wait" : list.length ? "ok" : "idle";
   const label = s.unread ? "New reply" : open ? "Open" : list.length ? "All answered" : "Ask anything";
   return (
-    <button type="button" onClick={() => f.openHelp()} className={cn(CARD, s.unread ? "border-l-orange-500" : open ? "border-l-amber-400" : "border-l-gray-300")}>
-      <span className="flex items-center gap-1.5">
-        <Tag tone="bg-orange-50 text-orange-700">HELP</Tag>
-        <StatePill k={k} label={label} />
-      </span>
-      <span className="mt-1.5 flex items-center gap-1.5">
-        <b className="text-[15px] font-extrabold tracking-tight text-gray-900">Help</b>
-        <span className="ml-auto">
-          <HelpChip s={s} />
-        </span>
-      </span>
-      <span className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
-        <b className="truncate text-[12.5px] font-bold text-gray-700">{list.length ? `${list.length} request${list.length > 1 ? "s" : ""}` : "No requests"}</b>
-        <small className="shrink-0 text-[10.5px] text-gray-400">· how TA/DA works</small>
-      </span>
-      <span className="mt-auto grid grid-cols-3 items-end gap-2 border-t border-dashed border-gray-200 pt-1.5">
-        <Fig label="Open">
-          <span className="text-red-700">{s.raised}</span>
-        </Fig>
-        <Fig label="In progress">
-          <span className="text-orange-700">{s.prog}</span>
-        </Fig>
-        <span className="flex flex-col items-end justify-end">
-          <small className="mb-0.5 text-[8.5px] font-bold uppercase leading-[11px] tracking-wide text-gray-400">Resolved</small>
-          <b className="flex h-[19px] items-center text-[14px] font-extrabold text-green-700">
-            {s.done}
-            <span className="ml-px text-gray-400">›</span>
-          </b>
-        </span>
-      </span>
-    </button>
+    <FigureTile
+      title="Help"
+      pill={label}
+      tone={s.unread ? "wait" : open ? "wait" : list.length ? "ok" : "quiet"}
+      onOpen={() => f.openHelp()}
+      label={`Help: ${label}, ${list.length} requests. Open`}
+      line={`${list.length ? `${list.length} request${list.length > 1 ? "s" : ""}` : "No requests"} · how TA/DA works`}
+      figs={[
+        ["Open", s.raised, "text-[#dc2626]"],
+        ["In progress", s.prog, "text-[#b45309]"],
+        ["Resolved", s.done, "text-[#15803d]"],
+      ]}
+    />
   );
 }
 
@@ -260,51 +211,30 @@ export function CarCabCard() {
   const rides = c.t.count;
   const title = f.canCab ? "Car · Ola · Uber" : "Own car";
   const showCap = c.approved.length > 0 && (S.act || c.k === "idle");
+  const line =
+    c.fuelBills.length || rides
+      ? [c.fuelBills.length && `${c.fuelBills.length} fuel`, rides && `${rides} ride${rides > 1 ? "s" : ""}`].filter(Boolean).join(" · ")
+      : c.approved.length
+        ? "No bills yet"
+        : c.pending
+          ? "Waiting for the GM"
+          : f.canCar
+            ? f.canCab ? "Request car, or add a ride bill" : "Request car"
+            : "Add a ride bill";
   return (
-    <button type="button" onClick={() => f.openCab()} className={cn(CARD, S.edge)}>
-      <span className="flex items-center gap-1.5">
-        <Tag tone="bg-cyan-50 text-cyan-700">{f.canCab ? "CAR & CAB" : "CAR"}</Tag>
-        <StatePill k={c.k} label={c.label} />
-      </span>
-      <span className="mt-1.5 flex items-center gap-1.5">
-        <b className="truncate text-[15px] font-extrabold tracking-tight text-gray-900">{title}</b>
-      </span>
-      <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
-        {c.fuelBills.length || rides ? (
-          <>
-            {c.fuelBills.length > 0 && (
-              <span className="inline-flex h-5 items-center gap-1 rounded-md bg-sky-50 px-1.5 text-[11px] font-bold text-sky-700">
-                <Fuel className="h-3 w-3" aria-hidden /> {c.fuelBills.length} fuel
-              </span>
-            )}
-            {rides > 0 && (
-              <span className={cn("inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[11px] font-bold", c.t.sentBack ? "bg-red-50 text-red-700" : "bg-sky-50 text-sky-700")}>
-                <CarTaxiFront className="h-3 w-3" aria-hidden /> {rides} ride{rides > 1 ? "s" : ""}
-              </span>
-            )}
-          </>
-        ) : (
-          <>
-            <b className="truncate text-[12.5px] font-bold text-gray-700">{c.approved.length ? "No bills yet" : c.pending ? "Waiting for the GM" : f.canCar ? "Request car" : "Add a ride bill"}</b>
-            {!c.approved.length && !c.pending && f.canCar && f.canCab && <small className="shrink-0 text-[10.5px] text-gray-400">or add a ride bill</small>}
-          </>
-        )}
-      </span>
-      <span className="mt-auto grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-3 border-t border-dashed border-gray-200 pt-1.5">
-        <Fig label="Fuel">
-          {c.approved.length || c.fuel ? inr(c.fuel) : "—"}
-          {showCap && <i className="ml-0.5 text-[10px] font-semibold not-italic text-gray-400">/{inr(c.cap).slice(1)}</i>}
-        </Fig>
-        {f.canCab ? <Fig label="Ola / Uber">{rides ? inr(c.t.total) : "—"}</Fig> : <span />}
-        <span className="flex min-w-0 flex-col items-end justify-end">
-          <small className="mb-0.5 text-[8.5px] font-bold uppercase leading-[11px] tracking-wide text-gray-400">Total</small>
-          <b className={cn("flex h-[19px] items-center text-[14px] font-extrabold", S.total)}>
-            {c.k === "idle" ? "Start" : inr(c.fuel + (f.canCab ? c.t.total : 0))}
-            <span className="ml-px text-gray-400">›</span>
-          </b>
-        </span>
-      </span>
-    </button>
+    <FigureTile
+      title={title}
+      pill={c.label}
+      tone={STATE_TONE[c.k]}
+      onOpen={() => f.openCab()}
+      label={`${title}: ${c.label}. Open`}
+      line={line}
+      figs={[
+        ["Fuel", c.approved.length || c.fuel ? (showCap ? `${inr(c.fuel)} / ${inr(c.cap).slice(1)}` : inr(c.fuel)) : "—"],
+        ...(f.canCab ? [["Ola / Uber", rides ? inr(c.t.total) : "—", c.t.sentBack ? "text-[#dc2626]" : undefined]] : []),
+        ["Total", c.k === "idle" ? "—" : inr(c.fuel + (f.canCab ? c.t.total : 0))],
+      ]}
+    />
   );
 }
 
@@ -624,55 +554,56 @@ function HowItWorks() {
    flights by company, fuel bills, Ola / Uber rides, stay / food / ticket bills,
    help requests (orange dot: new reply) -- each only when above 0, and what is
    still to claim (or "All sent"). */
-export function FieldBarSummary({ isLocalTrip, month, toClaim, total = 0 }) {
+/* The Field card's header, after the Elbrit calendar prototype (17 Dec 2026):
+   the map-pin tile, "Field" and the month, then the month's counts on the
+   right split by hairlines -- cards sent, fuel bills, Ola / Uber rides, bills.
+   A count with nothing in it is left out, so a phone never clips the row. */
+export function FieldHeadTitle({ month }) {
+  return (
+    <>
+      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#eaf0ff] text-[#1a4fd6]">
+        <MapPin className="size-4" strokeWidth={1.8} />
+      </span>
+      <span className="flex shrink-0 items-baseline gap-1.5">
+        <span className="text-[16px] font-semibold leading-[22px] text-[#1b2559]">Field</span>
+        <span className="text-[12px] font-medium leading-4 text-[#374151]">{month}</span>
+      </span>
+    </>
+  );
+}
+
+export function FieldBarSummary({ isLocalTrip, month, note = "", extra = null }) {
   const f = useFieldExpenses();
   const c = useCarCab();
   const blocks = blocksOf(f.claimed || [], isLocalTrip);
   const sent = blocks.filter((b) => ["wait", "ok"].includes(stateOf(b.items))).length;
-  const all = blocks.length;
-  const p = all ? Math.round((sent / all) * 100) : 0;
-  const days = (f.claimed || []).flatMap((x) => x.trip.days);
-  const flights = days.filter((d) => d.flight || d.company === "Travel").length;
   const fuel = c.fuelBills.length;
   const rides = f.canCab ? c.t.count : 0;
   const bills = (f.claimed || []).reduce((a, x) => a + (x.calc.stayBills || 0) + (x.calc.foodBills || 0) + (x.calc.travelBills || 0), 0);
-  const help = helpSummary(f.helpAll || []);
-  const chip = (Icon, n, title, tone = "bg-sky-50 text-sky-700", dot = false) =>
-    n > 0 ? (
-      <span key={title} title={title} className={cn("relative inline-flex h-[21px] shrink-0 items-center gap-0.5 rounded-md px-1 text-[11.5px] font-extrabold", tone)}>
-        <Icon className="h-3 w-3" aria-hidden />
-        {n}
-        {dot && <i className="absolute -right-[3px] -top-[3px] h-[7px] w-[7px] rounded-full border-[1.5px] border-white bg-orange-500" />}
-      </span>
-    ) : null;
-  const helpTone = help.state === "raised" ? "bg-red-50 text-red-700" : help.state === "prog" ? "bg-orange-50 text-orange-700" : "bg-green-50 text-green-700";
+  const stats = [
+    [CircleCheck, sent, `${sent} of ${blocks.length} cards sent`, "text-[#15803d]"],
+    [Fuel, fuel, `${fuel} fuel ${fuel === 1 ? "bill" : "bills"}`, "text-[#1a4fd6]"],
+    [Car, rides, `${rides} ${rides === 1 ? "ride" : "rides"}`, "text-[#1a4fd6]"],
+    [FileText, bills, `${bills} ${bills === 1 ? "bill" : "bills"}`, "text-[#1a4fd6]"],
+  ];
+  // every count always shows, 0 when there is none (the prototype); `note`
+  // says why they are 0 while the month is loading, not built, or elsewhere
   return (
     <>
-      <span
-        className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full"
-        style={{ background: `conic-gradient(#22c55e 0 ${p}%, #eef0f3 ${p}% 100%)` }}
-        title={`${sent} of ${all} cards sent`}
-      >
-        <span className="grid h-[21px] w-[21px] place-items-center rounded-full bg-white text-[10px] font-extrabold text-gray-900">{sent}</span>
+      <FieldHeadTitle month={month} />
+      <span title={note || undefined} className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden text-[13px] font-semibold tabular-nums text-[#1b2559]">
+        {stats.map(([Icon, n, label, tone], k) => (
+          <Fragment key={label}>
+            {k > 0 && <i aria-hidden className="h-5 w-px shrink-0 bg-[#e4e7ec]" />}
+            <span aria-label={label} title={label} className="flex shrink-0 items-center gap-1">
+              <Icon aria-hidden className={cn("size-4", tone)} strokeWidth={1.8} />
+              {n}
+            </span>
+          </Fragment>
+        ))}
+        {note && <span className="sr-only">{note}</span>}
       </span>
-      <b className="text-[13.5px] font-extrabold text-gray-900">Field</b>
-      <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-px text-[11px] font-extrabold text-blue-700">{month}</span>
-      <span className="flex min-w-0 items-center gap-[3px] overflow-hidden">
-        {chip(Plane, flights, "Flights by company")}
-        {chip(Fuel, fuel, "Fuel bills")}
-        {chip(CarTaxiFront, rides, "Ola / Uber rides")}
-        {chip(Receipt, bills, "Stay / food / ticket bills")}
-        {chip(MessageSquare, help.total, "Help requests", helpTone, help.unread > 0)}
-      </span>
-      <span className="flex-1" />
-      {toClaim > 0 ? (
-        // claimed (27 Nov 2026, the owner): what is sent of the month
-        <b className="shrink-0 whitespace-nowrap text-[13px] font-extrabold text-gray-900" title={`${inr(toClaim)} still to claim`}>
-          {inr(Math.max(0, total - toClaim))}
-        </b>
-      ) : all > 0 && sent === all ? (
-        <b className="shrink-0 text-[12px] font-extrabold text-green-700">All sent</b>
-      ) : null}
+      {extra}
     </>
   );
 }

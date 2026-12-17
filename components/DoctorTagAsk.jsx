@@ -4,7 +4,8 @@
  *
  * Tags live in ERP's "Doctor Tag" doctype, one record per doctor + tag, so
  * every manager and BE sees the same tags on any device. If this ERP has no
- * "Doctor Tag" yet, they fall back to this device (localStorage), as before.
+ * "Doctor Tag", or ERP is out of reach, tags are not shown and can't be changed:
+ * nothing is kept on the device.
  *
  *   Tag          tick tags for the picked doctors (Urgent, You join, Collect
  *                POB, or your own tag with its colour).
@@ -26,7 +27,6 @@ import { createPortal } from "react-dom";
 import { gql, makeConn } from "./features/support-report/data/erpClient";
 import { SelectionStyles } from "./DoctorInactivate";
 
-const KEY = "elbrit-doctor-tags-v1";
 const DOCTYPE = "Doctor Tag";
 export const BUILT_IN_TAGS = Object.freeze([
   { key: "urgent", label: "Urgent", color: "#d92d20" },
@@ -82,35 +82,12 @@ const nowErp = (d = new Date()) => {
 };
 const localId = () => `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-/* -- device fallback (the old store), kept as records too */
+/* -- no device copy (17 Dec 2026): ERP's Doctor Tag is the only store. An
+   ERP without it, or out of reach, shows no tags and refuses changes. */
 function readDevice() {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(KEY) || "null");
-    if (Array.isArray(raw?.recs)) return { recs: raw.recs, custom: raw.custom ?? [] };
-    // The first version kept { by: { code: [keys] }, asks, custom }.
-    if (raw && typeof raw === "object") {
-      const recs = [];
-      Object.entries(raw.by ?? {}).forEach(([code, keys]) =>
-        (keys ?? []).forEach((k) => {
-          const a = k === "asked" ? raw.asks?.[code] : null;
-          recs.push({ name: localId(), doctor: code, tag: k, status: "Open", plan_by: a?.by ?? "", note: a?.note ?? "", be_seat: a?.seat ?? "", be_name: a?.be ?? "" });
-        }),
-      );
-      return { recs, custom: raw.custom ?? [] };
-    }
-  } catch {
-    /* unreadable: start empty */
-  }
   return { recs: [], custom: [] };
 }
-function writeDevice() {
-  if (state.mode !== "device") return;
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify({ recs: state.recs, custom: state.custom }));
-  } catch {
-    /* storage full or blocked: keep it for this visit */
-  }
-}
+function writeDevice() {}
 
 /* -- ERP */
 const FIELDS = [
@@ -182,10 +159,17 @@ export function startTags({ erpUrl, authToken, me }) {
     })
     .catch((e) => {
       if (ctx?.key !== key) return;
-      // No "Doctor Tag" in this ERP: this device keeps the tags. Any other
-      // failure (no internet, ERP down): show this device's copy, read-only.
+      // No "Doctor Tag" in this ERP, or ERP out of reach: nothing to show, and
+      // changes are refused (ready() throws) -- no device copy.
       const dev = readDevice();
-      emit({ ...EMPTY, mode: e?.missing ? "device" : "offline", status: "ready", recs: dev.recs, custom: dev.custom, error: e?.missing ? "" : "Couldn't reach ERP, showing the tags saved on this device. Reload to try again." });
+      emit({
+        ...EMPTY,
+        mode: "offline",
+        status: "ready",
+        recs: dev.recs,
+        custom: dev.custom,
+        error: e?.missing ? "Tags can't be used: this ERP has no Doctor Tag table." : "Couldn't reach ERP, so tags can't be shown or changed. Reload to try again.",
+      });
     });
 }
 

@@ -43,7 +43,7 @@ import { Button } from "@calendar/components/ui/button";
 import { isBackdatedVisit, isVisitDay } from "@calendar/lib/calendar/visit";
 import { BACKDATE_TYPES, isBackdateOpen, useBackdateWindows } from "@calendar/lib/calendar/backdate";
 import { useAllHqs } from "@calendar/lib/calendar/allHqs";
-import { CircleAlert, ClipboardList, MapPin, Mic, Pill, Users, Video } from "lucide-react";
+import { CircleAlert, ClipboardList, GraduationCap, MapPin, Mic, Pill, Tent, Users, Video } from "lucide-react";
 
 // The forms whose date picker can open a past day from a backdate window.
 const BACKDATE_TYPE_BY_TAG = {
@@ -73,6 +73,8 @@ const OTHER_WORK_TYPE_ICONS = {
 	"Chemist Day": Pill,
 	Conference: Mic,
 	Meeting: Users,
+	Camp: Tent,
+	Training: GraduationCap,
 };
 import { resolveDisplayValueFromEvent } from "@calendar/lib/calendar/resolveDisplay";
 import { composeDoctorVisitTitle, createTeamNameResolver } from "@calendar/lib/calendar/doctor-visit-title";
@@ -142,24 +144,11 @@ import {
 } from "@calendar/components/calendar/module/travel-request/services/travel-request.service";
 import { fetchDocSharesByDocument } from "@calendar/components/calendar/module/event/services/docshare.service";
 import { cn } from "@calendar/lib/utils";
-import { isBoSeat } from "@calendar/lib/boSeat";
+import { isHeadOfficeRole } from "@calendar/lib/calendar/leavePlan";
+import LeaveHost from "@calendar/components/calendar/leave-plan/LeaveHost";
+import OtherWorkHost from "@calendar/components/calendar/other-work/OtherWorkHost";
 
-// Head-office teams that are allowed to apply for Half Day leave. Field-sales
-// users (BE/ABM/RBM/SM role profiles) do not get Half Day. Matched as a whole
-// segment of the role profile name (e.g. "IT-...", "...-HR-..."), so update this
-// list if the HO role-profile naming differs.
-const HEAD_OFFICE_ROLE_KEYWORDS = ["IT", "MIS", "HR", "PMT", "DESIGN"];
-
-function isHeadOfficeRole(roleId) {
-	if (!roleId) return false;
-	// Every back-office seat (BO-<dept>-..., any department) is head office.
-	if (isBoSeat(roleId)) return true;
-	const segments = String(roleId)
-		.toUpperCase()
-		.split(/[^A-Z0-9]+/)
-		.filter(Boolean);
-	return segments.some((segment) => HEAD_OFFICE_ROLE_KEYWORDS.includes(segment));
-}
+// Half Day leave is for head-office teams only (lib/calendar/leavePlan).
 
 const NO_DOCTOR_PLACES = { clinics: [], own: null };
 
@@ -171,6 +160,10 @@ export function AddEditEventDialog({
 	startDate: initialStartDate,
 }) {
 	const { isOpen, onClose, onOpen } = useDisclosure();
+	// A NEW leave is asked for in the Leave sheet (leave-plan/LeaveSheet): the
+	// day it opens on, or null. Editing a leave stays in this form.
+	const [leaveSheetDay, setLeaveSheetDay] = useState(null);
+	const [otherSheetDay, setOtherSheetDay] = useState(null);
 	// Fresh backdate windows each time the form opens (see backdate.js).
 	const backdateVersion = useBackdateWindows(isOpen);
 	const { employeeOptions,
@@ -195,6 +188,10 @@ export function AddEditEventDialog({
 			),
 		[enabledTagIds, users, elbritRoleEdges]
 	);
+	// A new event opens on the first type this form still asks for: a new leave
+	// and new Other Work have their own sheets (leave-plan, other-work), so
+	// those are the form's last resort.
+	const firstFormTag = availableTags.find((tag) => tag.id !== TAG_IDS.LEAVE && tag.id !== TAG_IDS.OTHER) ?? availableTags[0];
 	const isEditing = !!event;
 	const [leaveBalance, setLeaveBalance] = useState(null);
 	const [leaveLoading, setLeaveLoading] = useState(false);
@@ -235,7 +232,7 @@ export function AddEditEventDialog({
 	// before the date reset caught up.
 	const eventDefaults = buildEventDefaultValues({
 		event,
-		defaultTag: defaultTag ?? availableTags[0]?.id,
+		defaultTag: defaultTag ?? firstFormTag?.id,
 	});
 	let openDate = event ? null : initialStartDate ?? (selectedDate ? new Date(selectedDate) : null);
 	// A past slot (week / day view) or a past selected day (header Add Event)
@@ -1531,6 +1528,14 @@ export function AddEditEventDialog({
 		});
 		onClose();
 	};
+	const openLeaveSheet = () => {
+		setLeaveSheetDay(form.getValues("startDate") ?? initialStartDate ?? new Date());
+		resetAndCloseDialog();
+	};
+	const openOtherSheet = () => {
+		setOtherSheetDay(form.getValues("startDate") ?? initialStartDate ?? new Date());
+		resetAndCloseDialog();
+	};
 	const finalize = (message) => {
 		toast.success(message);
 		travelRequestDraftRef.current = {};
@@ -1857,11 +1862,11 @@ export function AddEditEventDialog({
 		if (!availableTags.length) return;
 		if (availableTags.some((tag) => tag.id === selectedTag)) return;
 
-		form.setValue("tags", availableTags[0].id, {
+		form.setValue("tags", firstFormTag.id, {
 			shouldDirty: false,
 			shouldValidate: true,
 		});
-	}, [availableTags, form, isEditing, isOpen, selectedTag]);
+	}, [availableTags, firstFormTag, form, isEditing, isOpen, selectedTag]);
 
 	useEffect(() => {
 		if (!isOpen || isEditing) return;
@@ -3033,6 +3038,7 @@ export function AddEditEventDialog({
 	const isSubmitDisabled =
 		isMutationPending || isMissingRequiredPick || isMissingMedicalCertificate;
 	return (
+		<>
 		<Modal open={isOpen} onOpenChange={handleModalOpenChange}>
 			<ModalTrigger asChild>{children}</ModalTrigger>
 
@@ -3040,7 +3046,7 @@ export function AddEditEventDialog({
 			    them scrolls. The sheet itself must not scroll, or the buttons
 			    ride up with a long doctor list and leave a gap under them. dvh,
 			    not vh: on a phone vh counts the space behind the browser bar. */}
-			<ModalContent className="flex max-h-[90dvh] min-h-[70dvh] flex-col overflow-hidden md:h-[min(52rem,calc(100dvh_-_48px))]">
+			<ModalContent className="flex flex-col overflow-hidden md:h-[min(52rem,calc(100dvh_-_48px))]">
 				<ModalHeader className="shrink-0">
 					<ModalTitle>{isEditing ? "Edit Event" : "Add Event"}</ModalTitle>
 					{/* <ModalDescription /> */}
@@ -3102,6 +3108,14 @@ export function AddEditEventDialog({
 														toast.info(blockedReason);
 														return;
 													}
+													if (!isEditing && tag.id === TAG_IDS.LEAVE) {
+														openLeaveSheet();
+														return;
+													}
+													if (!isEditing && tag.id === TAG_IDS.OTHER) {
+														openOtherSheet();
+														return;
+													}
 													form.setValue("description", "");
 													field.onChange(tag.id);
 												}}
@@ -3119,6 +3133,28 @@ export function AddEditEventDialog({
 									</div>
 								)}
 							/>
+						)}
+						{/* Leave can land here on its own (the first type offered, or
+						    the fallback for someone with no HQ): point to its sheet. */}
+						{!isEditing && selectedTag === TAG_IDS.LEAVE && (
+							<button
+								type="button"
+								onClick={openLeaveSheet}
+								className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[10px] border border-[#1a4fd6] bg-[#eaf0ff] px-4 text-left text-sm font-medium text-[#1b2559]"
+							>
+								Ask for leave in the new leave form
+								<span className="shrink-0 text-[#1a4fd6]">Open</span>
+							</button>
+						)}
+						{!isEditing && selectedTag === TAG_IDS.OTHER && (
+							<button
+								type="button"
+								onClick={openOtherSheet}
+								className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[10px] border border-[#1a4fd6] bg-[#eaf0ff] px-4 text-left text-sm font-medium text-[#1b2559]"
+							>
+								Plan other work in the new form
+								<span className="shrink-0 text-[#1a4fd6]">Open</span>
+							</button>
 						)}
 						{isEditing && tagConfig.editReadOnly?.fields?.length > 0 && (
 							<div className="space-y-4">
@@ -4295,5 +4331,16 @@ export function AddEditEventDialog({
 				</div>
 			</ModalContent>
 		</Modal>
+		<LeaveHost
+			open={!!leaveSheetDay}
+			onOpenChange={(open) => !open && setLeaveSheetDay(null)}
+			date={leaveSheetDay}
+		/>
+		<OtherWorkHost
+			open={!!otherSheetDay}
+			onOpenChange={(open) => !open && setOtherSheetDay(null)}
+			date={otherSheetDay}
+		/>
+		</>
 	);
 }

@@ -41,7 +41,6 @@ export function FieldExpensesProvider({ children }) {
   const month = viewed >= current ? prev : viewed;
   const [state, setState] = useState({ month: null, status: "idle", data: null, error: null });
   const [sheet, setSheet] = useState(null); // { kind: "trip", id } | { kind: "car", tripId? }
-  const [stripOpen, setStripOpen] = useState(false);
 
   // The layer is the signed-in rep's own money. A manager looking at someone
   // else's calendar would otherwise see their own trips over a colleague's visits.
@@ -369,11 +368,10 @@ export function FieldExpensesProvider({ children }) {
       dayOf: (date) => (away ? null : byDate.get(typeof date === "string" ? date : format(date, "yyyy-MM-dd")) || null),
       tripOf: (date) => (away ? null : tripByDate.get(typeof date === "string" ? date : format(date, "yyyy-MM-dd")) || null),
       sheet,
-      stripOpen,
       // the month's ERP claim: { status, claim: { name, status, open, total, lines } | null }
       monthClaim: monthClaim.month === month ? monthClaim : { month, status: "loading", claim: null, error: null },
     };
-  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, stripOpen, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen, erp, erpKey, erpOn]);
+  }, [month, viewed, current, setSelectedDate, state, viewingSelf, sheet, claims, emp, allEvents, users, monthClaim, carRequests, helpList, help.seen, erp, erpKey, erpOn]);
 
   // from: "local" -- opened from the HQ & EQ days list, closing goes back there
   const openTrip = useCallback((id, from) => setSheet({ kind: "trip", id, ...(from ? { from } : {}) }), []);
@@ -388,7 +386,6 @@ export function FieldExpensesProvider({ children }) {
   const openNonReport = useCallback((date) => setSheet({ kind: "nonreport", ...(date ? { date } : {}) }), []);
   const openCab = useCallback(() => setSheet({ kind: "cab" }), []);
   const closeSheet = useCallback(() => setSheet((s) => (s?.from === "local" ? { kind: "local", ...(s.ids ? { ids: s.ids } : {}) } : null)), []);
-  const toggleStrip = useCallback(() => setStripOpen((v) => !v), []);
 
   /* one hotel bill over several cards (23 Nov 2026): whenever the trips or
      the bills change (a trip recalled, the month loaded), each hotel bill is
@@ -500,7 +497,7 @@ export function FieldExpensesProvider({ children }) {
   );
 
   return (
-    <FieldContext.Provider value={{ ...value, actions, openTrip, openLocal, openHelp, openCarRequest, openRequest, openKpi, openNonReport, openCab, closeSheet, toggleStrip }}>
+    <FieldContext.Provider value={{ ...value, actions, openTrip, openLocal, openHelp, openCarRequest, openRequest, openKpi, openNonReport, openCab, closeSheet }}>
       {children}
     </FieldContext.Provider>
   );

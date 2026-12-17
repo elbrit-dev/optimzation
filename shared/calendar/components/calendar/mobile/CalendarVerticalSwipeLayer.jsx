@@ -9,7 +9,6 @@ const DRAG_THRESHOLD = 60;
 const ORDER = [
   // "year",
   "month-expanded",
-  "month-agenda",
   "week",
   "agenda",
 ];
@@ -17,7 +16,6 @@ const ORDER = [
 const LAYER_TO_VIEW = {
   // year: "year",
   "month-expanded": "month",
-  "month-agenda": "month",
   week: "week",
   agenda: "agenda",
 };

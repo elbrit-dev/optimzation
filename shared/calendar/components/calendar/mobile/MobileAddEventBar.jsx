@@ -2,9 +2,12 @@
 
 import { useState, useMemo } from "react";
 import { AddEditEventDialog } from "@calendar/components/calendar/dialogs/add-edit-event-dialog";
+import DoctorPlanHost from "@calendar/components/calendar/doctor-plan/DoctorPlanHost";
+import LeaveHost from "@calendar/components/calendar/leave-plan/LeaveHost";
+import OtherWorkHost from "@calendar/components/calendar/other-work/OtherWorkHost";
 import { Button } from "@calendar/components/ui/button";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
-import { isBefore, startOfDay, endOfDay } from "date-fns";
+import { format, isBefore, startOfDay, endOfDay } from "date-fns";
 import { TAG_IDS, getAvailableTags } from "@calendar/components/calendar/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
@@ -25,6 +28,17 @@ export const ICON_MAP = {
   [TAG_IDS.TODO_LIST]: ListChecks,       // Tasks / checklist
   [TAG_IDS.TRAVEL_REQUEST]: Plane,       // Flight / cab / hotel request
   [TAG_IDS.OTHER]: HelpCircle,           // Uncategorized / miscellaneous
+};
+
+// Types the "+" bar opens in their own sheet; `label` replaces the tag's.
+// The add menu's white pills, as the prototype.
+const MENU_PILL =
+  "flex h-[52px] items-center gap-2.5 rounded-full bg-white pl-4 pr-5 text-[16px] font-semibold leading-6 text-[#1b2559] shadow-[0_4px_16px_#1b25591a] hover:bg-[#f5f6f8]";
+
+const SHEET_TAGS = {
+  [TAG_IDS.DOCTOR_VISIT_PLAN]: { label: "Doctor visits" },
+  [TAG_IDS.LEAVE]: {},
+  [TAG_IDS.OTHER]: {},
 };
 
 const TRAVEL_MODE_ICON_MAP = {
@@ -54,6 +68,8 @@ export default function MobileAddEventBar({ date: propDate }) {
     tagRoleLoading,
   } = useCalendar();
   const [showTags, setShowTags] = useState(false);
+  // Which sheet the "+" bar opened: a tag id from SHEET_TAGS, or null.
+  const [sheetOpen, setSheetOpen] = useState(null);
 
   const date = useMemo(
     () => propDate ?? selectedDate ?? new Date(),
@@ -192,7 +208,7 @@ export default function MobileAddEventBar({ date: propDate }) {
       <AnimatePresence>
         {showTags && (
           <motion.div
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
+            className="fixed inset-0 z-40 bg-[#1b2559]/40 backdrop-blur-[6px] md:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -202,18 +218,13 @@ export default function MobileAddEventBar({ date: propDate }) {
       </AnimatePresence>
 
       {/* Bottom bar */}
+      {/* Docked under the calendar, as the prototype: the picked day on the
+          left, "Add to this day" on the right (17 Dec 2026). */}
       <div className="fixed bottom-0 left-0 right-0 z-50 md:hidden">
-        <div className="mx-4 mb-4 flex items-center justify-between rounded-xl border bg-background bg-white p-2 shadow-lg">
-          <div className="flex flex-col">
-            <span className="text-xs text-muted-foreground">
-              {date.toLocaleDateString("en-US", { weekday: "long" })}
-            </span>
-            <span className="text-sm font-medium">
-              {date.toLocaleDateString("en-US", {
-                day: "numeric",
-                month: "short",
-              })}
-            </span>
+        <div className="flex items-center gap-3 border-t border-[#e4e7ec] bg-white px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-2px_8px_#1b25590f]">
+          <div aria-live="polite" className="flex min-w-0 flex-1 flex-col">
+            <span className="text-[12px] leading-4 text-[#6b7280]">{format(date, "EEEE")}</span>
+            <span className="text-[18px] font-semibold leading-6 text-[#1b2559]">{format(date, "d MMM")}</span>
           </div>
 
           {/* Plus + expanding tags */}
@@ -221,13 +232,38 @@ export default function MobileAddEventBar({ date: propDate }) {
             <AnimatePresence>
               {showTags && (
                 <motion.div
-                  className="absolute bottom-14 right-0 z-50 flex flex-col gap-3 items-end"
+                  className="absolute bottom-[64px] right-0 z-50 flex flex-col items-end gap-3"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
                 >
                   {availableTags.map((tag, index) => {
                       const Icon = ICON_MAP[tag.id];
+
+                      // Doctor visits, Leave and Other Work open their own sheets, not the event form.
+                      const sheet = SHEET_TAGS[tag.id];
+                      if (sheet) {
+                        return (
+                          <motion.div
+                            key={tag.id}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: index * 0.05 }}
+                          >
+                            <Button
+                              className={MENU_PILL}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => {
+                                setShowTags(false);
+                                setSheetOpen(tag.id);
+                              }}
+                            >
+                              <Icon className="size-5 text-[#1a4fd6]" aria-hidden />
+                              {sheet.label ?? tag.label}
+                            </Button>
+                          </motion.div>
+                        );
+                      }
 
                       return (
                         <motion.div
@@ -241,10 +277,10 @@ export default function MobileAddEventBar({ date: propDate }) {
                             defaultTag={tag.id}
                           >
                             <Button
-                              className="flex items-center gap-3 rounded-full bg-primary px-5 py-3 text-primary-foreground shadow-lg"
+                              className={MENU_PILL}
                               onPointerDown={(e) => e.stopPropagation()}
                             >
-                              <Icon className="h-4 w-4" />
+                              <Icon className="size-5 text-[#1a4fd6]" aria-hidden />
                               {tag.label}
                             </Button>
                           </AddEditEventDialog>
@@ -257,7 +293,8 @@ export default function MobileAddEventBar({ date: propDate }) {
             </AnimatePresence>
 
             <Button
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+              className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-[#1a4fd6] px-5 text-[16px] font-medium leading-6 text-white hover:bg-[#1a4fd6]/90 disabled:opacity-50"
+              aria-expanded={showTags}
               onClick={() => setShowTags((v) => !v)}
               disabled={isLeaveDay || hasNoCreatableTag}
               title={
@@ -268,11 +305,28 @@ export default function MobileAddEventBar({ date: propDate }) {
                     : undefined
               }
             >
-              <Plus className="h-5 w-5" />
+              <Plus className="size-5" aria-hidden />
+              Add to this day
             </Button>
           </div>
         </div>
       </div>
+
+      <DoctorPlanHost
+        open={sheetOpen === TAG_IDS.DOCTOR_VISIT_PLAN}
+        onOpenChange={(open) => setSheetOpen(open ? TAG_IDS.DOCTOR_VISIT_PLAN : null)}
+        date={date}
+      />
+      <LeaveHost
+        open={sheetOpen === TAG_IDS.LEAVE}
+        onOpenChange={(open) => setSheetOpen(open ? TAG_IDS.LEAVE : null)}
+        date={date}
+      />
+      <OtherWorkHost
+        open={sheetOpen === TAG_IDS.OTHER}
+        onOpenChange={(open) => setSheetOpen(open ? TAG_IDS.OTHER : null)}
+        date={date}
+      />
     </>
   );
 }

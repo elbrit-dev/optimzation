@@ -153,7 +153,7 @@ export function MobileCalendarHeader() {
       } else {
         setSelectedStatuses([]);
         setView("month");
-        setMobileLayer("month-agenda");
+        setMobileLayer("month-expanded");
       }
 
       return next;

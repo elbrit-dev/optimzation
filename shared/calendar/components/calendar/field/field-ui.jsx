@@ -87,6 +87,7 @@ import {
 import { NonReportCard, NonReportDayRow, NonReportSheet } from "@calendar/components/calendar/field/field-nonreport";
 import { CabSheet, useCabActions } from "@calendar/components/calendar/field/field-cab";
 import { cabTotals, useCabs } from "@calendar/lib/field-expenses/cab-claims";
+import { FigureTile } from "@calendar/components/calendar/stack/stack-ui";
 import { BlockCard, CarCabCard, CarCabSheetV2, FieldBarSummary, HelpCard, HelpSheet, OwnCarSection, blocksOf, useCarCab, useFuelUpload } from "@calendar/components/calendar/field/field-cards";
 
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -124,9 +125,12 @@ const StatusPill = ({ claim, className }) => {
 
 const errText = (e) => e?.message || String(e);
 
-/* ---------- strip above the calendar ---------- */
+/* ---------- the Field card of the Actions & Field stack ---------- */
 
-export function FieldStrip() {
+/* The Field card's header and its cards, for ActionFieldStack: null when the
+   layer is off (someone else's calendar). `body` is null while the card cannot
+   open (loading, an error, or the month on screen is not where this TA/DA lives). */
+export function useFieldTab() {
   const f = useFieldExpenses();
   if (!f.enabled) return null;
 
@@ -134,24 +138,27 @@ export function FieldStrip() {
   // the month on screen is not where this TA/DA lives (a month is claimed in
   // the next one, and moves back to its own view once settled)
   if (f.away) {
-    return (
-      <div className="shrink-0 bg-white px-3 pb-2 pt-1.5">
-        <div className="flex min-h-9 w-full items-center gap-1.5 rounded-xl border border-dashed border-gray-200 bg-gray-50 pl-2.5 pr-1.5 text-[12px]">
-          <Car className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
-          <span className="flex min-w-0 flex-1 items-center gap-1 truncate font-semibold text-gray-500">
-            <b className="font-extrabold text-gray-700">Field</b>
-            <span className="truncate">· {f.away.text}</span>
-          </span>
-          {f.away.to && (
-            <button type="button" onClick={() => f.goToMonth(f.away.to)} className="flex shrink-0 items-center gap-0.5 rounded-lg px-2 py-1 text-[12px] font-extrabold text-blue-700 active:bg-blue-50">
-              {f.away.toLabel} <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          )}
-        </div>
-        <FieldSheets />
-      </div>
-    );
+    return {
+      canOpen: false,
+      badge: null,
+      head: (
+        <FieldBarSummary
+          isLocalTrip={isLocalTrip}
+          month={m.slice(0, 3)}
+          note={f.away.text}
+          extra={
+            f.away.to && (
+              <button type="button" onClick={() => f.goToMonth(f.away.to)} className="flex shrink-0 items-center gap-0.5 rounded-lg px-1.5 py-1 text-[12px] font-semibold text-[#1a4fd6] active:bg-[#eaf0ff]">
+                {f.away.toLabel} <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )
+          }
+        />
+      ),
+      body: null,
+    };
   }
+
   const toClaim = f.claimed.filter((x) => x.claim.status === "unclaimed");
   // sent back by the officer: still the rep's to fix (20 Nov 2026 -- it read
   // "nothing to claim · all in" while a rejected trip waited to be fixed)
@@ -161,92 +168,45 @@ export function FieldStrip() {
   const canOpen = f.status === "ready";
   const sum = (xs) => xs.reduce((a, x) => a + x.calc.total, 0);
 
-  // the tile's two halves: what is left to claim, and what is waiting on someone else
+  // what is left to claim, and what is waiting on someone else
   let left;
   let right = null;
   if (f.status === "loading" || f.status === "idle") left = "loading…";
   else if (f.status === "error") left = f.error?.code === "no-month" ? `${m} not built yet` : f.error?.status === 401 || f.error?.status === 403 ? "sign in again" : "TA/DA unavailable";
   else {
-    left = toClaim.length
-      ? `${toClaim.length} to claim`
-      : toFix.length
-        ? `${toFix.length} sent back to fix`
-        : f.claimed.length
-          ? "nothing to claim"
-          : `nothing in ${m.slice(0, 3)}`;
-    right = toClaim.length
-      ? inr(sum(toClaim))
-      : toFix.length
-        ? inr(sum(toFix))
-        : awaiting
-          ? `${awaiting} awaiting`
-          : f.claimed.length
-            ? "all in"
-            : null;
+    left = toClaim.length ? `${toClaim.length} to claim` : toFix.length ? `${toFix.length} sent back to fix` : f.claimed.length ? "nothing to claim" : `nothing in ${m.slice(0, 3)}`;
+    right = toClaim.length ? inr(sum(toClaim)) : toFix.length ? inr(sum(toFix)) : awaiting ? `${awaiting} awaiting` : f.claimed.length ? "all in" : null;
   }
-  // the fill: how many trips are past "to claim" (a trip sent back is not)
+  const open = toClaim.length + toFix.length;
 
-  return (
-    <div className="shrink-0 bg-white px-3 pb-2 pt-1.5">
-      <button
-        type="button"
-        disabled={!canOpen}
-        onClick={f.toggleStrip}
-        aria-expanded={!!f.stripOpen}
-        className="relative flex min-h-[42px] w-full items-center gap-1.5 overflow-hidden rounded-[14px] border border-gray-200 bg-white pl-2 pr-2 text-left text-[12px] shadow-sm active:opacity-80"
-      >
-        {/* 27 Nov 2026 (the user): ready -> ring of cards sent, icons with counts, the amount to claim */}
-        {canOpen ? (
-          <FieldBarSummary isLocalTrip={isLocalTrip} month={m.slice(0, 3)} toClaim={sum(toClaim) + sum(toFix)} total={sum(f.claimed || [])} />
-        ) : (
-        <>
-        <Car className="relative h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden />
-        <span className="relative flex min-w-0 flex-1 items-center gap-1 truncate font-semibold text-gray-600">
-          <b className="font-extrabold text-gray-900">Field</b>
-          {/* which month: in the current month's view it is last month's claim */}
-          <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-px text-[11px] font-extrabold text-blue-700">{m.slice(0, 3)}</span>
-          <span className={cn("truncate", !toClaim.length && toFix.length > 0 && "text-rose-700")}>· {left}</span>
-        </span>
-        {right && <b className="relative shrink-0 text-[12.5px] font-extrabold text-gray-900">{right}</b>}
-        </>
-        )}
-        {canOpen && <ChevronDown className={cn("relative h-4 w-4 shrink-0 text-gray-400 transition-transform", f.stripOpen && "rotate-180")} aria-hidden />}
-      </button>
-
-      {canOpen && f.stripOpen && (
-        <>
-          <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Trips">
-            {/* the trips with no bills in one card first (HQ / EQ, and a BE's /
-                ABM's OS trips -- 14 Nov 2026), then the trips with bill uploads:
-                outstation by date (earliest first), an EQ day with its own car
-                after them, the month's summary last; each card says OS / EQ */}
-            {/* 27 Nov 2026 (the user): 1 Help, 2 Car · Ola · Uber, then the trips by date
-                (an OS card each, an HQ & EQ card per run of local days), the summary last.
-                Was: LocalCard, NonReportCard, CabCard, the OS TripCards, the rest. */}
-            <HelpCard />
-            <CarCabCard />
-            {/* the working days with nothing on record (19 Nov 2026): say what was done */}
-            <NonReportCard />
-            {blocksOf(f.claimed, isLocalTrip).map((b) => (
-              <BlockCard
-                key={b.id}
-                block={b}
-                onOpen={() => (b.items.length === 1 ? (b.kind === "local" ? f.openLocal({ ids: [b.items[0].trip.id] }) : f.openTrip(b.items[0].trip.id)) : f.openLocal({ ids: b.items.map((x) => x.trip.id) }))}
-              />
-            ))}
-            <MonthCard month={m} closed={f.month < thisMonth()} stats={f.stats} claimed={f.claimed} pulledAt={f.data?.pulledAt} onOpen={f.openKpi} f={f} />
-          </div>
-          {PREVIEW && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-amber-700">
-              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              Preview — claims and car requests are kept on this device until the ERP claim flow is connected.
-            </p>
-          )}
-        </>
-      )}
-      <FieldSheets />
-    </div>
-  );
+  return {
+    canOpen,
+    // the pill on the card's edge, as the prototype's "1 to book"
+    badge: canOpen && open ? { text: `${open} to claim`, tone: "warn" } : null,
+    // 27 Nov 2026 (the user): ready -> ring of cards sent, icons with counts, the amount to claim
+    // every count always shows, 0 when there is none (the prototype); while the
+    // month cannot open, the reason sits under them for screen readers and on hover
+    head: <FieldBarSummary isLocalTrip={isLocalTrip} month={m.slice(0, 3)} note={canOpen ? "" : [left, right].filter(Boolean).join(" · ")} />,
+    body: canOpen ? (
+      <>
+        {/* 27 Nov 2026 (the user): 1 Help, 2 Car · Ola · Uber, then the trips by date
+            (an OS card each, an HQ & EQ card per run of local days), the summary last */}
+        <HelpCard />
+        <CarCabCard />
+        {/* the working days with nothing on record (19 Nov 2026): say what was done */}
+        <NonReportCard />
+        {blocksOf(f.claimed, isLocalTrip).map((b) => (
+          <BlockCard
+            key={b.id}
+            block={b}
+            onOpen={() => (b.items.length === 1 ? (b.kind === "local" ? f.openLocal({ ids: [b.items[0].trip.id] }) : f.openTrip(b.items[0].trip.id)) : f.openLocal({ ids: b.items.map((x) => x.trip.id) }))}
+          />
+        ))}
+        <MonthCard month={m} closed={f.month < thisMonth()} stats={f.stats} claimed={f.claimed} pulledAt={f.data?.pulledAt} onOpen={f.openKpi} f={f} />
+      </>
+    ) : null,
+    note: canOpen && PREVIEW ? "Preview — claims and car requests are kept on this device until the ERP claim flow is connected." : null,
+  };
 }
 
 /* A trip with nothing to upload sits in the one combined card (14 Nov 2026:
@@ -714,54 +674,41 @@ function MonthCard({ month, closed, stats, claimed, pulledAt, onOpen, f }) {
     .filter((x) => x.claim.status === "unclaimed" && x.calc.billsAllowed)
     // by the trip's limit (27 Nov 2026); was per night: max(0, n.full - n.paid)
     .reduce((s, x) => s + (x.calc.nights.every((n) => n.fullNoBill) ? 0 : Math.max(0, x.calc.nights.reduce((a, n) => a + n.full - n.paid, 0))), 0);
-  // the prototype's k-grid: a small label, then its amount on the same line, never shortened
-  const krow = (label, value, tone) => (
-    <span
-      className={cn(
-        "flex min-w-0 items-baseline gap-1.5 whitespace-nowrap text-[11.5px] font-bold leading-snug",
-        tone === "hi" ? "text-blue-700" : "text-gray-500"
-      )}
-    >
-      {label}
-      <b
-        className={cn(
-          "font-extrabold tracking-tight",
-          tone === "muted" ? "text-[13px] font-bold text-gray-500" : tone === "hi" ? "text-[13px] text-blue-700" : "text-[15px] text-gray-900"
-        )}
-      >
-        {value}
-      </b>
-    </span>
-  );
+  const ta = claimed.reduce((a, x) => a + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0) + own.total + cab.total;
+  const da = claimed.reduce((a, x) => a + (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da), 0);
+  const title = closed ? month : `${month} so far`;
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title={`${stats.trips} trips · ${stats.km} km${pulledAt ? ` · from the Field expenses console, ${dayLabel(pulledAt.slice(0, 10), false)}` : ""}`}
-      className="flex w-max min-w-[244px] shrink-0 flex-col gap-1 rounded-2xl border border-l-4 border-blue-100 border-l-slate-800 bg-blue-50 px-3 py-2.5 text-left shadow-sm active:opacity-80"
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <b className="flex-1 whitespace-nowrap text-[14px] font-extrabold text-gray-900">{closed ? month : `${month} so far`}</b>
-        <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-blue-700">
-          {stats.trips} trips · {stats.km} km
+    <FigureTile
+      title={title}
+      pill={`${stats.trips} trips · ${stats.km} km`}
+      tone="info"
+      onOpen={onOpen}
+      label={`${title}: TA ${inr(ta)}, DA ${inr(da)}, approved ${inr(payroll)}, to claim ${inr(toClaim)}. Open`}
+      line={
+        <span className="min-w-0 flex-1 truncate" title={pulledAt ? `From the Field expenses console, ${dayLabel(pulledAt.slice(0, 10), false)}` : undefined}>
+          {`TA ${inr(ta)} · DA ${inr(da)}`}
+          {moreWithBills > 0 && <span className="text-[#b45309]">{` · + up to ${inr(moreWithBills)} with bills`}</span>}
         </span>
-      </span>
-      <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
-        {krow("TA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.taFinal) : x.calc.ta), 0) + own.total + cab.total))}
-        {krow("DA", inr(claimed.reduce((s, x) => s + (inErp(x) ? Math.round(x.claim.lineTotals.daFinal) : x.calc.da), 0)))}
-        {krow("Approved", inr(payroll), payroll ? undefined : "muted")}
-        {krow("To claim", inr(toClaim), toClaim ? "hi" : "muted")}
-      </span>
-      {moreWithBills > 0 && (
-        <span className="mt-0.5 whitespace-nowrap text-[11px] font-semibold text-amber-700">
-          + up to {inr(moreWithBills)} more with stay / food bills
-        </span>
-      )}
-    </button>
+      }
+      figs={[
+        ["Approved", inr(payroll), payroll ? "text-[#15803d]" : "text-[#6b7280]"],
+        ["To claim", inr(toClaim), toClaim ? "text-[#1a4fd6]" : "text-[#6b7280]"],
+      ]}
+    />
   );
 }
 
 /* ---------- chip in a month cell ---------- */
+
+/* The town the TA/DA field day was worked in (your own month, once built),
+   for the day's tag in the phone's month grid; "" when there is none. */
+export function useFieldDayPlace(date) {
+  const f = useFieldExpenses();
+  if (!f.enabled) return "";
+  const row = f.dayOf(date);
+  if (!row || !row.payable || !row.dayType) return "";
+  return dayPlace(row) || "";
+}
 
 export function FieldDayChip({ date, className }) {
   const f = useFieldExpenses();
@@ -874,19 +821,18 @@ const useSheetEdge = () =>
     () => "bottom"
   );
 
-function FieldSheets() {
+export function FieldSheets() {
   const f = useFieldExpenses();
   const side = useSheetEdge();
   const kind = f.sheet?.kind;
   const item = kind === "trip" ? f.claimFor(f.sheet.id) : null;
   const req = kind === "request" ? f.requests.find((r) => r.id === f.sheet.id) : null;
   const close = (open) => !open && f.closeSheet();
-  // the sheet scrolls its own body. Phone: a bottom drawer up to 90 % of the
-  // screen. Desktop: a centred popup of a fixed size (480 × 720, smaller on a
+  // the sheet scrolls its own body. Phone: full screen. Desktop: a centred popup of a fixed size (480 × 720, smaller on a
   // small window) that never grows to the content's full length; `!` because
   // the design system's edge rules set width and max height themselves.
   const cls =
-    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:h-dvh! data-[edge=bottom]:max-h-dvh! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
   return (
     <>
       <Modal side={side} open={!!item} onOpenChange={close}>

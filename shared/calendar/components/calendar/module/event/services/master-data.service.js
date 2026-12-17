@@ -298,7 +298,7 @@ const ROLE_CHUNK = 80; // an SM's team runs to hundreds of roles; keeps each URL
 // Paged: the join returns one row per mapping, so an RBM's HQ runs past a
 // single page (RBM-VASC-CH-CHE at HQ-Chennai: 1,356 rows), and a one-page read
 // silently dropped every doctor after row 1,000.
-async function fetchMappedLeads(filters) {
+async function fetchMappedLeads(filters, fields = ROLE_DOCTOR_FIELDS) {
   const { authToken } = AUTH_CONFIG;
   if (!authToken) {
     throw new Error("Missing ERP auth configuration");
@@ -306,7 +306,7 @@ async function fetchMappedLeads(filters) {
   const rows = [];
   for (let start = 0; ; start += MAX_ROWS) {
     const params = new URLSearchParams({
-      fields: ROLE_DOCTOR_FIELDS,
+      fields,
       filters: JSON.stringify(filters),
       limit_start: String(start),
       limit_page_length: String(MAX_ROWS),
@@ -326,6 +326,56 @@ async function fetchMappedLeads(filters) {
   }
 }
 
+// Lead rows reshaped into the GraphQL node shape mapDoctors reads. The HQ shown
+// is the one being planned, not the doctor's territory field.
+const leadRowsToDoctors = (rows, territory) =>
+  mapDoctors({
+    Leads: {
+      edges: rows.map((row) => ({
+        node: {
+          ...row,
+          custom_specialty__name: row.custom_specialty,
+          custom_category__name: row.custom_category,
+          custom_category1__name: row.custom_category1,
+          custom_category2__name: row.custom_category2,
+          custom_category3__name: row.custom_category3,
+          territory__name: territory,
+        },
+      })),
+    },
+  });
+
+const SEAT_DOCTOR_FIELDS = JSON.stringify([
+  ...JSON.parse(ROLE_DOCTOR_FIELDS),
+  "custom_role_profile.role_profile_list",
+]);
+
+/**
+ * The doctors of MANY seats at once, kept apart per seat: what
+ * fetchDoctorsByRoles([seat], hq) gives for each seat, in one paged read per
+ * ROLE_CHUNK seats instead of one read per seat. Each row also carries the
+ * mapping row's role, so a doctor on two seats lands on both.
+ * seats: [{ id, hq }] -> Map(seat id -> doctors[])
+ */
+export async function fetchDoctorsBySeats(seats) {
+  const hqOf = new Map(seats.filter((s) => s.id && s.hq).map((s) => [s.id, s.hq]));
+  const ids = [...hqOf.keys()];
+  const chunks = Array.from({ length: Math.ceil(ids.length / ROLE_CHUNK) }, (_, i) =>
+    ids.slice(i * ROLE_CHUNK, (i + 1) * ROLE_CHUNK)
+  );
+  const results = await Promise.all(
+    chunks.map((chunk) =>
+      fetchMappedLeads([["Role Profile Multiselect", "role_profile_list", "in", chunk]], SEAT_DOCTOR_FIELDS)
+    )
+  );
+  const rowsBySeat = new Map(ids.map((id) => [id, new Map()]));
+  results.flat().forEach((row) => {
+    const rows = rowsBySeat.get(row?.role_profile_list);
+    if (rows && row.name && !rows.has(row.name)) rows.set(row.name, row);
+  });
+  return new Map(ids.map((id) => [id, leadRowsToDoctors([...rowsBySeat.get(id).values()], hqOf.get(id))]));
+}
+
 export async function fetchDoctorsByRoles(roleIds, territory) {
   if (!territory || !roleIds?.length) return [];
 
@@ -341,20 +391,7 @@ export async function fetchDoctorsByRoles(roleIds, territory) {
     if (row?.name && !byName.has(row.name)) byName.set(row.name, row);
   });
 
-  // Reshape REST rows into the GraphQL node shape mapDoctors reads. The HQ shown
-  // is the one being planned, not the doctor's territory field.
-  const edges = [...byName.values()].map((row) => ({
-    node: {
-      ...row,
-      custom_specialty__name: row.custom_specialty,
-      custom_category__name: row.custom_category,
-      custom_category1__name: row.custom_category1,
-      custom_category2__name: row.custom_category2,
-      custom_category3__name: row.custom_category3,
-      territory__name: territory,
-    },
-  }));
-  return mapDoctors({ Leads: { edges } });
+  return leadRowsToDoctors([...byName.values()], territory);
 }
 export async function searchDoctors({
   search,

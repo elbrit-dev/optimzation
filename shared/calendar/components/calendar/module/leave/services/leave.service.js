@@ -607,3 +607,53 @@ export async function fetchLeaveTypes() {
     setCachedLeaveBalance(cacheKey, balance);
     return balance;
   }
+
+const LEAVE_DAY_CHUNK = 100; // employee ids per request, keeps each URL short
+
+/**
+ * Who of `employeeIds` has leave on `day` ("yyyy-MM-dd"): applied (Open) or
+ * Approved, not Rejected or Cancelled. Read straight from ERP, as the planner
+ * may have the Leave type switched off (then no leave is in the calendar).
+ * A chunk ERP refuses is skipped: the caller only loses those people's leave.
+ * -> Map(employee id -> { type, half, open })
+ */
+export async function fetchLeavesOnDay(employeeIds, day) {
+  const ids = [...new Set((employeeIds ?? []).filter(Boolean).map(String))];
+  const out = new Map();
+  if (!ids.length || !day) return out;
+  const chunks = Array.from({ length: Math.ceil(ids.length / LEAVE_DAY_CHUNK) }, (_, n) =>
+    ids.slice(n * LEAVE_DAY_CHUNK, (n + 1) * LEAVE_DAY_CHUNK)
+  );
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const params = new URLSearchParams({
+        fields: JSON.stringify(["employee", "leave_type", "half_day", "half_day_date", "status"]),
+        filters: JSON.stringify([
+          ["employee", "in", chunk],
+          ["from_date", "<=", day],
+          ["to_date", ">=", day],
+          ["status", "in", ["Open", "Approved"]],
+          ["docstatus", "<", 2],
+        ]),
+        limit_page_length: String(chunk.length * 4),
+      });
+      try {
+        const json = await erpJsonRequest(`/api/resource/Leave Application?${params}`);
+        (json?.data ?? []).forEach((row) => {
+          const id = String(row.employee);
+          const prev = out.get(id);
+          // An approved leave wins over one still open for the same day.
+          if (prev && !prev.open) return;
+          out.set(id, {
+            type: row.leave_type || "Leave",
+            half: !!row.half_day && (!row.half_day_date || row.half_day_date === day),
+            open: row.status !== "Approved",
+          });
+        });
+      } catch (error) {
+        console.warn("[doctor plan] leave read skipped:", error?.message ?? error);
+      }
+    })
+  );
+  return out;
+}

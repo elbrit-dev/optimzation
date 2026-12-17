@@ -1,7 +1,7 @@
 "use client";;
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Plus, RotateCw } from "lucide-react";
+import { Plus, RotateCw, Stethoscope } from "lucide-react";
 import { Button } from "@calendar/components/ui/button";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
 import { isEmployeeOnApprovedLeave } from "@calendar/lib/calendar/leaveDay";
@@ -21,6 +21,8 @@ import { UserSelect } from "@calendar/components/calendar/header/user-select";
 import { Settings } from "@calendar/components/calendar/settings/settings";
 import Views from "@calendar/components/calendar/header/view-tabs";
 import GoogleCalendarConnect from "../google-auth";
+import { TAG_IDS } from "@calendar/components/calendar/constants";
+import DoctorPlanHost from "@calendar/components/calendar/doctor-plan/DoctorPlanHost";
 
 export function CalendarHeader() {
 	const {
@@ -31,8 +33,11 @@ export function CalendarHeader() {
 		syncCalendar,
 		allEvents,
 		enableGoogleCalendarSync,
+		enabledTagIds,
 	} = useCalendar();
 	const [isSyncing, setIsSyncing] = useState(false);
+	const [planOpen, setPlanOpen] = useState(false);
+	const offersDoctorVisits = !!enabledTagIds?.includes?.(TAG_IDS.DOCTOR_VISIT_PLAN);
 
 	const handleSync = async () => {
 		if (isSyncing) return;
@@ -107,6 +112,19 @@ export function CalendarHeader() {
 							{isSyncing ? "Syncing..." : "Sync"}
 						</span>
 					</Button>
+					{offersDoctorVisits && (
+						<div className="hidden md:block">
+							<Button type="button" variant="outline" onClick={() => setPlanOpen(true)}>
+								<Stethoscope className="h-4 w-4" />
+								Doctor visits
+							</Button>
+							<DoctorPlanHost
+								open={planOpen}
+								onOpenChange={setPlanOpen}
+								date={candidateDate ?? new Date()}
+							/>
+						</div>
+					)}
 					<div className="hidden md:block">
 						<AddEditEventDialog startDate={startDateForDialog}>
 							<Button

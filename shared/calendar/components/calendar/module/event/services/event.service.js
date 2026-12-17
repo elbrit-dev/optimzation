@@ -8,6 +8,7 @@ import {
   CUSTOMER_QUERY,
   EVENT_BY_NATURAL_KEY_QUERY,
   EVENT_PARTICIPANTS_QUERY,
+  EVENT_DESCRIPTION_QUERY,
   EVENTS_BY_RANGE_QUERY,
   SAVE_EVENT_MUTATION,
   SAVE_EVENT_QUOTATION,
@@ -248,7 +249,14 @@ function waitForRetry(delayMs) {
   return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
-async function fetchEventParticipantRows(erpName) {
+/** The Event's description as ERP has it now (throws when it cannot be read). */
+export async function fetchEventDescription(erpName) {
+  const data = await graphqlRequest(EVENT_DESCRIPTION_QUERY, { name: erpName });
+  if (!data?.Event) throw new Error(`Event ${erpName} could not be read before saving`);
+  return data.Event.description ?? "";
+}
+
+export async function fetchEventParticipantRows(erpName) {
   const data = await graphqlRequest(EVENT_PARTICIPANTS_QUERY, {
     name: erpName,
   });

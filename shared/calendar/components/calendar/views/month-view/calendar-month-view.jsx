@@ -1,7 +1,7 @@
 "use client";
 import { addDays, parseISO, startOfDay } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
-import { useMemo, startTransition, useEffect, useState } from "react";
+import { useMemo, startTransition } from "react";
 import {
   staggerContainer,
   SwipeFadeVariants,
@@ -16,7 +16,6 @@ import {
 import { DayCell } from "@calendar/components/calendar/views/month-view/day-cell";
 import { EventListDialog } from "../../dialogs/events-list-dialog";
 import { useMediaQuery } from "@calendar/components/calendar/hooks";
-import { AgendaEvents } from "@calendar/components/calendar/views/agenda-view/agenda-events";
 import { CalendarVerticalSwipeLayer } from "../../mobile/CalendarVerticalSwipeLayer";
 
 const WEEK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -80,21 +79,8 @@ export function CalendarMonthView({
   singleDayEvents,
   multiDayEvents,
 }) {
-  const { selectedDate, setSelectedDate, activeDate,setActiveDate,mobileLayer } = useCalendar();
+  const { selectedDate, setSelectedDate } = useCalendar();
   const isMobile = useMediaQuery("(max-width: 768px)");
-
-  // const [isCollapsed, setIsCollapsed] = useState(false);
-  const isCollapsed = isMobile && mobileLayer === "month-agenda";
-
-
-  /* --------------------------------
-     Collapse only when activeDate exists
-  -------------------------------- */
-  // useEffect(() => {
-  //   if (isMobile && activeDate) {
-  //     setIsCollapsed(true);
-  //   }
-  // }, [activeDate, isMobile]);
 
   const cells = useMemo(
     () => getCalendarCells(selectedDate),
@@ -123,38 +109,18 @@ export function CalendarMonthView({
   /* ================================
      Horizontal swipe (month navigation)
   ================================ */
+  // Swiping sideways turns the month; tapping a day only picks it, so the
+  // month keeps its full height (no agenda split under it).
   const handleDragEnd = (_, info) => {
     if (!isMobile) return;
-  
     const offsetX = info.offset.x;
     if (Math.abs(offsetX) < SWIPE_THRESHOLD) return;
-  
     const direction = offsetX < 0 ? "next" : "previous";
-  
-    // 📱 DAY SWIPE (when a day is selected)
-    if (activeDate) {
-      startTransition(() => {
-        const nextDay =
-          direction === "next"
-            ? addDays(activeDate, 1)
-            : addDays(activeDate, -1);
-  
-        // update BOTH
-        setActiveDate(nextDay);
-        setSelectedDate(nextDay);
-      });
-  
-      return;
-    }
-  
-    // 📅 MONTH SWIPE (no day selected)
     startTransition(() => {
-      setSelectedDate((prev) =>
-        navigateDate(prev, "month", direction)
-      );
+      setSelectedDate((prev) => navigateDate(prev, "month", direction));
     });
   };
-  
+
   return (
     <motion.div
       variants={staggerContainer}
@@ -163,10 +129,7 @@ export function CalendarMonthView({
       animate={{ y: 0 }}
       className="flex-1 min-h-0 h-full flex flex-col overflow-hidden"
     >
-      <motion.div
-        className={`overflow-hidden ${isCollapsed ? 'mobile-height':''}`}
-        animate={{ height: isCollapsed ? "60%" : "100%" }}
-      >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="grid grid-cols-7">
           {WEEK_DAYS.map((day, index) => (
             <motion.div
@@ -184,7 +147,7 @@ export function CalendarMonthView({
         </div>
     
         {/* Swipeable month grid */}
-        <CalendarVerticalSwipeLayer style={{ height: isCollapsed ? "85%" : "100%" }}>
+        <CalendarVerticalSwipeLayer style={{ flex: "1 1 0%", minHeight: 0 }}>
         <AnimatePresence initial={false}>
           <motion.div
             variants={SwipeFadeVariants}
@@ -195,8 +158,10 @@ export function CalendarMonthView({
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.12}
             onDragEnd={handleDragEnd}
-             className="flex flex-wrap h-full"
-            // className="grid grid-cols-7 grid-rows-6 h-full min-h-0"
+            // the weeks share the full height: the grid shrinks and grows with
+            // the Actions & Field stack above it
+            className="grid h-full min-h-0 grid-cols-7"
+            style={{ gridTemplateRows: `repeat(${cells.length / 7}, minmax(0, 1fr))` }}
           >
             {/* <CalendarVerticalSwipeLayer> */}
             {cells.map((cell, index) => (
@@ -211,14 +176,9 @@ export function CalendarMonthView({
           </motion.div>
         </AnimatePresence>
         </CalendarVerticalSwipeLayer>
-      </motion.div>
-      {!isMobile && <EventListDialog />}
-
-      {isMobile && mobileLayer === "month-agenda" && (
-        <div className="overflow-y-scroll [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] border-t">
-          <AgendaEvents scope={activeDate ? "day" : "month"} />
-        </div>
-      )}
+      </div>
+      {/* a day's events: a dialog on desktop, a bottom sheet on a phone */}
+      <EventListDialog />
     </motion.div>
   );
 }

@@ -18,7 +18,9 @@ import { Plus } from "lucide-react";
 import { LOGGED_IN_USER } from "@calendar/components/auth/calendar-users";
 import { isEmployeeOnApprovedLeave } from "@calendar/lib/calendar/leaveDay";
 import { HOLIDAY_STYLES } from "@calendar/lib/calendar/holidays";
-import { FieldDayChip } from "@calendar/components/calendar/field/field-ui";
+import { FieldDayChip, useFieldDayPlace } from "@calendar/components/calendar/field/field-ui";
+import { DAY_TAG_TONE, dayTag } from "@calendar/lib/calendar/dayTag";
+import { employeeIdsOf } from "@calendar/components/calendar/stack/use-today";
 
 export const dayCellVariants = cva("text-white", {
   variants: {
@@ -54,7 +56,7 @@ export function DayCell({
 }) {
   const { day, currentMonth, date } = cell;
   const isMobile = useMediaQuery("(max-width: 768px)");
-  const { setEventListDate, isEventListOpen, setSelectedDate, activeDate, setActiveDate, setMobileLayer, mobileLayer, allEvents, holidaysByDate } = useCalendar();
+  const { setEventListDate, isEventListOpen, setSelectedDate, activeDate, setActiveDate, mobileLayer, allEvents, holidaysByDate } = useCalendar();
   // The holiday on this day from the user's ERP Holiday List, e.g. "Diwali".
   const holiday = currentMonth ? holidaysByDate?.[format(date, "yyyy-MM-dd")] : undefined;
   const isSelected =
@@ -67,18 +69,30 @@ export function DayCell({
 
     const nextDate = isSame ? null : date;
 
+    // Picks the day only: the month keeps its full height. On a phone a
+    // second tap on the picked day opens its events (the bottom sheet).
+    if (isSame && isMobile) {
+      if (events?.length) setEventListDate(date);
+      return;
+    }
     setActiveDate(nextDate);
     setSelectedDate(date);
-
-    if (!isMobile) return;
-
-    // ✅ ONLY this case should change layer
-    if (nextDate && mobileLayer === "month-expanded") {
-      setMobileLayer("month-agenda");
-    }
-
-    // ❌ Do NOT change layer when deselecting
   };
+
+  // The phone's one word for the day: town, Travel, Meeting, holiday.
+  const fieldPlace = useFieldDayPlace(date);
+  const tag = useMemo(
+    () =>
+      currentMonth
+        ? dayTag({
+            holiday,
+            events,
+            fieldPlace,
+            mine: (e) => employeeIdsOf(e).has(String(LOGGED_IN_USER.id)),
+          })
+        : null,
+    [currentMonth, holiday, events, fieldPlace]
+  );
 
 
   // Memoize cellEvents and currentCellMonth for performance
@@ -271,9 +285,9 @@ export function DayCell({
     showMoreCount,
     renderEventAtPosition,
   ]);
-  if (!isMobile || !currentMonth) {
+  if (!isMobile || (!currentMonth && mobweek)) {
     return (
-      <motion.div className={`${mobweek ? 'w-full' : 'w-[14%]'}`}
+      <motion.div className={mobweek ? "w-full" : "min-h-0 min-w-0"}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => {
           if (!currentMonth) return;
@@ -291,9 +305,49 @@ export function DayCell({
     );
 
   }
+  if (isMobile && !mobweek) {
+    const today = isToday(date);
+    const [tb, tf] = tag ? DAY_TAG_TONE[tag.kind] : [];
+    return (
+      <div className="min-h-0 min-w-0" onPointerDown={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={toggleDateSelection}
+          aria-pressed={Boolean(isSelected)}
+          aria-label={`${format(date, "EEEE d MMMM")}${tag ? `, ${tag.text}` : ""}${today ? ", today" : ""}${events?.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""}`}
+          className={cn(
+            "flex h-full w-full flex-col items-center gap-1 overflow-hidden border-l border-t border-[#e4e7ec] px-0.5 pb-1 pt-1.5",
+            isSunday(date) && "border-l-0",
+            isSelected ? "bg-[#eaf0ff]" : "bg-white"
+          )}
+        >
+          <span
+            className={cn(
+              "flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] leading-[18px] tabular-nums",
+              isSelected ? "bg-[#1a4fd6] font-semibold text-white" : currentMonth ? "text-[#1b2559]" : "text-[#6b7280]",
+              today ? "font-semibold" : !isSelected && "font-medium",
+              today && !isSelected && "shadow-[inset_0_0_0_1.5px_#1a4fd6]"
+            )}
+          >
+            {day}
+          </span>
+          {tag && (
+            <span
+              title={tag.text}
+              style={{ background: tb, color: tf }}
+              className="max-w-full truncate rounded-md px-[3px] py-px text-[11px] font-medium leading-4"
+            >
+              {tag.text}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
+
   if (isMobile) {
     return (
-      <motion.div className={`${mobweek ? 'w-full' : 'w-[14%]'}`}
+      <motion.div className={mobweek ? "w-full" : "min-h-0 min-w-0"}
         onPointerDown={(e) => e.stopPropagation()
         }
         onClick={toggleDateSelection}

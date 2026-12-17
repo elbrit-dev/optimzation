@@ -80,10 +80,7 @@ export function CalendarBody() {
     null;
 
   const resolveMobileView = () => {
-    if (
-      mobileLayer === "month-expanded" ||
-      mobileLayer === "month-agenda"
-    ) {
+    if (mobileLayer === "month-expanded") {
       return sharedViews.month;
     }
 

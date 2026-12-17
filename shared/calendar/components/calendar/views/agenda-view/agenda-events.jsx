@@ -150,7 +150,7 @@ export const AgendaEvents = ({ scope = "all"}) => {
         return;
       }
 
-      if (view === "month" || mobileLayer === "month-agenda") {
+      if (view === "month") {
         if (activeDate) {
           const nextDay =
             direction === "next"

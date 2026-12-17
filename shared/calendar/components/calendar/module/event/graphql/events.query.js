@@ -98,6 +98,17 @@ query EventByNaturalKey($first: Int!, $filters: [DBFilterInput!]) {
 }
 `;
 
+// A meeting's description holds its notes and travel (Planner step 10b/10c);
+// read fresh before one part of it is written, so the other parts are kept.
+export const EVENT_DESCRIPTION_QUERY = `
+query EventDescription($name: String!) {
+  Event(name: $name) {
+    name
+    description
+  }
+}
+`;
+
 export const EVENT_PARTICIPANTS_QUERY = `
 query EventParticipants($name: String!) {
   Event(name: $name) {

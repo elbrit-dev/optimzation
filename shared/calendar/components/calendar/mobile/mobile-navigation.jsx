@@ -1,7 +1,6 @@
 export const MOBILE_LAYERS = [
     // "year",
     "month-expanded",
-    "month-agenda",
     "week",
     "agenda",
   ];

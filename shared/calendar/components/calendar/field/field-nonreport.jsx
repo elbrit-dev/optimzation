@@ -22,8 +22,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Router from "next/router";
 import { toast } from "sonner";
-import { Briefcase, CalendarDays, CalendarX2, Check, ChevronRight, Home, Loader2, MapPin, MapPinned, Palmtree, Search, Stethoscope, X } from "lucide-react";
+import { Briefcase, CalendarDays, CalendarX2, Check, Home, Loader2, MapPin, MapPinned, Palmtree, Search, Stethoscope, X } from "lucide-react";
 import { cn } from "@calendar/lib/utils";
+import { FigureTile } from "@calendar/components/calendar/stack/stack-ui";
 import { Modal, ModalContent, ModalTitle } from "@calendar/components/ui/responsive-modal";
 import { useCalendar } from "@calendar/components/calendar/contexts/calendar-context";
 import { useFieldExpenses } from "@calendar/components/calendar/field/field-context";
@@ -92,32 +93,20 @@ export function NonReportCard() {
   const left = days.filter((d) => toAdd(dayState(map.get(d.date)))).length;
   const sent = days.length - left;
   return (
-    <button
-      type="button"
-      onClick={() => f.openNonReport()}
-      className={cn(
-        "flex w-52 shrink-0 flex-col gap-0.5 overflow-hidden rounded-xl border border-l-[3px] bg-white px-2.5 py-2 text-left shadow-sm active:opacity-80",
-        left ? "border-l-amber-500" : "border-l-gray-300"
-      )}
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <b className="min-w-0 flex-1 truncate text-[13px] font-bold text-gray-900">Non-reported days</b>
-        {status === "loading" && !tasks.length ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" aria-hidden />
-        ) : left ? (
-          <Pill tone="amber" className="px-1.5 text-[9.5px]">{left} to add</Pill>
-        ) : (
-          <Pill tone="green" className="px-1.5 text-[9.5px]">All sent</Pill>
-        )}
-      </span>
-      <span className="block truncate text-[11px] text-gray-500">
-        {plural(days.length, "day")} with nothing paid on record
-      </span>
-      <span className="mt-1 flex min-w-0 items-center gap-1 border-t border-dashed pt-1 text-[11.5px] font-bold text-amber-700">
-        <span className="min-w-0 flex-1 truncate">{left ? "Add doctor visits / meetings" : `${sent} with your manager`}</span>
-        <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      </span>
-    </button>
+    <FigureTile
+      title="Non-reported days"
+      pill={left ? `${left} to add` : "All sent"}
+      tone={left ? "wait" : "ok"}
+      busy={status === "loading" && !tasks.length}
+      onOpen={() => f.openNonReport()}
+      label={`Non-reported days: ${left} to add, ${sent} sent. Open`}
+      line={`${plural(days.length, "day")} with nothing paid on record · ${left ? "add doctor visits or meetings" : "with your manager"}`}
+      figs={[
+        ["Days", days.length],
+        ["To add", left, left ? "text-[#b45309]" : undefined],
+        ["Sent", sent, sent ? "text-[#15803d]" : undefined],
+      ]}
+    />
   );
 }
 
@@ -816,7 +805,7 @@ export function NonReportBlock() {
     </div>
   );
   const cls =
-    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:h-dvh! data-[edge=bottom]:max-h-dvh! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
   // 8 Dec 2026 (the owner): the rep may leave -- Close (or a swipe / back) goes to the home
   // page; the Planner stays blocked and the sheet opens again next time
   const home = () => Router.push("/");
@@ -846,7 +835,7 @@ const offTag = (kind) => (/holiday/i.test(kind) ? "Holiday" : /leave/i.test(kind
 function DayOffBlock({ offs }) {
   const home = () => Router.push("/");
   const cls =
-    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:max-h-[90dvh]! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
+    "flex flex-col overflow-hidden pb-0 data-[edge=bottom]:h-dvh! data-[edge=bottom]:max-h-dvh! data-[edge=center]:w-[480px]! data-[edge=center]:max-w-[calc(100vw-48px)]! data-[edge=center]:h-[min(720px,calc(100dvh-48px))]! data-[edge=center]:max-h-[calc(100dvh-48px)]!";
   return (
     <Modal open onOpenChange={(o) => !o && home()}>
       <ModalContent className={cls} hideClose>
