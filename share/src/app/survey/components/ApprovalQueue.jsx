@@ -14,6 +14,7 @@ import { docTone } from './NodeCircles';
 import { RxQtyMini } from './RxScreen';
 import { rxDmy, rxIso } from '../data/rx';
 import { RxFound, RxFoundSwitch, RxQty, RxTable, rxTotalRow } from './RxTable';
+import { rxDayRow } from './RxDay';
 import { PeekCards } from './PeekCards';
 import { PeekPhoto } from '@/app/approval-layout/components/PeekPhoto';
 import L from '@/app/approval-layout/components/look.module.css';
@@ -724,20 +725,7 @@ function SurveyEditor({ api, item, forms, value, onChange, only = null }) {
             ),
           },
           { key: 'd', label: 'Doctor', ok: true, value: doctorRow(f) },
-          {
-            key: 't',
-            label: 'Date on it',
-            ok: Boolean(dateVal),
-            value: (
-              <input
-                type="date"
-                value={iso}
-                onChange={(e) => setDate(rxDmy(e.target.value))}
-                aria-label="Date on the prescription"
-                className="-mx-1 h-8 w-[calc(100%+8px)] rounded-md border border-transparent bg-transparent px-1 text-14 font-semibold text-heading hover:border-line focus:border-brand-fill focus:bg-surface focus:outline-none"
-              />
-            ),
-          },
+          rxDayRow({ iso, text: String(dateVal || '').replace(/^-$/, ''), onChange: (day) => setDate(rxDmy(day)) }),
           rxTotalOf(row, value),
         ]}
       />
