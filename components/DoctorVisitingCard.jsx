@@ -121,7 +121,9 @@ export async function checkCard({ creds, doctorName, file }) {
     return { ok: false, why: "Couldn't read the doctor's name on the card. Take a clearer photo." };
   }
   if (!cardNameMatches(doctorName, card.name)) {
-    return { ok: false, why: `This card is for "${String(card.name).trim()}", not ${String(doctorName || "this doctor").trim()}. Not sent.` };
+    // A card printed in another script names it as printed too (lib/cardReader).
+    const shown = String(card.name).trim() + (body?.printed ? ` (${String(body.printed).trim()})` : "");
+    return { ok: false, why: `This card is for "${shown}", not ${String(doctorName || "this doctor").trim()}. Not sent.` };
   }
   return { ok: true, photo, prints, card };
 }
