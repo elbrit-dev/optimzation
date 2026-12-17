@@ -22,12 +22,15 @@
 #
 # NOTES (this ERP's server scripts): no functions, no import, no .format().
 # 16-Dec-2026: first version.
+# 17-Dec-2026: each question has a rating, 1 to 5, in place of tick / wrong. "ok" is kept for interviews already
+#              answered with ticks. The reply's rating_max tells the app that ratings are saved here.
 
 args = frappe.form_dict
 action = str(args.get("action") or "get")
 name = str(args.get("schedule") or "")
 RESULTS = ("Selected", "On Hold", "Rejected")
 CLOSED = ("Selected", "Accepted", "Rejected", "Withdrawn")
+RATING_MAX = 5
 
 user = frappe.session.user
 fis = frappe.db.get_value("Final Interview Schedule", name,
@@ -59,7 +62,9 @@ else:
         rows = []
         for a in (json.loads(args.get("answers") or "[]") or [])[:30]:
             ok = a.get("ok")
-            rows.append({"q": str(a.get("q") or "")[:200], "ok": ok if ok in (True, False) else None,
+            rating = frappe.utils.cint(a.get("rating"))
+            rows.append({"q": str(a.get("q") or "")[:200], "rating": rating if 1 <= rating <= RATING_MAX else 0,
+                         "ok": ok if ok in (True, False) else None,
                          "comment": str(a.get("comment") or "")[:1000]})
         saved = {"answers": rows, "notes": str(args.get("notes") or "")[:3000], "by": user, "on": frappe.utils.now()}
         values = {"custom_interview_answers": json.dumps(saved)}
@@ -72,7 +77,8 @@ else:
         if action == "decide":
             text = "<b>Final interview: " + result + "</b> (" + frappe.utils.escape_html(frappe.db.get_value("User", user, "full_name") or user) + ")"
             for r in rows:
-                mark = "&#10004;" if r["ok"] is True else ("&#10008;" if r["ok"] is False else "-")
+                stars = "&#9733;" * r["rating"] + "&#9734;" * (RATING_MAX - r["rating"]) + " " + str(r["rating"]) + "/" + str(RATING_MAX)
+                mark = stars if r["rating"] else "&#10004;" if r["ok"] is True else ("&#10008;" if r["ok"] is False else "-")
                 text = text + "<br>" + mark + " " + frappe.utils.escape_html(r["q"]) \
                     + (": " + frappe.utils.escape_html(r["comment"]) if r["comment"] else "")
             if saved["notes"]:
@@ -92,4 +98,5 @@ else:
         "result": result,
         "applicant_status": applicant.status,
         "locked": applicant.status in CLOSED,
+        "rating_max": RATING_MAX,
     }

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Loader2, Star, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@calendar/components/ui/button";
 import { Textarea } from "@calendar/components/ui/textarea";
@@ -13,7 +13,32 @@ const RESULTS = [
 ];
 const LABEL = "text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 
-/** Tick / wrong for one question. Pressing the chosen one again clears it. */
+/** 1 to `max` stars for one question. Pressing the chosen star again clears it. */
+function Rating({ value, max, question, disabled, onChange }) {
+  return (
+    <div role="group" aria-label={`${question}: rating`} className="flex shrink-0 items-center">
+      {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={value === n}
+          aria-label={`${question}: ${n} out of ${max}`}
+          disabled={disabled}
+          onClick={() => onChange(value === n ? 0 : n)}
+          className="flex size-9 items-center justify-center rounded-md transition enabled:hover:bg-muted disabled:cursor-default"
+        >
+          <Star className={`size-6 ${n <= value ? "fill-yellow-400 text-yellow-500" : "text-muted-foreground/50"}`} />
+        </button>
+      ))}
+      <span className="w-9 text-right text-xs font-medium text-muted-foreground">{value ? `${value}/${max}` : ""}</span>
+    </div>
+  );
+}
+
+/**
+ * Tick / wrong for one question. Pressing the chosen one again clears it. Only for an ERP whose Interview
+ * Result API doesn't save ratings yet, and for interviews that were closed with ticks.
+ */
 function Mark({ ok, question, disabled, onChange }) {
   const option = (value, Icon, name, on) => (
     <button
@@ -38,8 +63,8 @@ function Mark({ ok, question, disabled, onChange }) {
 }
 
 /**
- * The interviewer's part of a final interview event: the job's questions (tick
- * or wrong, with a comment), common notes, and Selected / On-hold / Rejected.
+ * The interviewer's part of a final interview event: the job's questions (a
+ * star rating, with a comment), common notes, and Selected / On-hold / Rejected.
  * The result becomes the applicant's status in ERP, which moves their card on
  * the Onboarding Process board. Draws nothing for anyone ERP says may not answer.
  */
@@ -55,7 +80,7 @@ export function InterviewResult({ schedule }) {
     setAnswers(
       questionsFor(reply.role).map((q) => {
         const a = saved.find((s) => s.q === q);
-        return { q, ok: a?.ok ?? null, comment: a?.comment ?? "" };
+        return { q, rating: a?.rating || 0, ok: a?.ok ?? null, comment: a?.comment ?? "" };
       })
     );
     setNotes(reply.notes || "");
@@ -89,6 +114,7 @@ export function InterviewResult({ schedule }) {
   };
   const change = (i, patch) => setAnswers((list) => list.map((a, n) => (n === i ? { ...a, ...patch } : a)));
   const locked = Boolean(data.locked);
+  const stars = (a) => Boolean(data.rating_max) && !(locked && !a.rating && a.ok !== null);
   // HR can reopen an application in ERP: an earlier result then no longer stands.
   const result = locked || data.result === data.applicant_status ? RESULTS.find((r) => r.value === data.result) : undefined;
 
@@ -106,11 +132,15 @@ export function InterviewResult({ schedule }) {
           <p className={LABEL}>Questions</p>
           {answers.map((a, i) => (
             <div key={a.q} className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="text-sm font-medium text-foreground">
                   {i + 1}. {a.q}
                 </span>
-                <Mark ok={a.ok} question={a.q} disabled={locked} onChange={(ok) => change(i, { ok })} />
+                {stars(a) ? (
+                  <Rating value={a.rating} max={data.rating_max} question={a.q} disabled={locked} onChange={(rating) => change(i, { rating, ok: null })} />
+                ) : (
+                  <Mark ok={a.ok} question={a.q} disabled={locked} onChange={(ok) => change(i, { ok })} />
+                )}
               </div>
               <Textarea
                 aria-label={`Comments: ${a.q}`}
