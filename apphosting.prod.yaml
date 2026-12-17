@@ -10,11 +10,6 @@ env:
     value: live
     availability: [BUILD, RUNTIME]
 
-  # Clinic saves stay off on live ("Demo – not saved"); app-uat sets "1".
-  - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
-    value: "0"
-    availability: [BUILD, RUNTIME]
-
   - variable: APP_URL
     value: https://app.elbrit.org
     availability: [RUNTIME]
@@ -23,15 +18,43 @@ env:
   - variable: NEXT_PUBLIC_SENTRY_ENVIRONMENT
     value: production
 
-  # Expense approvals stay as before on live (13 Nov 2026): the Expense tile
-  # for the IT department, the GM and the CEO only. app-uat opens it to every
-  # reporting officer (apphosting.yaml).
+  # Expense on live (21 Nov 2026, the user): field TA/DA and its approvals for
+  # everyone. Every reporting officer gets the Expense approval tile (the Ring
+  # Nav script is asked with expense_all=1); the planner's Field strip needs no
+  # switch. The Claims / Settlements pages stay as they were, and settlement
+  # requests and the CEO's payment batches stay out of the approvals.
   - variable: NEXT_PUBLIC_EXPENSE_APPROVALS_FOR_ALL
-    value: "0"
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  # 25 Nov 2026 (the user): Settlement on for everyone -- the Claims / Settlements pages and the
+  # settlement requests / CEO batches in the approvals (were "0").
+  - variable: NEXT_PUBLIC_CLAIMS_FOR_ALL
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_SETTLEMENT
+    value: "1"
     availability: [BUILD, RUNTIME]
 
-  # Doctor Service RBM / SM approval tile stays off on live (16 Nov 2026): the
-  # app does not send v=2 to the Ring Nav script. app-uat turns it on.
-  - variable: NEXT_PUBLIC_SERVICE_RBM_SM_APPROVAL
-    value: "0"
+  # Doctor page, doctor popup and visit planner on live (17 Dec 2026, the user).
+  # Google map: the browser key (Secret Manager, not in git) and the map's style
+  # id "elbrit-one-doctor-map" (elbrit-vault; medical places only).
+  - variable: NEXT_PUBLIC_GOOGLE_MAPS_KEY
+    secret: google-maps-key
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_GOOGLE_MAP_ID
+    value: 6b511e761926ec40e2eb9f84
+    availability: [BUILD, RUNTIME]
+  # Visiting card reading (Cloudflare Workers AI; /api/doctors/read-card).
+  - variable: CLOUDFLARE_AI_TOKEN
+    secret: cloudflare-ai-token
+    availability: [RUNTIME]
+  # Clinics + pharmacies to ERP Address, Plan visit, Inactivate: saves on.
+  - variable: NEXT_PUBLIC_DOCTOR_CLINIC_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_DOCTOR_PLAN_SAVE
+    value: "1"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_DOCTOR_INACTIVATE_SAVE
+    value: "1"
     availability: [BUILD, RUNTIME]
