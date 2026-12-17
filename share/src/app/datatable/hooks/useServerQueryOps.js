@@ -92,6 +92,11 @@ export default function useServerQueryOps({
   // the query's filter variable so the ERP narrows every row, not the page.
   filterValues = null,
   serverFilter = true,
+  // Clauses the page always adds, e.g. the Doctor page's team scope
+  // ({ fieldname: 'role_profile_list', operator: 'IN', values: [...] }).
+  // They join the base filter, so the baseline total, every search probe and
+  // the list itself are all narrowed the same way.
+  extraClauses = null,
 } = {}) {
   const [queryDoc, setQueryDoc] = useState(null);
   const [docError, setDocError] = useState(null);
@@ -107,6 +112,7 @@ export default function useServerQueryOps({
   const [everSearched, setEverSearched] = useState(false);
   const [everSorted, setEverSorted] = useState(false);
   const [everFiltered, setEverFiltered] = useState(false);
+  const [everScoped, setEverScoped] = useState(false);
 
   // Fields the ERP refused to filter on (a flattened path that is not a real
   // column). Remembered so a failing field costs one request per session, not
@@ -176,7 +182,13 @@ export default function useServerQueryOps({
 
   const fieldsSignature = signature(searchable.fields);
   const available = unavailableReason == null;
-  const baseFilter = shape?.ok ? shape.baseFilter : [];
+  const extraSignature = signature(Array.isArray(extraClauses) && extraClauses.length ? extraClauses : null);
+  const scoped = extraSignature !== 'null';
+  const baseFilter = useMemo(
+    () => (shape?.ok ? [...shape.baseFilter, ...(scoped ? extraClauses : [])] : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shape, extraSignature],
+  );
   const baseSignature = signature(baseFilter);
   const rootField = shape?.ok ? shape.rootField : null;
 
@@ -398,6 +410,7 @@ export default function useServerQueryOps({
   useEffect(() => { if (search?.clauses) setEverSearched(true); }, [search]);
   useEffect(() => { if (sort) setEverSorted(true); }, [sort]);
   useEffect(() => { if (filterClauses) setEverFiltered(true); }, [filterClauses]);
+  useEffect(() => { if (scoped) setEverScoped(true); }, [scoped]);
 
   const variables = useMemo(() => {
     if (!available || !shape?.ok) return EMPTY_VARIABLES;
@@ -417,8 +430,8 @@ export default function useServerQueryOps({
     // when it is handed `searchTerm` and `tableFilters` together.
     if (shape.filterVariable) {
       const extra = [...(search?.clauses ?? []), ...(filterClauses ?? [])];
-      if (extra.length) out[shape.filterVariable] = [...baseFilter, ...extra];
-      else if (everSearched || everFiltered) out[shape.filterVariable] = [...baseFilter];
+      if (extra.length || scoped) out[shape.filterVariable] = [...baseFilter, ...extra];
+      else if (everSearched || everFiltered || everScoped) out[shape.filterVariable] = [...baseFilter];
     }
 
     // Same reasoning for sort: a cleared sort is sent as an explicit return to
@@ -440,7 +453,7 @@ export default function useServerQueryOps({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available, shape, search, sort, filterClauses, everSearched, everSorted, everFiltered, baseSignature]);
+  }, [available, shape, search, sort, filterClauses, everSearched, everSorted, everFiltered, everScoped, scoped, baseSignature]);
 
   const status = useMemo(() => {
     if (!available) {
@@ -466,7 +479,7 @@ export default function useServerQueryOps({
   // True while any variable is narrowing or reordering the query, i.e. the
   // result is NOT the query's full baseline. The caller uses this to keep such
   // a result out of the shared IndexedDB cache.
-  const isNarrowed = Boolean(search?.clauses) || Boolean(filterClauses);
+  const isNarrowed = Boolean(search?.clauses) || Boolean(filterClauses) || scoped;
 
   return { variables, status, isNarrowed };
 }

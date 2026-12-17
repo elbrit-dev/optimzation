@@ -9,6 +9,8 @@
  * about the financial year.
  */
 
+import { roiText as roiShort } from "../../doctorRoi";
+
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function now() {
@@ -63,7 +65,7 @@ export function monthLabel(y, m) {
 }
 
 export function roiText(v) {
-  return v == null || !Number.isFinite(v) ? "—" : v.toFixed(2) + "x";
+  return roiShort(v, 2);
 }
 
 export function span(m) {

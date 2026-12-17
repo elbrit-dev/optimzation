@@ -39,6 +39,7 @@ import { InputNumber } from 'primereact/inputnumber';
 import { InputText } from 'primereact/inputtext';
 import { Sidebar } from 'primereact/sidebar';
 import { SplitButton } from 'primereact/splitbutton';
+import { SHOW_SYNC_BUTTON } from '../config/syncButton';
 import { TabPanel, TabView } from 'primereact/tabview';
 import React, { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -489,6 +490,13 @@ export default function DataProviderNew({
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState(null);
   const [isApplyingFilterSort, setIsApplyingFilterSort] = useState(false);
+  // Sets the Filter/Sort sidebar's filter selections from outside the sidebar,
+  // the same way its Apply does (the sort is left as it is). Used by the Doctor
+  // List's speciality chips; nothing inside the engine calls it.
+  const applyFilterValues = useCallback((values) => {
+    setIsApplyingFilterSort(true);
+    setPreFilterValues(values && typeof values === 'object' ? values : {});
+  }, []);
   const [columnGroupBy, setColumnGroupBy] = useState(configColumnGroupBy ?? 'values');
   const [breakdownType, setBreakdownType] = useState(configBreakdownType ?? 'month');
   const [enableBreakdown, setEnableBreakdown] = useState(forceBreakdown ?? false);
@@ -4623,6 +4631,7 @@ export default function DataProviderNew({
         // the engine and cannot read this context, so ServerOpsBridge lifts it out
         // to be turned into server-side filter clauses.
         preFilterValues,
+        applyFilterValues,
         // Sync / freshness (exposed for custom header controls, e.g. the Views variant's refresh pill)
         handleSync,
         handleHardRefresh,
@@ -4695,7 +4704,7 @@ export default function DataProviderNew({
     queryFunction, effectiveMainConfig, mainColumnTypesOverride, jsonObjectColumns, enableDivideBy1Lakh, enableReport, chartColumns, chartHeight,
     dataSource, offlineData, offlineDataExecuted, formInputOverride, selectOptionsCache,
     selectedQueryKey, executingQuery, availableQueryKeys, resolvedConfig,
-    handleSync, handleHardRefresh, lastUpdatedAt, openFilterSortSidebar, preFilterValues,
+    handleSync, handleHardRefresh, lastUpdatedAt, openFilterSortSidebar, preFilterValues, applyFilterValues,
     rowsPerPageOptions, defaultRows, hideTablePaginator, tableHeight, scrollable, enableFullscreenDialog,
     resolvedWritePermissions,
   ]);
@@ -4877,6 +4886,7 @@ export default function DataProviderNew({
         // the engine and cannot read this context, so ServerOpsBridge lifts it out
         // to be turned into server-side filter clauses.
         preFilterValues,
+        applyFilterValues,
         handleSync,
         handleHardRefresh,
         lastUpdatedAt,
@@ -4936,7 +4946,7 @@ export default function DataProviderNew({
     dataSource, offlineData, offlineDataExecuted,
     selectOptionsCache,
     selectedQueryKey, executingQuery, availableQueryKeys, resolvedConfig,
-    handleSync, handleHardRefresh, lastUpdatedAt, openFilterSortSidebar, preFilterValues,
+    handleSync, handleHardRefresh, lastUpdatedAt, openFilterSortSidebar, preFilterValues, applyFilterValues,
     rowsPerPageOptions, defaultRows, hideTablePaginator, tableHeight, scrollable, enableFullscreenDialog,
     enableWriteEffective, resolvedWritePermissions,
   ]);
@@ -5028,7 +5038,8 @@ export default function DataProviderNew({
   const showMonthRangePicker = headerEnabled && dataSource && hasMonthSupport;
   const showBreakdownToggle = headerEnabled && enableReport;
   const showBreakdownControls = headerEnabled && enableBreakdown && dateColumn;
-  const showSyncButton = headerEnabled && dataSource; // Show sync button for all query data sources (not offline)
+  // Hidden app-wide (config/syncButton.js); the code stays.
+  const showSyncButton = SHOW_SYNC_BUTTON && headerEnabled && dataSource; // Show sync button for all query data sources (not offline)
   const isSyncDisabled = executingQuery || (hasMonthSupport && !isValidMonthRange);
   const syncIconClass = executingQuery ? 'pi pi-spin pi-spinner' : 'pi pi-refresh';
   const lastUpdatedText = lastUpdatedAt ? formatLastUpdatedDate(lastUpdatedAt) : 'N/A';

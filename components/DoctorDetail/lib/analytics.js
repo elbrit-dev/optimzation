@@ -9,6 +9,7 @@
  */
 
 import { MONTHS, T, monthLabel, monthsSince, now, plural } from "./format";
+import { roiOf } from "../../doctorRoi";
 
 export const UNATTRIBUTED_NOTE =
   "Rows Ecubix sent as a monthly total with no product breakdown are grouped under Unassigned.";
@@ -165,13 +166,14 @@ export function monthWindow(pools, range, at = now()) {
 /* ------------------------------------------------------------------- ROI */
 
 /**
- * ROI is support earned from a service onward over every rupee of service from
- * that point — not a simple ratio of the two totals in the window.
+ * The totals in view, and the latest ROI: the profit from the last service's
+ * month onward over the service given from that point. ROI is
+ * (support - service) / service; the round the doctor is in now is
+ * ../../doctorRoi.js roiRound.
  */
 export function computeRoi(support, service) {
   const supTotal = sum(support);
   const svcTotal = sum(service);
-  const tillDate = svcTotal > 0 ? supTotal / svcTotal : null;
 
   let latest = null;
   let latestSub = "No service in this view";
@@ -181,10 +183,10 @@ export function computeRoi(support, service) {
     const start = new Date(f.getFullYear(), f.getMonth(), 1).getTime();
     const earned = support.filter((r) => r.t >= start).reduce((a, r) => a + r.amt, 0);
     const spent = service.filter((r) => r.t >= s.t).reduce((a, r) => a + r.amt, 0);
-    latest = spent > 0 ? earned / spent : null;
+    latest = roiOf(earned, spent);
     latestSub = null; // the caller formats this with its own date helper
   }
-  return { tillDate, latest, latestService: service[0] ?? null, latestSub, supTotal, svcTotal };
+  return { latest, latestService: service[0] ?? null, latestSub, supTotal, svcTotal };
 }
 
 export function sum(rows) {

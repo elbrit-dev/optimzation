@@ -3,14 +3,16 @@
    Studio also mounted a second, hidden Doctors provider + card list on this
    page (display:none, fetching the same preset); it is left out. */
 
+import { useMemo } from 'react';
 import { useRouter } from 'next/router';
 import AppShell from '../shell/AppShell';
 import PageRoot from '../shell/PageRoot';
 import DataProviderViews from '../../share/src/app/datatable/components/DataProviderViews';
 import DataView from '../../share/src/app/datatable/components/DataView';
-import { useDataCtx } from '../../share/src/lib/dataCtx';
-import DoctorCard from '../DoctorCard';
-import DoctorListDownload from '../DoctorListDownload';
+import DoctorList from '../DoctorList';
+import { useDoctorScope } from '../doctorScope';
+import { hqClause, useDoctorHq } from '../doctorFilters';
+import { statusClause, useDoctorStatus } from '../doctorStatus';
 import { ERP_GRAPHQL_URL, getToken } from '../../lib/erp/client';
 import { useLayoutData } from '../../lib/session/useSession';
 import { useIsMobile } from '../../lib/useIsMobile';
@@ -21,50 +23,73 @@ const VIEWS = [
   { id: 'table', label: 'Table', icon: 'pi pi-table' },
 ];
 
-function DoctorCards() {
+/* The same cards as before, now through DoctorList with /doctor-new's header:
+   search, Filter / Sort, sync, Download and Add doctor, then the speciality
+   chips, List | Map and Select (inactivate); on a phone, the A–Z bar.
+   Doctor.module.css (.doctorList .dl-grid) keeps the old card layout. */
+function Doctors() {
   const router = useRouter();
-  const ctx = useDataCtx();
   const me = useLayoutData();
-  const rows = ctx?.data?.main?.rawData;
-  const list = !rows ? [] : Array.isArray(rows) ? rows : [rows];
   return (
-    <div className={`all ${sty.freeBox__iyM1I}`}>
-      {list.map((doctor, i) => (
-        <div className={`all ${sty.freeBox__yVsJb}`} key={i}>
-          <DoctorCard
-            className={sty.doctorCard__dLpfU}
-            addPobLabel="Add POB"
-            authToken={getToken()}
-            cardClick="preview"
-            cityField="city"
-            clickable
-            codeField="name"
-            data={doctor}
-            detailLabel="Doctor detail"
-            employee={me.employee}
-            erpTarget="ERP"
-            erpUrl={ERP_GRAPHQL_URL}
-            hqField="territory"
-            linkPobToDoctor={false}
-            nameField="lead_name"
-            onDoctorClick={(payload) => router.push(`/doctor-detail/${encodeURIComponent(payload?.doctor?.name ?? '')}`)}
-            selected={false}
-            showAddPob
-            showAvatar
-            showCategories
-            showCopyCode
-            specialityField="custom_specialty__name"
-            tagLabelField="department__name"
-            tagsField="custom_role_profile"
-          />
-        </div>
-      ))}
-    </div>
+    <DoctorList
+      className={sty.doctorList}
+      authToken={getToken()}
+      cardClick="preview"
+      cityField="city"
+      clickable
+      codeField="name"
+      detailLabel="Doctor detail"
+      employee={me.employee}
+      erpUrl={ERP_GRAPHQL_URL}
+      hqField="territory"
+      nameField="lead_name"
+      onDoctorClick={(payload) => router.push(`/doctor-detail/${encodeURIComponent(payload?.doctor?.name ?? '')}`)}
+      // Inactivate (Select) writes a "Doctor Delete Request" per doctor, for approval,
+      // only with NEXT_PUBLIC_DOCTOR_INACTIVATE_SAVE=1; otherwise "Demo – not saved".
+      saveToErp={process.env.NEXT_PUBLIC_DOCTOR_INACTIVATE_SAVE === '1'}
+      // The popup's "Clinics & hospitals": the same switch as /doctor-new.
+      saveClinicsToErp={process.env.NEXT_PUBLIC_DOCTOR_CLINIC_SAVE === '1'}
+      // Plan visit on the cards, the map and Select: the planner's own Doctor Visit plan.
+      // Saves to ERP only with NEXT_PUBLIC_DOCTOR_PLAN_SAVE=1; otherwise "Demo – not saved".
+      showPlanVisit
+      me={me}
+      savePlanToErp={process.env.NEXT_PUBLIC_DOCTOR_PLAN_SAVE === '1'}
+      showAvatar
+      showCategories
+      showCopyCode
+      showTopBar
+      showSync
+      showAddDoctor
+      showChips
+      showLetterBar
+      showMapView
+      showSelect
+      // The Clinics & hospitals / Visiting card tiles on desktop as well.
+      showTiles
+      tilesOnDesktop
+      skeletonCount={8}
+      sortByName
+      specialityField="custom_specialty__name"
+      tagLabelField="department__name"
+      tagsField="custom_role_profile"
+    />
   );
 }
 
 export default function DoctorScreen() {
   const isMobile = useIsMobile();
+  // The team side panel's pick (person, and To plan / Planned / Visited)
+  // narrows the engine's reads too.
+  const scope = useDoctorScope();
+  const monthStatus = useDoctorStatus();
+  // The Filters and sort panel's HQ tab (doctorFilters.js) too.
+  const hqs = useDoctorHq();
+  const engineClauses = useMemo(() => {
+    const st = statusClause(monthStatus.status, monthStatus.sets);
+    const hq = hqClause(hqs);
+    const c = [...(scope?.clauses ?? []), ...(st ? [st] : []), ...(hq ? [hq] : [])];
+    return c.length ? c : null;
+  }, [scope, monthStatus.status, monthStatus.sets, hqs]);
   return (
     <PageRoot className={sty.root}>
       <AppShell className={sty.layoutNew}>
@@ -76,23 +101,17 @@ export default function DoctorScreen() {
             enableServerPaging
             enableServerSearch
             enableServerSort
-            headerActions={
-              <DoctorListDownload
-                className={sty.doctorListDownload}
-                batchSize={2000}
-                erpUrl={ERP_GRAPHQL_URL}
-                fileName="Doctor List"
-                label="Download"
-              />
-            }
+            extraFilterClauses={engineClauses}
             hideNativeFilterSort={false}
-            hideProviderHeader={false}
+            // DoctorList draws the header (its top bar) instead.
+            hideProviderHeader
             infiniteScrollMargin="400px"
             keepInactiveMounted
             letterRailField={isMobile ? 'first_name' : undefined}
             letterRailViews={['cards']}
             loadMoreBottomGap="0rem"
-            loadMoreMode="scroll"
+            // DoctorList loads the next page itself as the reader scrolls.
+            loadMoreMode="button"
             loadMorePlacement="sticky"
             loadMoreVariant="floating"
             loadTrigger="near-end"
@@ -124,7 +143,7 @@ export default function DoctorScreen() {
             viewSwitcherPosition="header"
             views={VIEWS}
           >
-            <DoctorCards />
+            <Doctors />
             <DataView className={sty.elbritDataView} viewId="cards">
               {null}
             </DataView>

@@ -80,6 +80,9 @@ import Tiptap from "@calendar/components/calendar/module/todo/components/TodoWys
 import { mapDoctorVisitToQuotation } from "@calendar/components/calendar/module/event/mappers/quotation-to-erp";
 import { calculateDistanceKm, findOverlappingHqEvent, getDisabledHqDates } from "@calendar/components/calendar/helpers";
 import { useDoctorResolvers } from "@calendar/lib/doctorResolver";
+import { nearestPlace, toPoint } from "@calendar/lib/calendar/doctorPlaces";
+import { ERP_EVENT_FIELDS } from "@calendar/components/calendar/module/event/graphql/field-config";
+import { fetchDoctorPlaces } from "@calendar/components/calendar/module/event/services/doctor-places.service";
 import { DoctorNotesSection } from "../module/event/components/DoctorNotesSection";
 import TodoComments from "@calendar/components/calendar/module/todo/components/TodoCommentsSection";
 import { ErrorBoundary } from "@calendar/components/ui/error-boundary";
@@ -158,6 +161,8 @@ function isHeadOfficeRole(roleId) {
 	return segments.some((segment) => HEAD_OFFICE_ROLE_KEYWORDS.includes(segment));
 }
 
+const NO_DOCTOR_PLACES = { clinics: [], own: null };
+
 export function AddEditEventDialog({
 	children,
 	event,
@@ -206,6 +211,12 @@ export function AddEditEventDialog({
 	// Location tries since the form opened; labels the Sentry report.
 	const locationAttemptRef = useRef(0);
 	const [distanceKm, setDistanceKm] = useState(null);
+	// The doctor's mapped clinics / hospitals and the Lead's own point, read
+	// fresh from ERP; null while they are being read.
+	const [doctorPlaces, setDoctorPlaces] = useState(NO_DOCTOR_PLACES);
+	// The doctor's location the visit is being measured to; Update saves it on
+	// the Event. Only a mapped clinic / hospital has a name, and is shown.
+	const [measuredPlace, setMeasuredPlace] = useState(null);
 	const endDateTouchedRef = useRef(false); // existing
 	const pobRowsEndRef = useRef(null);
 	// Files picked or removed on the POB; written after the Quotation is saved.
@@ -336,7 +347,33 @@ export function AddEditEventDialog({
 		});
 		toast.error("All-day meetings cannot have Google Meet enabled.");
 	}, [allDay, enableGoogleMeet, form, selectedTag]);
+	const visitDoctorId = Array.isArray(event?.doctor)
+		? event.doctor[0]
+		: event?.doctor;
+	const needsDoctorPlaces =
+		isOpen &&
+		isEditing &&
+		selectedTag === TAG_IDS.DOCTOR_VISIT_PLAN &&
+		!isVisitAlreadyRecorded &&
+		Boolean(visitDoctorId) &&
+		isVisitDay(event?.startDate) &&
+		!isBackdatedVisit(event?.startDate);
 	useEffect(() => {
+		if (!needsDoctorPlaces) {
+			setDoctorPlaces(NO_DOCTOR_PLACES);
+			return;
+		}
+		let stale = false;
+		setDoctorPlaces(null);
+		fetchDoctorPlaces(visitDoctorId).then((places) => {
+			if (!stale) setDoctorPlaces(places);
+		});
+		return () => {
+			stale = true;
+		};
+	}, [needsDoctorPlaces, visitDoctorId]);
+	useEffect(() => {
+		setMeasuredPlace(null);
 		if (!isEditing) return;
 		// Distance and force-visit belong to the moment the visit was marked.
 		// Leave the recorded values alone on a later POB edit.
@@ -354,54 +391,32 @@ export function AddEditEventDialog({
 			: event?.doctor;
 		if (!doctorId) return;
 
-		if (!currentLatitude || !currentLongitude) {
+		// Not judged until the doctor's addresses are in: measured to the wrong
+		// point first, a normal visit would be called a force visit.
+		const visitPoint = toPoint(currentLatitude, currentLongitude);
+		if (!visitPoint || doctorPlaces === null) {
 			setDistanceKm(null);
 			setShowReason(false);
 			return;
 		}
 
-		const doctor = {
-			custom_latitude:
-				event?.doctorLatitude ??
-				doctorResolvers.getDoctorFieldById(
-					doctorId,
-					"custom_latitude"
-				),
-			custom_longitude:
-				event?.doctorLongitude ??
-				doctorResolvers.getDoctorFieldById(
-					doctorId,
-					"custom_longitude"
-				),
-		};
+		// Mapped clinics / hospitals first; the Lead's own point only when there
+		// are none. Not the Event's point: that is a copy from the planning day.
+		const doctorPoint =
+			nearestPlace(doctorPlaces.clinics, visitPoint) ?? doctorPlaces.own;
 
-		if (!doctor?.custom_latitude || !doctor?.custom_longitude) {
+		if (!doctorPoint) {
 			setDistanceKm(null);
 			setShowReason(false);
 			return;
 		}
-
-		const doctorLat = parseFloat(doctor.custom_latitude);
-		const doctorLng = parseFloat(doctor.custom_longitude);
-		const visitLat = parseFloat(currentLatitude);
-		const visitLng = parseFloat(currentLongitude);
-
-		if (
-			isNaN(doctorLat) ||
-			isNaN(doctorLng) ||
-			isNaN(visitLat) ||
-			isNaN(visitLng)
-		) {
-			setDistanceKm(null);
-			setShowReason(false);
-			return;
-		}
+		setMeasuredPlace(doctorPoint);
 
 		const dist = calculateDistanceKm(
-			doctorLat,
-			doctorLng,
-			visitLat,
-			visitLng
+			doctorPoint.lat,
+			doctorPoint.lng,
+			visitPoint.lat,
+			visitPoint.lng
 		);
 
 		setDistanceKm(dist);
@@ -426,7 +441,7 @@ export function AddEditEventDialog({
 			);
 		}
 
-	}, [currentLatitude, currentLongitude, doctorResolvers, event?.doctor, isEditing, isVisitAlreadyRecorded, backdateVersion]);
+	}, [currentLatitude, currentLongitude, event?.doctor, doctorPlaces, isEditing, isVisitAlreadyRecorded, backdateVersion]);
 	const hasValidLocation =
 		Number(currentLatitude) !== 0 &&
 		Number(currentLongitude) !== 0 &&
@@ -2172,6 +2187,26 @@ export function AddEditEventDialog({
 			erpDoc.reference_doctype = "Quotation";
 			erpDoc.reference_docname = quotationName;
 		}
+		// The Event's doctor point is the one the distance was measured to. Once
+		// someone has marked the visit it stays where it is, so later saves (POB,
+		// a colleague's mark) don't put the doctor record's point back.
+		let visitPlace = null;
+		if (
+			event?.erpName &&
+			normalizedValues.tags === TAG_IDS.DOCTOR_VISIT_PLAN &&
+			String(erpDoc[ERP_EVENT_FIELDS.doctorWrite]) === String(visitDoctorId)
+		) {
+			const alreadyMarked = event.participants?.some(
+				(p) => p?.type === "Employee" && p?.custom_visit_time
+			);
+			visitPlace =
+				(alreadyMarked && toPoint(event.doctorLatitude, event.doctorLongitude)) ||
+				measuredPlace;
+		}
+		if (visitPlace) {
+			erpDoc[ERP_EVENT_FIELDS.doctorLatitudeWrite] = visitPlace.lat;
+			erpDoc[ERP_EVENT_FIELDS.doctorLongitudeWrite] = visitPlace.lng;
+		}
 		const calendarEvent = buildCalendarEvent({
 			event,
 			values: normalizedValues,
@@ -2187,6 +2222,10 @@ export function AddEditEventDialog({
 			ownerFullNameOverride:
 				event?.ownerFullName || LOGGED_IN_USER.name,
 		});
+		if (visitPlace) {
+			calendarEvent.doctorLatitude = visitPlace.lat;
+			calendarEvent.doctorLongitude = visitPlace.lng;
+		}
 		ensureDoctorOptionsAvailable(normalizedValues.doctor);
 
 		// Straight to ERP, and we wait for it. `form.formState.isSubmitting` keeps
@@ -2826,6 +2865,11 @@ export function AddEditEventDialog({
 					? `This visit is planned for ${format(new Date(event.startDate), "d MMM")}. You can mark it on that day.`
 					: "This visit's day has passed, so it can no longer be marked."
 			);
+			return;
+		}
+		// The distance isn't known until the doctor's addresses are in (8 s at most).
+		if (needsDoctorPlaces && hasValidLocation && doctorPlaces === null) {
+			toast.info("Checking the doctor's locations. Please press Update again in a moment.");
 			return;
 		}
 		// NO SAVE WITH INCOMPLETE TEAM DATA. An event is shared with the owner's
@@ -3917,6 +3961,19 @@ export function AddEditEventDialog({
 								</p>
 							</div>
 						)}
+						{measuredPlace?.name && (
+							<div>
+								<p className="text-sm font-medium">
+									Doctor Location
+								</p>
+								<p className="text-sm text-muted-foreground">
+									{measuredPlace.name} ({measuredPlace.type})
+								</p>
+								<p className="text-sm text-muted-foreground">
+									{measuredPlace.lat}, {measuredPlace.lng}
+								</p>
+							</div>
+						)}
 						{isEditing && selectedTag === TAG_IDS.DOCTOR_VISIT_PLAN && (
 							<div className="mt-2 space-y-1">
 								<p className="text-sm font-medium">Distance</p>
@@ -3924,7 +3981,9 @@ export function AddEditEventDialog({
 								<p className="text-sm text-muted-foreground">
 									{distanceKm !== null
 										? distanceKm.toFixed(3) + " km"
-										: "Capture location to calculate distance"}
+										: hasValidLocation && doctorPlaces === null
+											? "Checking the doctor's locations..."
+											: "Capture location to calculate distance"}
 								</p>
 
 								{distanceKm !== null && distanceKm <= 0.5 && (

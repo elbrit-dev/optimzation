@@ -199,6 +199,8 @@ export default function DataProviderViews({
   // what a chosen value matches, not which values are offered. Declare the
   // fields you want filterable in the query doc's searchFields.
   enableServerFilter = false,
+  // Filter clauses always added to the query (see useServerQueryOps extraClauses).
+  extraFilterClauses = null,
   // ERP fieldnames to search. Defaults to the query doc's own searchFields
   // (with `x__name` reduced to the filterable `x`), so the two cannot drift.
   serverSearchFields,
@@ -312,6 +314,7 @@ export default function DataProviderViews({
   // which the search effect depends on — an unstable identity would re-arm the
   // debounce on every render and keep firing probe rounds.
   const stableServerSearchFields = useStableValue(serverSearchFields);
+  const stableExtraFilterClauses = useStableValue(extraFilterClauses);
 
   const { variables: serverOpsVariables, status: serverOpsStatus, isNarrowed } = useServerQueryOps({
     enabled: serverOpsEnabled,
@@ -326,6 +329,7 @@ export default function DataProviderViews({
     serverSort: enableServerSort === true,
     filterValues: engineFilterValues,
     serverFilter: enableServerFilter === true,
+    extraClauses: stableExtraFilterClauses,
   });
 
   // An explicit contentClassName wins outright — '' is a valid value meaning

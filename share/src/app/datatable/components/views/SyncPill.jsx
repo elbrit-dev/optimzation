@@ -3,6 +3,7 @@
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTableOperations } from '../../contexts/TableOperationsContext';
+import { SHOW_SYNC_BUTTON } from '../../config/syncButton';
 
 /**
  * Compact refresh control for the Views variant's header: "⟳ 5 Aug, 11:25 ⌄".
@@ -61,6 +62,8 @@ export default function SyncPill({ className }) {
     handleHardRefresh?.();
   }, [handleHardRefresh]);
 
+  // Hidden app-wide (config/syncButton.js); the code stays.
+  if (!SHOW_SYNC_BUTTON) return null;
   // No query data source (offline data) — nothing to sync.
   if (!dataSource || typeof handleSync !== 'function') return null;
 

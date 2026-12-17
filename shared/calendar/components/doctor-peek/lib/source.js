@@ -232,9 +232,37 @@ const ADDRESS_QUERY = `
   }
 `;
 
+/**
+ * The names of this doctor's addresses that carry a point (custom_latitude /
+ * custom_longitude). REST: ERP's GraphQL Address has no such fields (checked
+ * on production 16 Dec 2026).
+ */
+async function geoAddressNames(conn, id) {
+  const filters = JSON.stringify([
+    ["Dynamic Link", "link_doctype", "=", "Lead"],
+    ["Dynamic Link", "link_name", "=", id],
+    ["address_type", "in", ["Clinic", "Hospital"]], // clinics only (the user, 2026-12-16)
+    ["custom_latitude", "is", "set"],
+  ]);
+  const fields = JSON.stringify(["name", "custom_latitude", "custom_longitude"]);
+  const res = await fetch(`${conn.origin}/api/resource/Address?fields=${encodeURIComponent(fields)}&filters=${encodeURIComponent(filters)}&limit_page_length=100`, {
+    headers: { Accept: "application/json", Authorization: conn.authToken },
+  });
+  if (!res.ok) throw new Error(`ERP addresses: HTTP ${res.status}`);
+  const json = await res.json();
+  const ok = (v, max) => Number.isFinite(Number(v)) && Number(v) !== 0 && Math.abs(Number(v)) <= max;
+  return new Set((json?.data ?? []).filter((a) => ok(a.custom_latitude, 90) && ok(a.custom_longitude, 180)).map((a) => a.name));
+}
+
+// Only geo-tagged addresses are the doctor's clinics; one without a point is
+// not shown at all (the user, 2026-12-16).
 export async function fetchAddresses(conn, id) {
-  const rows = await list(conn, ADDRESS_QUERY, { f: EQ("link_name", id), first: 20 }, (d) => d.Addresses);
+  const [rows, geo] = await Promise.all([
+    list(conn, ADDRESS_QUERY, { f: EQ("link_name", id), first: 20 }, (d) => d.Addresses),
+    geoAddressNames(conn, id),
+  ]);
   return rows
+    .filter((r) => geo.has(r.name))
     // The child filter matches the name alone; keep only links that are this Lead.
     .filter((r) => (r.links ?? []).some((l) => l.link_name__name === id && (!l.link_doctype__name || l.link_doctype__name === "Lead")))
     .sort((a, b) => String(b.modified ?? "").localeCompare(String(a.modified ?? "")))

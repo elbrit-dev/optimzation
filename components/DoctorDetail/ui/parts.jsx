@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { Drawer } from "@/design-system";
 
 const base = { fill: "none", stroke: "currentColor", strokeLinecap: "round" };
@@ -113,7 +114,12 @@ export function Sheet({ label, maxWidth = 440, onClose, children }) {
   const anchorRef = useRef(null);
   const [scope, setScope] = useState(null);
   useEffect(() => {
-    setScope(anchorRef.current?.closest(".dx-root") ?? document.body);
+    /* The PAGE's .dx-root, not the nearest one: a card's own root can be
+       --compact on a wide screen (the doctor card always is), and the sheet
+       took that as "phone" and stretched across the whole page. */
+    let root = anchorRef.current?.closest(".dx-root");
+    for (let up = root?.parentElement?.closest(".dx-root"); up; up = up.parentElement?.closest(".dx-root")) root = up;
+    setScope(root ?? document.body);
   }, []);
 
   return (
@@ -142,7 +148,7 @@ export function SheetHead({ title, count, onClose, children }) {
       {children}
       <h3>{title}</h3>
       {count ? <span className="dx-count">{count}</span> : null}
-      <button type="button" className="dx-x" aria-label="Close" onClick={onClose}>✕</button>
+      <button type="button" className="dx-x" aria-label="Close" onClick={onClose}><X size={15} aria-hidden="true" /></button>
     </div>
   );
 }

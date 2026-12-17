@@ -99,6 +99,55 @@
   object-fit: cover;
   display: none;
 }
+/* DoctorList on /doctor: keep the old card layout (the .freeBox__iyM1I wrap
+   of 380px cards, .freeBox__yVsJb's 2px around each) instead of its grid. */
+.doctorList :global(.dl-grid) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: space-around;
+  column-gap: 10px;
+  row-gap: 10px;
+}
+.doctorList :global(.dl-grid) > * {
+  width: 380px;
+  max-width: 100%;
+  flex-shrink: 0;
+  margin: 2px;
+}
+@media (max-width: 768px) {
+  .doctorList :global(.dl-grid) > * {
+    width: 100%;
+    min-width: 0;
+  }
+}
+/* Desktop header: the speciality chips and the Clinics & hospitals / Visiting
+   card tiles on one row under the search -- chips on the left, tiles at the
+   right end. Phones keep them stacked. */
+@media (min-width: 768px) {
+  .doctorList :global(.dlt) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    align-items: center;
+  }
+  .doctorList :global(.dlt-row) {
+    grid-column: 1 / -1;
+  }
+  .doctorList :global(.dlt) > :global(.dl-chips) {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+    margin: 12px 0 0;
+  }
+  .doctorList :global(.dlt-pg) {
+    grid-column: 2;
+    grid-row: 2;
+    width: 520px;
+    max-width: none;
+  }
+}
 .doctorListDownload {
   max-width: 100%;
   object-fit: cover;
