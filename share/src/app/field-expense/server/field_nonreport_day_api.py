@@ -63,8 +63,9 @@
 #     -> { field, month, today, lock_at, run, locked, unlocked_until, days: [{ date, state }], lock, dayoff }
 #        dayoff: the DAYS OFF TO ANSWER (11 Dec 2026, the user) -- a weekly off / holiday / leave from
 #        DAYOFF_FROM up to yesterday whose last working day before it was OUTSTATION (Field Expense Day
-#        OS / OS-HQ / OS-EQ), not answered yet, with no "Back to HQ" mark on that day and no "home"
-#        answer earlier in the same run of days off. The Planner asks "Where were you on your day off?"
+#        OS / OS-HQ / OS-EQ), not answered yet, with no "Back to HQ" mark on that day and no
+#        answer earlier in the same run of days off -- ONE question per break, on its first day
+#        (17 Dec 2026: leave isn't paid, only where they went at the start matters). The Planner asks "Where were you on your day off?"
 #        and stays blocked until each is answered (after the non-reported days are sent).
 #        [{ date, kind, before: { date, town }, after: { date, town } | null, home }]
 #   action=dayoff_answer  date, choice (stayed | home | hq), hq (a Territory, for hq)
@@ -605,7 +606,8 @@ def main():
             n = n + 1
             r = by.get(d)
             if r and r.kind in DAYOFF_KINDS and not answered.get(d):
-                # back over the days off before it to the last working day; a "home" answer in the run settles it
+                # back over the days off before it to the last working day; any answer earlier in the run settles it: only
+                # where they went at the START of a break matters (leave days are not paid, 17 Dec 2026)
                 p = str(frappe.utils.add_days(d, -1))
                 gone = False
                 k = 0
@@ -613,12 +615,14 @@ def main():
                     pr = by.get(p)
                     if not pr or pr.kind not in DAYOFF_KINDS:
                         break
-                    if answered.get(p) == "home":
+                    if answered.get(p):
                         gone = True
                     p = str(frappe.utils.add_days(p, -1))
                     k = k + 1
                 pr = by.get(p)
-                if pr and not gone and not back.get(p) and pr.day_type in DAYOFF_AWAY:
+                # asked once per break, on its first day (or the first day from `start`)
+                first = k == 0 or d == start
+                if pr and first and not gone and not back.get(p) and pr.day_type in DAYOFF_AWAY:
                     pd = fed_detail(pr)
                     route = str(pd.get("route") or "")
                     town = town_of(pd.get("osHq")) or town_of(route.split("→")[-1]) if route or pd.get("osHq") else ""
