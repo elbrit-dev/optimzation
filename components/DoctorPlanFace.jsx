@@ -81,6 +81,8 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
   const failed = metrics === "error";
   const m = loading || failed ? null : metrics;
   const roi = m?.roi ?? null;
+  // BE and ABM (and any reader ERP keeps service from) see no ROI at all (17 Dec 2026).
+  const hideRoi = !!m?.noService;
   const tone = toneOf(roi);
   const spec = specialityLabel(info.speciality);
   const roiTitle = roi == null ? "ROI not known" : `ROI ${roiText(roi)} against the ${ROI_TARGET}x target`;
@@ -142,15 +144,17 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
             <Bar w={150} h={22} r={999} />
           ) : (
             <>
-              <b
-                style={{ ...P.roiPill, background: tone.bg, color: tone.ink }}
-                title={roiTitle}
-              >
-                ROI {roiText(roi)}
-              </b>
+              {hideRoi ? null : (
+                <b
+                  style={{ ...P.roiPill, background: tone.bg, color: tone.ink }}
+                  title={roiTitle}
+                >
+                  ROI {roiText(roi)}
+                </b>
+              )}
               {SHOW_NEED_SINCE ? (
                 <>
-                  <i aria-hidden="true" style={P.sep} />
+                  {hideRoi ? null : <i aria-hidden="true" style={P.sep} />}
                   <span title={needFull}>
                     Need <b style={P.subB}>{need}</b>
                   </span>
@@ -207,7 +211,7 @@ export default function DoctorPlanFace({ info, metrics, verified = false, ticked
         <span style={P.grow} />
         {loading ? (
           <Bar w={34} h={14} />
-        ) : (
+        ) : hideRoi ? null : (
           <b
             style={{ ...P.roi, ...(big ? { fontSize: 16 } : null), color: tone.ink }}
             title={roiTitle}

@@ -33,10 +33,13 @@ import DoctorTeamRail, { useTeamCrumb } from "./DoctorTeamRail";
 import { SEAT_FIELD, roleOfSeat, useDoctorScope } from "./doctorScope";
 import { RX_MONTHS, prescriberClause, usePrescriberCodes } from "./doctorPrescriber";
 import { loadTeam } from "./doctorTeam";
-import { useCardMetrics } from "./doctorCardMetrics";
+import { useCardMetrics, useSeesService } from "./doctorCardMetrics";
 import { setDoctorStatus, statusClause, useDoctorStatus } from "./doctorStatus";
 import { FilterPanel, FilterStyles, FilterToolbar, ViewToggle, sameList } from "./DoctorFilterBar";
 import { DEFAULT_SORT, ISSUES, SORTS, needsNumbers, passesIssues, sorter, useRankedMetrics } from "./doctorRanked";
+// The sorts and issues worked out from Service (ROI, support needed): RBM and above only.
+const MONEY_SORTS = new Set(["roi", "need"]);
+const MONEY_ISSUES = new Set(["roi", "below"]);
 import { TagInfoHost, TagReview, allTags, countTag, hasAnyTag, startTags, toConfirmCount, useTagStore } from "./DoctorTagAsk";
 import { HQ_FIELD, hqClause, setDoctorHq, useDoctorHq } from "./doctorFilters";
 import { DOCTOR_FONT, SKELETON_CSS, SKELETON_CSS_HREF, deriveDoctor, normalizeRow, specialityLabel } from "./doctorRow";
@@ -2286,6 +2289,7 @@ export default function DoctorList({
     () => (mapOn ? mapShown.slice(0, MAP_METRICS_MAX).map((e) => String(e.key)) : shownEntries.map((e) => String(e.key))),
     [mapOn, mapShown, shownEntries],
   );
+  const seesService = useSeesService({ erpUrl, authToken });
   const cardMetrics = useCardMetrics({ enabled: teamOn && (mapOn || !rankOn), erpUrl, authToken, codes: cardCodes });
   const metricsOfKey = (k) => (rankOn && !mapOn ? ranked.map.get(k) : cardMetrics.get(k));
   const mapMetricsOf = useCallback((k) => cardMetrics.get(String(k)), [cardMetrics]);
@@ -2448,12 +2452,15 @@ export default function DoctorList({
   };
   const readingNote =
     ranked.status === "loading"
-      ? `Reading ROI and visits: ${ranked.done.toLocaleString("en-IN")} of ${ranked.total.toLocaleString("en-IN")} doctors…`
+      ? `Reading ${seesService ? "ROI and visits" : "visits"}: ${ranked.done.toLocaleString("en-IN")} of ${ranked.total.toLocaleString("en-IN")} doctors…`
       : rankRead.status === "loading"
         ? "Reading the doctors…"
         : null;
+  // BE and ABM see no Service or ROI (17 Dec 2026): no ROI filters or sorts.
+  const sortChoices = seesService ? SORTS : SORTS.filter((x) => !MONEY_SORTS.has(x.key));
+  const issueChoices = seesService ? ISSUES : ISSUES.filter((x) => !MONEY_ISSUES.has(x.key));
   const panelGroups = [
-    { key: "sort", label: "Sort by", kind: "radio", options: SORTS.map((x) => ({ value: x.key, label: x.label })) },
+    { key: "sort", label: "Sort by", kind: "radio", options: sortChoices.map((x) => ({ value: x.key, label: x.label })) },
     {
       key: "hq",
       label: "HQ",
@@ -2465,8 +2472,8 @@ export default function DoctorList({
       key: "issue",
       label: "Issue",
       kind: "check",
-      note: issueCounts ? null : readingNote ?? "Counts load with every doctor's ROI and visits.",
-      options: ISSUES.map((x) => ({ value: x.key, label: x.label, n: issueCounts ? issueCounts[x.key].toLocaleString("en-IN") : "…" })),
+      note: issueCounts ? null : readingNote ?? (seesService ? "Counts load with every doctor's ROI and visits." : "Counts load with every doctor's visits."),
+      options: issueChoices.map((x) => ({ value: x.key, label: x.label, n: issueCounts ? issueCounts[x.key].toLocaleString("en-IN") : "…" })),
     },
     DOCTOR_FEATURES.tagFilter && {
       key: "tags",

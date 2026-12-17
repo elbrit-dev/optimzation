@@ -81,13 +81,14 @@ export function gradeRank({ roleId, designation } = {}) {
 /**
  * The grade at which what the company SPENT on a doctor becomes visible.
  *
- * Every sales grade, from BE up (2026-11-11; it was SM and above). Each reader
- * sees the service and the ROI of THEIR OWN rows only: the rows are cut to the
- * reader's seats and (department, HQ) pairings before anything is totalled
- * (scope.js, scopeRawRows), so a BE's ROI is their department at their HQ, not
- * the doctor's whole. An unresolved reader still ranks 0 and is refused.
+ * RBM and above (the user, 17 Dec 2026: BE and ABM do not see Service or ROI,
+ * on the doctor page, the popup or anywhere else; from 11 Nov it was BE up,
+ * before that SM up). Each reader sees the service and the ROI of THEIR OWN
+ * rows only: the rows are cut to the reader's seats and (department, HQ)
+ * pairings before anything is totalled (scope.js, scopeRawRows). An unresolved
+ * reader still ranks 0 and is refused.
  */
-export const SERVICE_MIN_RANK = 1;
+export const SERVICE_MIN_RANK = 3;
 
 /**
  * At or above this grade the reader is not IN the sales hierarchy, they oversee

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SPECS } from "./addDoctorForm";
+import { doctorNameMatches } from "../lib/doctorNameMatch";
 
 /**
  * DoctorVisitingCard -- the doctor popup's visiting card.
@@ -13,7 +14,8 @@ import { SPECS } from "./addDoctorForm";
  *     a tap shows it full screen.
  *
  * Uploading a card: it is READ first (checkCard) and the doctor's main name
- * must be on it (cardNameMatches); a card that can't be read, or is someone
+ * must be on it (cardNameMatches, lib/doctorNameMatch); every doctor on the
+ * card is tried. A card that can't be read, or is someone
  * else's, is refused and nothing is sent. On a match the rep checks the
  * details read from the card (VisitingCardConfirm) and sends exactly those for
  * approval as one ERP "Visiting Cards" request (sendCheckedCard), with the
@@ -23,66 +25,14 @@ import { SPECS } from "./addDoctorForm";
 
 /* ------------------------------------------------------- the name check */
 
-/** "Dr. K. Balasubramanian" -> ["balasubramanian"]: words of 3+ letters, no Dr. */
-function nameWords(s) {
-  return String(s || "")
-    .toLowerCase()
-    .replace(/\bdr\b\.?/g, " ")
-    .replace(/[^a-z\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length >= 3);
-}
-
-/** Edit distance, stopping early above `max`. */
-function within(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return false;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i += 1) {
-    const cur = [i];
-    let best = i;
-    for (let j = 1; j <= b.length; j += 1) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      best = Math.min(best, cur[j]);
-    }
-    if (best > max) return false;
-    prev = cur;
-  }
-  return prev[b.length] <= max;
-}
-
 /**
- * Is the card this doctor's? The doctor's MAIN name (the longest word, Dr,
- * dots and initials ignored) must be on the card, in any order, allowing one
- * letter's slip. "Bala Subramanian" on the card also matches
- * "Balasubramanian". A doctor whose ERP name has no word of 3+ letters
- * ("Dr A K") must have exactly those letters on the card.
+ * Is the card this doctor's? The shared rule (lib/doctorNameMatch.js): every
+ * word of the doctor's ERP name on the card, Indian spellings folded
+ * (Gautham = Gowtham), short forms (Baskar = Baskaran), initials (A. M. Pattar).
+ * The server script checks again with the same rule (doctor_card_save.py).
  */
 export function cardNameMatches(doctorName, cardName) {
-  const mine = nameWords(doctorName);
-  const theirs = nameWords(cardName);
-  if (!mine.length) {
-    const a = String(doctorName || "").toLowerCase().replace(/\bdr\b|[^a-z]/g, "");
-    const b = String(cardName || "").toLowerCase().replace(/\bdr\b|[^a-z]/g, "");
-    return Boolean(a) && a === b;
-  }
-  if (!theirs.length) return false;
-  const main = mine.reduce((x, y) => (y.length > x.length ? y : x));
-  // Letters a misread may get wrong (Levenshtein): 0 under 5, 1 from 5, 2 from 9
-  // ("Balasubramanian" read as "Balasubramaniyam"). The server script
-  // (doctor_card_save.py name_matches) checks the same way.
-  const slip = main.length >= 9 ? 2 : main.length >= 5 ? 1 : 0;
-  if (theirs.some((w) => within(main, w, slip))) return true;
-  // The main name written as two words on the card ("Bala Subramanian").
-  for (let i = 0; i + 1 < theirs.length; i += 1) {
-    if (within(main, theirs[i] + theirs[i + 1], slip)) return true;
-  }
-  // Two of the doctor's words written as one on the card ("Senthil Kumar"
-  // as "Senthilkumar").
-  for (let i = 0; i + 1 < mine.length; i += 1) {
-    const two = mine[i] + mine[i + 1];
-    if (theirs.some((w) => within(two, w, two.length >= 9 ? 2 : 1))) return true;
-  }
-  return false;
+  return doctorNameMatches(doctorName, cardName);
 }
 
 /* ------------------------------------------------------ read, then send */
@@ -116,15 +66,25 @@ export async function checkCard({ creds, doctorName, file }) {
     if (body?.off) return { ok: false, why: "Reading cards isn't switched on here, so the card can't be checked." };
     return { ok: false, why: body?.error ? `Couldn't read the card: ${body.error}.` : "Couldn't read the card. Take a clearer photo." };
   }
-  const card = body?.fields || {};
-  if (body?.readable === false || !String(card.name || "").trim()) {
+  const read = body?.fields || {};
+  if (body?.readable === false || !String(read.name || "").trim()) {
     return { ok: false, why: "Couldn't read the doctor's name on the card. Take a clearer photo." };
   }
-  if (!cardNameMatches(doctorName, card.name)) {
-    // A card printed in another script names it as printed too (lib/cardReader).
-    const shown = String(card.name).trim() + (body?.printed ? ` (${String(body.printed).trim()})` : "");
-    return { ok: false, why: `This card is for "${shown}", not ${String(doctorName || "this doctor").trim()}. Not sent.` };
+  // Every doctor on the card is tried (a board may list this doctor second);
+  // the one that matches gives the name, degree and speciality (lib/cardReader).
+  const doctors = Array.isArray(body?.doctors) && body.doctors.length
+    ? body.doctors
+    : [{ name: read.name, printed: body?.printed || null, degrees: read.degrees || "", spec: read.spec || "" }];
+  const hit = doctors.find((d) => cardNameMatches(doctorName, d?.name));
+  if (!hit) {
+    // A name printed in another script is shown as printed too.
+    const shown = doctors
+      .slice(0, 4)
+      .map((d) => `"${String(d.name || "").trim()}${d.printed ? ` (${String(d.printed).trim()})` : ""}"`)
+      .join(", ");
+    return { ok: false, why: `This card is for ${shown}, not ${String(doctorName || "this doctor").trim()}. Not sent.` };
   }
+  const card = { ...read, name: hit.name, degrees: hit.degrees || "", spec: hit.spec || "" };
   return { ok: true, photo, prints, card };
 }
 
