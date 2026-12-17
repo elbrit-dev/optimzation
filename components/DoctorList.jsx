@@ -442,10 +442,18 @@ const SPECIALITIES_QUERY = `query DoctorSpecialities { Specialtys(first: 500) { 
  * counts the same doctors the list would show with nothing searched or
  * filtered: the base filter written into the Doctors query itself.
  */
-async function readSpecialityCounts(conn, queryId, fieldname, scopeClauses = null) {
+// totalOnly: just "all" -- one count, not one per speciality (17 Dec 2026: the
+// page needs only the total until the Filters panel's Speciality tab is open).
+async function readSpecialityCounts(conn, queryId, fieldname, scopeClauses = null, totalOnly = false) {
   const { root, base: listBase } = await readListBase(queryId);
   // The team side panel's pick (doctorScope.js) narrows every count.
   const base = [...listBase, ...(Array.isArray(scopeClauses) ? scopeClauses : [])];
+  if (totalOnly) {
+    return cached(conn, `doctor-speciality-total|${root}|${JSON.stringify(base)}`, async () => {
+      const got = await gql(conn, `query DoctorListTotal($f0: [${FILTER_INPUT_TYPE}]) {\n  all: ${root}(first: 1, filter: $f0) { totalCount }\n}`, { f0: base });
+      return { total: Number(got?.all?.totalCount) || 0, items: [] };
+    });
+  }
   return cached(conn, `doctor-speciality-counts|${root}|${fieldname}|${JSON.stringify(base)}`, async () => {
     const data = await gql(conn, SPECIALITIES_QUERY);
     const names = [
@@ -524,11 +532,11 @@ function useValueCounts({ enabled, erpUrl, authToken, queryId, fieldname, names,
 }
 
 /** The chips' numbers: "off" (nothing to read with), "loading", "ready" or "error". */
-function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname, scopeClauses = null }) {
+function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname, scopeClauses = null, totalOnly = false }) {
   const scopeKey = scopeClauses ? JSON.stringify(scopeClauses) : "";
   const reqKey =
     enabled && fieldname && hasValue(erpUrl) && hasValue(authToken)
-      ? [erpUrl, authToken, queryId ?? "", fieldname, scopeKey].join("|")
+      ? [erpUrl, authToken, queryId ?? "", fieldname, scopeKey, totalOnly ? "T" : "A"].join("|")
       : "";
   const [result, setResult] = useState({ key: "", total: 0, items: [], failed: false });
 
@@ -542,7 +550,7 @@ function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname, s
       return undefined;
     }
     let cancelled = false;
-    readSpecialityCounts(conn, queryId, fieldname, scopeKey ? JSON.parse(scopeKey) : null)
+    readSpecialityCounts(conn, queryId, fieldname, scopeKey ? JSON.parse(scopeKey) : null, totalOnly)
       .then((r) => {
         if (!cancelled) setResult({ key: reqKey, total: r.total, items: r.items, failed: false });
       })
@@ -552,7 +560,7 @@ function useSpecialityCounts({ enabled, erpUrl, authToken, queryId, fieldname, s
     return () => {
       cancelled = true;
     };
-  }, [reqKey, erpUrl, authToken, queryId, fieldname, scopeKey]);
+  }, [reqKey, erpUrl, authToken, queryId, fieldname, scopeKey, totalOnly]);
 
   if (!reqKey) return { status: "off", total: 0, items: [] };
   if (result.key !== reqKey) return { status: "loading", total: 0, items: [] };
@@ -1667,14 +1675,28 @@ export default function DoctorList({
   const applyFilterValues = list?.applyFilterValues;
   const queryId = typeof list?.dataSource === "string" ? list.dataSource : "";
   const chipsOn = showChips && fromList && typeof applyFilterValues === "function";
-  const counts = useSpecialityCounts({
+  // The total is read with the page (the BE side panel's Non Prescriber); the
+  // count per speciality only once something shows it -- the Filters panel,
+  // a picked speciality, or the plan cards (17 Dec 2026: was on every open).
+  const [specWanted, setSpecWanted] = useState(Boolean(DOCTOR_FEATURES.planCards));
+  const specTotal = useSpecialityCounts({
     enabled: chipsOn,
     erpUrl,
     authToken,
     queryId,
     fieldname: toFilterFieldname(specKey),
     scopeClauses: countClauses,
+    totalOnly: true,
   });
+  const specFull = useSpecialityCounts({
+    enabled: chipsOn && specWanted,
+    erpUrl,
+    authToken,
+    queryId,
+    fieldname: toFilterFieldname(specKey),
+    scopeClauses: countClauses,
+  });
+  const counts = specWanted ? specFull : { status: specTotal.status === "ready" ? "loading" : specTotal.status, total: specTotal.total, items: EMPTY };
   const rxIn = useMemo(() => (beSeat && rxCodes ? [...(countClauses ?? []), prescriberClause("rx", rxCodes)] : null), [beSeat, rxCodes, countClauses]);
   const rxCounts = useSpecialityCounts({
     enabled: chipsOn && Boolean(rxIn),
@@ -1683,6 +1705,7 @@ export default function DoctorList({
     queryId,
     fieldname: toFilterFieldname(specKey),
     scopeClauses: rxIn,
+    totalOnly: true, // only its total is shown (Prescriber)
   });
   const allotment = useSpecialityPlan({ enabled: chipsOn, erpUrl, authToken, seat: scope?.seat ?? null });
   const specPicked = Array.isArray(filterValues?.[specKey]) ? filterValues[specKey].filter(hasValue) : [];
@@ -1823,6 +1846,9 @@ export default function DoctorList({
     extra: gapExtra,
     more: statusMore,
     untiled: stClause ? [stClause] : undefined,
+    // Per-letter counts only feed the A–Z bar and letter headers; off now, so
+    // ERP is asked for the total alone ("N doctors").
+    letters: LETTER_BAR || LETTER_HEADERS,
   });
   const azSession = az.session ?? 0;
 
@@ -1870,6 +1896,10 @@ export default function DoctorList({
   const [sortKey, setSortKey] = useState(DEFAULT_SORT);
   const [panelTab, setPanelTab] = useState(null); // the tab it opened on, or null
   const [warm, setWarm] = useState(false); // the Issue tab is open: read its counts
+  // The count per speciality is first needed when the panel opens or one is picked.
+  useEffect(() => {
+    if (!specWanted && (panelTab != null || specPicked.length > 0)) setSpecWanted(true);
+  }, [specWanted, panelTab, specPicked.length]);
   const filtersOn = teamOn;
   // Tags (DoctorTagAsk.jsx, on this device for now): the doctors are read
   // whole, then kept if they carry a picked tag.
@@ -2375,7 +2405,7 @@ export default function DoctorList({
   // The side panel on a BE's seat lists these specialities (one picked at a time).
   // Now Prescriber / Non Prescriber instead of the specialities (the user, 2026-12-16).
   const rxN = rxCounts.status === "ready" ? rxCounts.total : null;
-  const allN = counts.status === "ready" ? counts.total : null;
+  const allN = specTotal.status === "ready" ? specTotal.total : null;
   const railSpecs = beSeat
     ? [
         { value: "rx", label: "Prescriber", short: "Rx", n: rxN },

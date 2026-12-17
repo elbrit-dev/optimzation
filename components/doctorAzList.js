@@ -520,10 +520,33 @@ async function readPage(ctx, stream, { after, from, size }) {
   return { rows, last, done: !more };
 }
 
-/** ERP's counts per letter for these filters, in one request, split like the streams. */
-function readLetterCounts(ctx) {
+/**
+ * ERP's counts per letter for these filters, in one request, split like the streams.
+ * `letters: false` (no A–Z bar and no letter headers on screen): only the total,
+ * one count instead of about 80 LIKE counts over the Lead table (17 Dec 2026).
+ * Then `by` is null; nothing reads it while the letters are off.
+ */
+function readLetterCounts(ctx, letters = true) {
   const root = ctx.query.shape.rootField;
   const filters = ctx.filters;
+  if (!letters) {
+    return cached(ctx.conn, `doctor-total-count-1|${root}|${JSON.stringify(filters)}`, async () => {
+      const head = `$f0: [${FILTER_INPUT_TYPE}]`;
+      let failure = null;
+      for (let attempt = 0; attempt < TRIES; attempt += 1) {
+        if (attempt > 0) await sleep(RETRY_WAIT_MS * attempt);
+        try {
+          const data = await limited(() => gql(ctx.conn, `query DoctorTotalCount(${head}) {\n  all: ${root}(first: 1, filter: $f0) { totalCount }\n}`, { f0: filters }));
+          const total = Number(data?.all?.totalCount);
+          if (!Number.isFinite(total) || total < 0) throw new Error("ERP sent no count for all");
+          return { total, by: null };
+        } catch (e) {
+          failure = e;
+        }
+      }
+      throw failure;
+    });
+  }
   return cached(ctx.conn, `doctor-letter-counts-5|${root}|${JSON.stringify(filters)}`, async () => {
     const asks = [
       { alias: "all", filter: filters },
@@ -983,7 +1006,8 @@ let sessionNo = 0;
  * `untiled`: clauses in `more` the tiles leave out -- the side panel's
  * To plan / Planned / Visited: the tiles always count All (the user, 16 Dec 2026).
  */
-export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, more, untiled }) {
+// `letters`: false while the A–Z bar and letter headers are off -- only the total is counted.
+export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, term, searchFields, extra, more, untiled, letters = true }) {
   const settledTerm = useSettled(String(term ?? "").trim(), SEARCH_DEBOUNCE_MS);
   // `more`: clauses that narrow the rows AND the counts (the side panel's
   // To plan / Planned / Visited).
@@ -1143,7 +1167,7 @@ export function useAzList({ enabled, erpUrl, authToken, queryId, filterValues, t
         // Letter counts alongside the first pages. A search on several fields
         // brings every match at once, so those are counted here instead.
         if (!search.ids) {
-          readLetterCounts(s.ctx)
+          readLetterCounts(s.ctx, letters)
             .then((c) => {
               s.counts = c;
               publish(s);
