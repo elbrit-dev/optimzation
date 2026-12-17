@@ -218,56 +218,36 @@ export async function fetchServices(conn, id) {
 /* ------------------------------------------------------------- Addresses */
 
 /**
- * An Address reaches its doctor through the `links` (Dynamic Link) child
- * table. Filtering on the child's `link_name` works over GraphQL — verified
- * against live ERP — so this no longer needs REST's two-doctype filter.
+ * The doctor's clinics: geo-tagged Clinic / Hospital Addresses linked to this
+ * Lead (one without a point is not shown at all, the user 2026-12-16). ONE REST
+ * read (17 Dec 2026): it was this same REST read for the names with a point plus
+ * a GraphQL read of every address linked to the doctor (0.8-1.9 s on live, the
+ * slow half), joined here. REST: ERP's GraphQL Address has no point fields.
+ * Same rows, same fields, newest first.
  */
-const ADDRESS_QUERY = `
-  query DoctorAddresses($f: [DBFilterInput], $first: Int) {
-    Addresses(filter: $f, first: $first) { totalCount edges { node {
-      name address_title address_type address_line1 address_line2
-      city county state pincode country__name phone email_id modified
-      links { link_doctype__name link_name__name }
-    } } }
-  }
-`;
+const ADDRESS_FIELDS = ["name", "address_title", "address_type", "address_line1", "address_line2", "city", "county", "state",
+  "pincode", "country", "phone", "email_id", "modified", "custom_latitude", "custom_longitude"];
 
-/**
- * The names of this doctor's addresses that carry a point (custom_latitude /
- * custom_longitude). REST: ERP's GraphQL Address has no such fields (checked
- * on production 16 Dec 2026).
- */
-async function geoAddressNames(conn, id) {
+export async function fetchAddresses(conn, id) {
   const filters = JSON.stringify([
     ["Dynamic Link", "link_doctype", "=", "Lead"],
     ["Dynamic Link", "link_name", "=", id],
     ["address_type", "in", ["Clinic", "Hospital"]], // clinics only (the user, 2026-12-16)
     ["custom_latitude", "is", "set"],
   ]);
-  const fields = JSON.stringify(["name", "custom_latitude", "custom_longitude"]);
-  const res = await fetch(`${conn.origin}/api/resource/Address?fields=${encodeURIComponent(fields)}&filters=${encodeURIComponent(filters)}&limit_page_length=100`, {
+  const res = await fetch(`${conn.origin}/api/resource/Address?fields=${encodeURIComponent(JSON.stringify(ADDRESS_FIELDS))}&filters=${encodeURIComponent(filters)}&order_by=${encodeURIComponent("modified desc")}&limit_page_length=100`, {
     headers: { Accept: "application/json", Authorization: conn.authToken },
   });
   if (!res.ok) throw new Error(`ERP addresses: HTTP ${res.status}`);
   const json = await res.json();
   const ok = (v, max) => Number.isFinite(Number(v)) && Number(v) !== 0 && Math.abs(Number(v)) <= max;
-  return new Set((json?.data ?? []).filter((a) => ok(a.custom_latitude, 90) && ok(a.custom_longitude, 180)).map((a) => a.name));
-}
-
-// Only geo-tagged addresses are the doctor's clinics; one without a point is
-// not shown at all (the user, 2026-12-16).
-export async function fetchAddresses(conn, id) {
-  const [rows, geo] = await Promise.all([
-    list(conn, ADDRESS_QUERY, { f: EQ("link_name", id), first: 20 }, (d) => d.Addresses),
-    geoAddressNames(conn, id),
-  ]);
-  return rows
-    .filter((r) => geo.has(r.name))
-    // The child filter matches the name alone; keep only links that are this Lead.
-    .filter((r) => (r.links ?? []).some((l) => l.link_name__name === id && (!l.link_doctype__name || l.link_doctype__name === "Lead")))
+  const seen = new Set();
+  return (json?.data ?? [])
+    .filter((a) => ok(a.custom_latitude, 90) && ok(a.custom_longitude, 180))
+    // the Dynamic Link join can repeat an address linked to the doctor twice
+    .filter((a) => (seen.has(a.name) ? false : seen.add(a.name)))
     .sort((a, b) => String(b.modified ?? "").localeCompare(String(a.modified ?? "")))
-    // Select fields arrive as enums ("DOCTOR"); REST said "Doctor".
-    .map(({ country__name, links, address_type, ...r }) => ({ ...r, address_type: title(address_type), country: country__name }));
+    .map(({ custom_latitude, custom_longitude, address_type, ...r }) => ({ ...r, address_type: title(address_type) }));
 }
 
 /* ------------------------------------------------------------------- POB */
