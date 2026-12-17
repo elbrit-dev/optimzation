@@ -1,15 +1,24 @@
 "use client";
 
 /* WHAT ONE PERSON SENT (16 Dec 2026; the people over them are TeamTree's):
- *     Rx        the prescriptions, as the items of an order (Blinkit): a doctor once, then a row for each prescription with the top
- *               of its own photo, "Prescription 2", the day on it, and the quantity in the green box of the card it opens.
- *               Found is the rule, so only what is NOT is said. Only on a person's own page: they send them, so it is the last step. On a computer the
- *               one tapped stays open beside the list */
+ *     Rx        the prescriptions by doctor, each a drop-down (17 Dec 2026, user: "bring the doctors as a drop-down, the total quantity
+ *               there, then when I click it, this view"):
+ *
+ *                   Dr Naveen Joshi                    ( 12 )  ⌃      how many, when, and the quantity of all of them
+ *                   2 prescriptions  Sent 16 Dec      Quantity
+ *                   [photo]  Prescription 1            (  8 )         open: as the items of an order (Blinkit), a row for each with
+ *                            Dated 16 Dec             Quantity        the top of its own photo, the day on it and its quantity,
+ *                   [photo]  Prescription 2            (  4 )         the numbers under their total
+ *
+ *               Found is the rule, so only what is NOT is said. Only on a person's own page: they send them, so it is the last step.
+ *               On a computer the one tapped stays open beside the list, and the doctor it is of is the one that is open */
 
+import { useState } from "react";
 import { Icon, cx } from "@/design-system";
 import { WARN, dayOf, fullDate } from "../data/teamModel";
 import { usePhotos, useSeen } from "./TeamPhotos";
 import { CARD, HEAD, TITLE } from "./TeamStat";
+import { Chevron } from "./TeamTree";
 import { plural } from "./teamDrill";
 
 const REST = "color-mix(in srgb, var(--border-default) 75%, var(--surface-card))";
@@ -38,56 +47,92 @@ function dateOn({ ph, r }) {
   const says = fullDate(on, r.day);
   return says ? [`Dated ${says}`, / \d{4}$/.test(says) || on > r.day] : [`Dated ${ph.date}`, true];
 }
+/* a quantity, on the green it has on the card a prescription opens */
+const Qty = ({ n }) => (
+  <span className="flex w-10 shrink-0 flex-col items-center rounded-xl bg-[var(--team-done)] py-1 text-approved-text @[270px]/rx:w-[58px]">
+    <b className="text-16 font-bold leading-5 tabular-nums">{n.toLocaleString("en-IN")}</b>
+    <span className="text-11 font-normal leading-[14px]">
+      Q<span className="hidden @[270px]/rx:inline">uanti</span>ty
+    </span>
+  </span>
+);
+const ROW = "flex w-full min-w-0 touch-manipulation items-center gap-2 rounded-xl p-1.5 text-left transition-colors duration-150 @[270px]/rx:gap-2.5 @[330px]/rx:gap-3";
+const TURN = "grid w-[11px] shrink-0 place-items-center"; /* where the arrow of the drop-down stands: the quantities under it keep clear of it, so they are one column with their total */
 /* one prescription (16 Dec 2026, user: "I don't like how the prescriptions look in the list"; what is written is "random", "Once a
    week" is no name): the top of its photo, large enough to tell one from another; its name, "Prescription 2"; the day on it; the
-   quantity in the same green box as on the card it opens, where the rest is. Two lines, the same on every row. A doctor with one
-   prescription is that one row, under their own name */
-function Line({ x, v, on, name, onOpen }) {
+   quantity in the same green box as on the card it opens, where the rest is. Two lines, the same on every row */
+function Line({ x, v, on, onOpen }) {
   const { r, ph, i } = v;
   const [dated, odd] = dateOn(v);
   return (
-    <button type="button" data-peek={v.key} aria-current={on ? "true" : undefined} onClick={() => onOpen(v)} aria-label={`${spokenRx(x, v).replace(/ Open$/, "")} ${dated}. Open`} className={cx("flex w-full min-w-0 touch-manipulation items-center gap-2 rounded-xl p-1.5 text-left transition-colors duration-150 @[270px]/rx:gap-2.5 @[330px]/rx:gap-3", on ? "bg-brand-tint" : "hover:bg-sunken active:bg-brand-tint-weak", FOCUS)}>
+    <button type="button" data-peek={v.key} aria-current={on ? "true" : undefined} onClick={() => onOpen(v)} aria-label={`${spokenRx(x, v).replace(/ Open$/, "")} ${dated}. Open`} className={cx(ROW, on ? "bg-brand-tint" : "hover:bg-sunken active:bg-brand-tint-weak", FOCUS)}>
       <Photo r={r} ph={ph} className={cx("h-[52px] w-[42px] rounded-lg ring-1 @[270px]/rx:w-[52px] @[330px]/rx:w-[70px]", on ? "ring-brand" : "ring-line")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <b className="text-13 font-semibold leading-[19px] text-heading [overflow-wrap:anywhere] @[270px]/rx:text-14">{name || `Prescription ${i + 1}`}</b>
+        <b className="text-13 font-semibold leading-[19px] text-heading [overflow-wrap:anywhere] @[270px]/rx:text-14">Prescription {i + 1}</b>
         <span className="flex flex-wrap gap-x-2 text-12 leading-4 text-ds-secondary">
           {ph.found ? null : <span className={cx("font-medium", WARN)}>{`No ${x.product} on it`}</span>}
           <span className={cx("whitespace-nowrap", odd && cx("font-medium", WARN))}>{dated}</span>
-          {name ? <span className="whitespace-nowrap">Sent {r.sent}</span> : null}
         </span>
       </span>
-      {ph.found && ph.qty != null ? (
-        <span className="flex w-10 shrink-0 flex-col items-center rounded-xl bg-[var(--team-done)] py-1 text-approved-text @[270px]/rx:w-[58px]">
-          <b className="text-16 font-bold leading-5 tabular-nums">{ph.qty}</b>
-          <span className="text-11 leading-[14px]">
-            Q<span className="hidden @[270px]/rx:inline">uanti</span>ty
-          </span>
-        </span>
-      ) : null}
+      {ph.found && ph.qty != null ? <Qty n={ph.qty} /> : null}
+      <span aria-hidden="true" className={TURN} />
     </button>
   );
 }
-/* a doctor: the name once and when, then their prescriptions */
-function Doctor({ x, v, openKey, onOpen }) {
+/* a doctor: the name, how many and when, the quantity of all of them; a tap drops down to each. Shut, it also says what would be missed:
+   the survey's tablet is not on one of them. `here`: the one open beside the list is in there */
+function Doctor({ x, v, open, openKey, onToggle, onOpen }) {
   const { r, items } = v;
-  const one = items.length === 1;
+  const without = items.filter((it) => !it.ph.found).length;
+  const counted = items.filter((it) => it.ph.found && it.ph.qty != null);
+  const here = !open && items.some((it) => it.key === openKey);
   return (
-    <section aria-label={r.name} className="border-t border-line-subtle px-2 py-1.5 first-of-type:border-t-0">
-      {one ? null : (
-        <header className="flex flex-wrap items-baseline justify-between gap-x-2 px-1.5 pb-0.5 pt-1">
-          <h4 className="m-0 min-w-0 text-14 font-bold leading-5 text-heading [overflow-wrap:anywhere]">{r.name}</h4>
-          <span className="whitespace-nowrap text-12 leading-[18px] text-ds-secondary">Sent {r.sent}</span>
-        </header>
-      )}
-      <div className={cx("grid", !one && "@[620px]/rx:grid-cols-2 @[620px]/rx:gap-x-3")}>
-        {items.map((it) => (
-          <Line key={it.key} x={x} v={it} on={it.key === openKey} name={one ? r.name : ""} onOpen={onOpen} />
-        ))}
-      </div>
+    <section aria-label={r.name} className="border-t border-line-subtle px-2 py-1 first-of-type:border-t-0">
+      <h4 className="m-0">
+        <button type="button" data-doctor={r.id} aria-expanded={open} onClick={onToggle} className={cx(ROW, "min-h-[54px]", here ? "bg-brand-tint" : "hover:bg-sunken active:bg-sunken", FOCUS)}>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-14 font-bold leading-5 text-heading [overflow-wrap:anywhere]">{r.name}</span>
+            <span className="flex flex-wrap gap-x-2 text-12 font-normal leading-4 text-ds-secondary">
+              <span className="whitespace-nowrap">{plural(items.length, "prescription")}</span>
+              <span className="whitespace-nowrap">Sent {r.sent}</span>
+              {without && !open ? <span className={cx("font-medium", WARN)}>{items.length === 1 ? `No ${x.product} on it` : `${without} without ${x.product}`}</span> : null}
+            </span>
+          </span>
+          {counted.length ? <Qty n={counted.reduce((n, it) => n + it.ph.qty, 0)} /> : null}
+          <span className={TURN}>
+            <Chevron open={open} />
+          </span>
+        </button>
+      </h4>
+      {open ? (
+        <div className={cx("grid", items.length > 1 && "@[620px]/rx:grid-cols-2 @[620px]/rx:gap-x-3")}>
+          {items.map((it) => (
+            <Line key={it.key} x={x} v={it} on={it.key === openKey} onOpen={onOpen} />
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }
-function Rx({ x, list, openKey = null, onOpen }) {
+/* openKey: the one open beside the list (a computer) · cardKey: the one on the swipe card over it. The doctor they are of is open, so the
+   list shows where you are; one that opened only because you went past it on the way (the arrows, a swipe) shuts again behind you, one you
+   opened yourself stays */
+function Rx({ x, list, openKey = null, cardKey = null, onOpen }) {
+  const at = list.find((v) => v.items.some((it) => it.key === (cardKey || openKey)))?.r.id || null;
+  const [open, setOpen] = useState(() => (at ? { [at]: "way" } : {})); /* { doctor: "hand" | "way" } */
+  const [was, setWas] = useState(at);
+  if (at !== was) {
+    setWas(at);
+    if (at) setOpen({ [at]: "way", ...Object.fromEntries(Object.entries(open).filter(([, how]) => how === "hand")) });
+  }
+  const toggle = ({ r, items }) => {
+    const next = Object.fromEntries(Object.keys(open).map((id) => [id, "hand"]));
+    if (next[r.id]) delete next[r.id];
+    else next[r.id] = "hand";
+    setOpen(next);
+    /* beside the list: the first of the doctor just opened */
+    if (openKey && next[r.id] && r.id !== at) onOpen(items[0]);
+  };
   return (
     <section aria-label="Prescriptions" className="flex shrink-0 flex-col gap-2 pt-1.5">
       <header className={HEAD}>
@@ -95,7 +140,7 @@ function Rx({ x, list, openKey = null, onOpen }) {
       </header>
       <div className={cx("@container/rx", CARD)}>
         {list.map((v) => (
-          <Doctor key={v.r.id} x={x} v={v} openKey={openKey} onOpen={onOpen} />
+          <Doctor key={v.r.id} x={x} v={v} open={Boolean(open[v.r.id])} openKey={openKey} onToggle={() => toggle(v)} onOpen={onOpen} />
         ))}
       </div>
     </section>
@@ -123,11 +168,11 @@ function Answers({ x, list }) {
     </ul>
   );
 }
-export function Uploads({ d, openKey = null, onOpen }) {
+export function Uploads({ d, openKey = null, cardKey = null, onOpen }) {
   const { x, at, rep } = d;
   const list = d.answersOf(rep);
   if (!list.length) return <Empty icon="camera" title={x.self ? "Nothing sent yet" : `${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
-  return x.kind === "rx" ? <Rx key={rep} x={x} list={list} openKey={openKey} onOpen={(v) => onOpen({ rep, key: v.key })} /> : <Answers x={x} list={list} />;
+  return x.kind === "rx" ? <Rx key={rep} x={x} list={list} openKey={openKey} cardKey={cardKey} onOpen={(v) => onOpen({ rep, key: v.key })} /> : <Answers x={x} list={list} />;
 }
 
 /* ---- nothing to show: say so ---- */

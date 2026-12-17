@@ -47,6 +47,9 @@ const side = () => screen.getByRole('navigation', { name: 'Who the survey was se
 const circles = () => all('data-circle', side());
 const people = () => all('data-person');
 const uploads = () => all('data-peek');
+/* a doctor's drop-down: what it says, and a tap on it */
+const doctors = () => [...document.querySelectorAll('[data-doctor]')].map((n) => n.textContent);
+const drop = (id) => fireEvent.click(document.querySelector(`[data-doctor="${id}"]`));
 /* only who is directly inside stands in the side list: an ABM is under their RBM */
 const tap = (id) => {
   const at = (k) => side().querySelector(`[data-circle="${k}"]`);
@@ -172,6 +175,7 @@ describe('the team view', () => {
     tap('AB2');
     tap('B5');
     expect(path()).toEqual(['All teams', 'Elbrit Coimbatore', 'Esha', 'Rep 5']);
+    drop('RC');
     expect(uploads().length).toBe(4);
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { name: 'Elbrit Coimbatore' }));
     expect(path()).toEqual(['All teams', 'Elbrit Coimbatore']);
@@ -231,12 +235,13 @@ describe('the team view', () => {
     await ready();
     tap('AB2');
     tap('B5');
+    drop('RC');
     expect([...document.querySelectorAll('[data-peek]')].map((n) => n.textContent)).toEqual(['Prescription 1Dated 14 Dec2Quantity', 'Prescription 2Dated 10 Dec2Quantity', 'Prescription 3Dated 19 Dec 20252Quantity', 'Prescription 4No date on it2Quantity', 'Prescription 5Dated 14 Dec2Quantity', 'Prescription 6Dated 12/122Quantity']);
     open('data-peek', 'rx:RC:0');
     const card = await screen.findByRole('dialog', { name: 'Dr C' });
     expect(card.querySelector('section[aria-hidden="false"] dl').textContent).toContain('Date on it14 Dec 2026');
   });
-  it('a BE: the list of what they sent, the doctor once, a row for each prescription; a tap opens the swipe card', async () => {
+  it('a BE: what they sent, a drop-down for each doctor with the quantity of all; in it a row for each prescription; a tap opens the swipe card', async () => {
     wide(900);
     render(<TeamView api={named} />);
     await ready();
@@ -245,6 +250,11 @@ describe('the team view', () => {
     expect(picked()).toEqual(['B5']);
     expect(stat().textContent).toContain('4of 10Prescriptions sent');
     const doctor = screen.getByRole('region', { name: 'Dr C' });
+    expect(uploads()).toEqual([]); /* shut to begin with */
+    expect(doctors()).toEqual(['Dr C4 prescriptionsSent 14 Dec8Quantity']);
+    expect(doctor.querySelector('button').getAttribute('aria-expanded')).toBe('false');
+    drop('RC');
+    expect(doctor.querySelector('button').getAttribute('aria-expanded')).toBe('true');
     expect(within(doctor).getAllByText('Dr C').length).toBe(1);
     expect(all('data-peek', doctor)).toEqual(['rx:RC:0', 'rx:RC:1', 'rx:RC:2', 'rx:RC:3']);
     expect(doctor.querySelectorAll('h4').length).toBe(1);
@@ -283,6 +293,7 @@ describe('the team view', () => {
     await group('By person'); /* also where the people stand in the side list */
     expect(uploads()).toEqual([]);
     tap('B5');
+    drop('RC');
     expect(uploads().length).toBe(4);
     expect(people()).toEqual([]);
   });
@@ -334,6 +345,28 @@ describe('the team view', () => {
     expect(pane().textContent).toContain('3/4');
     expect(document.querySelector('[data-peek="rx:RC:2"]').getAttribute('aria-current')).toBe('true');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('several doctors on a computer: the one shown beside is the one that is open; opening another shows their first', async () => {
+    wide(1300);
+    const of = (n, name) => { const r = row(1, 'C'); r[0] = n; r[1] = name; r[3] = n; return r; };
+    render(<TeamView api={{ ...named, team: async ({ action }) => (action === 'surveys' ? { me: opd.me, surveys: [{ ...opd.survey, reps: 7, mine: 0 }] } : { ...opd, rows: { ...opd.rows, B5: [of('D1', 'Dr A'), of('D2', 'Dr B'), of('D3', 'Dr C')] } }), tickets: api.tickets }} />);
+    await ready();
+    tap('AB2');
+    tap('B5');
+    const pane = () => screen.getByRole('complementary', { name: 'Prescription' });
+    const opened = () => [...document.querySelectorAll('[data-doctor][aria-expanded="true"]')].map((n) => n.dataset.doctor);
+    const next = () => fireEvent.click(within(pane()).getByRole('button', { name: 'The next one' }));
+    expect(pane().textContent).toContain('Dr A');
+    expect(opened()).toEqual(['D1']);
+    next();
+    expect(pane().textContent).toContain('Dr B');
+    expect(opened()).toEqual(['D2']); /* past the first: it shuts behind you */
+    drop('D3');
+    expect(pane().textContent).toContain('Dr C');
+    expect(opened()).toEqual(['D2', 'D3']); /* a tap shuts nothing by itself: the list does not jump under the finger */
+    drop('D3');
+    expect(opened()).toEqual(['D2']);
+    expect(pane().textContent).toContain('Dr C'); /* shut again: what is beside stays */
   });
   it('two groupings in one button: By team and By person; the place is kept', async () => {
     wide(900);
@@ -417,6 +450,7 @@ describe('the team view', () => {
     expect(screen.queryByRole('navigation', { name: 'Who the survey was sent to' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Change the grouping/ })).toBeNull();
     expect(stat().textContent).toContain('4of 10Prescriptions sent');
+    drop('RC');
     expect(uploads().length).toBe(4);
   });
   it('the tabs: the name, how many of the target, when it closes; another one shows its own people', async () => {
@@ -684,6 +718,9 @@ describe('the team view', () => {
     expect(screen.queryByRole('navigation', { name: 'Who the survey was sent to' })).toBeNull();
     expect(stat().textContent).toContain('2of 10Prescriptions sent'); /* the one sent back is not sent */
     expect(within(stat()).getByRole('button', { name: '1 sent back to you' })).toBeTruthy();
+    expect(doctors()).toEqual(['Dr One2 prescriptionsSent 14 Dec1 without P8Quantity']); /* shut, it says what would be missed */
+    drop('A1');
+    expect(doctors()).toEqual(['Dr One2 prescriptionsSent 14 Dec8Quantity']); /* open, the row says it */
     expect(uploads()).toEqual(['rx:A1:0', 'rx:A1:1']);
     expect([...document.querySelectorAll('[data-peek]')].map((n) => n.textContent)).toEqual(['Prescription 1Dated 14 Dec8Quantity', 'Prescription 2No P on itDated 14 Dec']); /* its name, the day on it, and the quantity */
     await issues();

@@ -14,7 +14,7 @@
  *     │          │ └ ▬▬▬▬───────────────────────────── ┘      │
  *     │          │ ┌ Issues   ( Open 3 ) ( Closed 4 )  ┐      │         their issues, the same tree under it (TeamIssues)
  *     │          │ └ Suresh Gopal  ABM            3  ⌄ ┘      │
- *     └──────────┴────────────────────────────────────────────┘         a person: their issues, and their prescriptions, a row each
+ *     └──────────┴────────────────────────────────────────────┘         a person: their issues, and their prescriptions, a drop-down for each doctor
  *
  * A survey sent to the person looking (a BE; 16 Dec 2026) is their own page: no side list and no path, their name with "Take photos"
  * beside it, what they sent. The side list and the page each scroll on their own. Every number is teamModel's. */
@@ -355,7 +355,7 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
           {d.rep ? (
             <>
               {issues}
-              <Uploads d={d} openKey={beside ? rows[at].key : null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
+              <Uploads d={d} openKey={beside ? rows[at].key : null} cardKey={openUp?.key || null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
             </>
           ) : (
             <>
