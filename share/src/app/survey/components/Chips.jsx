@@ -4,15 +4,36 @@
    nobody is in is not offered. `dot`: the colour of a status. `news`: something new is in there (the bubble of the surveys: red, it
    needs you) */
 
+import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/design-system";
 import { Bubble } from "./Bubble";
 
 export const FOCUS = "outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]";
 export const Dot = ({ c, className }) => <i aria-hidden="true" className={cx("size-[7px] shrink-0 rounded-full", className)} style={{ background: c }} />;
 
+/* more to the right than the screen shows: the last chip fades out there, so it reads as a row that slides, not as one cut off (18 Dec 2026) */
+function useMore(ref) {
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const look = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    look();
+    el.addEventListener("scroll", look, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", look);
+      ro?.disconnect();
+    };
+  });
+  return more;
+}
 export function Chips({ label, items, at, onPick, small = false, children }) {
+  const ref = useRef(null);
+  const more = useMore(ref);
   return (
-    <div role="group" aria-label={label} className={cx("flex gap-1.5", small ? "shrink-0" : "shrink-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
+    <div ref={ref} role="group" aria-label={label} className={cx("flex gap-1.5", small ? "shrink-0" : "shrink-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", more && "[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)]")}>
       {items.map((v) => {
         const on = v.id === at;
         return (

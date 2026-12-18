@@ -102,7 +102,7 @@ export function Drop({ id, attr = "data-branch", name, tier, figure, part = null
         </span>
         {part == null ? null : <Bar p={part} className={cx("w-full", deep ? "h-1" : "h-1.5")} />}
         {figs ? (
-          <span className="grid w-full grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-1">
+          <span className="grid w-full grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-2.5">
             {figs.map((v) => (
               <span key={v.id} className="flex min-w-0 flex-col">
                 <span className="truncate text-11 leading-[15px] text-ds-secondary">{v.label}</span>

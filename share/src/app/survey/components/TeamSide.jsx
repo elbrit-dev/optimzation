@@ -31,6 +31,32 @@ export function Avatar({ name, tone = "neutral", size = 34 }) {
   );
 }
 
+/* ---- a name in the narrow list (a phone): a word a line, never a letter broken off (18 Dec 2026, user: "the r alone coming below"). A
+   word too long for the column is set a little smaller, and only then cut with "…"; the full name is on hover and read out ---- */
+function Words({ text, max = 3 }) {
+  /* "&", "S": with the word before it, never on a line of its own */
+  const ws = String(text || "").split(/\s+/).filter(Boolean).reduce((l, v) => (l.length && v.length < 3 ? [...l.slice(0, -1), `${l.at(-1)} ${v}`] : [...l, v]), []);
+  const lines = ws.length > max ? [...ws.slice(0, max - 1), ws.slice(max - 1).join(" ")] : ws;
+  return lines.map((w, i) => (
+    <span key={i} data-fit="" className="block truncate">
+      {w}
+    </span>
+  ));
+}
+const SMALLEST = 9; /* px: smaller than this is not read on a phone */
+function useFit(ref) {
+  useLayoutEffect(() => {
+    ref.current?.querySelectorAll("[data-fit]").forEach((el) => {
+      el.style.fontSize = "";
+      let px = parseFloat(window.getComputedStyle(el).fontSize) || 10.5;
+      while (el.scrollWidth > el.clientWidth + 0.5 && px > SMALLEST) {
+        px -= 0.5;
+        el.style.fontSize = `${px}px`;
+      }
+    });
+  });
+}
+
 /* ---- the side list ---- */
 const ITEM = "flex w-full shrink-0 touch-manipulation items-center outline-none transition-colors duration-150 focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]";
 const ON = "bg-surface shadow-[inset_-3px_0_0_var(--brand-primary)]";
@@ -47,12 +73,13 @@ export function TeamSide({ d, row = false, open = true }) {
     was.current = { level, step };
     if (listRef.current) listRef.current.scrollTop = step < before.step ? seen.current[level] || 0 : 0;
   }, [level, step]);
+  useFit(listRef);
   const pick = (g) => {
     seen.current[level] = listRef.current?.scrollTop || 0;
     d.go(g);
   };
   const box = row ? "gap-2.5 px-3 text-left" : "flex-col gap-[3px] px-1 text-center";
-  const name = row ? "flex-1 text-13 leading-[17px]" : "max-w-full text-[10.5px] leading-[13px] [overflow-wrap:anywhere]";
+  const name = row ? "flex-1 text-13 leading-[17px]" : "!block w-full text-[10.5px] leading-[13px]";
   return (
     <nav aria-label="Who the survey was sent to" inert={!open} className={cx("flex h-full min-h-0 min-w-0 flex-col border-r border-line bg-sunken", !open && "invisible border-r-0")}>
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -62,7 +89,8 @@ export function TeamSide({ d, row = false, open = true }) {
           All
           <span className={cx("grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[10.5px] font-bold leading-none tabular-nums text-on-brand", !row && "absolute -top-[7px] left-[calc(100%+2px)]")}>{all.n}</span>
         </span>
-        <span className={cx(NAME, name)}>{all.name}</span>
+        {/* (a person: the first name, as below it; the whole name is in the path) */}
+        <span className={cx(NAME, name)}>{row ? all.name : <Words text={step && d.trail[step - 1]?.kind !== "team" ? all.name.split(/\s+/)[0] : all.name} />}</span>
       </button>
       {d.sections.map((v) => (
         <section key={v.title || "in"} aria-label={v.title || all.name}>
@@ -71,7 +99,7 @@ export function TeamSide({ d, row = false, open = true }) {
             <button key={g.id} type="button" data-circle={g.id} aria-pressed={g.current} aria-label={[g.name, g.tier, spoken(x, g.s, g.kind === "rep")].filter(Boolean).join(", ")} title={g.name} onClick={() => pick(g)} className={cx(ITEM, box, row ? "min-h-[46px] py-1.5" : "min-h-[56px] py-[7px]", g.current ? ON : OFF)}>
               <Avatar name={g.name} tone={g.tone} size={row ? 34 : 32} />
               <span className={cx(NAME, name)}>
-                {row || g.kind === "team" ? g.name : g.name.split(/\s+/)[0]}
+                {row ? g.name : <Words text={g.kind === "team" ? g.name : g.name.split(/\s+/)[0]} />}
                 {v.post && g.tier ? <span className={cx("font-medium text-ds-secondary", row ? "block text-11 leading-[14px]" : "block text-[10px] leading-3")}>{g.tier}</span> : null}
               </span>
             </button>
