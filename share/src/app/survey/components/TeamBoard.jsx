@@ -24,7 +24,7 @@ import { Icon, Popover, cx } from "@/design-system";
 import L from "@/app/approval-layout/components/look.module.css";
 import { API, ROOT, SURVEYS, WARN, dueText, showTree, statsOf } from "../data/teamModel";
 import { Issues } from "./TeamIssues";
-import { Uploads } from "./TeamList";
+import { Uploads, live } from "./TeamList";
 import C from "./TeamColours.module.css";
 import { TeamPane, TeamPeek } from "./TeamPeek";
 import { TeamSide, TeamTop } from "./TeamSide";
@@ -324,12 +324,14 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   const barW = row ? 224 : Math.round(Math.max(76, Math.min(84, width * 0.195)));
 
   const rows = d.rep && x.kind === "rx" ? d.uploadsOf(d.rep) : [];
+  const first = d.own && x.kind === "rx" && !rows.length && live(x); /* a prescriptions survey of yours with nothing sent yet */
   const beside = width >= WIDE && rows.length > 0;
   const at = beside ? Math.max(0, rows.findIndex((v) => v.key === picked)) : -1;
 
   /* which of the people the tree shows. Kept from place to place (nobody like that there: all of them), gone with another survey. The
      card on top never changes with it */
   const [f, setF] = useState(null); /* { sid, id } */
+  const sent = d.rep ? <Uploads d={d} openKey={beside ? rows[at].key : null} cardKey={openUp?.key || null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} onSurvey={toSurvey} /> : null;
   const issues = <Issues key={`issues|${d.where}`} d={d} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} onRead={ticketsAgain} onPhoto={toSurvey} />;
 
   return (
@@ -342,16 +344,25 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
         <SurveyTabs sid={sid} onChange={change} tickets={tickets} />
         {SURVEYS.length > 6 ? <AllSurveys sid={sid} onChange={change} /> : null}
       </header>
-      <div className="shrink-0 border-b border-line bg-surface px-3">{d.own ? <OwnTop d={d} onSurvey={toSurvey} /> : <TeamTop d={d} width={width} open={barOpen} onToggle={() => setBarOpen(!barOpen)} />}</div>
+      {/* (a prescriptions survey of yours with nothing sent: the way in is the card on the page, not here too) */}
+      <div className="shrink-0 border-b border-line bg-surface px-3">{d.own ? <OwnTop d={d} onSurvey={first ? null : toSurvey} /> : <TeamTop d={d} width={width} open={barOpen} onToggle={() => setBarOpen(!barOpen)} />}</div>
       <div {...swipe} className={cx("grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", slides && "transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none")} style={{ gridTemplateColumns: `${d.own ? "" : `${barOpen ? barW : 0}px `}${beside ? "minmax(300px, 390px) " : ""}minmax(0, 1fr)` }}>
         {d.own ? null : <TeamSide d={d} row={row} open={barOpen} />}
         <div ref={listRef} data-page="" className={cx("flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain [scrollbar-width:thin]", row ? "p-3" : "p-2")}>
           <Kpis d={d} onSurvey={toSurvey} />
           {d.rep ? (
-            <>
-              {issues}
-              <Uploads d={d} openKey={beside ? rows[at].key : null} cardKey={openUp?.key || null} onOpen={beside ? (v) => setPicked(v.key) : setOpenUp} />
-            </>
+            /* yours with nothing sent yet: the way in first, under how far you are */
+            first ? (
+              <>
+                {sent}
+                {issues}
+              </>
+            ) : (
+              <>
+                {issues}
+                {sent}
+              </>
+            )
           ) : (
             <>
               <TeamTree key={`tree|${d.where}`} d={d} f={f?.sid === sid ? f.id : null} onFilter={(id) => setF({ sid, id })} />

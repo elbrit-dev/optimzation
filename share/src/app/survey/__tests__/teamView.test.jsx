@@ -332,7 +332,7 @@ describe('the team view', () => {
     await ready();
     tap('AB2');
     tap('B6');
-    expect(screen.getByText('Rep 6 has sent nothing yet')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Prescriptions' }).textContent).toMatch(/^PrescriptionsRep has not sent any yet10 needed in [\d,]+ days$/); /* in plain words, what is still needed */
     expect(says()).toMatch(/^10 more needed in /);
     expect(figures()).toEqual([]); /* nothing in: nothing to say of the tablet */
     tap('B6'); /* again: let go */
@@ -774,6 +774,17 @@ describe('the team view', () => {
     closed();
     expect([which(), rows()]).toEqual([['Open21', 'Closed2*'], ['T3', 'T4']]);
     expect(within(panel()).getByRole('img', { name: '1 needs your reply' })).toBeTruthy();
+  });
+  it('a prescriptions survey of their own with nothing sent: the survey page’s own card, what happens to a photo, and the one way in', async () => {
+    wide(400);
+    const none = { ...mine, surveys: [{ ...mine.surveys[0], state: 'todo', submitted_on: null, answers: {} }] };
+    render(<TeamView api={be({ getMyList: async () => none, tickets: async () => ({ me: { employee: 'E9' }, items: [] }) })} />);
+    await ready();
+    const card = await screen.findByRole('region', { name: 'Take a photo' });
+    expect([...card.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['Step 1: PhotoOne prescription per photo', 'Step 2: It’s readThe doctor and P are found', 'Step 3: You sendIt shows here, under its doctor']);
+    expect(screen.getAllByRole('button', { name: 'Take photos' }).length).toBe(1); /* in the card only, not on top too */
+    fireEvent.click(within(card).getByRole('button', { name: 'Take photos' }));
+    expect(push).toHaveBeenLastCalledWith('/survey/S7');
   });
   it('a survey without a target says how many were sent; the team cannot be read: their own still shows', async () => {
     wide(400);

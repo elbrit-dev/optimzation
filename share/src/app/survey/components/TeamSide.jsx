@@ -31,37 +31,83 @@ export function Avatar({ name, tone = "neutral", size = 34 }) {
   );
 }
 
-/* ---- a name in the narrow list (a phone): a word a line, never a letter broken off (18 Dec 2026, user: "the r alone coming below"). A
-   word too long for the column is set a little smaller, and only then cut with "…"; the full name is on hover and read out ---- */
-function Words({ text, max = 3 }) {
-  /* "&", "S": with the word before it, never on a line of its own */
+/* ---- a name in the narrow list (a phone), always whole and never "…" (18 Dec 2026, user: "the r alone coming below"; "I don't need it to
+   have …, I need the name to be seen properly"): a word a line; a short one ("&", "S") with the word before it. A word that does not fit is
+   set a little smaller; one still too long goes on two lines where the name itself parts (Chandra-sekar, Nandha-kumar), else between two
+   syllables near its middle; never a letter or two on their own ---- */
+const SIZES = [10.5, 10, 9.5]; /* px: the name's own size, then a little smaller; less is not read on a phone */
+const PARTS = ["subramanian", "subramaniam", "subramani", "lingam", "linga", "sankar", "shankar", "kumar", "sekar", "sekhar", "shekar", "shekhar", "raghavan", "murthy", "moorthy", "swamy", "swami", "nathan", "krishnan", "krishna", "lakshmi", "priya", "devi", "rajan", "raja", "sundar", "sundaram", "ganesh", "prakash", "babu", "reddy", "raman", "chandran", "chandra", "anand", "kanth", "kant", "deep", "preet", "jeet", "selvam", "pandian", "murugan", "kannan", "narayan", "narayanan", "venkat", "gopal", "mohan", "vardhan", "nath", "das", "lal", "singh", "kanta", "rani", "valli", "veni", "mathi", "vathi", "vel", "mani", "durai", "samy", "vasan", "rathi", "ranjan", "kishore", "prasad", "pathy", "pati"];
+let pen = null;
+const widthOf = (text, px, family) => {
+  if (typeof document === "undefined") return 0;
+  pen = pen || document.createElement("canvas").getContext("2d");
+  if (!pen) return 0;
+  pen.font = `600 ${px}px ${family}`;
+  return pen.measureText(text).width + 1;
+};
+/* where a word may part, the best first */
+function breaksOf(word) {
+  const low = word.toLowerCase();
+  const named = PARTS.filter((v) => low.endsWith(v) && word.length - v.length >= 3).sort((a, b) => b.length - a.length).map((v) => word.length - v.length);
+  const vowel = (c) => /[aeiouy]/i.test(c || "");
+  const mid = word.length / 2;
+  const syl = [];
+  for (let i = 3; i <= word.length - 3; i += 1) if (vowel(word[i - 1]) && !vowel(word[i])) syl.push(i);
+  syl.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  const any = [];
+  for (let i = 3; i <= word.length - 3; i += 1) any.push(i);
+  any.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  return [...new Set([...named, ...syl, ...any])];
+}
+/* [{ text, px }]: the lines one word takes */
+function fitWord(word, room) {
+  const fits = (t, px) => widthOf(t, px, room.family) <= room.w;
+  for (const px of SIZES) if (fits(word, px)) return [{ text: word, px }];
+  for (const px of SIZES)
+    for (const at of breaksOf(word)) {
+      const head = `${word.slice(0, at)}-`;
+      if (!fits(head, px)) continue;
+      const rest = word.slice(at);
+      if (fits(rest, px)) return [{ text: head, px }, { text: rest, px }];
+    }
+  /* (longer than two lines of the column: the first part, then the rest parted again) */
+  const at = breaksOf(word).find((i) => fits(`${word.slice(0, i)}-`, SIZES.at(-1))) || Math.ceil(word.length / 2);
+  return [{ text: `${word.slice(0, at)}-`, px: SIZES.at(-1) }, ...fitWord(word.slice(at), room)];
+}
+function Words({ text, room, max = 3 }) {
   const ws = String(text || "").split(/\s+/).filter(Boolean).reduce((l, v) => (l.length && v.length < 3 ? [...l.slice(0, -1), `${l.at(-1)} ${v}`] : [...l, v]), []);
-  const lines = ws.length > max ? [...ws.slice(0, max - 1), ws.slice(max - 1).join(" ")] : ws;
-  return lines.map((w, i) => (
-    <span key={i} data-fit="" className="block truncate">
-      {w}
+  const words = ws.length > max ? [...ws.slice(0, max - 1), ws.slice(max - 1).join(" ")] : ws;
+  const lines = room?.w && widthOf("x", 10, room.family) ? words.flatMap((w) => fitWord(w, room)) : words.map((w) => ({ text: w }));
+  return lines.map((v, i) => (
+    <span key={i} className="block whitespace-nowrap" style={v.px ? { fontSize: v.px } : undefined}>
+      {v.text}
     </span>
   ));
 }
-const SMALLEST = 9; /* px: smaller than this is not read on a phone */
-function useFit(ref) {
+/* the room a name has in the narrow list, and its letters */
+function useRoom(ref, on) {
+  const [room, setRoom] = useState(null);
   useLayoutEffect(() => {
-    ref.current?.querySelectorAll("[data-fit]").forEach((el) => {
-      el.style.fontSize = "";
-      let px = parseFloat(window.getComputedStyle(el).fontSize) || 10.5;
-      while (el.scrollWidth > el.clientWidth + 0.5 && px > SMALLEST) {
-        px -= 0.5;
-        el.style.fontSize = `${px}px`;
-      }
-    });
-  });
+    const el = ref.current;
+    if (!el || !on) return undefined;
+    const look = () => {
+      const w = el.clientWidth - 8; /* (the name's sides: px-1) */
+      const family = window.getComputedStyle(el).fontFamily;
+      setRoom((r) => (r && r.w === w && r.family === family ? r : { w, family }));
+    };
+    look();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [ref, on]);
+  return room;
 }
 
 /* ---- the side list ---- */
 const ITEM = "flex w-full shrink-0 touch-manipulation items-center outline-none transition-colors duration-150 focus-visible:shadow-[inset_0_0_0_2px_var(--brand-primary)]";
 const ON = "bg-surface shadow-[inset_-3px_0_0_var(--brand-primary)]";
 const OFF = "hover:bg-[color-mix(in_srgb,var(--border-default)_35%,transparent)]";
-const NAME = "line-clamp-3 min-w-0 font-semibold text-heading";
+const NAME = "min-w-0 font-semibold text-heading";
 export function TeamSide({ d, row = false, open = true }) {
   const { x, all, level, step } = d;
   const listRef = useRef(null);
@@ -73,13 +119,13 @@ export function TeamSide({ d, row = false, open = true }) {
     was.current = { level, step };
     if (listRef.current) listRef.current.scrollTop = step < before.step ? seen.current[level] || 0 : 0;
   }, [level, step]);
-  useFit(listRef);
+  const room = useRoom(listRef, !row);
   const pick = (g) => {
     seen.current[level] = listRef.current?.scrollTop || 0;
     d.go(g);
   };
   const box = row ? "gap-2.5 px-3 text-left" : "flex-col gap-[3px] px-1 text-center";
-  const name = row ? "flex-1 text-13 leading-[17px]" : "!block w-full text-[10.5px] leading-[13px]";
+  const name = row ? "line-clamp-3 flex-1 text-13 leading-[17px]" : "block w-full text-[10.5px] leading-[13px]";
   return (
     <nav aria-label="Who the survey was sent to" inert={!open} className={cx("flex h-full min-h-0 min-w-0 flex-col border-r border-line bg-sunken", !open && "invisible border-r-0")}>
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -90,7 +136,7 @@ export function TeamSide({ d, row = false, open = true }) {
           <span className={cx("grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[10.5px] font-bold leading-none tabular-nums text-on-brand", !row && "absolute -top-[7px] left-[calc(100%+2px)]")}>{all.n}</span>
         </span>
         {/* (a person: the first name, as below it; the whole name is in the path) */}
-        <span className={cx(NAME, name)}>{row ? all.name : <Words text={step && d.trail[step - 1]?.kind !== "team" ? all.name.split(/\s+/)[0] : all.name} />}</span>
+        <span className={cx(NAME, name)}>{row ? all.name : <Words room={room} text={step && d.trail[step - 1]?.kind !== "team" ? all.name.split(/\s+/)[0] : all.name} />}</span>
       </button>
       {d.sections.map((v) => (
         <section key={v.title || "in"} aria-label={v.title || all.name}>
@@ -99,7 +145,7 @@ export function TeamSide({ d, row = false, open = true }) {
             <button key={g.id} type="button" data-circle={g.id} aria-pressed={g.current} aria-label={[g.name, g.tier, spoken(x, g.s, g.kind === "rep")].filter(Boolean).join(", ")} title={g.name} onClick={() => pick(g)} className={cx(ITEM, box, row ? "min-h-[46px] py-1.5" : "min-h-[56px] py-[7px]", g.current ? ON : OFF)}>
               <Avatar name={g.name} tone={g.tone} size={row ? 34 : 32} />
               <span className={cx(NAME, name)}>
-                {row ? g.name : <Words text={g.kind === "team" ? g.name : g.name.split(/\s+/)[0]} />}
+                {row ? g.name : <Words room={room} text={g.kind === "team" ? g.name : g.name.split(/\s+/)[0]} />}
                 {v.post && g.tier ? <span className={cx("font-medium text-ds-secondary", row ? "block text-11 leading-[14px]" : "block text-[10px] leading-3")}>{g.tier}</span> : null}
               </span>
             </button>

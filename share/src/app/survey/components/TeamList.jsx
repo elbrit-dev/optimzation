@@ -168,10 +168,79 @@ function Answers({ x, list }) {
     </ul>
   );
 }
-export function Uploads({ d, openKey = null, cardKey = null, onOpen }) {
+/* ---- a prescriptions survey with nothing sent yet (18 Dec 2026, user: "the unfilled Prescriptions one should have the best UI, and similar
+   to how it is in the other pages"): your own, the survey page's own card, what happens to a photo and the one button; somebody else's,
+   in plain words how far they are and what is still needed. (A survey with questions keeps its quiet line) ---- */
+export const live = (x) => !(x.left != null && x.left < 0);
+function FirstPhotos({ x, onSurvey }) {
+  const steps = [
+    ["camera", "Photo", "One prescription per photo"],
+    ["search", "It’s read", `The doctor and ${x.product || "the product"} are found`],
+    ["send", "You send", "It shows here, under its doctor"],
+  ];
+  return (
+    <section aria-label="Prescriptions" className="flex shrink-0 flex-col gap-2 pt-1.5">
+      <header className={HEAD}>
+        <h3 className={TITLE}>Prescriptions</h3>
+      </header>
+      <section aria-label="Take a photo" className={cx(CARD, "@container/first flex flex-col gap-4 p-4")}>
+        <div className="flex flex-col gap-1">
+          <b className="text-16 font-semibold leading-[22px] text-heading">Take your first photo</b>
+          <span className="text-13 leading-[19px] text-ds-secondary">Take as many as you have. Each one shows here with its doctor.</span>
+        </div>
+        {/* (with room, the three steps side by side) */}
+        <ol className="m-0 grid list-none gap-2.5 p-0 @[620px]/first:grid-cols-3 @[620px]/first:gap-4">
+          {steps.map(([icon, title, sub], i) => (
+            <li key={title} className="flex items-center gap-3">
+              <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-text">
+                <Icon name={icon} size="14px" />
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-14 font-medium leading-5 text-heading">
+                  <span className="sr-only">Step {i + 1}: </span>
+                  {title}
+                </span>
+                <span className="text-12 leading-[17px] text-ds-secondary">{sub}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        {onSurvey ? (
+          <button type="button" onClick={onSurvey} className="flex h-[52px] touch-manipulation items-center @[620px]/first:w-[300px] @[620px]/first:self-start justify-center gap-2.5 rounded-xl bg-brand text-16 font-semibold text-on-brand shadow-[0_4px_12px_rgba(9,88,217,0.25)] outline-none transition-[opacity,transform,box-shadow] duration-150 ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 active:scale-[0.98] active:shadow-none motion-reduce:transition-none">
+            <Icon name="camera" size="18px" />
+            Take photos
+          </button>
+        ) : null}
+      </section>
+    </section>
+  );
+}
+function NoneYet({ x, at }) {
+  const first = at.name.split(/\s+/)[0];
+  const days = x.left === 1 ? "day" : "days";
+  const need = !live(x) ? `The survey closed on ${x.due}.` : [x.target ? `${x.target} needed` : "", x.left == null ? "" : x.left ? `${x.target ? "in" : ""} ${x.left} ${days}`.trim() : "today is the last day"].filter(Boolean).join(" ");
+  return (
+    <section aria-label="Prescriptions" className="flex shrink-0 flex-col gap-2 pt-1.5">
+      <header className={HEAD}>
+        <h3 className={TITLE}>Prescriptions</h3>
+      </header>
+      <div className={cx(CARD, "flex items-center gap-3.5 px-4 py-4")}>
+        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-[var(--team-none)] text-[var(--status-rejected)]">
+          <Icon name="camera" size="18px" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <b className="text-[15px] font-bold leading-5 text-heading [overflow-wrap:anywhere]">{live(x) ? `${first} has not sent any yet` : `${first} sent none`}</b>
+          {need ? <span className="text-13 leading-[18px] text-ds-secondary">{need.charAt(0).toUpperCase() + need.slice(1)}</span> : null}
+        </span>
+      </div>
+    </section>
+  );
+}
+export function Uploads({ d, openKey = null, cardKey = null, onOpen, onSurvey = null }) {
   const { x, at, rep } = d;
   const list = d.answersOf(rep);
-  if (!list.length) return <Empty icon="camera" title={x.self ? "Nothing sent yet" : `${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
+  if (!list.length && x.kind === "rx") return x.self && live(x) ? <FirstPhotos x={x} onSurvey={onSurvey} /> : <NoneYet x={x} at={at} />;
+  if (!list.length) return <Empty icon="list" title={x.self ? "Nothing sent yet" : `${at.name} has sent nothing${x.left < 0 ? "" : " yet"}`} />;
   return x.kind === "rx" ? <Rx key={rep} x={x} list={list} openKey={openKey} cardKey={cardKey} onOpen={(v) => onOpen({ rep, key: v.key })} /> : <Answers x={x} list={list} />;
 }
 
