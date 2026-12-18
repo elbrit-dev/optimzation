@@ -140,25 +140,17 @@ export function useTeamDrill(sid, rev = 0) {
     const next = rep ? null : mode.id === "team" && !trail.some((g) => g.kind === "team") && many(sc, teamOf) ? "team" : "rep";
     const step = next ? depth : depth - 1;
 
-    /* ---- the list on the page, as a tree: each step drops down to who is inside it. By team: the teams where there are several, then the
-       ones who lead the reps themselves (the ABMs; the RBM over them stands in the side list), then the reps. By person: every manager
-       down the line; one who only passes on to a single manager is left out, they would say the same twice ---- */
+    /* ---- the list on the page, as a tree: each step drops down to who is inside it. By team (18 Dec 2026, user: "I should see only the
+       RBM; when I click the drop-down, the ABMs"): what the side list has, the managers directly inside the place, each dropping down to the
+       managers under them, the last to their BEs; a step for every post. A manager is one of the place when all their reps are in it (as in
+       the side list); reps under nobody of it stand with nobody between. By person: every manager down the line; one who only passes on
+       to a single manager is left out, they would say the same twice ---- */
     const leads = (reps, boss) => {
-      const held = new Map();
-      const loose = [];
-      reps.forEach((id) => {
-        const up = BY_ID.get(id).reportsTo;
-        if (!up || up === boss || up === ROOT || !BY_ID.has(up)) loose.push(id);
-        else held.set(up, [...(held.get(up) || []), id]);
-      });
-      const over = (id) => ([...held.keys()].some((k) => BY_ID.get(k).reportsTo === id) ? id : BY_ID.get(id).reportsTo);
-      const heads = new Set([...held.keys()].map(over));
-      const kids = [...held].map(([id, l]) => {
-        const g = person(BY_ID.get(id), l);
-        const h = heads.size > 1 ? BY_ID.get(over(id)) : null; /* several RBMs: the ABMs of each under their name */
-        return { ...g, head: h ? { id: h.id, name: h.name, tier: h.tier } : null, kids: [], loose: l };
-      });
-      return { kids, loose };
+      const bs = bosses({ reps, boss });
+      const ids = new Set(bs.map((g) => g.id));
+      const node = (g) => ({ ...g, head: null, kids: bs.filter((k) => BY_ID.get(k.id).reportsTo === g.id).map(node), loose: g.reps.filter((id) => BY_ID.get(id).reportsTo === g.id) });
+      const held = new Set(bs.flatMap((g) => g.reps));
+      return { kids: bs.filter((g) => !ids.has(BY_ID.get(g.id).reportsTo)).map(node), loose: reps.filter((id) => !held.has(id)) };
     };
     const branch = (boss, reps) => {
       const here = new Set(reps);

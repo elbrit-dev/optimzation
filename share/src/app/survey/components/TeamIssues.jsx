@@ -11,7 +11,8 @@
  *     │ ➤ 1   0              0       │                     Shut: how many are where
  *     └──────────────────────────────┘
  *     ┌──────────────────────────────┐
- *     │ Suresh Gopal  ABM   3 open ⌃ │                     Open: what is inside, and nothing said twice. Over people: their cards, open
+ *     │ Suresh Gopal  ABM   3 open ⌃ │                     Open: what is inside, and nothing said twice. A manager's shut until tapped, as
+ *     │                              │                     the people above (an RBM, then their ABMs); over BEs: their cards, open
  *     │ ┌──────────────────────────┐ │                     already. A BE: the issues
  *     │ │ Karthik Raja  BE  2 open ⌃│ │
  *     │ │ (➤) Dr Latha N…  12 min › │ │                     a round mark in the colour of where it is, the doctor and when, where it is
@@ -97,7 +98,7 @@ export function Issues({ d, api, items, onRead, onPhoto = null }) {
     const people = g.loose.filter((id) => mine.has(id)).sort((a, b) => mine.get(b).length - mine.get(a).length || BY_ID.get(a).name.localeCompare(BY_ID.get(b).name));
     return (
       <>
-        {kids.length ? <Two from={deep ? Infinity : 760}>{kids.map((k) => holder(k, ofReps(k.reps), deep, kids.length === 1, false, () => level(k, deep + 1)))}</Two> : null}
+        {kids.length ? <Two from={deep ? Infinity : 760}>{kids.map((k) => holder(k, ofReps(k.reps), deep, false, false, () => level(k, deep + 1)))}</Two> : null}
         {people.length ? <Two from={600}>{people.map((id) => person(id, mine.get(id), deep))}</Two> : null}
       </>
     );

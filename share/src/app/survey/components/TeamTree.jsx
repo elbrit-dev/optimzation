@@ -5,7 +5,7 @@
  *
  *     ( All 7 ) ( ● Not submitted 2 ) ( ● In progress 5 ) ( ↕ Lowest first )          filters, with how many
  *     ┌──────────────────────────────────────────┐
- *     │ Suresh Gopal  ABM             7 of 30  ⌃ │   a team, or an ABM (the RBM over them stands in the side list): how far
+ *     │ Suresh Gopal  ABM             7 of 30  ⌃ │   a team, or a manager, as the side list has them (an RBM, inside: their ABMs): how far
  *     │ ▬▬▬▬▬▬▬▬────────────────────────         │   they are, and how many of their BEs are where
  *     │ Not submitted ● 1  In progress ● 2  Completed 0
  *     │ ┌──────────────────────────────────────┐ │   open: who is inside. A team: its ABMs, each a drop-down again
@@ -172,7 +172,7 @@ export function TeamTree({ d, f, onFilter }) {
   const sort = SORTS[order];
   const at = f && d.counts[f] ? f : "all";
   const show = (id) => at === "all" || d.stateOf(id) === at;
-  const auto = at !== "all" || d.tree.kids.length === 1;
+  const auto = at !== "all"; /* all shut: a tap opens one step (user: "I should see only the RBM; when I click the drop-down, the ABMs") */
   const isOpen = (id) => turned[`${at}|${id}`] ?? auto;
   const tree = { show, sort: sort.by, isOpen, toggle: (id) => setTurned({ ...turned, [`${at}|${id}`]: !isOpen(id) }) };
   return (

@@ -117,7 +117,7 @@ describe('the team view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All teams' }));
     expect(path()).toEqual(['All teams']);
   });
-  it('the side list: only the RBM, then their ABMs, then the BEs; on the page the ABMs, each a drop-down of their BEs by how far they are, to read', async () => {
+  it('the side list: only the RBM, then their ABMs, then the BEs; the page the same, each a drop-down: the RBM, inside their ABMs, inside each their BEs by how far they are, to read', async () => {
     wide(900);
     named.teamDepartments.mockClear();
     render(<TeamView api={named} />);
@@ -128,7 +128,11 @@ describe('the team view', () => {
     expect(side().querySelector('[data-circle="RBM"]').textContent).toContain('RBM'); /* the post under the name */
     expect(side().querySelector('[data-status]')).toBeNull(); /* the filters say it, once */
     expect(chips()).toEqual(['All7', 'Not submitted4', 'In progress3']); /* nobody completed: not offered */
-    expect(branches()).toEqual(['AB1', 'AB2']); /* not the RBM: in the side list. Who is furthest behind first */
+    expect(branches()).toEqual(['RBM']); /* as the side list (user, 18 Dec 2026: "I should see only the RBM; when I click the drop-down, the ABMs") */
+    expect(page().querySelector('[data-branch="RBM"]').textContent).toBe('ChitraRBM6 of 70Not submitted4In progress3Completed0');
+    expect(isOpen('RBM')).toBe('false'); /* shut, even alone */
+    turn('RBM');
+    expect(branches()).toEqual(['RBM', 'AB1', 'AB2']); /* who is furthest behind first */
     expect(page().querySelector('[data-branch="AB2"]').textContent).toBe('EshaABM5 of 40Not submitted2In progress2Completed0');
     expect(people()).toEqual([]); /* shut */
     turn('AB2');
@@ -189,10 +193,10 @@ describe('the team view', () => {
     expect(top).toContain('24of 70'); /* 10 + 10 + 4 */
     expect(chips()).toEqual(['All7', 'Not submitted4', 'In progress1', 'Completed2']);
     chip('progress');
-    expect([branches(), isOpen('AB2'), people()]).toEqual([['AB2'], 'true', ['B5']]);
+    expect([branches(), isOpen('RBM'), isOpen('AB2'), people()]).toEqual([['RBM', 'AB2'], 'true', 'true', ['B5']]);
     expect([stat().textContent, path()]).toEqual([top, ['Elbrit Coimbatore']]);
     chip('done');
-    expect([branches(), people()]).toEqual([['AB1', 'AB2'], ['B1', 'B4']]);
+    expect([branches(), people()]).toEqual([['RBM', 'AB1', 'AB2'], ['B1', 'B4']]);
     expect(page().querySelector('[data-person="B4"]').textContent).toBe('R4Rep 410 of 10Salem2 extra');
     turn('AB1'); /* shut by hand */
     expect(people()).toEqual(['B4']);
@@ -211,11 +215,12 @@ describe('the team view', () => {
     render(<TeamView api={someDone} />);
     await ready();
     const sort = () => screen.getByRole('button', { name: /^Sorted: / });
-    expect([sort().textContent, branches()]).toEqual(['Lowest first', ['AB1', 'AB2']]); /* 10 of 30, 14 of 40 */
+    turn('RBM');
+    expect([sort().textContent, branches()]).toEqual(['Lowest first', ['RBM', 'AB1', 'AB2']]); /* 10 of 30, 14 of 40 */
     fireEvent.click(sort());
-    expect([sort().textContent, branches()]).toEqual(['Highest first', ['AB2', 'AB1']]);
+    expect([sort().textContent, branches()]).toEqual(['Highest first', ['RBM', 'AB2', 'AB1']]);
     fireEvent.click(sort());
-    expect([sort().textContent, branches()]).toEqual(['A–Z', ['AB1', 'AB2']]);
+    expect([sort().textContent, branches()]).toEqual(['A–Z', ['RBM', 'AB1', 'AB2']]);
   });
   it('the screen stands still: the page under it cannot be dragged while it is open, and can again after', async () => {
     wide(400);
@@ -495,6 +500,10 @@ describe('the team view', () => {
   /* who has any: the same card for a team, an ABM or a BE; shut it says how many are where */
   const holders = () => [...panel().querySelectorAll('[data-holder]')].map((n) => n.querySelector(':scope > button').textContent);
   const hold = (id) => fireEvent.click(panel().querySelector(`[data-holder="${id}"] > button`));
+  /* every card opened, down to the issues (they start shut, as the people) */
+  const holdAll = () => {
+    for (let b; (b = panel().querySelector('[data-holder] > button[aria-expanded="false"]')); ) fireEvent.click(b);
+  };
   it('the issues under the people, the same tree: the ABMs who have any, then each BE’s own; open ones, then closed; another survey’s people are not in it', async () => {
     wide(1300);
     render(<TeamView api={mk([issue('T1', { seen_at: '2026-12-15 10:05', seen_by: 'Sri' }), issue('T2', { employee: 'X9' }), issue('T3', { employee: 'B5', employee_name: 'Rep 5', unread: 2, ...said(true) }), issue('T4', { campaign: 'S2' }), issue('T6', { status: 'Waiting on employee', last_by: 'Sri Devi', last_text: 'Which doctor?' }), issue('T7', { employee: 'B4' })])} />);
@@ -502,12 +511,17 @@ describe('the team view', () => {
     expect(page().querySelector('[data-tree]').compareDocumentPosition(panel()) & 4).toBeTruthy(); /* under the people */
     expect(within(tabs().getByRole('tab', { name: /OPD/ })).getByRole('img').getAttribute('aria-label')).toBe('3 open issues'); /* the tab says there are some */
     expect([...panel().querySelectorAll('[data-chip]')].map((n) => n.textContent)).toEqual(['Open3', 'Closed1']);
-    expect([holders(), rows()]).toEqual([['DivyaABM2 openSent0Being checked1Waiting for reply1', 'EshaABM1 openSent1Being checked0Waiting for reply0'], []]); /* the same card as the people over it */
+    expect([holders(), rows()]).toEqual([['ChitraRBM3 openSent1Being checked1Waiting for reply1'], []]); /* the same card as the people over it: the RBM, shut */
+    hold('RBM');
+    expect([holders(), rows()]).toEqual([['ChitraRBM3 open', 'DivyaABM2 openSent0Being checked1Waiting for reply1', 'EshaABM1 openSent1Being checked0Waiting for reply0'], []]); /* inside: the ABMs, shut too */
     hold('AB1');
-    expect(holders()).toEqual(['DivyaABM2 open', 'Rep 1BE2 open', 'EshaABM1 openSent1Being checked0Waiting for reply0']); /* open: their BEs, open already; nothing is said twice */
+    expect(holders()).toEqual(['ChitraRBM3 open', 'DivyaABM2 open', 'Rep 1BE2 open', 'EshaABM1 openSent1Being checked0Waiting for reply0']); /* open: their BEs, open already; nothing is said twice */
     expect(rows().map((n) => iss(n).textContent)).toEqual(['Dr T615 DecWaiting for reply“Which doctor?”', 'Dr T115 DecBeing checkedDuplicate found']); /* one that waits for the rep first */
     fireEvent.click(panel().querySelector('[data-chip="closed"]'));
-    expect([holders(), rows()]).toEqual([['EshaABM1 closed', 'Rep 5BE1 closed'], ['T3']]); /* the only one: open at once */
+    expect([holders(), rows()]).toEqual([['ChitraRBM1 closedUploaded0Not uploaded1'], []]);
+    hold('RBM');
+    hold('AB2');
+    expect([holders(), rows()]).toEqual([['ChitraRBM1 closed', 'EshaABM1 closed', 'Rep 5BE1 closed'], ['T3']]);
     expect(iss('T3').getAttribute('aria-label')).not.toMatch(/New/); /* never to a manager */
     tap('AB1'); /* the people in the place only, all of theirs at once */
     await issues();
@@ -524,6 +538,7 @@ describe('the team view', () => {
     wide(900);
     render(<TeamView api={mk([1, 2, 3, 4, 5, 6, 7, 8].map((i) => issue(`T${i}`)))} />);
     await issues();
+    holdAll();
     expect(rows().length).toBe(5);
     fireEvent.click(within(panel()).getByRole('button', { name: 'See all 8' }));
     expect(rows().length).toBe(8);
@@ -548,6 +563,7 @@ describe('the team view', () => {
       render(<TeamView api={apiT} />);
       await issues();
       fireEvent.click(panel().querySelector('[data-chip="closed"]'));
+      holdAll();
       expect(rows()).toEqual(['T2', 'T1']);
       fireEvent.click(iss('T1'));
       const chat = () => screen.getByRole('log', { name: 'Messages' });
