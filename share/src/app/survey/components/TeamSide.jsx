@@ -63,6 +63,8 @@ function breaksOf(word) {
 function fitWord(word, room) {
   const fits = (t, px) => widthOf(t, px, room.family) <= room.w;
   for (const px of SIZES) if (fits(word, px)) return [{ text: word, px }];
+  /* (a piece too short to part again stays as it is, the smallest: it never parts for ever) */
+  if (word.length < 6) return [{ text: word, px: SIZES[SIZES.length - 1] }];
   for (const px of SIZES)
     for (const at of breaksOf(word)) {
       const head = `${word.slice(0, at)}-`;
@@ -77,7 +79,8 @@ function fitWord(word, room) {
 function Words({ text, room, max = 3 }) {
   const ws = String(text || "").split(/\s+/).filter(Boolean).reduce((l, v) => (l.length && v.length < 3 ? [...l.slice(0, -1), `${l.at(-1)} ${v}`] : [...l, v]), []);
   const words = ws.length > max ? [...ws.slice(0, max - 1), ws.slice(max - 1).join(" ")] : ws;
-  const lines = room?.w && widthOf("x", 10, room.family) ? words.flatMap((w) => fitWord(w, room)) : words.map((w) => ({ text: w }));
+  /* (the side list hidden, or not laid out yet: no room to fit to, the words as they are) */
+  const lines = room && room.w >= 40 && widthOf("x", 10, room.family) ? words.flatMap((w) => fitWord(w, room)) : words.map((w) => ({ text: w }));
   return lines.map((v, i) => (
     <span key={i} className="block whitespace-nowrap" style={v.px ? { fontSize: v.px } : undefined}>
       {v.text}
