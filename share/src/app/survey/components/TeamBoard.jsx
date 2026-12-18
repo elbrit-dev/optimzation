@@ -281,11 +281,6 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   const listRef = useRef(null);
   useStill();
   useFillRoom(rootRef);
-  /* what opens over the page stands outside its box: it takes the page's colours and font with it */
-  const [look, setLook] = useState({ className: C.primary });
-  useLayoutEffect(() => {
-    if (rootRef.current) setLook({ className: C.primary, style: { fontFamily: window.getComputedStyle(rootRef.current).fontFamily } });
-  }, []);
   const width = useWidth(rootRef);
   const row = width >= ROW;
   const [barOpen, setBarNow] = useState(() => {
@@ -335,7 +330,7 @@ export function TeamBoard({ rev = 0, onBack, onAnswered, onSurvey }) {
   /* which of the people the tree shows. Kept from place to place (nobody like that there: all of them), gone with another survey. The
      card on top never changes with it */
   const [f, setF] = useState(null); /* { sid, id } */
-  const issues = <Issues key={`issues|${d.where}`} d={d} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} page={listRef} look={look} onRead={ticketsAgain} onPhoto={toSurvey} />;
+  const issues = <Issues key={`issues|${d.where}`} d={d} api={API} items={tickets ? issuesOf(x, tickets, new Set(d.scope)) : null} onRead={ticketsAgain} onPhoto={toSurvey} />;
 
   return (
     <div ref={rootRef} className={cx("flex w-full flex-col overflow-hidden bg-page text-heading", C.primary)}>

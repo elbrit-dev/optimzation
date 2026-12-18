@@ -6,7 +6,8 @@
  *   HelpSheet      ONE sheet: your issues (by kind), an issue's chat, or the "Ask Survey Center to check" form opened
  *                  from a flagged photo (Report is on the photo where the problem happens)
  *   IssueRow       one issue in a list, the same wherever issues are listed (here, and in the team view: TeamIssues.jsx)
- *   TicketChat     the issue as a chat (Chat, Actions): also on the team view's swipe card (TeamIssuePeek.jsx)
+ *   TicketChat     the issue as a chat (Chat, Actions)
+ *   IssueSheet     one issue on its own, the same chat screen: the team view opens its issues in it
  *   issueBubble    one number: red = needs you, green = resolved and not read yet
  *
  * A duplicate prescription the AI stops is an issue on its own — nobody reports it. Data: api.tickets / api.ticketGet /
@@ -1159,7 +1160,9 @@ function chatOf(t) {
     const ai = m.kind === 'ai' || m.role === 'ai';
     const role = ai ? 'ai' : i === first && m.role === 'center' && ownReport ? 'rep' : m.role;
     const own = t.me_user ? m.by === t.me_user : m.role === t.role;
-    const mine = t.role === 'rep' ? own && role !== 'center' && role !== 'ai' : t.role === 'center' ? role === 'center' : own && !ai;
+    /* a manager reads it as their rep does (18 Dec 2026, user: "the message style as in the surveys, not one sided"): the rep and the
+       managers over them on the right, Survey Center on the left */
+    const mine = t.role === 'rep' ? own && role !== 'center' && role !== 'ai' : t.role === 'center' ? role === 'center' : role === 'rep' || role === 'manager';
     out.push({
       k: `m${m.id ?? i}`,
       type: 'msg',
@@ -1172,7 +1175,7 @@ function chatOf(t) {
       pics: [...(Array.isArray(m.files) ? m.files : []), ...(m.photo ? [m.photo] : [])],
       first: i === first,
       /* how many of them the other side has read (an older ERP: when they last looked, to the minute) */
-      seen: mine && (t.role !== 'rep' ? (t.rep_seen?.n || 0) > i : t.read_to != null ? t.read_to > i : Boolean(t.seen_at) && minuteOf(m.at) <= minuteOf(t.seen_at)),
+      seen: mine && (t.role === 'center' ? (t.rep_seen?.n || 0) > i : t.role === 'rep' && t.read_to != null ? t.read_to > i : Boolean(t.seen_at) && minuteOf(m.at) <= minuteOf(t.seen_at)),
     });
   });
   if (isDone(t) && !end) out.push({ k: 'end', type: 'end', at: t.done_at, by: '', o: t.outcome || {} });
@@ -1280,7 +1283,7 @@ export function Chat({ api, t, got = true, photos = null, pending = null, onZoom
   /* said in words only under the last one, when it is yours */
   const last = list.at(-1);
   if (last?.mine && !last.wait) {
-    const [at, by] = t.role === 'rep' ? [t.seen_at, firstOf(t.seen_by) || 'Survey Center'] : [t.rep_seen?.at, firstOf(t.employee_name)];
+    const [at, by] = t.role === 'center' ? [t.rep_seen?.at, firstOf(t.employee_name)] : [t.seen_at, firstOf(t.seen_by) || 'Survey Center'];
     last.foot = last.seen ? `Seen by ${by}${at ? `, ${dayWord(at) === dayWord(last.at) ? clockOf(at) : `${dayWord(at)} ${clockOf(at)}`}` : ''}` : 'Sent, not seen yet';
   }
   if (!got && !all.some((x) => x.type === 'msg'))
@@ -1491,6 +1494,17 @@ export const scrollerOf = (el) => {
 export const QUIET = '[scrollbar-color:var(--color-line-strong)_transparent] ![scrollbar-width:thin] max-md:![scrollbar-width:none] max-md:[&::-webkit-scrollbar]:!hidden';
 /* THE ISSUE AS A CHAT, in the sheet: the doctor and where it stands on top, the messages under it, the box at the foot. It opens at its
    newest message. seed: what the list already knows, shown at once */
+/* one issue on its own, as the chat screen the surveys open (the team view; 18 Dec 2026, user: "the message style as it is in the surveys,
+   and the chat screen too"). name: the issue (null: shut) */
+export function IssueSheet({ api, name, seed = null, onClose, onPhoto = null }) {
+  const [last, setLast] = useState(name);
+  if (name && name !== last) setLast(name); /* (what was open stays while the sheet goes) */
+  return (
+    <Sheet.Root open={Boolean(name)} onOpenChange={(o) => (o ? null : onClose())} desktop="dialog">
+      <Sheet.Popup surface="app">{last ? <TicketChat key={last} api={api} name={last} seed={seed} onPhoto={onPhoto} /> : null}</Sheet.Popup>
+    </Sheet.Root>
+  );
+}
 export function TicketChat({ api, name, seed = null, onBack, onPhoto = null }) {
   const [got, setT] = useState(null);
   const t = got || seed;

@@ -530,7 +530,7 @@ describe('the team view', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: 'Show less' }));
     expect(rows()).toEqual(['T8', 'T7', 'T6', 'T5', 'T4']);
   });
-  it.each([['a phone', 400], ['a computer', 1300]])('an issue opens as a swipe card out of its row: the photos, the answer, what happened; the next one, and back (%s)', async (where, px) => {
+  it.each([['a phone', 400], ['a computer', 1300]])('an issue opens in the chat screen the surveys have: the photos in the first message; to a manager the rep and they on one side, Survey Center on the other (%s)', async (where, px) => {
     const was = window.matchMedia;
     window.matchMedia = (q) => ({ matches: /min-width: 768px/.test(q) && px >= 768, media: q, addEventListener() {}, removeEventListener() {} });
     try {
@@ -539,6 +539,8 @@ describe('the team view', () => {
       const more = { me_user: 'boss', can: {}, claim: { type: 'duplicate', photos: [{ photo: '/private/files/x.jpg' }, { photo: '/private/files/y.jpg', sent: 1, of: { sent_on: '2026-12-13' } }] } };
       const messages = [
         { id: 'a', kind: 'msg', role: 'rep', by: 'rep', name: 'Rep 1', text: 'Not the same.', at: '2026-12-15 10:00' },
+        { id: 'm', kind: 'msg', role: 'manager', by: 'boss', name: 'Divya', text: 'Please check, Sri.', at: '2026-12-15 10:01' },
+        { id: 's', kind: 'msg', role: 'center', by: 'c', name: 'Sri Devi', text: 'Checking.', at: '2026-12-15 10:02' },
         { id: 'b', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Resolved · Duplicate · not sent', at: '2026-12-15 10:09', outcome: { no: 1, label: 'Duplicate' } },
         { id: 'c', kind: 'event', role: 'center', by: 'c', name: 'Sri Devi', text: 'Closed', at: '2026-12-15 10:09' },
       ];
@@ -548,22 +550,18 @@ describe('the team view', () => {
       fireEvent.click(panel().querySelector('[data-chip="closed"]'));
       expect(rows()).toEqual(['T2', 'T1']);
       fireEvent.click(iss('T1'));
-      const card = await screen.findByRole('dialog', { name: 'Dr T1' });
-      const here = (q) => card.querySelector(`section[aria-hidden="false"] ${q}`); /* (by its label: the card's photo height is more than happy-dom's own style reader can follow) */
-      const chat = () => here('[aria-label="Messages"]');
+      const chat = () => screen.getByRole('log', { name: 'Messages' });
       await vi.waitFor(() => expect(chat().textContent).toContain('Not the same.'));
-      expect(apiT.ticketGet.mock.calls.every(([n]) => n === 'T1')).toBe(true); /* opening reads it: the one beside it is not asked for */
-      const says = card.querySelector('section[aria-hidden="false"]').textContent;
-      expect(says).toContain('This photoSent 13 Dec');
-      expect(says).toContain('Dr T1Rep 1Not uploaded');
-      /* a chat, from its first message down to how it ended; resolved and closed at once: one line */
-      expect([...chat().children].map((n) => n.textContent)).toEqual(['15 DecRep 1: Not the same.10:00', 'Not uploadedDuplicateSri, 10:09']); /* (one person on the other side: named on top already) */
-      expect([...chat().querySelectorAll('[data-said]')].map((n) => n.dataset.said)).toEqual(['them']); /* to a manager it is the rep's */
-      expect(here('textarea')).toBeNull(); /* closed: nothing to write */
-      fireEvent.click(here('[aria-label="The one before"]'));
-      await vi.waitFor(() => expect(document.querySelector('[role=dialog][aria-label="Dr T2"]')).toBeTruthy());
-      fireEvent.click(here('[aria-label="Close: back to the list"]'));
-      await vi.waitFor(() => expect(document.querySelector('[role=dialog][aria-label="Dr T2"]')).toBeNull(), { timeout: 2000 });
+      expect(apiT.ticketGet.mock.calls.every(([n]) => n === 'T1')).toBe(true); /* opening reads it */
+      expect(screen.getByRole('dialog').textContent).toContain('Dr T1Not uploaded'); /* who, and where it is: on top */
+      expect(within(chat()).getByRole('button', { name: 'This photo: open the photo' })).toBeTruthy(); /* the photos, in the message that reported it */
+      /* a chat with two sides: the rep and their manager on the right, Survey Center on the left; resolved and closed at once: one line */
+      expect([...chat().querySelectorAll('[data-said]')].map((n) => n.dataset.said)).toEqual(['me', 'me', 'them']);
+      expect([...chat().children].map((n) => n.textContent)).toEqual(['15 DecRep 1This photoSent 13 DecNot the same.10:00', 'You: Please check, Sri.10:01', 'Sri Devi · Survey CenterChecking.10:02', 'Not uploadedDuplicateSri, 10:09']);
+      expect([...chat().querySelectorAll('svg[aria-label]')].map((n) => n.getAttribute('aria-label'))).toEqual(['Seen', 'Seen']); /* by Survey Center (before 10:05) */
+      expect(screen.queryByRole('textbox')).toBeNull(); /* closed: nothing to write */
+      fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' });
+      await vi.waitFor(() => expect(screen.queryByRole('log', { name: 'Messages' })).toBeNull(), { timeout: 2000 });
       expect(rows()).toEqual(['T2', 'T1']);
     } finally {
       window.matchMedia = was;
@@ -645,16 +643,15 @@ describe('the team view', () => {
     expect(await foot({ read_to: 2 })).toBe('You: m210:05Seen by Sri, 10:05');
     expect(await foot({})).toBe('You: m210:05Seen by Sri, 10:05'); /* (an older ERP does not say how far) */
   });
-  it('the swipe card has the whole chat, however long', async () => {
+  it('the whole chat, however long', async () => {
     wide(400);
     const m = (id) => ({ id, kind: 'msg', role: id % 2 ? 'rep' : 'center', by: id % 2 ? 'rep' : 'sri@x', name: id % 2 ? 'Rep Nine' : 'Sri Devi', text: `Number ${id}, which goes on over more than one line of the card`, at: `2026-12-15 10:${10 + id}` });
     const t = issue('T1', { role: 'rep', campaign: 'S7', employee: 'E9', me_user: 'rep', can: { reply: 1 } });
     render(<TeamView api={be({ tickets: async () => ({ me: { employee: 'E9' }, items: [t] }), ticketGet: async () => ({ ...t, messages: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(m) }) })} />);
     await issues();
     fireEvent.click(iss('T1'));
-    const card = await screen.findByRole('dialog', { name: 'Dr T1' });
-    await vi.waitFor(() => expect(card.querySelectorAll('section[aria-hidden="false"] [data-said]').length).toBe(9));
-    expect(card.textContent).not.toMatch(/earlier/);
+    await vi.waitFor(() => expect(screen.getByRole('log', { name: 'Messages' }).querySelectorAll('[data-said]').length).toBe(9));
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/earlier/);
   });
   it('several on the other side are told apart by name', async () => {
     const t = issue('T1', { role: 'rep', employee: 'E9', me_user: 'rep@x', can: { reply: 1 }, read_to: 3 });
@@ -662,7 +659,7 @@ describe('the team view', () => {
     render(<HelpSheet open onOpenChange={() => {}} api={{ tickets: async () => ({ items: [] }), ticketFile: async () => null, ticketGet: async () => ({ ...t, messages: [m(1, 'rep', 'rep@x', 'Rep Nine'), m(2, 'manager', 'boss@x', 'Boss One'), m(3, 'center', 'sri@x', 'Sri Devi'), m(4, 'center', 'sri@x', 'Sri Devi')] }) }} start="T1" />);
     await vi.waitFor(() => expect([...screen.getByRole('log', { name: 'Messages' }).children].map((n) => n.textContent)).toEqual(['15 DecYou: m110:01', 'Boss One · Managerm210:02', 'Sri Devi · Survey Centerm310:03', 'Sri Devi: m410:04']));
   });
-  it('a question that waits for the rep stands on the card, and only there', async () => {
+  it('a question that waits for the rep: in the chat where it was asked, and the box answers it', async () => {
     wide(400);
     const t = issue('T1', { role: 'rep', campaign: 'S7', employee: 'E9', status: 'Waiting on employee', seen_at: '2026-12-15 10:05', seen_by: 'Sri', last_text: 'Which doctor?', subject: 'Dr T1', me_user: 'rep', can: { reply: 1 } });
     const messages = [
@@ -673,17 +670,11 @@ describe('the team view', () => {
     await issues();
     expect([which(), iss('T1').textContent]).toEqual([['Open1*'], 'Dr T115 DecReply needed“Which doctor?”']);
     fireEvent.click(iss('T1'));
-    const card = await screen.findByRole('dialog', { name: 'Dr T1' });
-    const chat = () => card.querySelector('section[aria-hidden="false"] [aria-label="Messages"]');
+    const chat = () => screen.getByRole('log', { name: 'Messages' });
     await vi.waitFor(() => expect([...chat().children].map((n) => n.textContent)).toEqual(['15 DecYou: Please check.10:00', 'Sri · Survey CenterWhich doctor?10:05']));
-    expect(card.textContent.split('Which doctor?')).toHaveLength(2); /* once, where it was asked */
-    expect(card.textContent).toContain('Reply needed');
-    /* a tap on the message box: the conversation fills the screen, the name only on the line on top */
-    const me = () => card.querySelector('section[aria-hidden="false"]');
-    expect(me().dataset.scrolled).toBeUndefined();
-    fireEvent.focus(within(card).getByRole('textbox', { name: 'Write a message' }));
-    expect([me().dataset.scrolled, me().querySelector('h2').className]).toEqual(['true', expect.stringContaining('hidden')]);
-    expect(within(card).getByRole('group', { name: 'Tap to add' })).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent.split('Which doctor?')).toHaveLength(2); /* once, where it was asked */
+    expect(screen.getByRole('dialog').textContent).toContain('Reply needed');
+    expect(screen.getByRole('textbox', { name: 'Write a message' }).getAttribute('placeholder')).toBe('Reply to Sri…');
   });
 
   /* 16 Dec 2026 (user: "I don't need mine, that should lead to team only, but a BE can open the surveys from there too") */

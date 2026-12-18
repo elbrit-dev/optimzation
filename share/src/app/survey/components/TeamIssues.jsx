@@ -15,7 +15,7 @@
  *     │ ┌──────────────────────────┐ │                     already. A BE: the issues
  *     │ │ Karthik Raja  BE  2 open ⌃│ │
  *     │ │ (➤) Dr Latha N…  12 min › │ │                     a round mark in the colour of where it is, the doctor and when, where it is
- *     │ │     Sent · Duplicate found│ │                     and why; a tap: its swipe card (TeamIssuePeek)
+ *     │ │     Sent · Duplicate found│ │                     and why; a tap: its chat, the same screen as in the surveys
  *     │ └──────────────────────────┘ │
  *     └──────────────────────────────┘
  *
@@ -25,11 +25,10 @@
 
 import { useState } from "react";
 import { Icon } from "@/design-system";
-import { IssuePeek } from "./TeamIssuePeek";
 import { HEAD, TITLE } from "./TeamStat";
 import { Drop, Two } from "./TeamTree";
 import { BY_ID } from "../data/teamModel";
-import { IssueRows, TONES, isDone, standing, useIssueTabs, waitWord } from "./Tickets";
+import { IssueRows, IssueSheet, TONES, isDone, standing, useIssueTabs, waitWord } from "./Tickets";
 
 /* where they are, as the small figures of a card: the mark and the word of the rows, in its colour */
 const WHERE = {
@@ -47,12 +46,11 @@ const WHERE = {
 const whereOf = (t) => (!isDone(t) && standing(t) === "check" && !t.seen_at ? "sent" : standing(t));
 const figsOf = (which, l, rep) => WHERE[which].map((v) => ({ ...v, label: v.label || waitWord(rep), n: l.filter((t) => whereOf(t) === v.id).length })).filter((v) => v.n || v.id !== "ans");
 
-/* items: this survey's, of the people in the place (null: not read yet) · page: what the rows stand in (a card grows out of its row) ·
-   look: the page's font, for the card · onRead: one was opened · onPhoto: to the survey, for a new photo */
-export function Issues({ d, api, items, page, look, onRead, onPhoto = null }) {
+/* items: this survey's, of the people in the place (null: not read yet) · onRead: one was opened · onPhoto: to the survey, for a new photo */
+export function Issues({ d, api, items, onRead, onPhoto = null }) {
   const rep = d.x.self;
   const [turned, setTurned] = useState({});
-  const [view, setView] = useState(null); /* { at, among }: the issue whose card is open, and the ones a swipe away */
+  const [view, setView] = useState(null); /* the issue whose chat is open */
   const { which, shown, chips } = useIssueTabs(items, rep);
   if (!items) return null;
   if (!items.length)
@@ -65,14 +63,14 @@ export function Issues({ d, api, items, page, look, onRead, onPhoto = null }) {
   const isOpen = (id, auto) => turned[id] ?? auto;
   const toggle = (id, auto) => setTurned({ ...turned, [id]: !isOpen(id, auto) });
   const card = (
-    <IssuePeek
+    <IssueSheet
       api={api}
-      list={view ? view.among.map((n) => items.find((t) => t.name === n)).filter(Boolean) : []}
-      at={view?.at || null}
-      root={page}
-      look={look}
-      onAt={(name) => setView(name ? { ...view, at: name } : null)}
-      onRead={onRead}
+      name={view}
+      seed={items.find((t) => t.name === view) || null}
+      onClose={() => {
+        setView(null);
+        onRead?.();
+      }}
       onPhoto={onPhoto ? () => { setView(null); onPhoto(); } : null}
     />
   );
@@ -90,10 +88,9 @@ export function Issues({ d, api, items, page, look, onRead, onPhoto = null }) {
       </Drop>
     );
   };
-  /* among: the ones a swipe away, the others of the same ABM */
-  const person = (id, l, deep, among) => {
+  const person = (id, l, deep) => {
     const m = BY_ID.get(id);
-    return holder({ id, name: m.name, tier: m.tier }, l, deep, true, true, () => <IssueRows l={l} rep={rep} onPick={(t) => setView({ at: t.name, among: among.map((v) => v.name) })} />);
+    return holder({ id, name: m.name, tier: m.tier }, l, deep, true, true, () => <IssueRows l={l} rep={rep} onPick={(t) => setView(t.name)} />);
   };
   const level = (g, deep) => {
     const kids = g.kids.filter((k) => ofReps(k.reps).length).sort(most);
@@ -101,7 +98,7 @@ export function Issues({ d, api, items, page, look, onRead, onPhoto = null }) {
     return (
       <>
         {kids.length ? <Two from={deep ? Infinity : 760}>{kids.map((k) => holder(k, ofReps(k.reps), deep, kids.length === 1, false, () => level(k, deep + 1)))}</Two> : null}
-        {people.length ? <Two from={600}>{people.map((id) => person(id, mine.get(id), deep, ofReps(g.loose)))}</Two> : null}
+        {people.length ? <Two from={600}>{people.map((id) => person(id, mine.get(id), deep))}</Two> : null}
       </>
     );
   };
@@ -111,7 +108,7 @@ export function Issues({ d, api, items, page, look, onRead, onPhoto = null }) {
         <h3 className={TITLE}>Issues</h3>
         {chips}
       </header>
-      {d.rep ? person(d.rep, shown, 0, shown) : level(d.tree, 0)}
+      {d.rep ? person(d.rep, shown, 0) : level(d.tree, 0)}
       {card}
     </section>
   );
