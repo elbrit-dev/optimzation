@@ -127,6 +127,9 @@ export function rxFlags(it) {
 /* 14 Dec 2026 · the AI thinks it may be made by AI: a warning only — it can be sent, and goes marked for the approver */
 export const rxAiMade = (it) =>
   Boolean(it?.read && !it.read.flags_cleared && it?.claim?.status !== 'allowed' && (Array.isArray(it.read.flags) ? it.read.flags : []).some((f) => f && f.code === 'ai_generated'));
+/* 16 Dec 2026 (user: "rejected, but it isn't taken out") · Survey Center said no: the photo leaves the phone, as an allowed one
+   does. "Not on it" stays: the rep can still send that one, marked not found */
+export const rxRefused = (it) => Boolean(it?.claim?.status === 'rejected' && it.claim.type !== 'notfound' && !it.sending && !it.ok);
 export function rxStop(it) {
   if (!it || it.step !== 'done') return null;
   /* 13 Dec 2026 · Survey Center saying "not on it" doesn't stop it: the rep can still send it anyway (marked not found) */
