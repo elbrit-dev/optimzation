@@ -203,7 +203,8 @@ export function SurveyUpdates({ api, className, variant = 'card', pad = '16px', 
     const its = (tk?.items || []).filter((t) => liveIds.has(t.campaign));
     return state.team ? issueBubble(teamSide(its, state.reps), { team: true, own: state.own }) : issueBubble(mineOnly(its));
   })();
-  const go = () => Router.push(state.team ? '/survey/team' : '/survey/mine');
+  /* 18 Dec 2026 (as on app-uat since 16 Dec; user: "we changed it to have the team view itself for reps"): one page for everyone, a rep's own surveys are tabs there */
+  const go = () => Router.push('/survey/team');
   /* 14 Dec 2026 (user: "a widget, beside Settle"): the home page's widget row -- the same eyebrow and card as Settle
      (12px caps over a white card, 520px wide on a big screen), the numbers in one line and a thin bar */
   if (variant === 'widget') {
