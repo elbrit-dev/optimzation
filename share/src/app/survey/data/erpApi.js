@@ -346,6 +346,12 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
       needWrites();
       return call('POST', 'survey_team', { body: { action: 'removed', jobs: JSON.stringify(jobs || []) } });
     },
+    /* 15 Dec 2026 · which team (department) each of these people is in, as Primary groups them: { employee: department }.
+       As the signed-in person, read only; whoever the ERP does not let them see is left out */
+    teamDepartments: async (ids) => {
+      const rows = await call('POST', 'frappe.client.get_list', { body: { doctype: 'Employee', fields: ['name', 'department'], filters: { name: ['in', ids] }, limit_page_length: 0 } });
+      return Object.fromEntries((Array.isArray(rows) ? rows : []).map((r) => [r.name, r.department || '']));
+    },
     rxMatch: ({ campaign, name = '', q = '', response = '' }) => call('GET', 'survey_rx', { query: { action: 'match', campaign, name: String(name || '').trim(), q: String(q || '').trim(), ...(response ? { response } : {}) } }),
     async rxSend({ campaign, doctor, how = 'ai', read = '', files = [] }) {
       needWrites();
@@ -357,15 +363,16 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
        tickets({ action: 'list' | 'get', campaign, ticket, scope }) → { me, items, counts } | the ticket with its messages and `can`
        ticketDo({ action: 'create' | 'reply' | 'status' | 'update', ... }) → the ticket
        ticketFile(ticket, url) → a Blob of a photo the ticket shows (its own, or the one it repeats), or null */
-    tickets: (query = {}) => call('GET', 'survey_tickets', { query: { action: 'list', ...query } }),
+    /* app: 1 — asked from here: an issue about yourself is yours as its rep, also when you are of Survey Center (17 Dec 2026) */
+    tickets: (query = {}) => call('GET', 'survey_tickets', { query: { action: 'list', app: 1, ...query } }),
     /* 12 Dec 2026 · my recent photos for the report form, with what the AI flagged on them → { items, flagged } */
     ticketPhotos: (campaign = '') => call('GET', 'survey_tickets', { query: { action: 'photos', campaign } }),
     async ticketDo(body) {
       needWrites();
-      return call('POST', 'survey_tickets', { body });
+      return call('POST', 'survey_tickets', { body: { app: 1, ...body } });
     },
     /* 13 Dec 2026 · opening an issue marks it read on the ERP: that write only sticks on a POST (a GET's are rolled back) */
-    ticketGet: (ticket) => call('POST', 'survey_tickets', { body: { action: 'get', ticket } }),
+    ticketGet: (ticket) => call('POST', 'survey_tickets', { body: { action: 'get', app: 1, ticket } }),
     async ticketFile(ticket, url) {
       needAuth();
       const base = await origin();
