@@ -11,7 +11,9 @@
 #
 # Who: RBM and above only (seat prefix or HR designation, the higher wins,
 # as components/DoctorDetail/lib/grade.js). GM / CEO get the whole Sales
-# tree (seat "GM"). Everyone else: { allowed: false }.
+# tree (seat "GM"), and so do IT users, always (the user, 19 Dec 2026: IT
+# counts as admin; nobody else does -- not MIS, Marketing or System Manager).
+# Everyone else: { allowed: false }.
 #
 # The team = the caller's seat and every seat under it in the Role Profile
 # tree (parent_role_profile), vacant seats included. A doctor counts ONCE per
@@ -33,6 +35,7 @@ TITLE_RANK = [["chief executive", 9], ["managing director", 9], ["general manage
               ["deputy gm", 8], ["zonal sales manager", 5], ["sales manager", 5],
               ["senior regional", 4], ["deputy rbm", 4], ["regional business manager", 3]]
 MIN_RANK = 3
+ADMIN_DEPARTMENTS = ["IT - ELPL"]
 
 def seat_prefix(seat):
     head = str(seat or "").split("-")[0]
@@ -53,13 +56,15 @@ def rank_of(seat, designation):
     return r
 
 me = frappe.db.sql("""
-    select name, employee_name, ifnull(custom_role_profile, ''), ifnull(designation, '')
+    select name, employee_name, ifnull(custom_role_profile, ''), ifnull(designation, ''), ifnull(department, '')
     from `tabEmployee` where user_id = %s and status = 'Active'
     order by modified desc limit 1
 """, (frappe.session.user,))
 
 my_seat = me[0][2] if me else ""
 my_rank = rank_of(my_seat, me[0][3]) if me else 0
+if me and me[0][4] in ADMIN_DEPARTMENTS:
+    my_rank = 9
 root = "GM" if my_rank >= 8 else my_seat
 
 if my_rank < MIN_RANK or not root:
@@ -245,7 +250,7 @@ else:
                 seats.append([s, up.get(s, ""), rp[2], rp[3], people.get(s, [])] + agg[s] + own[s] + [wkm[s], wkc[s], last[s], tdn[s], tdo[s]])
             frappe.response["message"] = {
                 "allowed": True, "at": frappe.utils.now(), "today": today, "root": root, "cards": 1 if has_cards else 0,
-                "me": {"emp": me[0][0], "name": me[0][1], "seat": my_seat},
+                "me": {"emp": me[0][0] if me else "", "name": me[0][1] if me else frappe.session.user, "seat": my_seat},
                 "cols": ["seat", "parent", "hq", "dept", "people", "doctors", "clinic", "card", "both",
                          "own_doctors", "own_clinic", "own_card", "own_both", "wk_map", "wk_card", "last",
                          "done_today", "own_done_today"],
