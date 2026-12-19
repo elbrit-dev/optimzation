@@ -488,6 +488,11 @@ export default function ClaimReport({
   };
 
   const over = L.over, has = L.added > 0 || L.balance > 0;
+  // the Paid / Verified figures are the month picked, not every month so far
+  // (19 Dec 2026: a rep with nothing in Nov saw October's figures there);
+  // In hand stays the real balance today
+  const monthPaid = inMonth.reduce((s, e) => s + (e.kind === "topup" || e.kind === "payout" ? e.amount : e.kind === "bill" && e.state === "Verified" ? e.paid || 0 : 0), 0);
+  const monthSpent = bills.reduce((s, e) => s + (e.state === "Verified" ? e.amount : 0), 0);
   const say1 = over
     ? <>Owed to you.</>
     : has
@@ -537,8 +542,8 @@ export default function ClaimReport({
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "#344054" }}>{say1}</p>
             {/* What is still being checked shows as the tag above, not as a step here. */}
             <Rail label="Your settlement" gap={4} role="group">
-              <Step k="Paid to you" v={`+ ${inr(L.added)}`} color="#067647" />{arrow("a1")}
-              <Step k="Verified bills" v={`− ${inr(L.spent)}`} />{arrow("a2")}
+              <Step k="Paid to you" v={`+ ${inr(monthPaid)}`} color="#067647" />{arrow("a1")}
+              <Step k="Verified bills" v={`− ${inr(monthSpent)}`} />{arrow("a2")}
               <Step k={over ? "Owed to you" : "In hand"} v={inr(over || L.balance)} color={over ? "#b42318" : undefined} />
               {L.requested > 0 && <Step k="Requested" v={`+ ${inr(L.requested)}`} color="#b54708" soft="#fffaeb" dashed small="waiting for approval" />}
             </Rail>
