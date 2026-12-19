@@ -31,9 +31,9 @@ const tokenHeader = (t) => (/^(token|bearer)\s/i.test(String(t || "")) ? t : `to
 
 /**
  * action: "get" | "save" (answers and notes only) | "decide" (also `result`:
- * "Selected" | "On Hold" | "Rejected"). Replies { allowed, applicant, role,
+ * "Selected" | "On Hold" | "Rejected"; Selected also ctc_from, ctc_to and joining_date). Replies { allowed, applicant, role,
  * answers: [{ q, rating, ok, comment }], notes, result, applicant_status, locked,
- * rating_max }. `rating` is 1 to rating_max, 0 for none; `ok` is the tick / wrong
+ * rating_max, selection_details, selection: { ctc_from, ctc_to, joining_date } }. `rating` is 1 to rating_max, 0 for none; `ok` is the tick / wrong
  * answer from before ratings (17 Dec 2026). No rating_max: this ERP's script
  * doesn't save ratings yet.
  */
