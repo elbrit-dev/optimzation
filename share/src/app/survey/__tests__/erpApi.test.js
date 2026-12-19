@@ -40,6 +40,13 @@ describe('the ERP survey source (SURVEYS_CONTEXT.md §4, §5)', () => {
     await expect(api(f).submitResponse('SR-1', {})).rejects.toThrow('This survey is closed.');
   });
 
+  it('no connection: plain words, marked offline (no developer text)', async () => {
+    const f = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const e = await api(f).rxSend({ campaign: 'S1', doctor: 'D1', files: [] }).catch((x) => x);
+    expect(e.message).toBe('No internet right now. Check your connection and try again.');
+    expect(e.offline).toBe(true);
+  });
+
   it('explains a CSRF refusal instead of failing silently', async () => {
     const f = fakeFetch(() => ({ exc_type: 'CSRFTokenError', exception: 'frappe.exceptions.CSRFTokenError' }), 400);
     await expect(api(f).getMyList()).rejects.toThrow(CSRF_MESSAGE);

@@ -15,6 +15,9 @@ import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
 import { RxFound, RxQty as RxQtyRead, RxTable, rxTotalRow } from './RxTable';
 import { rxDayRow, rxDayWords } from './RxDay';
 
+/* 19 Dec 2026 · Send with no connection (or too slow): what to do, in plain words — the photos stay on the phone */
+const sendText = (e) => (e?.offline ? 'No internet right now. Your photos are safe on this phone. Tap Send again.' : e?.message || 'could not send');
+
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
  *   ‹ CALBRIT 60K prescriptions                pinned: the survey's words and the progress stay in view on every screen
@@ -1784,7 +1787,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       return true;
     } catch (e) {
       its.forEach((x) => patch(x.id, { sending: 0 }));
-      setError(`${d.label}: ${e?.message || 'could not send'}`);
+      setError(`${d.label}: ${sendText(e)}`);
       return false;
     }
   };
@@ -1843,7 +1846,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       return true;
     } catch (e) {
       patch(it.id, { sending: 0 });
-      setError(`${it.doctor.label}: ${e?.message || 'could not send'}`);
+      setError(`${it.doctor.label}: ${sendText(e)}`);
       return false;
     }
   };
@@ -1858,7 +1861,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         await sendGroup(g.doctor, g.label, g.items);
         n += g.items.length;
       } catch (e) {
-        errs.push(`${g.label}: ${e?.message || 'could not send'}`);
+        errs.push(`${g.label}: ${sendText(e)}`);
       }
     }
     setSending(false);

@@ -34,8 +34,10 @@ const SLOW_MESSAGE = 'The connection is too slow right now. Try again.';
 const UPLOAD_QUIET_MS = 8000;
 const UPLOAD_GIVE_UP_MS = 45000;
 const UPLOAD_SECOND_MAX = 25 * 1024 * 1024; /* what our server takes */
-const OFFLINE_MESSAGE =
-  'Could not reach the ERP. Check your connection; if you are online, the ERP may not be allowing this app (CORS — see SURVEYS_CONTEXT.md §5.3).';
+const OFFLINE_MESSAGE = 'No internet right now. Check your connection and try again.';
+/* 19 Dec 2026 (a BE's Send said "Could not reach the ERP … CORS — see SURVEYS_CONTEXT.md") · no connection, or too slow:
+   in plain words, and marked `offline` so a screen can say what to do next in its own words */
+const offline = (msg = OFFLINE_MESSAGE) => Object.assign(new Error(msg), { offline: true });
 const PROD_BLOCKED = 'Sending to the production ERP is switched off here — test on UAT.';
 
 /* The person-facing sentence for a refused or failed call. */
@@ -91,7 +93,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
-      throw new Error(OFFLINE_MESSAGE);
+      throw offline();
     }
     const json = await res.json().catch(() => null);
     if (!res.ok || json?.exc_type || json?.exception) throw new Error(surveyErrorMessage(json, res.status));
@@ -141,7 +143,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
         };
         const limit = () => {
           clearTimeout(last);
-          last = setTimeout(() => end(reject, new Error(SLOW_MESSAGE)), UPLOAD_GIVE_UP_MS);
+          last = setTimeout(() => end(reject, offline(SLOW_MESSAGE)), UPLOAD_GIVE_UP_MS);
         };
         const arrived = (m) => {
           if (over) return;
@@ -173,7 +175,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
               if (res.ok && json?.file_url) arrived(json);
               else lost(new Error(json?.error || `The file could not be sent (HTTP ${res.status}).`));
             })
-            .catch(() => lost(new Error(OFFLINE_MESSAGE)));
+            .catch(() => lost(offline()));
         };
         const moving = () => {
           if (over) return;
@@ -193,7 +195,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
           moving();
           if (e.lengthComputable) onProgress?.(e.loaded / e.total);
         };
-        xhr.onerror = () => lost(new Error(OFFLINE_MESSAGE));
+        xhr.onerror = () => lost(offline());
         xhr.onload = () => {
           let json = null;
           try {
@@ -485,7 +487,7 @@ export function createErpApi({ endpointUrl, gqlEnvironment = 'ERP', gqlToken, al
         res = await doFetch(href.toString(), { headers: { Authorization: auth } });
       } catch {
         win?.close();
-        throw new Error(OFFLINE_MESSAGE);
+        throw offline();
       }
       if (!res.ok) {
         win?.close();
