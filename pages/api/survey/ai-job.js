@@ -5,6 +5,8 @@
 //   POST multipart  action=start, response, question, file_url, file_name, text?, page*
 //                   x-erp-endpoint / x-erp-token (the rep)   -> { job } | { skipped }
 //        the file was just uploaded by the rep as a temporary copy; a PDF comes with its text (or its page pictures)
+//   POST multipart  action=upload, file  (the rep)             -> { file_url, file_name, file_size, file_doc }
+//        a second way for a photo whose upload to the ERP hangs on the phone: kept in the ERP as the rep, as upload_file does
 //   POST json       { action: "run", job }  (the rep)          -> { done | busy | retry | failed }
 //        the phone keeps this call open while the form is open — that is what keeps the check going
 //   POST form/json  { action: "pending", erp }                 -> { ran, … }
@@ -17,7 +19,7 @@
 
 import { allowedErpHosts } from "../../../lib/erpServer";
 import { fileReaderOn } from "../../../lib/fileReader";
-import { dupsOf, fillPrints, getJob, runJob, runPending, serviceFor, startJob, statusOf, tokenHeader } from "../../../lib/surveyAiJob";
+import { dupsOf, fillPrints, getJob, runJob, runPending, serviceFor, startJob, statusOf, tokenHeader, uploadAs } from "../../../lib/surveyAiJob";
 
 export const config = { api: { bodyParser: false }, maxDuration: 300 };
 const MAX = 40 * 1024 * 1024;
@@ -44,7 +46,7 @@ function originOf(v) {
 }
 
 async function whoIs(origin, userErp) {
-  const r = await fetch(`${origin}/api/method/frappe.auth.get_logged_user`, { headers: { Authorization: tokenHeader(userErp), Accept: "application/json" }, redirect: "manual" });
+  const r = await fetch(`${origin}/api/method/frappe.auth.get_logged_user`, { headers: { Authorization: tokenHeader(userErp), Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(20000) });
   const user = (await r.json().catch(() => ({}))).message;
   if (!r.ok || !user || user === "Guest") throw Object.assign(new Error("Sign in again."), { status: 401 });
   return user;
@@ -96,6 +98,12 @@ export default async function handler(req, res) {
     const origin = originOf(req.headers["x-erp-endpoint"]);
     const userErp = String(req.headers["x-erp-token"] || "").trim();
     if (!origin || !userErp) return res.status(400).json({ error: "Sign in again." });
+    if (action === "upload" && form) {
+      const file = form.get("file");
+      if (!file || typeof file.arrayBuffer !== "function" || !file.size) return res.status(400).json({ error: "No file." });
+      await whoIs(origin, userErp);
+      return res.status(200).json(await uploadAs(origin, tokenHeader(userErp), file));
+    }
     if (!fileReaderOn()) return res.status(200).json({ skipped: "reader off" });
     const user = await whoIs(origin, userErp);
     const svc = await serviceFor(origin);
@@ -108,7 +116,7 @@ export default async function handler(req, res) {
       if (!response || !question || !/^\/private\/files\//.test(fileUrl)) return res.status(400).json({ error: "Missing response, question or file." });
       const text = typeof form.get("text") === "string" ? form.get("text") : "";
       const pages = form.getAll("page").filter((p) => p && typeof p.arrayBuffer === "function");
-      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), fileDoc: String(form.get("file_doc") || ""), user, text, pages, userAuth: tokenHeader(userErp) }));
+      return res.status(200).json(await startJob(origin, svc.auth, { response, question, fileUrl, fileName: String(form.get("file_name") || ""), fileDoc: String(form.get("file_doc") || ""), again: form.get("again") === "1", user, text, pages, userAuth: tokenHeader(userErp) }));
     }
     if (action === "run") {
       const job = await getJob(origin, svc.auth, String(body.job || "")).catch(() => null);

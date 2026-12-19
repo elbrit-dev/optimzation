@@ -15,6 +15,9 @@ import { ZoomPane } from '@/app/approval-layout/components/swipe/ZoomPane';
 import { RxFound, RxQty as RxQtyRead, RxTable, rxTotalRow } from './RxTable';
 import { rxDayRow, rxDayWords } from './RxDay';
 
+/* 19 Dec 2026 · Send with no connection (or too slow): what to do, in plain words — the photos stay on the phone */
+const sendText = (e) => (e?.offline ? 'No internet right now. Your photos are safe on this phone. Tap Send again.' : e?.message || 'could not send');
+
 /* 3 Dec 2026 · A PRESCRIPTIONS SURVEY ON THE PHONE — the canvas "Prescriptions survey — CALBRIT 60K" (Rep 1 to 6).
  *
  *   ‹ CALBRIT 60K prescriptions                pinned: the survey's words and the progress stay in view on every screen
@@ -1142,9 +1145,10 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         }
         let up;
         try {
-          up = await api.uploadFile(file);
+          up = await api.uploadFile(file, undefined, { onSlow: () => patch(it.id, { slow: 1 }) });
         } catch (e) {
           patch(it.id, {
+            slow: 0,
             step: 'error',
             err: e?.message || 'The photo could not be sent. Check your connection.',
           });
@@ -1169,6 +1173,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
             temp: up.file_url,
             doc: up.file_doc || '',
             job: st.job,
+            slow: 0,
             step: 'reading',
             since: Date.now(),
           });
@@ -1745,7 +1750,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       return true;
     } catch (e) {
       its.forEach((x) => patch(x.id, { sending: 0 }));
-      setError(`${d.label}: ${e?.message || 'could not send'}`);
+      setError(`${d.label}: ${sendText(e)}`);
       return false;
     }
   };
@@ -1804,7 +1809,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
       return true;
     } catch (e) {
       patch(it.id, { sending: 0 });
-      setError(`${it.doctor.label}: ${e?.message || 'could not send'}`);
+      setError(`${it.doctor.label}: ${sendText(e)}`);
       return false;
     }
   };
@@ -1819,7 +1824,7 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         await sendGroup(g.doctor, g.label, g.items);
         n += g.items.length;
       } catch (e) {
-        errs.push(`${g.label}: ${e?.message || 'could not send'}`);
+        errs.push(`${g.label}: ${sendText(e)}`);
       }
     }
     setSending(false);
@@ -2523,7 +2528,11 @@ export function RxScreen({ survey, api, today, user, onBack, onChanged, notice: 
         : it.claim?.status === 'rejected'
           ? ['text-danger-text', 'times-circle', `Survey Center: ${it.claim.words || 'not allowed'}`]
           : st === 'reading'
-        ? ['text-brand-text', 'info-circle', 'Reading…']
+        ? it.step === 'upload'
+          ? it.slow
+            ? ['text-pending-text', 'info-circle', 'Slow connection, trying another way']
+            : ['text-ds-secondary', 'clock', 'The AI reads it next']
+          : ['text-brand-text', 'info-circle', 'Reading…']
         : st === 'error'
           ? ['text-danger-text', 'times-circle', 'Didn’t upload']
           : st === 'dup'
