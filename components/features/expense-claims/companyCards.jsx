@@ -197,7 +197,7 @@ const P = {
   scan: "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 12h8",
 };
 
-const pillBtn = { height: 30, padding: "0 10px", borderRadius: 99, border: 0, background: "#EEF4FF", color: "#1D4ED8", display: "flex", alignItems: "center", gap: 5, font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" };
+const pillBtn = { flex: "none", height: 36, padding: "0 14px", borderRadius: 10, border: "1.5px solid #2563EB", background: "#fff", color: "#1D4ED8", display: "flex", alignItems: "center", gap: 6, font: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", boxShadow: "0 1px 2px rgba(16,24,40,.08)" };
 const tile = { minWidth: 0, padding: "8px 10px", borderRadius: 10, background: "#F1F5F9", display: "flex", flexDirection: "column", gap: 2 };
 const tileK = { fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", color: "#64748B" };
 const tileV = { fontSize: 15, fontWeight: 800, whiteSpace: "nowrap", ...tabNum };
