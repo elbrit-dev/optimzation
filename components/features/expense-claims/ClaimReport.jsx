@@ -9,6 +9,7 @@ import { ChainFlow, MyRequests, StepLine, serviceHeld, typeLine, waitingOn } fro
 import { ClaimPeek } from "./claimPeek";
 import { CSS, FONT_HREF, FilePreview, Highlights, IC, Icon, Note, Rail, Spinner, billFile, btn, card, ell, tabNum } from "./ui";
 import { BillSheet, CashSheet } from "./sheets";
+import { CardBillSheet, CardBillViewer, CardFace, CardHead, CardHistory, CardPanel, CashFace, HEAD_ICON, HeadButton, SHOW_COMPANY_CARDS, SlideDots, SlideHead, SlideTrack, Tiles, bigBtn, useCompanyCards } from "./companyCards";
 import { BILL_STATE, MON, WD, billState, dateOf, inr, ledger, monthKey, monthLabel, salaryWord, shortDate, weeksOf } from "./model";
 
 /* Expense claims -- the claims prototype's Settlements screen, in the app's
@@ -52,22 +53,6 @@ export function go(to) {
   const hard = () => { if (typeof window !== "undefined") window.location.assign(to); };
   try { Router.push(to)?.catch?.(hard); } catch { hard(); }
 }
-
-const kicker = { display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, letterSpacing: ".08em", textTransform: "uppercase", color: "#5b6576" };
-const ADV = "#7c3aed";
-const link = { display: "flex", alignItems: "center", gap: 5, height: 36, padding: "0 8px", borderRadius: 8, border: 0, background: "transparent", color: "#2563eb", fontSize: 13.5, fontWeight: 600, cursor: "pointer" };
-
-/* One step of the money flow: Paid to you > Verified bills > In hand. */
-function Step({ k, v, color, soft, dashed, small }) {
-  return (
-    <span style={{ flex: "1 0 auto", minWidth: 86, display: "flex", flexDirection: "column", gap: 2, padding: "10px 11px 9px", borderRadius: 14, background: soft || "#f4f5f7", boxShadow: dashed ? "inset 0 0 0 1.5px #fedf89" : "none" }}>
-      <span style={{ fontSize: 11, fontWeight: 700, color: dashed ? "#b54708" : "#667085" }}>{k}</span>
-      <b style={{ fontSize: 15, fontWeight: 700, color: color || "#0b1220", whiteSpace: "nowrap", ...tabNum }}>{v}</b>
-      {small && <span style={{ fontSize: 10, fontWeight: 700, color: "#b54708" }}>{small}</span>}
-    </span>
-  );
-}
-const arrow = (k) => <span key={k} aria-hidden style={{ alignSelf: "center", color: "#c0c5cf", display: "flex", flex: "none" }}><Icon d={IC.next} size={14} /></span>;
 
 /* One line of the ledger: a bill (−), cash paid (+), cash asked for, or a pay-back. */
 function Entry({ e, held, req, onOpen, peek }) {
@@ -370,6 +355,18 @@ export default function ClaimReport({
   // the bill open as a peek card (10 Dec 2026): "b:<line id>"
   const [peek, setPeek] = useState(null);
   const [sheet, setSheet] = useState(null); // "bill" | "cash"
+  // company cards (Dec 2026 design): slide 0 is the cash card, then one per card
+  const [slide, setSlide] = useState(0);
+  // the card bill upload popup: { forBill } (a payment's Add bill) or {} (the card)
+  const [cardUpload, setCardUpload] = useState(null);
+  const uploadCard = (forBill) => setCardUpload({ forBill: forBill || "" });
+  // a card payment's bill, opened (View bill)
+  const [cardBillView, setCardBillView] = useState(null);
+  // the cards this person may use (Company Cards' Card Users) and their payments this month
+  const cc = useCompanyCards(conn, month);
+  const curCard = SHOW_COMPANY_CARDS && slide > 0 ? cc.cards[slide - 1] || null : null;
+  // a card no longer listed (a month with fewer, or access removed): back to cash
+  useEffect(() => { if (slide > cc.cards.length) setSlide(0); }, [slide, cc.cards.length]);
   const [toast, setToast] = useState(null);
   const tt = useRef(null);
   const say = (m, tone = "ok") => { setToast({ m, tone }); clearTimeout(tt.current); tt.current = setTimeout(() => setToast(null), 3200); };
@@ -464,13 +461,6 @@ export default function ClaimReport({
   };
 
   const over = L.over, has = L.added > 0 || L.balance > 0;
-  const say1 = over
-    ? <>Owed to you.</>
-    : has
-      ? <>Left from Accounts’ cash.</>
-      : canCash
-        ? <>Scan bills as you spend.</>
-        : <>Scan bills as you spend.</>;
 
   return (
     <div ref={rootRef} className={"ec-root" + (className ? " " + className : "")} style={{ background: "#f4f5f7", width: "100%", minHeight: "100%" }}>
@@ -501,32 +491,30 @@ export default function ClaimReport({
         {data.status === "ready" && <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(0,420px) minmax(0,1fr)", gap: 20, alignItems: "start" } : { display: "contents" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, ...(wide ? { position: "sticky", top: 16 } : null) }}>
           <section style={{ ...card, padding: isDesk ? "20px 22px" : "16px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span style={kicker}><span style={{ width: 6, height: 6, borderRadius: "50%", background: ADV }} />{over ? "Owed to you" : "Cash in hand"}</span>
-              {data.refreshing ? <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#8a93a3" }}><Spinner size={12} />Updating</span>
-                : L.checking > 0 && <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 99, background: "#fffaeb", color: "#b54708" }}>{inr(L.checking)} being checked</span>}
-            </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <span style={{ fontSize: isDesk ? 44 : 40, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1, color: over ? "#b42318" : "#0b1220", ...tabNum }}>{inr(over || L.balance)}</span>
-              <span style={{ fontSize: 14, color: "#5b6576" }}>{over ? "owed to you" : "in hand"}</span>
-              {/* 10 Dec 2026 (the user): beside the amount, not under the button; a real
-                  button (outlined, with a chevron), not a tag */}
-              {canCash && (
-                <button type="button" className="ec-adv" onClick={() => setSheet("cash")}
-                  style={{ marginLeft: "auto", alignSelf: "center", flex: "none", display: "inline-flex", alignItems: "center", gap: 6, height: 40, padding: "0 8px 0 12px", borderRadius: 12, border: "1.5px solid #2563eb", background: "#fff", color: "#1d4ed8", fontSize: 14, fontWeight: 700, boxShadow: "0 1px 2px rgba(16,24,40,.08)", cursor: "pointer", whiteSpace: "nowrap" }}>
-                  <Icon d={IC.wallet} size={16} />Request advance<Icon d={IC.next} size={16} />
-                </button>
+            {/* the "Card billing history" design (Dec 2026): heading, the faces
+                (swipe for the company cards), dots, then the figures and the button */}
+            {curCard ? <CardHead onUpload={uploadCard} /> : (
+              <SlideHead label={over ? "Owed to you" : "Cash in hand"}>
+                {data.refreshing && <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#8a93a3" }}><Spinner size={12} />Updating</span>}
+                {canCash && <HeadButton icon={HEAD_ICON.wallet} onClick={() => setSheet("cash")}>Request advance</HeadButton>}
+              </SlideHead>
+            )}
+            <SlideTrack slide={slide} onSlide={setSlide}>
+              <CashFace label={`${over ? "Owed to you" : "Cash in hand"} · ${monthLabel(month).split(" ")[0]}`} amount={inr(over || L.balance)}
+                word={over ? "owed to you" : "in hand"} color={over ? "#b42318" : undefined}
+                note={L.checking > 0 ? <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 9px", borderRadius: 99, background: "#fffaeb", color: "#b54708" }}>{inr(L.checking)} being checked</span> : null} />
+              {SHOW_COMPANY_CARDS ? cc.cards.map((c) => <CardFace key={c.id} c={c} say={say} />) : null}
+            </SlideTrack>
+            {SHOW_COMPANY_CARDS && cc.cards.length > 0 && <SlideDots slide={slide} onPick={setSlide} cards={cc.cards} />}
+            {curCard ? <CardPanel c={curCard} bills={cc.bills} onUpload={uploadCard} /> : <>
+              {L.requested > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "#FFFBEB", border: "1px solid #FDE68A", fontSize: 14, color: "#92400E" }}>
+                  <Icon d={IC.hist} size={16} /><span style={{ minWidth: 0 }}>{inr(L.requested)} requested · waiting for approval</span>
+                </div>
               )}
-            </div>
-            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "#344054" }}>{say1}</p>
-            {/* What is still being checked shows as the tag above, not as a step here. */}
-            <Rail label="Your settlement" gap={4} role="group">
-              <Step k="Paid to you" v={`+ ${inr(L.added)}`} color="#067647" />{arrow("a1")}
-              <Step k="Verified bills" v={`− ${inr(L.spent)}`} />{arrow("a2")}
-              <Step k={over ? "Owed to you" : "In hand"} v={inr(over || L.balance)} color={over ? "#b42318" : undefined} />
-              {L.requested > 0 && <Step k="Requested" v={`+ ${inr(L.requested)}`} color="#b54708" soft="#fffaeb" dashed small="waiting for approval" />}
-            </Rail>
-            <button type="button" className="ec-cta" onClick={() => setSheet("bill")} style={{ ...btn.primary, height: 52, borderRadius: 14, fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 2 }}><Icon d={IC.camera} size={20} />Scan a bill</button>
+              <Tiles items={[["PAID", `+ ${inr(L.added)}`, "#15803D"], ["VERIFIED", `– ${inr(L.spent)}`], [over ? "OWED" : "IN HAND", inr(over || L.balance), over ? "#b42318" : undefined]]} />
+              <button type="button" className="ec-cta" onClick={() => setSheet("bill")} style={bigBtn}><Icon d={IC.camera} size={20} />Scan a bill</button>
+            </>}
           </section>
 
           {/* the Highlights right after the hero (24 Nov 2026, the user) -- the
@@ -571,7 +559,7 @@ export default function ClaimReport({
           <MyRequests conn={conn} requests={settle.requests.filter((r) => r.kind === "cash")} onChanged={(m) => { data.reload(); setSettleTick((t) => t + 1); say(m); }} />
           </div>
 
-          <section style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+          {curCard ? <CardHistory c={curCard} bills={cc.bills} month={month} loading={cc.loading} onUpload={uploadCard} onView={setCardBillView} /> : <section style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
             <span style={{ fontSize: 15, fontWeight: 700, color: "#5b6576" }}>Bills &amp; cash</span>
             <div style={{ ...card, padding: "4px 14px 10px" }}>
               {weeks.map((wk) => (
@@ -593,11 +581,13 @@ export default function ClaimReport({
               )}
             </div>
             <button type="button" className="ec-link" onClick={openHistory} style={{ alignSelf: "flex-start", height: 32, padding: "0 8px", borderRadius: 8, border: 0, background: "transparent", color: "#1d4ed8", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>All past claims →</button>
-          </section>
+          </section>}
         </div>}
       </main>
 
       {conn && <MyBillsPeek conn={conn} frameRef={rootRef} list={peekList} open={peek} busy={!!acting} onOpen={setPeek} onAct={act} onTakeBack={takeBack} />}
+      {curCard && cardUpload && <CardBillSheet key={cardUpload.forBill || curCard.id} conn={conn} c={curCard} bills={cc.bills} forBill={cardUpload.forBill} onClose={() => setCardUpload(null)} onSaved={cc.reload} say={say} />}
+      {cardBillView && conn && <CardBillViewer conn={conn} bill={cardBillView} onClose={() => setCardBillView(null)} />}
       {sheet === "bill" && conn && me && <BillSheet conn={conn} me={me} claims={claims} advances={advances} cashAdvances={cashAdv} today={today} desk={isDesk} onClose={() => setSheet(null)} onSaved={saved} onChecked={data.reload} onHelp={() => setHelpTick((t) => t + 1)} />}
       {helpOpen && conn && <HelpRequestsSheet key={helpFocus || "list"} conn={conn} list={help} desk={isDesk} focus={helpFocus} onClose={() => setHelpOpen(false)} onChanged={loadHelp} />}
       {askOpen && conn && <AskHelpSheet conn={conn} me={me} desk={isDesk} onClose={() => setAskOpen(false)}
