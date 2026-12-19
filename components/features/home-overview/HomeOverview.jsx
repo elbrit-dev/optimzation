@@ -1079,7 +1079,7 @@ export default function HomeOverview({
   onOpenPrimary, onOpenSecondary, onOpenVisit, onOpenSupport,
   reviewPath = "/review-report", onOpenReview, showReview = true,
   showClaims = true, claimsPath = "/claims", onOpenClaims,
-  /* 14 Dec 2026 · more widgets in the Settle row (the Surveys widget): ({ pad, desk }) => node */
+  /* 14 Dec 2026 · more widgets in the Settle row (the Surveys widget): ({ pad, desk }) => node, or a list of nodes */
   widgets,
   isMineStockist = null,
 }) {
@@ -1215,7 +1215,8 @@ export default function HomeOverview({
                 onOpen={() => (onOpenClaims ? onOpenClaims() : nav(claimsPath))} />
             </div>
           )}
-          {widgets ? <div style={{ minWidth: 0 }}>{typeof widgets === "function" ? widgets({ pad: "0", desk: isDesk && cw >= 900 }) : widgets}</div> : null}
+          {/* 19 Dec 2026: `widgets` may give a list (Surveys, RxOrbit): a cell each, so they line up on the grid */}
+          {widgets ? [].concat(typeof widgets === "function" ? widgets({ pad: "0", desk: isDesk && cw >= 900 }) : widgets).filter(Boolean).map((w, i) => <div key={i} style={{ minWidth: 0 }}>{w}</div>) : null}
         </div>
       )}
 

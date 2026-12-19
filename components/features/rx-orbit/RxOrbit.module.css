@@ -1,0 +1,61 @@
+/* Doctor map & card: its own pieces inside the drill layout (19 Dec 2026). */
+
+/* "120 done · 300 left · +3 today" under a person's bar */
+.nums { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; line-height: 16px; color: #667085; }
+.nums b { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* the people table inside an opened card */
+.table { display: grid; font-size: 12px; container-type: inline-size; }
+.thead, .trow { display: grid; grid-template-columns: minmax(0, 1fr) 46px 52px 40px 14px; align-items: center; gap: 8px; padding: 0 12px; }
+.thead { min-height: 26px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: #98a2b3; border-bottom: 1px solid #f2f4f7; }
+.thead span:not(:first-child), .trow > span:not(:first-child) { text-align: right; }
+.trow { min-height: 52px; padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid #f2f4f7; background: none; border-left: 0; border-right: 0; border-top: 0; width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.trow:hover { background: #f9fafb; }
+.trow:last-child { border-bottom: 0; }
+.who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.who > span:first-child { display: flex; align-items: flex-start; gap: 5px; min-width: 0; }
+.who b { font-size: 13px; line-height: 16px; font-weight: 600; color: #101828; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.who i { flex: none; margin-top: 1px; font-style: normal; font-size: 9.5px; font-weight: 700; color: #344054; background: #f2f4f7; border-radius: 4px; padding: 0 4px; }
+@container (max-width: 440px) {
+  .thead, .trow { grid-template-columns: minmax(0, 1fr) 36px 42px 34px 8px; gap: 6px; padding: 0 8px; }
+  .trow { padding-top: 6px; padding-bottom: 6px; }
+}
+.num { font-weight: 700; font-variant-numeric: tabular-nums; color: #101828; }
+.muted { color: #98a2b3; font-weight: 500; }
+.go { color: #98a2b3; display: flex; justify-content: flex-end; }
+
+/* a BE's doctors still to do, by what is missing */
+.groups { display: grid; gap: 2px; padding: 4px 0; }
+.group h4 { margin: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #475467; }
+.group h4 em { width: 8px; height: 8px; border-radius: 2px; }
+.group h4 span { margin-left: auto; font-variant-numeric: tabular-nums; color: #101828; }
+.doc { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 12px; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.doc:hover { background: #f9fafb; }
+.doc b { font-size: 13px; font-weight: 600; color: #101828; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.doc small { font-size: 11px; color: #98a2b3; white-space: nowrap; }
+.all { display: block; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid #f2f4f7; background: none; text-align: center; font: inherit; font-size: 12.5px; font-weight: 600; color: #1d4ed8; cursor: pointer; }
+
+/* a doctor's two captures */
+.pills { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; background: #f2f4f7; color: #667085; }
+.pill[data-ok='1'] { background: #ecfdf3; color: #067647; }
+
+/* help */
+.helpH { display: flex; align-items: center; gap: 6px; }
+.helpH em { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.steps { margin: 2px 0 0; padding-left: 20px; list-style: decimal; display: grid; gap: 3px; font-size: 13px; line-height: 17px; color: #101828; }
+
+/* a doctor's card, opened in place */
+.docIn { display: grid; gap: 10px; padding: 12px; }
+.steps2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.step { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: #fef3f2; border: 1px solid #fee4e2; }
+.step[data-ok='1'] { background: #ecfdf3; border-color: #d1fadf; }
+.stepK { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #667085; }
+.step b { font-size: 15px; font-weight: 700; color: #b42318; }
+.step[data-ok='1'] b { color: #067647; }
+.step small { font-size: 11.5px; color: #667085; }
+.next { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 17px; color: #101828; }
+.next b { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #b54708; background: #fffaeb; border-radius: 4px; padding: 1px 6px; }
+.docFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid #f2f4f7; font-size: 11.5px; color: #98a2b3; }
+.docFoot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docIn .docFoot button { flex: none; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: #1d4ed8; cursor: pointer; }

@@ -73,10 +73,11 @@ export function Drill({ value: d, railKey = 'drill.rail', errorText = 'Could not
 
   // A side-bar tap on the last level: bring its (now open) card into view.
   useEffect(() => {
-    if (!d.reveal) return;
+    // Fresh asks only: a later reload must not scroll back to an old one.
+    if (!d.reveal || Date.now() - d.reveal.at > 5000) return;
     const el = [...(rootRef.current?.querySelectorAll('[data-drill-key]') || [])].find((x) => x.dataset.drillKey === String(d.reveal.key));
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [d.reveal]);
+  }, [d.reveal, d.status]);
 
   const layout = useMemo(() => ({ rootRef, railOpen, setRail, sumEl, setSumEl, errorText, onError }), [railOpen, setRail, sumEl, errorText, onError]);
   return (

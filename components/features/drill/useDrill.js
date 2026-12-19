@@ -16,7 +16,8 @@
      railTop(ctx)             the "All" row { label, value, color }
      railLabel                'Teams' (side bar's aria label)
      railFrom: 'parent'       the side bar keeps the parent's list (a customer's
-                              bills, with its sibling customers on the left)
+                              bills, with its sibling customers on the left);
+                              or (data) => 'parent' | null, decided per page
      name(n)                  short name for the path ('… - ELPL' off)
      key(kid)                 kid's name in the path (default kid.name)
      opens(kid)               can it be opened as the next level (default true)
@@ -147,18 +148,27 @@ export function useDrill({
      and on any level whose read failed -- so you can pick another (or the
      same one again, which reads it again). */
   const failedHere = depth > 0 && entry?.status === 'error' && !entry.data;
-  const parentPath = useMemo(() => ((level.railFrom === 'parent' || failedHere) && depth > 0 ? p.slice(0, -1) : null), [level, depth, path, failedHere]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* railFrom may also be a function of the page (RxOrbit: a doctors page
+     sits at any depth): (data) => 'parent' | null. */
+  const fromParent = typeof level.railFrom === 'function'
+    ? !!entry?.data && safe(() => level.railFrom(entry.data), null, `${level.id}.railFrom`) === 'parent'
+    : level.railFrom === 'parent';
+  const parentPath = useMemo(() => ((fromParent || failedHere) && depth > 0 ? p.slice(0, -1) : null), [fromParent, depth, path, failedHere]); // eslint-disable-line react-hooks/exhaustive-deps
   const parentLevel = parentPath ? levels[parentPath.length] : null;
   useEffect(() => { if (path) load(path); }, [path, load]);
   useEffect(() => { if (parentPath) load(parentPath); }, [parentPath, load]);
 
   const parentEntry = usePageEntry(store, parentPath ? keyOf(parentPath) : null);
 
-  /* Moving: a new path starts with every card shut and every filter off. */
-  const go = useCallback((next) => {
+  const [reveal, setReveal] = useState(null);
+  /* Moving: a new path starts with every card shut and every filter off.
+     go(next, { open: key }) opens that one card there and brings it into view
+     (19 Dec 2026: a doctor named inside a card opens on its list, in place). */
+  const go = useCallback((next, opts) => {
     if (!Array.isArray(next) || next.length > levels.length - 1) return;
     setPath(next);
-    setOpen({});
+    setOpen(opts?.open != null ? { [opts.open]: true } : {});
+    if (opts?.open != null) setReveal({ key: opts.open, at: Date.now() });
     setChipState('all');
     setSortKey(null);
     setQ('');
@@ -166,7 +176,6 @@ export function useDrill({
   }, [levels.length]);
   /* Last level: a side-bar tap opens that card in the list and brings it
      into view (filters off, so it is there). */
-  const [reveal, setReveal] = useState(null);
   const show = useCallback((k) => {
     setChipState('all');
     setQ('');
