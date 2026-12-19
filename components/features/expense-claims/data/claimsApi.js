@@ -252,8 +252,14 @@ export const CLAIMS_ROLE_PROFILES = null;
    app-uat (apphosting.yaml) and "0" on live (apphosting.prod.yaml), so live
    keeps the IT department only. */
 export const CLAIMS_FOR_ALL = process.env.NEXT_PUBLIC_EXPENSE_APPROVALS_FOR_ALL === "1";
+/* 9 Dec 2026 (the user): settlement is for RBM and above -- a BE or ABM seat
+   ("BE6-ELBR-CO-SAL", "ABM4-VASC-CO-SAL": the seat's prefix, digits dropped)
+   never sees it. The Settlement API refuses their bills too. */
+export const NO_SETTLE_LEVELS = ["BE", "ABM"];
+const seatLevel = (roleProfile) => String(roleProfile || "").split("-")[0].replace(/\d+/g, "").trim().toUpperCase();
 export const canUseClaims = (me) =>
   !!me
+  && !NO_SETTLE_LEVELS.includes(seatLevel(me.roleProfile))
   && (CLAIMS_FOR_ALL || (
     (!CLAIMS_DEPARTMENTS || CLAIMS_DEPARTMENTS.includes(String(me.department || "").trim()))
     && (!CLAIMS_ROLE_PROFILES || CLAIMS_ROLE_PROFILES.includes(String(me.roleProfile || "").trim()))));

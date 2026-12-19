@@ -5,6 +5,7 @@ import AppShell from '../shell/AppShell';
 import PageRoot from '../shell/PageRoot';
 import RingNav from '../../share/src/app/ring-nav/components/RingNav';
 import { HomeOverview } from '../features/home-overview';
+import { RxWidget } from '../features/rx-orbit';
 import { SurveyUpdates } from '../../share/src/app/survey/components/MySurveys';
 import { createSurveyApi } from '../../share/src/app/survey/api';
 import { useMemo } from 'react';
@@ -43,7 +44,11 @@ function Home() {
         <HomeOverview
           className={sty.homeOverview}
           claimsPath="/claims"
-          widgets={surveyApi ? ({ pad, desk }) => <SurveyUpdates api={surveyApi} variant="widget" pad={pad} desk={desk} /> : null}
+          widgets={token ? ({ pad, desk }) => [
+            surveyApi ? <SurveyUpdates key="survey" api={surveyApi} variant="widget" pad={pad} desk={desk} /> : null,
+            /* 19 Dec 2026 · RxOrbit: the team's doctor capture, RBM and above (nothing for anyone else) */
+            <RxWidget key="rx" token={token} pad={pad} />,
+          ] : null}
           onOpenClaims={() => router.push('/claims')}
           onOpenPrimary={() => router.push('/primary')}
           onOpenSecondary={() => router.push('/secondary')}

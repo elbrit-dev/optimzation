@@ -1,0 +1,124 @@
+/* Report page frame (15 Dec 2026): the parts of the old Plasmic "Primary"
+   page frame still in use (root grid, shell, body). */
+
+.root {
+  display: grid;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  align-content: flex-start;
+  justify-items: center;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns:
+    var(--plsmc-viewport-gap) 1fr minmax(0, var(--plsmc-wide-chunk))
+    min(
+      var(--plsmc-standard-width),
+      calc(100% - var(--plsmc-viewport-gap) - var(--plsmc-viewport-gap))
+    )
+    minmax(0, var(--plsmc-wide-chunk)) 1fr var(--plsmc-viewport-gap);
+  padding: 0px;
+}
+.root > * { grid-column: 4; }
+.shell {
+  max-width: 100%;
+  width: 100%;
+  grid-column-start: 1 !important;
+  grid-column-end: -1 !important;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  align-items: stretch;
+  overflow: auto;
+  min-width: 0;
+  padding: 0px;
+}
+.sectionPage { max-width: 100%; }
+.switchBox {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: auto;
+  max-width: 100%;
+  padding: 2px;
+  margin: 0 0 0 auto;
+}
+
+/* the picker in the page header */
+.headBar { container: hb / inline-size; width: 100%; display: flex; align-items: center; gap: 8px; }
+.headPicker { flex: 1 1 auto; min-width: 0; }
+.headBar > :last-child:not(.headPicker) { flex: none; }
+@container hb (max-width: 340px) {
+  .headBar { gap: 6px; }
+  .headBar > :last-child:not(.headPicker) button { font-size: 0 !important; gap: 0 !important; padding-inline: 10px !important; }
+}
+
+/* Phone, one row (15 Dec 2026): back · title · ‹ month ▾ › · view switch.
+   The month is said once, in one joined pill (its "Month · FY" line and the
+   page's period line are dropped: the summary card has the days left). */
+.oneRow { gap: 6px; }
+.oneRow .headPicker { display: flex; justify-content: flex-end; }
+.oneRow .headPicker :global(.fymp) {
+  gap: 0 !important; flex: 0 1 auto; height: 36px;
+  border: 1px solid #d0d5dd; border-radius: 10px; overflow: hidden; background: #fff;
+}
+.oneRow .headPicker :global(.fymp) > button:not(:global(.fymp-hb)) {
+  width: 28px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important;
+}
+.oneRow .headPicker :global(.fymp-hb) {
+  border: 0 !important; border-radius: 0 !important; padding: 0 6px !important; gap: 4px !important;
+  border-inline: 1px solid #eaecf0 !important; min-width: 0 !important;
+}
+/* (16 Dec 2026) The month as a calendar icon with the month in small text
+   under it -- frees the row for the title. */
+/* The box holds ‹ icon › only; the month hangs just under it, outside. */
+.oneRow .headPicker :global(.fymp) { height: 28px; overflow: visible !important; margin-bottom: 13px; }
+.oneRow .headPicker :global(.fymp) > button:not(:global(.fymp-hb)) { width: 24px !important; }
+.oneRow .headPicker :global(.fymp-hb) { position: relative; padding: 0 8px !important; justify-content: center !important; }
+.oneRow .headPicker :global(.fymp-hb) > span:first-child { align-items: center; gap: 0 !important; line-height: 1 !important; }
+.oneRow .headPicker :global(.fymp-hb) > span:first-child::before {
+  content: ''; width: 15px; height: 15px; flex: none; background: currentColor; color: #344054;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M16 3v4M8 3v4M3 10h18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M16 3v4M8 3v4M3 10h18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.oneRow .headPicker :global(.fymp-hb) > span:first-child > span:nth-child(2) { display: none; }
+.oneRow .headPicker :global(.fymp-hb) > span:first-child > span:first-child {
+  position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+  max-width: none !important; overflow: visible !important; white-space: nowrap;
+  font-size: 10px !important; font-weight: 500 !important; color: #475467 !important; line-height: 1 !important;
+}
+.oneRow .headPicker :global(.fymp-hb) > span:last-child { display: none; }
+.oneRow > :last-child:not(.headPicker) { padding: 0 !important; }
+.oneRow > :last-child:not(.headPicker) button { padding-inline: 8px !important; }
+
+/* The title as a Primary / Secondary switch (16 Dec 2026). */
+.pageSwitch { display: inline-flex; min-width: 0; }
+.pageBtn {
+  display: inline-flex; align-items: center; gap: 2px; min-width: 0;
+  margin: 0; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; white-space: nowrap;
+}
+.pageBtn svg { flex: none; color: #667085; margin-top: 2px; }
+.pageBtn[aria-expanded='true'] svg { transform: rotate(180deg); }
+.pageMenu {
+  font-size: 14px; font-weight: 400; line-height: 1.3; letter-spacing: 0;
+  position: fixed; z-index: 80; width: 224px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: #fff; border: 1px solid #eaecf0; border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+}
+.pageMenu button {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px;
+  padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer;
+}
+.pageMenu button:hover { background: #f5f7fa; }
+.pageMenu button[aria-checked='true'] { background: #eff4ff; }
+.pageMenu button span { font-size: 14px; font-weight: 600; color: #101828; }
+.pageMenu button small { grid-column: 1; font-size: 11.5px; font-weight: 400; color: #667085; line-height: 1.3; }
+.pageMenu button svg { grid-row: 1 / span 2; grid-column: 2; color: #2563eb; }

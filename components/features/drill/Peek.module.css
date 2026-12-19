@@ -1,0 +1,42 @@
+/* Peek: phone sheet / desktop popup (15 Dec 2026). It renders in a portal,
+   outside the drill root, so it carries the drill's colour names itself. */
+.backdrop { background: rgba(16, 24, 40, .45); }
+.popup {
+  --ink: #0b1220; --muted: #5b6576; --faint: #8a93a3; --line: #e4e7ec; --soft: #f7f8fa;
+  --blue: #2563eb; --green: #16a34a; --red: #dc2626;
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  width: 100%; max-height: 92dvh;
+  background: #fff; color: var(--ink);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -20px 50px -20px rgba(16, 24, 40, .45);
+  outline: none;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  container: pane / inline-size;
+}
+.popup *, .popup *::before, .popup *::after { box-sizing: border-box; }
+.popup button { font-family: inherit; margin: 0; cursor: pointer; }
+@media (min-width: 768px) {
+  .popup { width: min(560px, calc(100vw - 32px)); max-height: min(760px, calc(100dvh - 48px)); border-radius: 18px; overflow: hidden; }
+}
+.grab { flex: none; display: flex; justify-content: center; padding-top: 8px; border-radius: 20px 20px 0 0; }
+.handle { margin: 0; width: 40px; height: 4px; border-radius: 4px; background: rgba(16, 24, 40, .2); }
+@media (min-width: 768px) { .grab { display: none; } }
+.head { position: relative; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px 56px 12px 18px; }
+@media (min-width: 768px) { .head { padding-top: 18px; } }
+.kicker { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.title { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
+.x { position: absolute; right: 8px; top: 6px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: #4a5565; }
+@media (min-width: 768px) { .x { top: 12px; } }
+.x:hover { background: rgba(16, 24, 40, .06); }
+.body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; touch-action: auto; padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.foot { flex: none; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid #f1f2f6; background: #fff; }
+.cta { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; box-shadow: 0 10px 20px -12px rgba(37, 99, 235, .8); }
+.cta:hover { background: #1d4ed8; }
+.cta:active { transform: scale(.98); }
+.cta:focus-visible, .x:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* a full body scrolls; its pieces never squash (an empty bar went to 0px) */
+.body > * { flex-shrink: 0; }
