@@ -24,6 +24,10 @@
 # 16-Dec-2026: first version.
 # 17-Dec-2026: each question has a rating, 1 to 5, in place of tick / wrong. "ok" is kept for interviews already
 #              answered with ticks. The reply's rating_max tells the app that ratings are saved here.
+# 19-Dec-2026: Selected also needs the CTC range (ctc_from, ctc_to, per year) and the joining date (joining_date,
+#              YYYY-MM-DD, not in the past). They are saved with the answers ("selection"), go on the applicant's
+#              timeline, and the joining date fills the draft Job Offer's Date of Joining (if it is still blank),
+#              which the board's offer letter popup shows. The reply's selection_details tells the app to ask them.
 
 args = frappe.form_dict
 action = str(args.get("action") or "get")
@@ -59,6 +63,20 @@ else:
         if action == "decide" and args.get("result") not in RESULTS:
             frappe.throw("Please choose Selected, On-hold or Rejected.")
 
+        selection = None
+        if action == "decide" and args.get("result") == "Selected":
+            ctc_from = frappe.utils.flt(args.get("ctc_from"))
+            ctc_to = frappe.utils.flt(args.get("ctc_to"))
+            joining = str(args.get("joining_date") or "").strip()
+            if ctc_from <= 0 or ctc_to <= 0 or not joining:
+                frappe.throw("Please enter the CTC range and the joining date.")
+            if ctc_to < ctc_from:
+                frappe.throw("The CTC range's upper amount must not be below the lower one.")
+            joining = str(frappe.utils.getdate(joining))
+            if joining < frappe.utils.nowdate():
+                frappe.throw("The joining date can't be in the past.")
+            selection = {"ctc_from": ctc_from, "ctc_to": ctc_to, "joining_date": joining}
+
         rows = []
         for a in (json.loads(args.get("answers") or "[]") or [])[:30]:
             ok = a.get("ok")
@@ -67,6 +85,8 @@ else:
                          "ok": ok if ok in (True, False) else None,
                          "comment": str(a.get("comment") or "")[:1000]})
         saved = {"answers": rows, "notes": str(args.get("notes") or "")[:3000], "by": user, "on": frappe.utils.now()}
+        if selection:
+            saved["selection"] = selection
         values = {"custom_interview_answers": json.dumps(saved)}
         if action == "decide":
             result = args.get("result")
@@ -83,11 +103,22 @@ else:
                     + (": " + frappe.utils.escape_html(r["comment"]) if r["comment"] else "")
             if saved["notes"]:
                 text = text + "<br>Notes: " + frappe.utils.escape_html(saved["notes"]).replace("\n", "<br>")
+            if selection:
+                text = text + "<br>CTC range: " + frappe.utils.fmt_money(selection["ctc_from"], 0, "INR") + " to " \
+                    + frappe.utils.fmt_money(selection["ctc_to"], 0, "INR") + " per year" \
+                    + "<br>Joining date: " + frappe.utils.formatdate(selection["joining_date"], "dd-MM-yyyy")
             if applicant.status != result:
                 applicant.status = result
                 applicant.flags.ignore_mandatory = True
                 applicant.save(ignore_permissions=True)
             applicant.add_comment("Comment", text)
+
+            # The draft Job Offer (made by the applicant's own script on Selected) gets the joining date
+            if selection:
+                offer = frappe.db.get_value("Job Offer", {"job_applicant": applicant.name, "docstatus": 0},
+                                            ["name", "custom_date_of_joining"], as_dict=True)
+                if offer and not offer.custom_date_of_joining:
+                    frappe.db.set_value("Job Offer", offer.name, "custom_date_of_joining", selection["joining_date"])
 
     frappe.response["message"] = {
         "allowed": True,
@@ -99,4 +130,6 @@ else:
         "applicant_status": applicant.status,
         "locked": applicant.status in CLOSED,
         "rating_max": RATING_MAX,
+        "selection_details": True,
+        "selection": saved.get("selection") or {},
     }
